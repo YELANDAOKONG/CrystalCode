@@ -213,9 +213,9 @@ behavior stands until a specific change defines otherwise.
   `/stats`, and `/stats all` can take a noticeable moment before anything
   shows, and nothing on screen says the command was accepted. The wait grows
   with the number of saved sessions, and the all-workspaces forms scan the
-  most. The cause is not measured. A lead, unconfirmed: `ShowStats` lists the
-  sessions and then loads every session file in turn on the calling path, so
-  a large session store means many file reads before the first draw. What is
+  most. Workspace path resolution is now reused per scan, and statistics
+  aggregate as documents are read. A large session store still requires
+  parsing session files on the calling path before the first draw. What is
   wanted is an immediate sign that the command is running, such as a progress
   row caption like the existing `Loading Tools`, and then a shorter wait.
   Whether the second part is a cache, an index, reading only the fields a
@@ -233,6 +233,7 @@ behavior stands until a specific change defines otherwise.
   Bridge carry the input are not defined. Preserve existing choice and
   custom-answer questions. Do not reserve public types or wire fields before
   defining the behavior and ownership.
+- Refactor data storage using SQLite and EF Core.
 
 ## Medium priority
 

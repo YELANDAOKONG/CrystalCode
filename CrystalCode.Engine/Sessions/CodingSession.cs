@@ -7807,14 +7807,20 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var currentUsage = Volatile.Read(ref _providerUsage);
-        var summaries = _sessionStore.List(options.IncludeAllWorkspaces ? null : _workspace.Root);
-        var sessions = new List<SessionDocument>(summaries.Count);
-        var currentListed = false;
-        foreach (var summary in summaries)
+        var workspaceRoot = options.IncludeAllWorkspaces ? null : _workspace.Root;
+        var report = SessionStatsCompiler.Compile(
+            ReadStatsSessions(),
+            DateTimeOffset.UtcNow,
+            options.WindowDays,
+            options.TopTools);
+        Publish(new StatsReported(report, options.IncludeAllWorkspaces));
+
+        IEnumerable<SessionDocument> ReadStatsSessions()
         {
-            if (_sessionStore.TryLoad(summary.Id, out var document))
+            var currentListed = false;
+            foreach (var (id, document) in _sessionStore.ReadForStats(workspaceRoot))
             {
-                if (summary.Id == currentUsage.SessionId)
+                if (id == currentUsage.SessionId)
                 {
                     currentListed = true;
                     var cache = currentUsage.CacheSnapshot();
@@ -7822,22 +7828,15 @@ public sealed class CodingSession : ITurnObserver
                     document.CacheUsageSamples = cache.Samples;
                 }
 
-                sessions.Add(document);
+                yield return document;
+            }
+
+            // A session not yet checkpointed has no stored document but may already have cache usage.
+            if (!currentListed && currentUsage.CacheSnapshot().Usage is not null)
+            {
+                yield return CreateDocument();
             }
         }
-
-        // A session not yet checkpointed has no stored document but may already have cache usage.
-        if (!currentListed && currentUsage.CacheSnapshot().Usage is not null)
-        {
-            sessions.Add(CreateDocument());
-        }
-
-        var report = SessionStatsCompiler.Compile(
-            sessions,
-            DateTimeOffset.UtcNow,
-            options.WindowDays,
-            options.TopTools);
-        Publish(new StatsReported(report, options.IncludeAllWorkspaces));
     }
 
     private void ApplyDocument(SessionDocument document, bool preserveLiveCache = false)

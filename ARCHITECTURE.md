@@ -2106,6 +2106,9 @@ whole session. `/clear` starts a new id.
 update order; `/sessions all` includes every workspace. The current id is
 marked and every row keeps the complete id for use with `/resume <id>` or
 `/fork <id>`. Empty and unreadable session files are omitted.
+Workspace-scoped history scans resolve each distinct workspace path once per
+scan. Statistics aggregate the saved documents as they are read and skip
+the summary and sorting steps used for the resume list.
 
 Session topics. `TopicModelSettings` (`topicModel` in `config.json`) holds
 the switch, an optional own provider and model, the thinking gear, and own

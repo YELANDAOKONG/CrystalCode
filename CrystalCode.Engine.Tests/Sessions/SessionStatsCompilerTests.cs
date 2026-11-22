@@ -167,11 +167,17 @@ public sealed class SessionStatsCompilerTests
             UpdatedUtc = now,
             CacheUsage = new SessionCacheUsage { RequestCount = 1, ReadTokens = 40 }
         };
-        var report = SessionStatsCompiler.Compile([session, undated], now, windowDays: 7, topTools: 5);
+        var older = new SessionDocument
+        {
+            UpdatedUtc = cutoff.AddTicks(-1),
+            CacheUsageSamples = [new(cutoff, 50, 20, null, null)]
+        };
+        var report = SessionStatsCompiler.Compile([session, undated, older], now, windowDays: 7, topTools: 5);
 
-        Assert.Equal(1, report.CacheTrackedSessions);
+        Assert.Equal(2, report.Sessions);
+        Assert.Equal(2, report.CacheTrackedSessions);
         Assert.Equal(7, report.CacheWindowDays);
-        Assert.Equal(20, report.CacheUsage!.ReadTokens);
+        Assert.Equal(40, report.CacheUsage!.ReadTokens);
         Assert.Equal(40m, report.CacheReadRatePercent);
         var all = SessionStatsCompiler.Compile([session, undated], now, windowDays: null, topTools: 5);
         Assert.Equal(140, all.CacheUsage!.ReadTokens);

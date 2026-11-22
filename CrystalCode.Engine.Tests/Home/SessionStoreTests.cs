@@ -75,6 +75,31 @@ public sealed class SessionStoreTests
     }
 
     [Fact]
+    public void List_ResolvesSavedWorkspaceAliasAgainAfterRetargeting()
+    {
+        using var home = new TemporaryHome();
+        using var first = new TemporaryWorkspace();
+        using var second = new TemporaryWorkspace();
+        home.Home.EnsureCreated();
+        var alias = Path.Combine(home.Home.Root, "workspace-alias");
+        Directory.CreateSymbolicLink(alias, first.Path);
+        var store = new SessionStore(home.Home);
+        store.Save(new SessionDocument
+        {
+            Id = "alias-session",
+            Workspace = alias,
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "hi" }]
+        });
+
+        Assert.Single(store.List(first.Path));
+        Directory.Delete(alias);
+        Directory.CreateSymbolicLink(alias, second.Path);
+
+        Assert.Empty(store.List(first.Path));
+        Assert.Single(store.List(second.Path));
+    }
+
+    [Fact]
     public void TryLoad_IsFalseWhenMissing()
     {
         using var home = new TemporaryHome();

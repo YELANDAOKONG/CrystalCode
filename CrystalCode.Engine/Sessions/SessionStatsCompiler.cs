@@ -5,7 +5,7 @@ namespace CrystalCode.Engine.Sessions;
 internal static class SessionStatsCompiler
 {
     public static SessionStatsReport Compile(
-        IReadOnlyList<SessionDocument> sessions,
+        IEnumerable<SessionDocument> sessions,
         DateTimeOffset now,
         int? windowDays,
         int topTools)
@@ -17,20 +17,12 @@ internal static class SessionStatsCompiler
         }
 
         var cutoff = windowDays is int days ? now.AddDays(-days) : (DateTimeOffset?)null;
-        var considered = new List<SessionDocument>(sessions.Count);
-        foreach (var session in sessions)
-        {
-            var timestamp = session.UpdatedUtc ?? session.CreatedUtc;
-            if (cutoff is not null && timestamp is not null && timestamp < cutoff.Value)
-            {
-                continue;
-            }
-
-            considered.Add(session);
-        }
-
         var toolUsage = new Dictionary<string, int>(StringComparer.Ordinal);
-        var totals = new List<long>(considered.Count);
+        var totals = new List<long>();
+        var cacheTrackedSessions = 0;
+        SessionCacheUsage? cacheUsage = null;
+        var samples = new List<SessionCacheUsageSample>();
+        var sessionsCount = 0;
         var input = 0L;
         var output = 0L;
         var reasoning = 0L;
@@ -40,8 +32,22 @@ internal static class SessionStatsCompiler
         var toolCalls = 0;
         DateTimeOffset? earliest = null;
         DateTimeOffset? latest = null;
-        foreach (var session in considered)
+        foreach (var session in sessions)
         {
+            // Cache windows follow request dates independently of the session timestamp.
+            if (ReadCache(session, cutoff, now, samples) is { RequestCount: > 0 } cache)
+            {
+                cacheTrackedSessions++;
+                cacheUsage = cacheUsage is null ? cache : cacheUsage.Add(cache);
+            }
+
+            var timestamp = session.UpdatedUtc ?? session.CreatedUtc;
+            if (cutoff is not null && timestamp is not null && timestamp < cutoff.Value)
+            {
+                continue;
+            }
+
+            sessionsCount++;
             userTurns += Math.Max(0, session.UserTurns);
             modelCalls += Math.Max(0, session.ModelCalls);
             toolCalls += Math.Max(0, session.ToolCalls);
@@ -70,7 +76,6 @@ internal static class SessionStatsCompiler
                 }
             }
 
-            var timestamp = session.UpdatedUtc ?? session.CreatedUtc;
             if (timestamp is null)
             {
                 continue;
@@ -88,7 +93,6 @@ internal static class SessionStatsCompiler
             _ => totals[(totals.Count / 2) - 1]
                 + (totals[totals.Count / 2] - totals[(totals.Count / 2) - 1]) / 2
         };
-        var sessionsCount = considered.Count;
         long? total = totals.Count == 0 ? null : input + output;
         var average = totals.Count == 0 ? null : total / totals.Count;
         var top = toolUsage
@@ -101,7 +105,6 @@ internal static class SessionStatsCompiler
             ?? (earliest is not null && latest is not null
                 ? Math.Max(1, (int)Math.Ceiling((latest.Value - earliest.Value).TotalDays))
                 : 0);
-        var (cacheTrackedSessions, cacheUsage, cacheBreakdown) = CompileCache(sessions, cutoff, now);
         return new SessionStatsReport(
             sessionsCount,
             userTurns,
@@ -123,42 +126,29 @@ internal static class SessionStatsCompiler
             CacheTrackedSessions = cacheTrackedSessions,
             CacheWindowDays = windowDays,
             CacheUsage = cacheUsage,
-            CacheBreakdown = cacheBreakdown        };
+            CacheBreakdown = SessionCacheBreakdown.From(samples)
+        };
     }
 
-    private static (int TrackedSessions, SessionCacheUsage? Usage, IReadOnlyList<SessionCacheBreakdown> Breakdown) CompileCache(
-        IReadOnlyList<SessionDocument> sessions, DateTimeOffset? cutoff, DateTimeOffset now)
+    private static SessionCacheUsage? ReadCache(
+        SessionDocument session, DateTimeOffset? cutoff, DateTimeOffset now, List<SessionCacheUsageSample> samples)
     {
-        var trackedSessions = 0;
-        SessionCacheUsage? usage = null;
-        var samples = new List<SessionCacheUsageSample>();
-        foreach (var session in sessions)
+        if (cutoff is null)
         {
-            var cache = session.CacheUsage;
-            if (cutoff is { } start)
-            {
-                cache = null;
-                foreach (var sample in session.CacheUsageSamples ?? [])
-                {
-                    if (sample.StartedUtc >= start && sample.StartedUtc <= now)
-                    {
-                        cache = (cache ?? new SessionCacheUsage()).Add(sample);
-                        samples.Add(sample);
-                    }
-                }
-            }
-            else
-            {
-                samples.AddRange(session.CacheUsageSamples ?? []);
-            }
+            samples.AddRange(session.CacheUsageSamples ?? []);
+            return session.CacheUsage;
+        }
 
-            if (cache is { RequestCount: > 0 })
+        SessionCacheUsage? cache = null;
+        foreach (var sample in session.CacheUsageSamples ?? [])
+        {
+            if (sample.StartedUtc >= cutoff.Value && sample.StartedUtc <= now)
             {
-                trackedSessions++;
-                usage = usage is null ? cache : usage.Add(cache);
+                cache = (cache ?? new SessionCacheUsage()).Add(sample);
+                samples.Add(sample);
             }
         }
 
-        return (trackedSessions, usage, SessionCacheBreakdown.From(samples));
+        return cache;
     }
 }

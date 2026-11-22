@@ -86,6 +86,7 @@ public sealed class SessionStore
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         document = null!;
         var workspace = Path.GetFullPath(workspaceRoot);
+        var matchesWorkspace = WorkspaceFilter(workspace);
         SessionDocument? latest = null;
         foreach (var path in EnumerateFiles())
         {
@@ -95,7 +96,7 @@ public sealed class SessionStore
                 continue;
             }
 
-            if (!IsWorkspace(candidate.Workspace, workspace))
+            if (!matchesWorkspace(candidate.Workspace))
             {
                 continue;
             }
@@ -118,29 +119,46 @@ public sealed class SessionStore
     }
 
     public IReadOnlyList<SessionSummary> List(string? workspaceRoot = null)
+        => ReadListed(workspaceRoot)
+            .Select(static entry => Summarize(entry.Document))
+            .OrderByDescending(session => session.UpdatedUtc ?? DateTimeOffset.MinValue)
+            .ThenBy(session => session.Id, StringComparer.Ordinal)
+            .ToArray();
+
+    internal IEnumerable<(string Id, SessionDocument Document)> ReadForStats(string? workspaceRoot)
     {
-        var workspace = string.IsNullOrWhiteSpace(workspaceRoot)
+        foreach (var (path, document) in ReadListed(workspaceRoot))
+        {
+            var id = document.Id!;
+            if (string.Equals(path, PathFor(id), StringComparison.Ordinal))
+            {
+                yield return (id, document);
+            }
+            // A copied or renamed file can list an id that resolves to another file.
+            else if (TryLoad(id, out var identified))
+            {
+                yield return (id, identified);
+            }
+        }
+    }
+
+    private IEnumerable<(string Path, SessionDocument Document)> ReadListed(string? workspaceRoot)
+    {
+        var matchesWorkspace = string.IsNullOrWhiteSpace(workspaceRoot)
             ? null
-            : Path.GetFullPath(workspaceRoot);
-        var sessions = new List<SessionSummary>();
+            : WorkspaceFilter(Path.GetFullPath(workspaceRoot));
         foreach (var path in EnumerateFiles())
         {
             if (!TryRead(path, out var document)
                 || string.IsNullOrWhiteSpace(document.Workspace)
                 || document.Items.Count == 0
-                || (workspace is not null && !IsWorkspace(document.Workspace, workspace)))
+                || (matchesWorkspace is not null && !matchesWorkspace(document.Workspace)))
             {
                 continue;
             }
 
-            sessions.Add(
-                Summarize(document));
+            yield return (path, document);
         }
-
-        return sessions
-            .OrderByDescending(session => session.UpdatedUtc ?? DateTimeOffset.MinValue)
-            .ThenBy(session => session.Id, StringComparer.Ordinal)
-            .ToArray();
     }
 
     /// <summary>The summary of one saved session with content, without listing the others.</summary>
@@ -228,20 +246,35 @@ public sealed class SessionStore
             item => string.Equals(item.Kind, "message", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.Text;
 
-    private static bool IsWorkspace(string candidate, string workspace)
+    private static Func<string, bool> WorkspaceFilter(string workspace)
+    {
+        var canonical = CanonicalWorkspace(workspace);
+        // Resolve aliases again on the next scan because symlink targets can change.
+        var matches = new Dictionary<string, bool>(StringComparer.Ordinal);
+        return candidate =>
+        {
+            if (!matches.TryGetValue(candidate, out var match))
+            {
+                match = canonical is not null && (string.Equals(candidate, workspace, StringComparison.Ordinal)
+                    || string.Equals(CanonicalWorkspace(candidate), canonical, StringComparison.Ordinal));
+                matches.Add(candidate, match);
+            }
+
+            return match;
+        };
+    }
+
+    private static string? CanonicalWorkspace(string path)
     {
         try
         {
-            return string.Equals(
-                Workspace.Canonicalize(candidate),
-                Workspace.Canonicalize(workspace),
-                StringComparison.Ordinal);
+            return Workspace.Canonicalize(path);
         }
         catch (Exception exception) when (exception is ArgumentException
             or NotSupportedException
             or IOException)
         {
-            return false;
+            return null;
         }
     }
 

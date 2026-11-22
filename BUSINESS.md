@@ -830,7 +830,7 @@ implemented in the current build.
 - feedback and speed for slow session commands. `/resume`, `/sessions`,
   `/stats`, and `/stats all` can take a noticeable moment before anything
   shows, with no sign that the command was accepted. The wait grows with the
-  number of saved sessions. The cause is not measured. The wanted result is
+  number and size of saved sessions. The wanted result is
   an immediate sign that the command is running, then a shorter wait. Whether
   that is a cache, an index, reading only the needed fields, or work off the
   calling thread is not defined, and `crystal server` and `crystal bridge`
