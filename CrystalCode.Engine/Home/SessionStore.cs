@@ -203,8 +203,8 @@ public sealed class SessionStore
         document = null!;
         try
         {
-            var json = File.ReadAllText(path);
-            var parsed = JsonSerializer.Deserialize<SessionDocument>(json, HomeJson.Options);
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var parsed = ReadDocument(stream);
             if (parsed is null
                 || string.IsNullOrWhiteSpace(parsed.Id)
                 || !IsValidId(parsed.Id.Trim())
@@ -230,6 +230,29 @@ public sealed class SessionStore
         catch (UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    private static SessionDocument? ReadDocument(FileStream stream)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<SessionDocument>(stream, HomeJson.Options);
+        }
+        catch (JsonException)
+        {
+            // Keep reading imported UTF-16 and UTF-32 files that ReadAllText accepted.
+            stream.Position = 0;
+            var prefix = new byte[4];
+            var header = prefix.AsSpan(0, stream.ReadAtLeast(prefix, prefix.Length, false));
+            if (header is not ([0xff, 0xfe, ..] or [0xfe, 0xff, ..] or [0, 0, 0xfe, 0xff]))
+            {
+                throw;
+            }
+
+            stream.Position = 0;
+            using var reader = new StreamReader(stream);
+            return JsonSerializer.Deserialize<SessionDocument>(reader.ReadToEnd(), HomeJson.Options);
         }
     }
 

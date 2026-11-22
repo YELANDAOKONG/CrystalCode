@@ -1,3 +1,5 @@
+using System.Text;
+
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Tests.Tools;
 using CrystalCode.Engine.Tools;
@@ -224,6 +226,26 @@ public sealed class SessionStoreTests
         File.WriteAllText(Path.Combine(home.Home.SessionsDirectory, "bad.json"), "{");
 
         Assert.Empty(store.List());
+    }
+
+    [Theory]
+    [InlineData(65001)]
+    [InlineData(1200)]
+    [InlineData(1201)]
+    [InlineData(12000)]
+    [InlineData(12001)]
+    public void TryLoad_ReadsJsonWithByteOrderMark(int codePage)
+    {
+        using var home = new TemporaryHome();
+        home.Home.EnsureCreated();
+        File.WriteAllText(
+            Path.Combine(home.Home.SessionsDirectory, "encoded.json"),
+            """{"id":"encoded","workspace":"/tmp/one","items":[{"kind":"message","role":"user","text":"café"}]}""",
+            Encoding.GetEncoding(codePage));
+
+        var store = new SessionStore(home.Home);
+        Assert.True(store.TryLoad("encoded", out var document));
+        Assert.Equal("café", Assert.Single(document.Items).Text);
     }
 
     [Theory]
