@@ -122,7 +122,7 @@ public sealed class TaskRunHostTests
             Assert.Equal(RunExit.Denied, result.Code);
             Assert.Contains("not trusted", result.Error, StringComparison.Ordinal);
             Assert.Contains("--workspace-trust off", result.Error, StringComparison.Ordinal);
-            Assert.Equal("[Run]\nDenied (Workspace untrusted)\n", result.Output);
+            Assert.Equal($"[Run]{Environment.NewLine}Denied (Workspace untrusted){Environment.NewLine}", result.Output);
             Assert.False(new WorkspaceTrustStore(new CrystalHome(fixture.Home)).Contains(untrusted));
             fixture.AssertSettingsUnchanged();
         }
@@ -272,7 +272,7 @@ public sealed class TaskRunHostTests
 
         Assert.Equal(RunExit.Invalid, result.Code);
         Assert.Contains("--workspace", result.Error, StringComparison.Ordinal);
-        Assert.Equal("[Run]\nInvalid (Launch failed)\n", result.Output);
+        Assert.Equal($"[Run]{Environment.NewLine}Invalid (Launch failed){Environment.NewLine}", result.Output);
         Assert.False(Directory.Exists(OperatorSpace.Resolve(new CrystalHome(fixture.Home))));
     }
 
@@ -308,7 +308,7 @@ public sealed class TaskRunHostTests
 
         Assert.Equal(RunExit.Invalid, result.Code);
         Assert.Contains("on or off", result.Error, StringComparison.Ordinal);
-        Assert.Equal("[Run]\nInvalid (Invalid workspace trust)\n", result.Output);
+        Assert.Equal($"[Run]{Environment.NewLine}Invalid (Invalid workspace trust){Environment.NewLine}", result.Output);
     }
 
     [Fact]
@@ -376,7 +376,7 @@ public sealed class TaskRunHostTests
 
         Assert.Equal(RunExit.Denied, result.Code);
         Assert.Contains("The user declined this action.", result.Output, StringComparison.Ordinal);
-        Assert.Contains("[Run]\nDenied (Operator prompt denied)", result.Output, StringComparison.Ordinal);
+        Assert.Contains($"[Run]{Environment.NewLine}Denied (Operator prompt denied)", result.Output, StringComparison.Ordinal);
         Assert.Contains("I could not run it.", result.Output, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(fixture.Workspace, "ran.txt")));
         fixture.AssertSettingsUnchanged();
@@ -431,7 +431,7 @@ public sealed class TaskRunHostTests
 
         Assert.Equal(RunExit.Limited, result.Code);
         Assert.Contains("alpha", result.Output, StringComparison.Ordinal);
-        Assert.Contains("[Run]\nLimited (Model call limit reached)", result.Output, StringComparison.Ordinal);
+        Assert.Contains($"[Run]{Environment.NewLine}Limited (Model call limit reached)", result.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("This round should not run.", result.Output, StringComparison.Ordinal);
         Assert.Equal(
             TurnLimits.DefaultMaximumModelCalls,
