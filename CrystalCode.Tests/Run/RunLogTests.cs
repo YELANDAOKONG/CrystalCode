@@ -163,7 +163,7 @@ public sealed class RunLogTests
         log.OnEvent(new ModelRoundStarted());
         log.OnEvent(new ApprovalReviewing(
             new ToolCall("c1", "bash", "{}", ToolInputKind.Text), ApprovalReviewStage.Primary));
-        log.OnEvent(new ApprovalDecisionReported("c1", "primary", "allow", "review_allowed"));
+        log.OnEvent(new ApprovalDecisionReported("c1", "policy", "allow", "policy"));
         log.OnEvent(new OperatorInputUnavailable("question", "q1"));
         log.OnEvent(new CompactionStarted("compact-1", Manual: true));
         log.OnEvent(new CompactionFinished("compact-1", "completed", null));
@@ -177,13 +177,13 @@ public sealed class RunLogTests
         log.Finish(new RunResult(RunExit.Completed, "completed"));
 
         var text = output.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
-        Assert.Contains("[Approval]\nReviewing bash (primary)", text, StringComparison.Ordinal);
-        Assert.Contains("[Approval]\nprimary: allow (review_allowed)", text, StringComparison.Ordinal);
-        Assert.Contains("[Input unavailable]\nquestion", text, StringComparison.Ordinal);
-        Assert.Contains("[Compaction]\nStarted (manual)", text, StringComparison.Ordinal);
-        Assert.Contains("[Compaction]\ncompleted", text, StringComparison.Ordinal);
-        Assert.Contains("[Round 1]\ncompleted · Input 10 / Output 3 / Reasoning 1", text, StringComparison.Ordinal);
-        Assert.Contains("[Turn]\ncompleted · 1 model calls · 1 tool calls · Turn Input 20 / Output 5 / Reasoning 2 · Session Input 20 / Output 5 / Reasoning 2", text, StringComparison.Ordinal);
-        Assert.Contains("[Run]\ncompleted", text, StringComparison.Ordinal);
+        Assert.Contains("[Approval]\nReviewing bash (Primary)", text, StringComparison.Ordinal);
+        Assert.Contains("[Approval]\nPolicy: Allow", text, StringComparison.Ordinal);
+        Assert.Contains("[Input Unavailable]\nquestion", text, StringComparison.Ordinal);
+        Assert.Contains("[Compaction]\nStarted (Manual)", text, StringComparison.Ordinal);
+        Assert.Contains("[Compaction]\nCompleted", text, StringComparison.Ordinal);
+        Assert.Contains("[Round 1]\nCompleted · Input 10 / Output 3 / Reasoning 1", text, StringComparison.Ordinal);
+        Assert.Contains("[Turn]\nCompleted · 1 model calls · 1 tool calls · Turn Input 20 / Output 5 / Reasoning 2 · Session Input 20 / Output 5 / Reasoning 2", text, StringComparison.Ordinal);
+        Assert.Contains("[Run]\nCompleted", text, StringComparison.Ordinal);
     }
 }

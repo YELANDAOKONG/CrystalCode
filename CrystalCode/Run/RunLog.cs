@@ -48,7 +48,7 @@ internal sealed class RunLog : IRunLog
             Flush();
             var status = RunExit.Token(result.Code);
             var detail = result.PlainStatus ?? (result.Reason == status ? null : result.Reason);
-            WriteSection("[Run]", detail is null ? status : $"{status} ({detail})");
+            WriteSection("[Run]", detail is null ? Humanize(status) : $"{Humanize(status)} ({Humanize(detail)})");
 
             if (hint is not null)
             {
@@ -91,23 +91,29 @@ internal sealed class RunLog : IRunLog
                 case ApprovalReviewing reviewing:
                     Flush();
                     var toolName = string.IsNullOrWhiteSpace(reviewing.Call.Name) ? "tool" : reviewing.Call.Name;
-                    WriteSection("[Approval]", $"Reviewing {toolName} ({reviewing.Stage.Value})");
+                    WriteSection("[Approval]", $"Reviewing {toolName} ({Humanize(reviewing.Stage.Value)})");
                     break;
                 case ApprovalDecisionReported decision:
                     Flush();
-                    WriteSection("[Approval]", $"{decision.Stage}: {decision.Outcome} ({decision.Reason})");
+                    var approval = $"{Humanize(decision.Stage)}: {Humanize(decision.Outcome)}";
+                    if (!string.Equals(decision.Reason, decision.Stage, StringComparison.OrdinalIgnoreCase))
+                    {
+                        approval += $" ({Humanize(decision.Reason)})";
+                    }
+
+                    WriteSection("[Approval]", approval);
                     break;
                 case OperatorInputUnavailable unavailable:
                     Flush();
-                    WriteSection("[Input unavailable]", unavailable.Source);
+                    WriteSection("[Input Unavailable]", unavailable.Source);
                     break;
                 case CompactionStarted compaction:
                     Flush();
-                    WriteSection("[Compaction]", compaction.Manual ? "Started (manual)" : "Started");
+                    WriteSection("[Compaction]", compaction.Manual ? "Started (Manual)" : "Started");
                     break;
                 case CompactionFinished compaction:
                     Flush();
-                    WriteSection("[Compaction]", compaction.Status);
+                    WriteSection("[Compaction]", Humanize(compaction.Status));
                     break;
                 case ToolCallsIssued issued:
                     Flush();
@@ -208,7 +214,7 @@ internal sealed class RunLog : IRunLog
 
     private static string FormatRound(ModelRoundFinished round)
     {
-        var summary = round.Reason;
+        var summary = Humanize(round.Reason);
         if (round.Usage is { } usage)
         {
             summary += " · " + FormatUsage(usage);
@@ -220,7 +226,7 @@ internal sealed class RunLog : IRunLog
     private static string FormatTurn(TurnFinished finished)
     {
         var result = finished.Result;
-        var summary = $"{result.StopReason.Value} · {result.ModelCallCount} model calls · {result.ToolCallCount} tool calls";
+        var summary = $"{Humanize(result.StopReason.Value)} · {result.ModelCallCount} model calls · {result.ToolCallCount} tool calls";
         if (result.AccumulatedUsage is { } usage)
         {
             summary += " · Turn " + FormatUsage(usage);
@@ -232,6 +238,12 @@ internal sealed class RunLog : IRunLog
         }
 
         return summary;
+    }
+
+    private static string Humanize(string value)
+    {
+        var text = value.Replace('_', ' ');
+        return text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
     }
 
     private static string FormatUsage(Crystal.TokenUsage usage)
