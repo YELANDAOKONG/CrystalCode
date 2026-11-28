@@ -443,8 +443,9 @@ not. A call to a tool Plan does not offer fails the turn.
 | 5 | The run was interrupted |
 
 A failure or a budget stop is reported instead of a denial. An interrupt
-is reported instead of a denial. Plain stdout then includes `[Stopped]` and
-the session id.
+is reported instead of a denial. Plain stdout includes round and turn
+summaries, approval and compaction events, then a `[Run]` result. When the
+session was saved, its resume hint follows the result.
 
 ### JSON Lines
 

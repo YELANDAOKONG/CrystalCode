@@ -1,8 +1,11 @@
+using Crystal;
 using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Sessions;
 using CrystalCode.Run;
 
 using Xunit;
@@ -150,5 +153,37 @@ public sealed class RunLogTests
         Assert.Contains("L00", text, StringComparison.Ordinal);
         Assert.DoesNotContain("L13", text, StringComparison.Ordinal);
         Assert.Contains("<2 lines omitted>", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnEvent_ReportsRoundsApprovalsCompactionAndRunUsage()
+    {
+        var output = new StringWriter();
+        var log = new RunLog(output, showThinking: false);
+        log.OnEvent(new ModelRoundStarted());
+        log.OnEvent(new ApprovalReviewing(
+            new ToolCall("c1", "bash", "{}", ToolInputKind.Text), ApprovalReviewStage.Primary));
+        log.OnEvent(new ApprovalDecisionReported("c1", "primary", "allow", "review_allowed"));
+        log.OnEvent(new OperatorInputUnavailable("question", "q1"));
+        log.OnEvent(new CompactionStarted("compact-1", Manual: true));
+        log.OnEvent(new CompactionFinished("compact-1", "completed", null));
+        log.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "Done.")));
+        log.OnEvent(new ModelRoundFinished("completed", new TokenUsage(10, 3, 1)));
+        log.OnEvent(new TurnFinished(
+            new TurnResult(TurnStopReason.Completed, 1, 1, new TokenUsage(10, 3, 1), [], new TokenUsage(20, 5, 2)),
+            new TokenUsage(10, 3, 1),
+            new TokenUsage(20, 5, 2),
+            128_000));
+        log.Finish(new RunResult(RunExit.Completed, "completed"));
+
+        var text = output.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
+        Assert.Contains("[Approval]\nReviewing bash (primary)", text, StringComparison.Ordinal);
+        Assert.Contains("[Approval]\nprimary: allow (review_allowed)", text, StringComparison.Ordinal);
+        Assert.Contains("[Input unavailable]\nquestion", text, StringComparison.Ordinal);
+        Assert.Contains("[Compaction]\nStarted (manual)", text, StringComparison.Ordinal);
+        Assert.Contains("[Compaction]\ncompleted", text, StringComparison.Ordinal);
+        Assert.Contains("[Round 1]\ncompleted · Input 10 / Output 3 / Reasoning 1", text, StringComparison.Ordinal);
+        Assert.Contains("[Turn]\ncompleted · 1 model calls · 1 tool calls · Turn Input 20 / Output 5 / Reasoning 2 · Session Input 20 / Output 5 / Reasoning 2", text, StringComparison.Ordinal);
+        Assert.Contains("[Run]\ncompleted", text, StringComparison.Ordinal);
     }
 }

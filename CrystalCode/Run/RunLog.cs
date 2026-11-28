@@ -26,6 +26,7 @@ internal sealed class RunLog : IRunLog
     private readonly ReasoningStreamText _thinkingText = new();
     private readonly Dictionary<string, ToolCall> _calls = new(StringComparer.Ordinal);
     private bool _wrote;
+    private int _round;
 
     public RunLog(TextWriter output, bool showThinking)
     {
@@ -41,17 +42,13 @@ internal sealed class RunLog : IRunLog
 
     public void Finish(RunResult result)
     {
-        var status = result.PlainStatus;
         var hint = result.Closure?.Hint;
         lock (_gate)
         {
             Flush();
-            if (status is not null)
-            {
-                WriteBreak();
-                _output.WriteLine("[Stopped] " + status);
-                _wrote = true;
-            }
+            var status = RunExit.Token(result.Code);
+            var detail = result.PlainStatus ?? (result.Reason == status ? null : result.Reason);
+            WriteSection("[Run]", detail is null ? status : $"{status} ({detail})");
 
             if (hint is not null)
             {
@@ -83,6 +80,34 @@ internal sealed class RunLog : IRunLog
                     break;
                 case StreamReceived received:
                     Apply(received.StreamEvent);
+                    break;
+                case ModelRoundStarted:
+                    _round++;
+                    break;
+                case ModelRoundFinished round:
+                    Flush();
+                    WriteSection($"[Round {_round}]", FormatRound(round));
+                    break;
+                case ApprovalReviewing reviewing:
+                    Flush();
+                    var toolName = string.IsNullOrWhiteSpace(reviewing.Call.Name) ? "tool" : reviewing.Call.Name;
+                    WriteSection("[Approval]", $"Reviewing {toolName} ({reviewing.Stage.Value})");
+                    break;
+                case ApprovalDecisionReported decision:
+                    Flush();
+                    WriteSection("[Approval]", $"{decision.Stage}: {decision.Outcome} ({decision.Reason})");
+                    break;
+                case OperatorInputUnavailable unavailable:
+                    Flush();
+                    WriteSection("[Input unavailable]", unavailable.Source);
+                    break;
+                case CompactionStarted compaction:
+                    Flush();
+                    WriteSection("[Compaction]", compaction.Manual ? "Started (manual)" : "Started");
+                    break;
+                case CompactionFinished compaction:
+                    Flush();
+                    WriteSection("[Compaction]", compaction.Status);
                     break;
                 case ToolCallsIssued issued:
                     Flush();
@@ -120,9 +145,10 @@ internal sealed class RunLog : IRunLog
                 case TurnStarted:
                     _calls.Clear();
                     break;
-                case TurnFinished:
+                case TurnFinished finished:
                     Flush();
                     _calls.Clear();
+                    WriteSection("[Turn]", FormatTurn(finished));
                     break;
                 case ModelRoundClosed:
                     Flush();
@@ -178,6 +204,45 @@ internal sealed class RunLog : IRunLog
         }
 
         WriteParagraph(text);
+    }
+
+    private static string FormatRound(ModelRoundFinished round)
+    {
+        var summary = round.Reason;
+        if (round.Usage is { } usage)
+        {
+            summary += " · " + FormatUsage(usage);
+        }
+
+        return summary;
+    }
+
+    private static string FormatTurn(TurnFinished finished)
+    {
+        var result = finished.Result;
+        var summary = $"{result.StopReason.Value} · {result.ModelCallCount} model calls · {result.ToolCallCount} tool calls";
+        if (result.AccumulatedUsage is { } usage)
+        {
+            summary += " · Turn " + FormatUsage(usage);
+        }
+
+        if (finished.CumulativeUsage is { } cumulative)
+        {
+            summary += " · Session " + FormatUsage(cumulative);
+        }
+
+        return summary;
+    }
+
+    private static string FormatUsage(Crystal.TokenUsage usage)
+    {
+        var summary = $"Input {usage.InputTokenCount} / Output {usage.OutputTokenCount}";
+        if (usage.ReasoningTokenCount is { } reasoning)
+        {
+            summary += $" / Reasoning {reasoning}";
+        }
+
+        return summary;
     }
 
     private void WriteTool(ToolCall? call, ToolResult result)

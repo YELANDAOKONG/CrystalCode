@@ -267,10 +267,11 @@ separate library with no terminal code. The product can:
   prompt set, prompt attachments,
   named prompt attachments, skills, external tools, rule files, and turn quotas for that process only.
   They are not written to `config.json` or `prompt.json`. Stdout is a
-  readable plain-text trace by default. `--format json` writes JSON Lines
-  with model rounds, approval decisions, and a machine-readable process
-  result. Review and Audit still use the reviewing model. That model can
-  be a separate provider and model, and the choice can be turned off.
+  readable plain-text trace by default, including model rounds, approval
+  decisions, and a final run result. `--format json` writes JSON Lines with the
+  same run facts in a machine-readable format. Review and Audit still use the
+  reviewing model. That model can be a separate provider and model, and the
+  choice can be turned off.
   Anything that would ask the operator is denied. Directory trust for that
   command is its own switch, `--workspace-trust on|off`. Omitting it checks
   trust even when the interactive switch is off. `off` skips the check for
