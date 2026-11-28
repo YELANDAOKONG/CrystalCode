@@ -266,10 +266,11 @@ separate library with no terminal code. The product can:
   mode, thinking, the selected model's context budget, service tier, speed,
   prompt set, prompt attachments,
   named prompt attachments, skills, external tools, rule files, and turn quotas for that process only.
-  They are not written to `config.json` or `prompt.json`. Stdout is a readable plain-text trace, or one JSON object
-  per line when `--format json` is set. Review and Audit still use the
-  reviewing model. That model can be a separate provider and model, and
-  the choice can be turned off.
+  They are not written to `config.json` or `prompt.json`. Stdout is a
+  readable plain-text trace by default. `--format json` writes JSON Lines
+  with model rounds, approval decisions, and a machine-readable process
+  result. Review and Audit still use the reviewing model. That model can
+  be a separate provider and model, and the choice can be turned off.
   Anything that would ask the operator is denied. Directory trust for that
   command is its own switch, `--workspace-trust on|off`. Omitting it checks
   trust even when the interactive switch is off. `off` skips the check for
@@ -801,11 +802,6 @@ implemented in the current build.
   add a project. This item is not permission to add or update a package
   reference. Current release artifacts and install scripts remain the install
   path.
-- Refactoring and optimizing `crystal run`. It remains the headless entry for
-  one task in this executable, not an operator surface and not a second
-  assembly. The work must not put secrets on the command line, persist flags
-  to `config.json`, or make the run ask the operator. Current flags and exit
-  behavior stand until a specific change defines otherwise.
 - Image generation. The direction is to let the session produce images,
   whether through a tool or as native model output. Which path comes first,
   which providers and protocols, how a model declares it, how a generated
@@ -1012,11 +1008,6 @@ TODO: add packaging channels beyond the self-contained archives and install
 scripts only after the channels, ownership, signing, update behavior, and
 platform coverage are defined. Do not reserve a package name, tap, formula,
 image, or repository.
-
-TODO: refactor and optimize `crystal run` without making it an operator
-surface, a second assembly, or a place for secrets. Do not persist its flags
-to `config.json`, and do not make it ask the operator. Current flags and
-exit behavior stand until a specific change defines otherwise.
 
 TODO: add switchable thinking-chain compression only after its switch,
 requirement, model choice, and the fate of the original thinking are defined.

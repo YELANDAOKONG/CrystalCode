@@ -20,6 +20,17 @@ internal static class RunExit
 
     public const int Interrupted = 5;
 
+    public static string Token(int code) => code switch
+    {
+        Completed => "completed",
+        Invalid => "invalid",
+        Failed => "failed",
+        Limited => "limited",
+        Denied => "denied",
+        Interrupted => "interrupted",
+        _ => throw new ArgumentOutOfRangeException(nameof(code))
+    };
+
     public static (int Code, string? Status) From(TurnStopReason reason, bool operatorDenied)
     {
         ArgumentNullException.ThrowIfNull(reason);
@@ -43,14 +54,9 @@ internal static class RunExit
             return (Interrupted, "interrupted");
         }
 
-        if (operatorDenied)
-        {
-            return (Denied, "operator prompt denied");
-        }
-
         if (reason == TurnStopReason.Completed)
         {
-            return (Completed, null);
+            return operatorDenied ? (Denied, "operator prompt denied") : (Completed, null);
         }
 
         return (Failed, reason.Value);

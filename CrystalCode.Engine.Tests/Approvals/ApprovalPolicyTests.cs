@@ -3,6 +3,7 @@ using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Approvals.Interfaces;
+using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tests.Home;
@@ -848,7 +849,8 @@ public sealed class ApprovalPolicyTests
             IReadOnlySet<string>? automaticTools = null,
             Func<ToolCall, ToolClassification, ToolClassification>? advise = null,
             ExtendedApprovalReviewer? extended = null,
-            IReadOnlySet<string>? readOnlyNetworkTools = null) =>
+            IReadOnlySet<string>? readOnlyNetworkTools = null,
+            Action<ApprovalDecisionReported>? report = null) =>
             new(
                 _mode,
                 new Workspace(_workspace.Path),
@@ -863,7 +865,10 @@ public sealed class ApprovalPolicyTests
                 automaticTools,
                 advise,
                 extended,
-                readOnlyNetworkTools);
+                readOnlyNetworkTools)
+            {
+                Report = report
+            };
 
         public void Dispose()
         {

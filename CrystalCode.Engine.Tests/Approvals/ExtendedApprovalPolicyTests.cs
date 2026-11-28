@@ -1,6 +1,7 @@
 using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Shell;
 
@@ -19,7 +20,8 @@ public sealed class ExtendedApprovalPolicyTests
         var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
         var primary = new FixedApprovalReviewer(ApprovalReviewVerdict.Allow("the user asked for it"));
         var extended = new FixedApprovalReviewer(ApprovalReviewVerdict.Allow("nothing unsafe"));
-        var policy = context.CreatePolicy(prompt, primary, extended: Extended(extended));
+        var events = new List<ApprovalDecisionReported>();
+        var policy = context.CreatePolicy(prompt, primary, extended: Extended(extended), report: events.Add);
 
         var decision = await policy.DecideAsync(BashCall());
 
@@ -27,6 +29,11 @@ public sealed class ExtendedApprovalPolicyTests
         Assert.Equal(0, prompt.Count);
         Assert.Equal([ApprovalReviewStage.Primary, ApprovalReviewStage.Extended], prompt.ReviewStages);
         Assert.Equal(ApprovalPassReason.Extended, prompt.LastPassReason);
+        Assert.Equal([
+            new ApprovalDecisionReported("1", "primary", "allow", "review_verdict"),
+            new ApprovalDecisionReported("1", "extended", "allow", "review_verdict"),
+            new ApprovalDecisionReported("1", "policy", "allow", "extended")
+        ], events);
         Assert.Equal("the user asked for it", prompt.LastReview?.Rationale);
         Assert.Equal("nothing unsafe", prompt.LastExtendedReview?.Rationale);
         Assert.NotNull(extended.LastRequest);
@@ -53,6 +60,27 @@ public sealed class ExtendedApprovalPolicyTests
             "The extended approval reviewer declined this action: would print a secret",
             decision.RejectionOutput?.Text,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DecideAsync_ExtendedFailureReportsReviewErrorAndOperatorUnavailable()
+    {
+        using var context = new ApprovalContext(ApprovalMode.Review);
+        var events = new List<ApprovalDecisionReported>();
+        var policy = context.CreatePolicy(
+            new RecordingApprovalPrompt(ApprovalChoice.Unavailable),
+            new FixedApprovalReviewer(ApprovalReviewVerdict.Allow("ok")),
+            extended: Extended(new FixedApprovalReviewer(ApprovalReviewVerdict.Failure("unusable reply"))),
+            report: events.Add);
+
+        var decision = await policy.DecideAsync(BashCall());
+
+        Assert.Equal(ToolInvocationAction.Reject, decision.Action);
+        Assert.Equal([
+            new ApprovalDecisionReported("1", "primary", "allow", "review_verdict"),
+            new ApprovalDecisionReported("1", "extended", "error", "review_failed"),
+            new ApprovalDecisionReported("1", "operator", "deny", "operator_unavailable")
+        ], events);
     }
 
     [Fact]

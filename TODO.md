@@ -180,16 +180,6 @@ behavior stands until a specific change defines otherwise.
   gets its own object like `responses`, are not defined; design it against a
   real endpoint, not ahead of one. Do not reserve a field or a model object
   for them.
-- Refactoring and optimizing `crystal run`. It remains the headless entry
-  for one task in this executable, not an operator surface and not a second
-  assembly. This includes optimizing the JSON structure of its JSON output.
-  Turn usage totals, call-id pairing, image-marker text, child event shapes,
-  and the faulted-turn exit are defined in ARCHITECTURE.md. Still not
-  defined: per-round step boundaries, approval and review events, a
-  machine-readable final status and exit code, and any versioning or
-  compatibility policy. Do not reserve a field, schema, or flag for them.
-  The work must not put secrets on the command line, persist flags to
-  `config.json`, or make the run ask the operator.
 - Image generation. Letting the session produce images, whether through a
   tool or as native model output. Which path comes first, which providers and
   protocols, how a model declares it, how a generated image is stored,

@@ -104,9 +104,11 @@ public sealed class BridgeParityTests
         Assert.True(unmapped.Length == 0, "Unmapped session events: " + string.Join(", ", unmapped));
         Assert.Empty(SessionUpdates.Mapped.Intersect(SessionUpdates.Unmapped.Keys));
         Assert.Empty(SessionUpdates.Notified.Intersect(SessionUpdates.Mapped));
-        // Only the turn boundary and the client's own prompt stay unsent.
         Assert.Equal(
-            [typeof(TurnFinished), typeof(TurnStarted), typeof(UserMessageSent)],
+            [
+                typeof(ApprovalDecisionReported), typeof(ModelRoundFinished), typeof(ModelRoundStarted),
+                typeof(OperatorInputUnavailable), typeof(TurnFinished), typeof(TurnStarted), typeof(UserMessageSent)
+            ],
             SessionUpdates.Unmapped.Keys.OrderBy(static type => type.Name, StringComparer.Ordinal));
     }
 

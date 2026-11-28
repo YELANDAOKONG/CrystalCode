@@ -256,8 +256,10 @@ model through `ISessionObserver`. Terminal projection, renderer, and prompt
 surfaces are tested in CrystalCode.Tests. `crystal run` is tested there
 with a scripted model for a completed reply, a review allow that executes
 a tool, an operator prompt that is denied with a non-zero exit, and a
-failed request. Its JSON events, including child events and usage totals,
-are tested against the observer directly. `crystal server` is tested in CrystalCode.Server.Tests
+failed request. The headless suites exercise plain output and JSON Lines
+rounds, approvals, child invocation identity, saved-session failures, and
+early exits and signals in the executable. The multimodal turn tests
+verify round events around image tool calls. `crystal server` is tested in CrystalCode.Server.Tests
 against a real Kestrel listener on a loopback port chosen by the OS and a
 scripted model: turns, events, reconnect, targeted replies, every interaction
 kind, recall, quick prompts, images, export, resume, shutdown, scopes,

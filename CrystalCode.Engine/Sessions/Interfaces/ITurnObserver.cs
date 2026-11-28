@@ -5,8 +5,9 @@ using Crystal.Tools;
 using CrystalCode.Engine.Compaction;
 
 namespace CrystalCode.Engine.Sessions.Interfaces;
+
 /// <summary>
-    /// Receives stream deltas, retry waits, tool calls, tool results, and usage updates for display.
+/// Receives stream deltas, retry waits, tool calls, tool results, and usage updates for display.
 /// </summary>
 public interface ITurnObserver
 {
@@ -15,6 +16,10 @@ public interface ITurnObserver
     void OnRetry(SessionRetryAttempt attempt);
 
     void OnModelRoundClosed();
+
+    void OnModelRoundStarted() { }
+
+    void OnModelRoundFinished(string reason, TokenUsage? usage) { }
 
     void OnToolCalls(IReadOnlyList<ToolCall> calls);
 

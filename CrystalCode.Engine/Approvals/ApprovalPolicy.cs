@@ -1,4 +1,6 @@
 using Crystal.Tools;
+
+using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Approvals.Interfaces;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Skills;
@@ -63,6 +65,11 @@ public sealed class ApprovalPolicy
         _readOnlyNetworkTools = readOnlyNetworkTools ?? new HashSet<string>(StringComparer.Ordinal);
     }
 
+    internal Action<ApprovalDecisionReported>? Report { get; init; }
+
+    private void ReportDecision(ToolCall call, string stage, string outcome, string reason) =>
+        Report?.Invoke(new ApprovalDecisionReported(call.CallId, stage, outcome, reason));
+
     public async ValueTask<ToolInvocationDecision> DecideAsync(
         ToolCall call,
         CancellationToken cancellationToken = default)
@@ -72,6 +79,7 @@ public sealed class ApprovalPolicy
 
         if (_mode == ApprovalMode.Plan && IsSideEffect(call.Name))
         {
+            ReportDecision(call, "policy", "deny", "plan_mode");
             return ToolInvocationDecision.Reject(
                 new ToolOutput(
                     $"Plan mode does not allow {call.Name}.",
@@ -80,6 +88,7 @@ public sealed class ApprovalPolicy
 
         if (TargetsReadOnlyDirectory(call))
         {
+            ReportDecision(call, "policy", "deny", "read_only_directory");
             return ToolInvocationDecision.Reject(new ToolOutput(
                 "Writing to a read-only session directory is not allowed. Change its access with /access.",
                 ToolResultStatus.Failure));
@@ -88,12 +97,14 @@ public sealed class ApprovalPolicy
         var classification = await _classifier.ClassifyAsync(call, cancellationToken);
         if (CanPassWithoutReview(call.Name, classification))
         {
+            ReportDecision(call, "policy", "allow", "policy");
             _prompt.NotifyPassed(call, classification, ApprovalPassReason.Policy);
             return ToolInvocationDecision.Execute;
         }
 
         if (classification.AllowsReusableGrant && _grants.Contains(_workspace.Root, call))
         {
+            ReportDecision(call, "policy", "allow", "grant");
             _prompt.NotifyPassed(call, classification, ApprovalPassReason.Grant);
             return ToolInvocationDecision.Execute;
         }
@@ -112,12 +123,24 @@ public sealed class ApprovalPolicy
             pendingExtended = reviewed.Extended;
         }
 
-        var choice = await _prompt.AskAsync(
-            call,
-            classification,
-            pendingReview,
-            pendingExtended,
-            cancellationToken);
+        ApprovalChoice choice;
+        try
+        {
+            choice = await _prompt.AskAsync(call, classification, pendingReview, pendingExtended, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ReportDecision(call, "operator", "cancelled", "cancelled");
+            throw;
+        }
+        catch (Exception)
+        {
+            ReportDecision(call, "operator", "error", "operator_request_failed");
+            throw;
+        }
+
+        ReportDecision(call, "operator", choice.IsAllow ? "allow" : "deny",
+            choice.IsUnavailable ? "operator_unavailable" : "operator_choice");
         if (!choice.IsAllow)
         {
             // Only a missing operator after a failed review is an error. A person who
@@ -140,8 +163,7 @@ public sealed class ApprovalPolicy
     {
         var conversation = ReviewTranscript.Render(_reviewContext?.Conversation);
         var request = new ApprovalReviewRequest(call, classification, conversation);
-        _prompt.NotifyReviewing(call, ApprovalReviewStage.Primary);
-        var verdict = await _reviewer!.ReviewAsync(request, cancellationToken);
+        var verdict = await ReviewAsync(_reviewer!, request, ApprovalReviewStage.Primary, cancellationToken);
         if (verdict.IsDeny)
         {
             return (Declined("The approval reviewer", verdict), verdict, null);
@@ -158,6 +180,7 @@ public sealed class ApprovalPolicy
 
         if (_extended is null || !_extended.Applies(verdict))
         {
+            ReportDecision(call, "policy", "allow", "review");
             _prompt.NotifyPassed(call, classification, ApprovalPassReason.Review, verdict);
             return (ToolInvocationDecision.Execute, verdict, null);
         }
@@ -166,8 +189,7 @@ public sealed class ApprovalPolicy
         {
             PrimaryReview = _extended.IncludePrimaryReview ? verdict : null
         };
-        _prompt.NotifyReviewing(call, ApprovalReviewStage.Extended);
-        var extended = await _extended.Reviewer.ReviewAsync(extendedRequest, cancellationToken);
+        var extended = await ReviewAsync(_extended.Reviewer, extendedRequest, ApprovalReviewStage.Extended, cancellationToken);
         if (extended.IsDeny)
         {
             return (Declined("The extended approval reviewer", extended), verdict, extended);
@@ -178,8 +200,38 @@ public sealed class ApprovalPolicy
             return (null, verdict, extended);
         }
 
+        ReportDecision(call, "policy", "allow", "extended");
         _prompt.NotifyPassed(call, classification, ApprovalPassReason.Extended, verdict, extended);
         return (ToolInvocationDecision.Execute, verdict, extended);
+    }
+
+    private async ValueTask<ApprovalReviewVerdict> ReviewAsync(
+        IApprovalReviewer reviewer,
+        ApprovalReviewRequest request,
+        ApprovalReviewStage stage,
+        CancellationToken cancellationToken)
+    {
+        _prompt.NotifyReviewing(request.Call, stage);
+        ApprovalReviewVerdict verdict;
+        try
+        {
+            verdict = await reviewer.ReviewAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            ReportDecision(request.Call, stage.Value, "cancelled", "cancelled");
+            throw;
+        }
+        catch (Exception)
+        {
+            ReportDecision(request.Call, stage.Value, "error", "review_failed");
+            throw;
+        }
+
+        ReportDecision(request.Call, stage.Value,
+            verdict.IsFailure ? "error" : verdict.Outcome,
+            verdict.IsFailure ? "review_failed" : "review_verdict");
+        return verdict;
     }
 
     private static ToolInvocationDecision Declined(string reviewer, ApprovalReviewVerdict verdict) =>

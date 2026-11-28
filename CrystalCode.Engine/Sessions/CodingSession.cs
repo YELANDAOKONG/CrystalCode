@@ -1202,6 +1202,7 @@ public sealed class CodingSession : ITurnObserver
     // The front-end prompts wrapped so every operator wait can notify.
     private readonly IApprovalPrompt _approvals;
     private readonly IUserPrompt _questions;
+    private readonly IUserPrompt _mcpQuestions;
     private readonly OperatorNotifier _notifier;
     private IDisposable? _turnNotice;
     private TurnStopReason? _lastStop;
@@ -1360,7 +1361,10 @@ public sealed class CodingSession : ITurnObserver
             () => _sessionId ?? string.Empty,
             Note);
         _approvals = new NotifyingApprovalPrompt(frontEnd.Approvals, _notifier);
-        _questions = new NotifyingUserPrompt(frontEnd.Questions, _notifier);
+        _questions = new NotifyingUserPrompt(frontEnd.Questions, _notifier,
+            callId => PublishToolEvent(new OperatorInputUnavailable("question", callId)));
+        _mcpQuestions = new NotifyingUserPrompt(frontEnd.Questions, _notifier,
+            _ => PublishToolEvent(new OperatorInputUnavailable("mcp_elicitation")));
         _approval = settings.Approval;
         _toolHost = new SessionToolHost(
             _workspace,
@@ -7995,20 +7999,12 @@ public sealed class CodingSession : ITurnObserver
         TranscriptCodec.HasConversation(_transcript)
         || TranscriptCodec.HasConversation(ArchiveSnapshot());
 
+    private void PublishToolEvent(SessionEvent value) => (_childPublish.Value ?? Publish)(value);
+
     private void RebuildExecutors()
     {
         var approvalPrompt = new ChildApprovalPrompt(_approvals, () => _childOrigin.Value,
-            value =>
-            {
-                if (_childPublish.Value is { } childPublish)
-                {
-                    childPublish(value);
-                }
-                else
-                {
-                    Publish(value);
-                }
-            }, _operatorGate);
+            PublishToolEvent, _operatorGate);
         var question = _questions;
         var reviewer = new ModelApprovalReviewer(
             ReviewerClient(),
@@ -8031,7 +8027,10 @@ public sealed class CodingSession : ITurnObserver
             _external.AutomaticTools,
             (call, classification) => _hooks.OnApproval(call, classification),
             CreateExtendedReviewer(),
-            _loadedPlugins.ReadOnlyNetworkTools);
+            _loadedPlugins.ReadOnlyNetworkTools)
+        {
+            Report = PublishToolEvent
+        };
         var options = new ToolExecutionOptions(ToolExecutionMode.Serial, 1);
         var childPlanTools = WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), question, _plugins, _skills,
             _external, _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.Plan,
@@ -8046,6 +8045,7 @@ public sealed class CodingSession : ITurnObserver
                 token.ThrowIfCancellationRequested();
                 if (_childOrigin.Value is not null && EffectiveChildPlanMode && !childPlanTools.Contains(call.Name))
                 {
+                    PublishToolEvent(new ApprovalDecisionReported(call.CallId, "policy", "deny", "parent_plan"));
                     return ToolInvocationDecision.Reject(new ToolOutput("This tool is outside the parent Plan ceiling.", ToolResultStatus.Failure));
                 }
                 if (_childConversation.Value is { } conversation)
@@ -8418,7 +8418,7 @@ public sealed class CodingSession : ITurnObserver
                 _settings.McpToolApproval,
                 reserved,
                 cancellationToken,
-                new McpHostCallbacks(() => _workspace.Root, _questions, NoteMcpToolsChanged));
+                new McpHostCallbacks(() => _workspace.Root, _mcpQuestions, NoteMcpToolsChanged));
         }
         finally
         {
@@ -12940,6 +12940,11 @@ public sealed class CodingSession : ITurnObserver
         CloseRecallWindow();
         Publish(new RetryScheduled(attempt));
     }
+
+    void ITurnObserver.OnModelRoundStarted() => Publish(new ModelRoundStarted());
+
+    void ITurnObserver.OnModelRoundFinished(string reason, TokenUsage? usage) =>
+        Publish(new ModelRoundFinished(reason, usage));
 
     void ITurnObserver.OnModelRoundClosed()
     {

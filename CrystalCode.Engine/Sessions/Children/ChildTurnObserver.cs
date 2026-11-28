@@ -18,6 +18,8 @@ internal sealed class ChildTurnObserver(
 {
     public void OnStreamEvent(ChatStreamEvent streamEvent) => publish(new StreamReceived(streamEvent));
     public void OnRetry(SessionRetryAttempt attempt) => publish(new RetryScheduled(attempt));
+    public void OnModelRoundStarted() => publish(new ModelRoundStarted());
+    public void OnModelRoundFinished(string reason, TokenUsage? usage) => publish(new ModelRoundFinished(reason, usage));
     public void OnModelRoundClosed() => publish(new ModelRoundClosed());
     public void OnToolCalls(IReadOnlyList<ToolCall> calls) => publish(new ToolCallsIssued(calls));
     public void OnToolResults(IReadOnlyList<ToolResult> results)

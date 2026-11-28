@@ -30,6 +30,10 @@ public static class WireEvents
         [typeof(UserMessageRecalled)] = "message.recalled",
         [typeof(TurnStarted)] = "turn.started",
         [typeof(TurnFinished)] = "turn.finished",
+        [typeof(ModelRoundStarted)] = "round.started",
+        [typeof(ModelRoundFinished)] = "round.finished",
+        [typeof(ApprovalDecisionReported)] = "approval.decision",
+        [typeof(OperatorInputUnavailable)] = "input.unavailable",
         [typeof(ModelRoundClosed)] = "round.closed",
         [typeof(StreamReceived)] = "stream",
         [typeof(ToolCallsIssued)] = "tools.called",
@@ -167,6 +171,20 @@ public static class WireEvents
                 WireWriter.Usage(writer, "usage", finished.Usage);
                 WireWriter.Usage(writer, "cumulativeUsage", finished.CumulativeUsage);
                 writer.WriteNumber("contextWindow", finished.ContextWindow);
+                break;
+            case ModelRoundFinished round:
+                writer.WriteString("reason", round.Reason);
+                WireWriter.Usage(writer, "usage", round.Usage);
+                break;
+            case ApprovalDecisionReported decision:
+                writer.WriteString("callId", decision.CallId);
+                writer.WriteString("stage", decision.Stage);
+                writer.WriteString("outcome", decision.Outcome);
+                writer.WriteString("reason", decision.Reason);
+                break;
+            case OperatorInputUnavailable unavailable:
+                writer.WriteString("source", unavailable.Source);
+                WireWriter.Optional(writer, "callId", unavailable.CallId);
                 break;
             case StreamReceived stream:
                 Stream(writer, stream.StreamEvent);

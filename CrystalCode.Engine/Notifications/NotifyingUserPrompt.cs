@@ -11,11 +11,24 @@ namespace CrystalCode.Engine.Notifications;
 /// Sends the question notification while the operator is asked, for the
 /// question tool and MCP elicitation alike.
 /// </summary>
-internal sealed class NotifyingUserPrompt(IUserPrompt inner, OperatorNotifier notifier) : IUserPrompt
+internal sealed class NotifyingUserPrompt(
+    IUserPrompt inner, OperatorNotifier notifier, Action<string?> onUnavailable) : ICallQuestionPrompt
 {
-    public async ValueTask<QuestionResponse> AskAsync(
+    public ValueTask<QuestionResponse> AskAsync(
         IReadOnlyList<UserQuestion> questions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AskCoreAsync(null, questions, cancellationToken);
+
+    public ValueTask<QuestionResponse> AskAsync(
+        string callId,
+        IReadOnlyList<UserQuestion> questions,
+        CancellationToken cancellationToken) =>
+        AskCoreAsync(callId, questions, cancellationToken);
+
+    private async ValueTask<QuestionResponse> AskCoreAsync(
+        string? callId,
+        IReadOnlyList<UserQuestion> questions,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(questions);
         var first = questions.Count > 0 ? questions[0] : null;
@@ -30,6 +43,12 @@ internal sealed class NotifyingUserPrompt(IUserPrompt inner, OperatorNotifier no
                 new("QUESTION", question),
                 new("COUNT", questions.Count.ToString(CultureInfo.InvariantCulture))
             ]));
-        return await inner.AskAsync(questions, cancellationToken);
+        var response = await inner.AskAsync(questions, cancellationToken);
+        if (response.IsUnavailable)
+        {
+            onUnavailable(callId);
+        }
+
+        return response;
     }
 }

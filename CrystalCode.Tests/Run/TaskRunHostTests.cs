@@ -508,17 +508,20 @@ public sealed class TaskRunHostTests
         var events = ReadEvents(result.Output);
         Assert.Contains(events, static item => item.GetProperty("type").GetString() == "text"
             && item.GetProperty("text").GetString() == "Hello there.");
-        Assert.Contains(events, static item => item.GetProperty("type").GetString() == "step_start");
+        Assert.Contains(events, static item => item.GetProperty("type").GetString() == "turn_started");
         Assert.Contains(events, static item =>
-            item.GetProperty("type").GetString() == "step_finish"
+            item.GetProperty("type").GetString() == "turn_finished"
             && item.GetProperty("reason").GetString() == "completed");
-        var session = Assert.Single(events, static item => item.GetProperty("type").GetString() == "session");
-        var sessionId = session.GetProperty("sessionID").GetString();
+        Assert.Equal("run_started", events[0].GetProperty("type").GetString());
+        Assert.False(events[0].TryGetProperty("sessionID", out _));
+        var final = Assert.Single(events, static item => item.GetProperty("type").GetString() == "run_finished");
+        Assert.Equal(events[^1], final);
+        var sessionId = final.GetProperty("sessionID").GetString();
         Assert.False(string.IsNullOrWhiteSpace(sessionId));
-        Assert.Contains("crystal --resume " + sessionId, session.GetProperty("text").GetString(), StringComparison.Ordinal);
+        Assert.True(final.GetProperty("sessionSaved").GetBoolean());
         Assert.DoesNotContain(events, static item => item.GetProperty("type").GetString() == "reasoning");
-        Assert.DoesNotContain(events, static item => item.GetProperty("type").GetString() == "stopped");
-        Assert.All(events, item => Assert.Equal(sessionId, item.GetProperty("sessionID").GetString()));
+        Assert.All(events.Where(item => item.TryGetProperty("sessionID", out _)),
+            item => Assert.Equal(sessionId, item.GetProperty("sessionID").GetString()));
         Assert.DoesNotContain(HiddenThinking, result.Output, StringComparison.Ordinal);
     }
 
@@ -551,7 +554,7 @@ public sealed class TaskRunHostTests
 
         Assert.Equal(RunExit.Completed, result.Code);
         var events = ReadEvents(result.Output);
-        var tool = Assert.Single(events, static item => item.GetProperty("type").GetString() == "tool_use");
+        var tool = Assert.Single(events, static item => item.GetProperty("type").GetString() == "tool_result");
         Assert.Equal("bash", tool.GetProperty("name").GetString());
         Assert.Equal("c1", tool.GetProperty("callId").GetString());
         Assert.Equal("success", tool.GetProperty("status").GetString());
@@ -574,11 +577,12 @@ public sealed class TaskRunHostTests
 
         Assert.Equal(RunExit.Denied, result.Code);
         var events = ReadEvents(result.Output);
-        var tool = Assert.Single(events, static item => item.GetProperty("type").GetString() == "tool_use");
+        var tool = Assert.Single(events, static item => item.GetProperty("type").GetString() == "tool_result");
         Assert.Equal("failure", tool.GetProperty("status").GetString());
         Assert.Contains("The user declined this action.", tool.GetProperty("output").GetString(), StringComparison.Ordinal);
-        var stopped = Assert.Single(events, static item => item.GetProperty("type").GetString() == "stopped");
-        Assert.Equal("operator prompt denied", stopped.GetProperty("status").GetString());
+        var final = Assert.Single(events, static item => item.GetProperty("type").GetString() == "run_finished");
+        Assert.Equal("denied", final.GetProperty("status").GetString());
+        Assert.Equal("operator_unavailable", final.GetProperty("reasonCode").GetString());
         Assert.False(File.Exists(Path.Combine(fixture.Workspace, "ran.txt")));
     }
 
@@ -607,11 +611,12 @@ public sealed class TaskRunHostTests
         Assert.Equal(string.Empty, result.Error);
         var events = ReadEvents(result.Output);
         Assert.Contains(events, static item => item.GetProperty("type").GetString() == "error"
-            && item.GetProperty("message").GetString() == "The request timed out.");
-        var finish = Assert.Single(events, static item => item.GetProperty("type").GetString() == "step_finish");
+            && item.GetProperty("reasonCode").GetString() == "turn_failed");
+        var finish = Assert.Single(events, static item => item.GetProperty("type").GetString() == "turn_finished");
         Assert.Equal("failed", finish.GetProperty("reason").GetString());
-        var stopped = Assert.Single(events, static item => item.GetProperty("type").GetString() == "stopped");
-        Assert.Equal("failed", stopped.GetProperty("status").GetString());
+        var final = Assert.Single(events, static item => item.GetProperty("type").GetString() == "run_finished");
+        Assert.Equal("failed", final.GetProperty("status").GetString());
+        Assert.Equal(RunExit.Failed, final.GetProperty("exitCode").GetInt32());
     }
 
     [Fact]
@@ -627,12 +632,176 @@ public sealed class TaskRunHostTests
         var result = await fixture.RunAsync(client, settings);
 
         Assert.Equal(RunExit.Completed, result.Code);
-        var finish = Assert.Single(ReadEvents(result.Output), static item => item.GetProperty("type").GetString() == "step_finish");
+        var finish = Assert.Single(ReadEvents(result.Output), static item => item.GetProperty("type").GetString() == "turn_finished");
         Assert.Equal(2, finish.GetProperty("modelCalls").GetInt32());
         Assert.Equal(35, finish.GetProperty("usage").GetProperty("inputTokens").GetInt64());
         Assert.Equal(5, finish.GetProperty("usage").GetProperty("outputTokens").GetInt64());
         Assert.Equal(25, finish.GetProperty("lastRequestUsage").GetProperty("inputTokens").GetInt64());
         Assert.Equal(35, finish.GetProperty("cumulativeUsage").GetProperty("inputTokens").GetInt64());
+    }
+
+    [Theory]
+    [InlineData("review", "allow", "completed", 0)]
+    [InlineData("review", "deny", "completed", 0)]
+    [InlineData("review", "error", "denied", 4)]
+    [InlineData("auto", "operator", "denied", 4)]
+    public async Task JsonFormat_SeparatesRoundsApprovalAndRunResult(
+        string mode, string review, string status, int exit)
+    {
+        using var fixture = new RunFixture();
+        var reply = review switch
+        {
+            "deny" => AllowReview.Replace("\"allow\"", "\"deny\"", StringComparison.Ordinal),
+            "error" => "This review is unusable.",
+            _ => AllowReview
+        };
+        var client = new ScriptedRunClient(reply,
+            [.. ToolRound("c1", "bash", """{"command":"printf ready > ran.txt"}"""), new ChatUsageReceived(new TokenUsage(10, 2))],
+            [.. TextRound("Done.  "), new ChatUsageReceived(new TokenUsage(25, 3))]);
+        var settings = Copy(fixture.Settings("Create the marker file"), approval: mode == "auto" ? null : mode, format: "json");
+
+        var result = await fixture.RunAsync(client, settings);
+
+        Assert.Equal(exit, result.Code);
+        var events = ReadEvents(result.Output);
+        Assert.Equal(Enumerable.Range(1, events.Count), events.Select(item => item.GetProperty("sequence").GetInt32()));
+        var rounds = events.Where(item => item.GetProperty("type").GetString() == "round_finished").ToArray();
+        Assert.Equal([1, 2], rounds.Select(item => item.GetProperty("round").GetInt32()));
+        Assert.Equal(10, rounds[0].GetProperty("usage").GetProperty("inputTokens").GetInt64());
+        Assert.Equal(35, Assert.Single(events, item => item.GetProperty("type").GetString() == "turn_finished")
+            .GetProperty("usage").GetProperty("inputTokens").GetInt64());
+        var decisions = events.Where(item => item.GetProperty("type").GetString() == "approval").ToArray();
+        Assert.All(decisions, item => Assert.Equal("c1", item.GetProperty("callId").GetString()));
+        if (review == "operator")
+        {
+            Assert.Equal("operator_unavailable", Assert.Single(decisions).GetProperty("reasonCode").GetString());
+        }
+        else
+        {
+            Assert.Contains(decisions, item => item.GetProperty("stage").GetString() == "primary"
+                && item.GetProperty("outcome").GetString() == review);
+        }
+
+        var tool = Assert.Single(events, item => item.GetProperty("type").GetString() == "tool_result");
+        Assert.Equal(review == "allow" ? "success" : "failure", tool.GetProperty("status").GetString());
+        Assert.Equal("run_finished", events[^1].GetProperty("type").GetString());
+        Assert.Equal(status, events[^1].GetProperty("status").GetString());
+        Assert.Equal(exit, events[^1].GetProperty("exitCode").GetInt32());
+        Assert.True(events[^1].GetProperty("sessionSaved").GetBoolean());
+        Assert.All(decisions, item => Assert.False(item.TryGetProperty("rationale", out _)));
+        fixture.AssertSettingsUnchanged();
+    }
+
+    [Fact]
+    public async Task JsonFormat_PreCancelledInputHasATerminalResult()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var code = await TaskRunHost.ExecuteAsync(new TaskRunSettings { Format = "json" },
+            TextReader.Null, output, error, true, null, new CancellationToken(canceled: true));
+
+        Assert.Equal(RunExit.Interrupted, code);
+        var events = ReadEvents(output.ToString());
+        Assert.Equal(["run_started", "run_finished"], events.Select(item => item.GetProperty("type").GetString()));
+        Assert.Equal(code, events[^1].GetProperty("exitCode").GetInt32());
+        Assert.False(events[^1].TryGetProperty("sessionID", out _));
+    }
+
+    [Fact]
+    public async Task JsonFormat_CancellationWhileTheModelIsRunningClosesTheRound()
+    {
+        using var fixture = new RunFixture();
+        using var stop = new CancellationTokenSource();
+        var client = new ScriptedRunClient(AllowReview, TextRound("unused")) { OnRequest = stop.Cancel };
+        var settings = Copy(fixture.Settings("Say hello"), format: "json");
+
+        var result = await fixture.RunAsync(client, settings, cancellationToken: stop.Token);
+
+        Assert.Equal(RunExit.Interrupted, result.Code);
+        var events = ReadEvents(result.Output);
+        var round = Assert.Single(events, item => item.GetProperty("type").GetString() == "round_finished");
+        Assert.Equal("interrupted", round.GetProperty("reason").GetString());
+        Assert.Equal("run_finished", events[^1].GetProperty("type").GetString());
+        Assert.Equal("interrupted", events[^1].GetProperty("turnStopReason").GetString());
+        Assert.Equal(result.Code, events[^1].GetProperty("exitCode").GetInt32());
+    }
+
+    [Fact]
+    public async Task JsonFormat_StillFinishesWhenSessionSaveFails()
+    {
+        using var fixture = new RunFixture();
+        var home = new CrystalHome(fixture.Home);
+        var client = new ScriptedRunClient(AllowReview, TextRound("Done."))
+        {
+            OnRequest = () =>
+            {
+                var path = Assert.Single(Directory.GetFiles(home.SessionsDirectory, "*.json"));
+                File.Move(path, path + ".before");
+                Directory.CreateDirectory(path);
+            }
+        };
+        var settings = Copy(fixture.Settings("Say hello"), format: "json");
+
+        var result = await fixture.RunAsync(client, settings);
+
+        Assert.Equal(RunExit.Failed, result.Code);
+        var final = ReadEvents(result.Output)[^1];
+        Assert.Equal("run_finished", final.GetProperty("type").GetString());
+        Assert.Equal("session_close_failed", final.GetProperty("closeFailure").GetString());
+        Assert.Equal(result.Code, final.GetProperty("exitCode").GetInt32());
+        Assert.False(final.TryGetProperty("sessionSaved", out _));
+        Assert.True(new SessionStore(home).TryLock(final.GetProperty("sessionID").GetString()!, out var released));
+        released.Dispose();
+    }
+
+    [Fact]
+    public async Task JsonFormat_ReportsUnavailableQuestionWithItsCallId()
+    {
+        using var fixture = new RunFixture();
+        var client = new ScriptedRunClient(AllowReview,
+            ToolRound("question-1", "question",
+                """{"questions":[{"header":"Choice","question":"Which option?","options":[{"label":"A","description":"First"}]}]}"""),
+            TextRound("I will proceed."));
+        var settings = Copy(fixture.Settings("Ask about a choice"), format: "json");
+
+        var result = await fixture.RunAsync(client, settings);
+
+        Assert.Equal(RunExit.Denied, result.Code);
+        var events = ReadEvents(result.Output);
+        var input = Assert.Single(events, item => item.GetProperty("type").GetString() == "input_unavailable");
+        Assert.Equal("question", input.GetProperty("source").GetString());
+        Assert.Equal("question-1", input.GetProperty("callId").GetString());
+        Assert.Equal("operator_unavailable", events[^1].GetProperty("reasonCode").GetString());
+    }
+
+    [Fact]
+    public async Task JsonFormat_ModelBudgetDoesNotCreateAnEmptyRound()
+    {
+        using var fixture = new RunFixture();
+        var client = new ScriptedRunClient(AllowReview,
+            ToolRound("read-1", "read", """{"path":"missing.txt"}"""));
+        var settings = Copy(fixture.Settings("Read a file"), modelCalls: "1", format: "json");
+
+        var result = await fixture.RunAsync(client, settings);
+
+        Assert.Equal(RunExit.Limited, result.Code);
+        var events = ReadEvents(result.Output);
+        Assert.Single(events, item => item.GetProperty("type").GetString() == "round_started");
+        Assert.Single(events, item => item.GetProperty("type").GetString() == "round_finished");
+        Assert.Equal("model_call_limit_reached", events[^1].GetProperty("reasonCode").GetString());
+    }
+
+    [Fact]
+    public async Task JsonFormat_BrokenOutputReturnsFailure()
+    {
+        using var output = new BrokenWriter();
+        using var error = new StringWriter();
+        var code = await TaskRunHost.ExecuteAsync(new TaskRunSettings { Format = "json" },
+            TextReader.Null, output, error, true, null, CancellationToken.None);
+
+        Assert.Equal(RunExit.Failed, code);
+        Assert.Equal(1, output.Attempts);
+        Assert.Contains("Could not write run output to stdout.", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -674,7 +843,10 @@ public sealed class TaskRunHostTests
         Assert.Equal(2, events.Count(item => item.GetProperty("type").GetString() == "pursue_check"));
         Assert.Contains(events, item => item.GetProperty("type").GetString() == "pursue"
             && item.GetProperty("status").GetString() == "complete");
-        Assert.Equal(1, events.Count(item => item.GetProperty("type").GetString() == "step_start"));
+        Assert.Single(events, item => item.GetProperty("type").GetString() == "turn_started");
+        Assert.Equal([1, 2], events.Where(item => item.GetProperty("type").GetString() == "round_started")
+            .Select(item => item.GetProperty("round").GetInt32()));
+        Assert.Equal("complete", events[^1].GetProperty("pursueStatus").GetString());
     }
 
     [Theory]
@@ -961,6 +1133,17 @@ public sealed class TaskRunHostTests
         new ChatCandidateCompleted(0, FinishReason.ToolCalls)
     ];
 
+    private sealed class BrokenWriter : StringWriter
+    {
+        public int Attempts { get; private set; }
+
+        public override void WriteLine(string? value)
+        {
+            Attempts++;
+            throw new IOException("The output pipe is closed.");
+        }
+    }
+
     private sealed class RunFixture : IDisposable
     {
         private readonly string _home;
@@ -1004,7 +1187,8 @@ public sealed class TaskRunHostTests
             ScriptedRunClient client,
             TaskRunSettings settings,
             TextReader? input = null,
-            bool inputRedirected = false)
+            bool inputRedirected = false,
+            CancellationToken cancellationToken = default)
         {
             var output = new StringWriter();
             var error = new StringWriter();
@@ -1018,7 +1202,7 @@ public sealed class TaskRunHostTests
                 error,
                 inputRedirected,
                 plugins,
-                CancellationToken.None);
+                cancellationToken);
             return (code, output.ToString(), error.ToString());
         }
 
@@ -1063,12 +1247,15 @@ public sealed class TaskRunHostTests
 
         public Exception? Failure { get; init; }
 
+        public Action? OnRequest { get; init; }
+
         public IAsyncEnumerable<ChatStreamEvent> StreamAsync(
             ChatRequest request,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             RequestCount++;
+            OnRequest?.Invoke();
             if (Failure is not null)
             {
                 throw Failure;

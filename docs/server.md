@@ -431,6 +431,7 @@ unwrapped, so a child's text arrives as `stream.text` with a `source`. Every
 | `LoadingProgressed` | `loading.progressed`: `kind` (`tool_set`, `plugin`, or `mcp_server`) and `name`, sent while `activity.changed` reports a loading activity. Not part of the snapshot |
 | `UserMessageSent`, `UserMessageRecalled` | `message.sent`, `message.recalled` |
 | `TurnStarted`, `TurnFinished`, `ModelRoundClosed` | `turn.started`, `turn.finished`, `round.closed` |
+| `ModelRoundStarted`, `ModelRoundFinished` | `round.started`, `round.finished`. Finish provides reason and available final-response usage |
 | `StreamReceived` | `stream.text`, `stream.reasoning`, `stream.reasoning-state`, `stream.tool-call`, `stream.usage`, `stream.completed` |
 | `ToolCallsIssued`, `ToolResultsReceived` | `tools.called`, `tools.results` |
 | `RetryScheduled`, `UsageChanged`, `CacheUsageChanged`, `ContextEstimated` | `retry.scheduled`, `usage.changed`, `cache-usage.changed` (`cacheUsage`), `context.estimated` |
@@ -442,6 +443,7 @@ unwrapped, so a child's text arrives as `stream.text` with a `source`. Every
 | `HelpRequested`, `StatusReported`, `StatsReported`, `ToolsListed`, `TodosListed`, `DocumentWritten` | `report.help`, `report.status`, `report.stats`, `report.tools`, `report.todos`, `report.document` (`document`: `title` and `blocks`, each with `type` of `paragraph`, `keyValues`, `table`, or `list`, plus `columns`, `rows`, `lines`, and `omitted`) |
 | `SideQuestionSnapshot` | `side.changed` |
 | `ApprovalPassed`, `ApprovalReviewing` | `approval.passed`, `approval.reviewing` (with stage `primary` or `extended`) |
+| `ApprovalDecisionReported`, `OperatorInputUnavailable` | `approval.decision` with call ID, stage, outcome and reason. `input.unavailable` includes the input source and call ID if known |
 | `ChildSessionChanged`, `ChildViewRequested` | `child.changed`, `child.view` |
 
 When `/status full` has provider request diagnostics, `report.status` includes

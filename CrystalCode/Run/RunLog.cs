@@ -24,7 +24,7 @@ internal sealed class RunLog : IRunLog
     private readonly StringBuilder _reply = new();
     private readonly StringBuilder _thinking = new();
     private readonly ReasoningStreamText _thinkingText = new();
-    private readonly List<ToolCall> _calls = [];
+    private readonly Dictionary<string, ToolCall> _calls = new(StringComparer.Ordinal);
     private bool _wrote;
 
     public RunLog(TextWriter output, bool showThinking)
@@ -34,16 +34,15 @@ internal sealed class RunLog : IRunLog
         _showThinking = showThinking;
     }
 
-    public TurnStopReason? StopReason { get; private set; }
-
     public void BindSession(string sessionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
     }
 
-    public void WriteEpilogue(string? status, string hint)
+    public void Finish(RunResult result)
     {
-        ArgumentNullException.ThrowIfNull(hint);
+        var status = result.PlainStatus;
+        var hint = result.Closure?.Hint;
         lock (_gate)
         {
             Flush();
@@ -54,8 +53,11 @@ internal sealed class RunLog : IRunLog
                 _wrote = true;
             }
 
-            _output.WriteLine();
-            _output.WriteLine(hint);
+            if (hint is not null)
+            {
+                _output.WriteLine();
+                _output.WriteLine(hint);
+            }
         }
     }
 
@@ -84,13 +86,18 @@ internal sealed class RunLog : IRunLog
                     break;
                 case ToolCallsIssued issued:
                     Flush();
-                    _calls.AddRange(issued.Calls);
+                    foreach (var call in issued.Calls)
+                    {
+                        _calls[call.CallId] = call;
+                    }
+
                     break;
                 case ToolResultsReceived received:
                     Flush();
                     foreach (var result in received.Results)
                     {
-                        WriteTool(Take(result.CallId), result);
+                        _calls.Remove(result.CallId, out var call);
+                        WriteTool(call, result);
                     }
 
                     break;
@@ -110,9 +117,21 @@ internal sealed class RunLog : IRunLog
                     Flush();
                     WriteSection("[Pursue]", Engine.Sessions.Pursue.PursueState.StatusToken(stopped.Status) + " (" + stopped.ReasonCode + "). " + stopped.Reason);
                     break;
-                case TurnFinished finished:
+                case TurnStarted:
+                    _calls.Clear();
+                    break;
+                case TurnFinished:
                     Flush();
-                    StopReason = finished.Result.StopReason;
+                    _calls.Clear();
+                    break;
+                case ModelRoundClosed:
+                    Flush();
+                    break;
+                case RetryScheduled retry:
+                    _reply.Clear();
+                    _thinking.Clear();
+                    _thinkingText.Reset();
+                    WriteSection("[Retry]", $"Attempt {retry.Attempt.Attempt}: {retry.Attempt.Message}");
                     break;
                 default:
                     break;
@@ -237,29 +256,6 @@ internal sealed class RunLog : IRunLog
         }
 
         return builder.ToString();
-    }
-
-    private ToolCall? Take(string? callId)
-    {
-        if (!string.IsNullOrEmpty(callId))
-        {
-            var index = _calls.FindIndex(call => call.CallId == callId);
-            if (index >= 0)
-            {
-                var found = _calls[index];
-                _calls.RemoveAt(index);
-                return found;
-            }
-        }
-
-        if (_calls.Count == 0)
-        {
-            return null;
-        }
-
-        var first = _calls[0];
-        _calls.RemoveAt(0);
-        return first;
     }
 
     private static string Heading(string summary)

@@ -79,8 +79,7 @@ or `CrystalCode` on Windows.
 
 The full list is in [TODO.md](../TODO.md). Nothing there is scheduled.
 High priority, and not in this build: a NuGet package; MCP resources, prompts, elicitation, and roots
-(MCP tools are in this build); a refactor
-of `crystal run`; image generation; and a built-in web search tool. Medium priority, and not in this build: automatically
+(MCP tools are in this build); image generation; and a built-in web search tool. Medium priority, and not in this build: automatically
 fetching model-list information from a provider, a full code review, child Agent configuration, and provider-specific
 custom-format tools such as OpenAI's `apply_patch`. Low priority, and not in
 this build: .NET CLI tool support and other packaging support. An operating-system
@@ -336,15 +335,9 @@ a longer tail when the command fails. Other successful tools use the same
 short excerpt. Failures other than `bash` keep the result text.
 Labels use square brackets, exit status uses parentheses, and omitted-line
 markers use angle brackets, so host text stays distinct from tool output.
-`--format json` prints one JSON object per line and keeps the full tool
-output. `step_finish` reports the turn's token total in `usage`, the last
-request in `lastRequestUsage`, and the session total in `cumulativeUsage`.
-Child Agent events reuse the parent event shapes with a `child_` prefix and
-a `childSessionID`. A request that fails, including a timeout, exits 2.
-Thinking text is omitted unless `--show-thinking` is set. With that
-flag, thinking is printed under `[Thinking]` and the reply under `[Assistant]`.
-The saved session id is printed at the end. Resume that session with the
-interactive `crystal --resume <id>`.
+With `--show-thinking`, the plain format prints thinking under
+`[Thinking]` and the reply under `[Assistant]`. The plain format includes a
+resume hint after saving the session.
 
 Flags override the saved configuration for this process only. They are
 not written to `config.json`. Do not put secrets on the command line.
@@ -453,15 +446,39 @@ A failure or a budget stop is reported instead of a denial. An interrupt
 is reported instead of a denial. Plain stdout then includes `[Stopped]` and
 the session id.
 
-Each JSON line has `type`, a UTC `timestamp`, and `sessionID`. The types
-are `step_start`, `text`, `reasoning`, `tool_use`, `error`, `note`,
-`retry`, `pursue_check`, `pursue`, `step_finish`, `stopped`, and `session`. With `--pursue`, `pursue_check` carries `index`, `verdict`, `reason`, and `nextStep`, and `pursue` is the final status with `reasonCode`. `tool_use` carries
-`name`, `callId`, `arguments`, `status` (`success` or `failure`), and
-`output`. `step_finish` carries `reason`, `modelCalls`, and `toolCalls`.
-`reasoning` is present only with `--show-thinking`. `stopped` is present
-only when the process will exit non-zero. `session.text` is the same
-resume hint the plain format prints. Invalid commands and missing
-credentials are still plain text on stderr.
+### JSON Lines
+
+Use `crystal run --format json "Summarize the repository."` for structured
+events. This format keeps the full tool output.
+
+| Event | Meaning |
+| --- | --- |
+| `run_started` | First record in the run |
+| `turn_started`, `turn_finished` | Turn boundaries. Reports the reason, call counts, context window, turn usage in `usage`, last-request usage in `lastRequestUsage`, and session usage in `cumulativeUsage` when available |
+| `round_started`, `round_finished` | A dispatched model request and its tool batch. The finish includes the reason, final-response usage if reported, and any `unresolvedCallIds` without received results |
+| `text`, `reasoning`, `retry` | Buffered text or reasoning and retry scheduling. Retries share a round, and a retry discards the previous attempt's unsent text. Reasoning requires `--show-thinking` |
+| `tool_issued`, `tool_result` | An issued call and its result, paired by `callId`. The call includes `name` and `inputKind`. The result keeps the tool output and identifies trusted image markers |
+| `approval` | `callId`, `stage`, `outcome`, and `reasonCode`. Stages include `policy`, `primary`, `extended`, and `operator`. Review stages can start and then allow, deny, ask, fail, or be cancelled. Policy approval and tool success are separate facts |
+| `input_unavailable` | A question or MCP elicitation that needed an operator. Includes `source` and `callId` when available |
+| `compaction_started`, `compaction_finished` | Context compaction boundaries and completion status |
+| `pursue_check`, `pursue`, `note`, `error` | Pursue progress and session diagnostics |
+| `run_finished` | Final record, with `status`, `reasonCode`, and `exitCode`. Includes `sessionSaved`, `turnStopReason`, `closeFailure`, and Pursue status fields when applicable |
+
+Every record has a UTC `timestamp` and a one-based `sequence`. A
+`sessionID` appears once the session exists. Round records and events within
+a round carry a one-based `round`. Child events use the `child_` prefix and
+add `childSessionID` and `invocationID`. Child round numbers start at one for
+each invocation. When `sessionSaved` is true, use `sessionID` with
+`crystal --resume <id>`.
+
+The final status is `completed`, `invalid`, `failed`, `limited`,
+`denied`, or `interrupted`, corresponding to exit codes 0 through 5.
+An untrusted workspace exits 4, and an objective that Pursue marks as
+blocked exits 2. Check the final event even if the turn finished normally.
+For example, a session save failure makes an otherwise successful run exit 2.
+After successful CLI argument parsing, invalid run inputs still get a final
+record. If the process is forcibly terminated or stdout breaks, the final
+record may be missing. Human-readable startup diagnostics go to stderr.
 
 ## Server
 

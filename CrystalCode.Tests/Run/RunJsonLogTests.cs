@@ -19,7 +19,7 @@ public sealed class RunJsonLogTests
     private const string SessionId = "parent-session";
 
     [Fact]
-    public void StepFinish_ReportsTheTurnTotalSeparatelyFromTheLastRequest()
+    public void TurnFinished_ReportsTheTurnTotalSeparatelyFromTheLastRequest()
     {
         var output = new StringWriter();
         var log = Bound(output);
@@ -36,7 +36,7 @@ public sealed class RunJsonLogTests
             new TokenUsage(120, 20),
             128_000));
 
-        var finish = Single(output, "step_finish");
+        var finish = Single(output, "turn_finished");
         Assert.Equal("completed", finish.GetProperty("reason").GetString());
         Assert.Equal(2, finish.GetProperty("modelCalls").GetInt32());
         var usage = finish.GetProperty("usage");
@@ -51,7 +51,7 @@ public sealed class RunJsonLogTests
     }
 
     [Fact]
-    public void StepFinish_OmitsATotalThatAProviderDidNotReport()
+    public void TurnFinished_OmitsATotalThatAProviderDidNotReport()
     {
         var output = new StringWriter();
         var log = Bound(output);
@@ -61,14 +61,14 @@ public sealed class RunJsonLogTests
             null,
             128_000));
 
-        var finish = Single(output, "step_finish");
+        var finish = Single(output, "turn_finished");
         Assert.False(finish.TryGetProperty("usage", out _));
         Assert.False(finish.TryGetProperty("lastRequestUsage", out _));
         Assert.False(finish.TryGetProperty("cumulativeUsage", out _));
     }
 
     [Fact]
-    public void ToolUse_StripsTheTrustedMarkerPrefixAndListsTheImages()
+    public void ToolResult_StripsTheTrustedMarkerPrefixAndListsTheImages()
     {
         var output = new StringWriter();
         var log = Bound(output);
@@ -78,7 +78,7 @@ public sealed class RunJsonLogTests
             new ToolResult("c1", "rendered\n\n" + ImageMarkerText.Tag(3), ToolResultStatus.Success)
         ]));
 
-        var tool = Single(output, "tool_use");
+        var tool = Single(output, "tool_result");
         var text = tool.GetProperty("output").GetString();
         Assert.Equal("rendered\n\n[Image #3]", text);
         Assert.DoesNotContain(ImageMarkerText.Prefix, text!);
@@ -86,33 +86,18 @@ public sealed class RunJsonLogTests
     }
 
     [Fact]
-    public void ToolUse_DoesNotBorrowAnotherCallWhenTheIdDoesNotMatch()
+    public void ToolResult_DoesNotBorrowAnotherCallWhenTheIdDoesNotMatch()
     {
         var output = new StringWriter();
         var log = Bound(output);
         log.OnEvent(new ToolCallsIssued([JsonToolCall("c1", "bash", """{"command":"rm x"}""")]));
         log.OnEvent(new ToolResultsReceived([new ToolResult("c9", "done", ToolResultStatus.Success)]));
 
-        var tool = Single(output, "tool_use");
+        var tool = Single(output, "tool_result");
         Assert.Equal("c9", tool.GetProperty("callId").GetString());
         Assert.False(tool.TryGetProperty("name", out _));
         Assert.False(tool.TryGetProperty("arguments", out _));
         Assert.False(tool.TryGetProperty("images", out _));
-    }
-
-    [Fact]
-    public void Retry_DiscardsTheFailedAttemptsPartialText()
-    {
-        var output = new StringWriter();
-        var log = Bound(output);
-        log.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "par")));
-        log.OnEvent(new RetryScheduled(new SessionRetryAttempt(1, "Too Many Requests", TimeSpan.FromSeconds(2))));
-        log.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "done")));
-        log.OnEvent(new ModelRoundClosed());
-
-        var events = Read(output);
-        Assert.Equal(["retry", "text"], events.Select(static item => item.GetProperty("type").GetString()));
-        Assert.Equal("done", events[1].GetProperty("text").GetString());
     }
 
     [Fact]
@@ -143,7 +128,10 @@ public sealed class RunJsonLogTests
 
         var events = Read(output);
         Assert.Equal(
-            ["child_status", "child_reasoning", "child_text", "child_tool_use", "child_text", "child_status"],
+            [
+                "child_status", "child_reasoning", "child_text", "child_tool_issued", "child_tool_result",
+                "child_text", "child_status"
+            ],
             events.Select(static item => item.GetProperty("type").GetString()));
         Assert.All(events, item =>
         {
@@ -152,13 +140,13 @@ public sealed class RunJsonLogTests
             Assert.Equal(invocation.ToString(), item.GetProperty("invocationID").GetString());
         });
         Assert.Equal("Looking.", events[2].GetProperty("text").GetString());
-        var tool = events[3];
+        var tool = events[4];
         Assert.Equal("k1", tool.GetProperty("callId").GetString());
         Assert.Equal("read", tool.GetProperty("name").GetString());
         Assert.Equal("a.cs", tool.GetProperty("arguments").GetProperty("path").GetString());
         Assert.Equal("failure", tool.GetProperty("status").GetString());
-        Assert.Equal("Found it.", events[4].GetProperty("text").GetString());
-        var settled = events[5];
+        Assert.Equal("Found it.", events[5].GetProperty("text").GetString());
+        var settled = events[6];
         Assert.Equal("completed", settled.GetProperty("status").GetString());
         Assert.Equal(2, settled.GetProperty("modelCalls").GetInt32());
         Assert.Equal(40, settled.GetProperty("usage").GetProperty("inputTokens").GetInt64());
@@ -180,23 +168,81 @@ public sealed class RunJsonLogTests
     }
 
     [Fact]
-    public void Epilogue_ClosesAStepThatFaultedBeforeItFinished()
+    public void RunFinished_ClosesATurnThatFaultedBeforeItFinished()
     {
         var output = new StringWriter();
         var log = Bound(output);
         log.OnEvent(new TurnStarted());
         log.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "partial")));
         log.OnEvent(new ErrorWritten("boom"));
-        log.WriteEpilogue("failed", "Session saved  parent-session");
+        log.Finish(new RunResult(RunExit.Failed, "turn_failed", "failed",
+            Closure: new SessionClosure(SessionId, true, "Session saved  parent-session")));
 
         var events = Read(output);
         Assert.Equal(
-            ["step_start", "text", "error", "step_finish", "stopped", "session"],
+            ["turn_started", "text", "error", "turn_finished", "run_finished"],
             events.Select(static item => item.GetProperty("type").GetString()));
         Assert.Equal("failed", events[3].GetProperty("reason").GetString());
         Assert.False(events[3].TryGetProperty("modelCalls", out _));
         Assert.Equal("failed", events[4].GetProperty("status").GetString());
-        Assert.Null(log.StopReason);
+        Assert.Equal("turn_failed", events[4].GetProperty("reasonCode").GetString());
+        Assert.True(events[4].GetProperty("sessionSaved").GetBoolean());
+    }
+
+    [Fact]
+    public void Json_ClosesAnInterruptedBatchAndIsolatesChildInvocations()
+    {
+        var output = new StringWriter();
+        var log = new RunJsonLog(output, showThinking: false);
+        log.BindSession(SessionId);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        Child(log, first, new ModelRoundStarted());
+        Child(log, first, new ToolCallsIssued([JsonToolCall("same", "read", "{}")]));
+        Child(log, second, new ModelRoundStarted());
+        Child(log, second, new ToolCallsIssued([JsonToolCall("same", "list", "{}")]));
+        Child(log, second, new ToolResultsReceived([new ToolResult("same", "done", ToolResultStatus.Success)]));
+        Child(log, second, new ModelRoundFinished("completed", null));
+        Child(log, first, new ModelRoundFinished("interrupted", null));
+        log.Finish(new RunResult(RunExit.Interrupted, "interrupted"));
+
+        var events = Read(output);
+        var result = Assert.Single(events, item => item.GetProperty("type").GetString() == "child_tool_result");
+        Assert.Equal(second, result.GetProperty("invocationID").GetGuid());
+        Assert.Equal("list", result.GetProperty("name").GetString());
+        var unresolved = Assert.Single(events, item => item.TryGetProperty("unresolvedCallIds", out _));
+        Assert.Equal(first, unresolved.GetProperty("invocationID").GetGuid());
+        Assert.Equal("same", unresolved.GetProperty("unresolvedCallIds")[0].GetString());
+        Assert.Equal("run_finished", events[^1].GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public void Json_PreservesWhitespaceAndDiscardsRetriedText()
+    {
+        var output = new StringWriter();
+        var log = new RunJsonLog(output, showThinking: false);
+        log.OnEvent(new ModelRoundStarted());
+        log.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "discard me")));
+        log.OnEvent(new RetryScheduled(new SessionRetryAttempt(1, "retry detail", TimeSpan.Zero)));
+        log.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "  kept  ")));
+        log.OnEvent(new ModelRoundFinished("completed", null));
+
+        Assert.Equal("  kept  ", Single(output, "text").GetProperty("text").GetString());
+        Assert.Equal(1, Single(output, "retry").GetProperty("round").GetInt32());
+        Assert.DoesNotContain("discard me", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("retry detail", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlainLog_DoesNotBorrowAnotherCallsSummary()
+    {
+        var output = new StringWriter();
+        var log = new RunLog(output, showThinking: false);
+        log.OnEvent(new ToolCallsIssued([JsonToolCall("other", "bash", """{"command":"unrelated"}""")]));
+        log.OnEvent(new ToolResultsReceived([new ToolResult("result", "done", ToolResultStatus.Success)]));
+
+        Assert.Contains("[Tool]", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("unrelated", output.ToString(), StringComparison.Ordinal);
     }
 
     private static RunJsonLog Bound(StringWriter output)

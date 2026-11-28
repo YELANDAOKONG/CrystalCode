@@ -12,7 +12,9 @@ namespace CrystalCode.Run;
 /// </summary>
 internal sealed class UnattendedApprovalPrompt : IApprovalPrompt
 {
-    public int Asked { get; private set; }
+    private int _asked;
+
+    public int Asked => Volatile.Read(ref _asked);
 
     public ValueTask<ApprovalChoice> AskAsync(
         ToolCall call,
@@ -24,7 +26,7 @@ internal sealed class UnattendedApprovalPrompt : IApprovalPrompt
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(classification);
         cancellationToken.ThrowIfCancellationRequested();
-        Asked++;
+        Interlocked.Increment(ref _asked);
         return ValueTask.FromResult(ApprovalChoice.Unavailable);
     }
 

@@ -28,7 +28,11 @@ internal sealed class SessionUpdates
     {
         [typeof(UserMessageSent)] = "The client shows the prompt it sent; session/load replays it from the archive",
         [typeof(TurnStarted)] = "Ends in the session/prompt response, not an update",
-        [typeof(TurnFinished)] = "Ends in the session/prompt response, not an update"
+        [typeof(TurnFinished)] = "Ends in the session/prompt response, not an update",
+        [typeof(ModelRoundStarted)] = "ACP streams message and tool updates independently of model requests",
+        [typeof(ModelRoundFinished)] = "ACP reports turn usage in session/prompt",
+        [typeof(ApprovalDecisionReported)] = "ACP uses permission requests and the existing review and tool updates",
+        [typeof(OperatorInputUnavailable)] = "ACP reports the form interaction through its existing request path"
     };
 
     /// <summary>Engine events Bridge sends as session updates.</summary>

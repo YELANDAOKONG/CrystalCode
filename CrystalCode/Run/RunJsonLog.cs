@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -6,13 +7,14 @@ using Crystal;
 
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Run.Interfaces;
 
 namespace CrystalCode.Run;
 
 /// <summary>
 /// JSON Lines transcript for one unattended run. Each stdout line is one
-/// object with <c>type</c>, <c>timestamp</c>, and <c>sessionID</c>. Child
+/// object with <c>type</c>, <c>timestamp</c>, and the session ID once known. Child
 /// events use the parent shapes under a <c>child_</c> type prefix and add
 /// <c>childSessionID</c> and <c>invocationID</c>. Thinking text is emitted
 /// only when requested. The observer is called from the turn thread and from
@@ -20,15 +22,20 @@ namespace CrystalCode.Run;
 /// </summary>
 internal sealed class RunJsonLog : IRunLog
 {
+    private const int MaximumRetainedCapacity = 256 * 1024;
     private const string ChildPrefix = "child_";
 
     private readonly TextWriter _output;
     private readonly bool _showThinking;
     private readonly object _gate = new();
     private readonly RunJsonStream _parent;
-    private readonly Dictionary<string, RunJsonStream> _children = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string SessionId, Guid InvocationId), RunJsonStream> _children = [];
+    private ArrayBufferWriter<byte> _buffer = new();
+    private PursueState? _pursue;
+    private long _sequence;
     private string _sessionId = string.Empty;
-    private bool _stepOpen;
+    private bool _turnOpen;
+    private bool _finished;
 
     public RunJsonLog(TextWriter output, bool showThinking)
     {
@@ -38,7 +45,13 @@ internal sealed class RunJsonLog : IRunLog
         _parent = new RunJsonStream(Emit, showThinking);
     }
 
-    public TurnStopReason? StopReason { get; private set; }
+    public void Start()
+    {
+        lock (_gate)
+        {
+            Emit("run_started");
+        }
+    }
 
     public void BindSession(string sessionId)
     {
@@ -49,38 +62,72 @@ internal sealed class RunJsonLog : IRunLog
         }
     }
 
-    public void WriteEpilogue(string? status, string hint)
+    public void Finish(RunResult result)
     {
-        ArgumentNullException.ThrowIfNull(hint);
         lock (_gate)
         {
+            if (_finished)
+            {
+                return;
+            }
+
+            _finished = true;
+            var reason = result.TurnReason?.Value
+                ?? (result.Code == RunExit.Interrupted ? TurnStopReason.Interrupted : TurnStopReason.Failed).Value;
             foreach (var child in _children.Values)
             {
-                child.Flush();
+                child.Close(reason);
             }
 
-            _parent.Flush();
-            if (_stepOpen)
+            _children.Clear();
+            _parent.Close(reason);
+            if (_turnOpen)
             {
-                // The turn faulted before it reported a result, so there are no counts.
-                _stepOpen = false;
-                Emit("step_finish", writer => writer.WriteString("reason", TurnStopReason.Failed.Value));
+                _turnOpen = false;
+                Emit("turn_finished", writer => writer.WriteString("reason", reason));
             }
 
-            if (status is not null)
-            {
-                Emit("stopped", writer => writer.WriteString("status", status));
-            }
-
-            Emit("session", writer => writer.WriteString("text", hint));
+            WriteResult(result);
         }
     }
+
+    private void WriteResult(RunResult result) => Emit("run_finished", writer =>
+    {
+        writer.WriteString("status", RunExit.Token(result.Code));
+        writer.WriteString("reasonCode", result.Reason);
+        writer.WriteNumber("exitCode", result.Code);
+        if (result.Closure is { } closure)
+        {
+            writer.WriteBoolean("sessionSaved", closure.Saved);
+        }
+
+        if (result.CloseFailure is not null)
+        {
+            writer.WriteString("closeFailure", result.CloseFailure);
+        }
+
+        if (result.TurnReason is { } turn)
+        {
+            writer.WriteString("turnStopReason", turn.Value);
+        }
+
+        if (_pursue is { Status: not PursueStatus.Active } pursue)
+        {
+            writer.WriteString("pursueStatus", PursueState.StatusToken(pursue.Status));
+            writer.WriteString("pursueReasonCode", pursue.ReasonCode);
+        }
+    });
 
     public void OnEvent(SessionEvent sessionEvent)
     {
         ArgumentNullException.ThrowIfNull(sessionEvent);
         lock (_gate)
         {
+            if (_finished)
+            {
+                return;
+            }
+
             switch (sessionEvent)
             {
                 case ChildSessionChanged child:
@@ -90,14 +137,17 @@ internal sealed class RunJsonLog : IRunLog
                     ChildStream(child.ChildSessionId, child.InvocationId).Apply(child.Event);
                     break;
                 case TurnStarted:
-                    _stepOpen = true;
-                    Emit("step_start");
+                    _turnOpen = true;
+                    Emit("turn_started");
                     break;
                 case TurnFinished finished:
-                    _parent.Flush();
-                    _stepOpen = false;
-                    StopReason = finished.Result.StopReason;
-                    WriteStepFinish(finished);
+                    _parent.Close(finished.Result.StopReason.Value);
+                    _turnOpen = false;
+                    WriteTurnFinished(finished);
+                    break;
+                case PursueChanged changed:
+                    _pursue = changed.Pursue;
+                    _parent.Apply(changed);
                     break;
                 default:
                     _parent.Apply(sessionEvent);
@@ -108,7 +158,8 @@ internal sealed class RunJsonLog : IRunLog
 
     private RunJsonStream ChildStream(string childSessionId, Guid invocationId)
     {
-        if (!_children.TryGetValue(childSessionId, out var stream))
+        var key = (childSessionId, invocationId);
+        if (!_children.TryGetValue(key, out var stream))
         {
             stream = new RunJsonStream(
                 (type, write) => Emit(
@@ -119,7 +170,7 @@ internal sealed class RunJsonLog : IRunLog
                         write(writer);
                     }),
                 _showThinking);
-            _children.Add(childSessionId, stream);
+            _children.Add(key, stream);
         }
 
         return stream;
@@ -131,9 +182,9 @@ internal sealed class RunJsonLog : IRunLog
         // A settled child flushes its last segment before its final status.
         // A later continuation of the same child is a new invocation.
         if (child.Status is not ("queued" or "running")
-            && _children.Remove(child.Id, out var stream))
+            && _children.Remove((child.Id, changed.InvocationId), out var stream))
         {
-            stream.Flush();
+            stream.Close(child.Status);
         }
 
         Emit(
@@ -171,10 +222,10 @@ internal sealed class RunJsonLog : IRunLog
             });
     }
 
-    private void WriteStepFinish(TurnFinished finished)
+    private void WriteTurnFinished(TurnFinished finished)
     {
         Emit(
-            "step_finish",
+            "turn_finished",
             writer =>
             {
                 writer.WriteString("reason", finished.Result.StopReason.Value);
@@ -194,7 +245,7 @@ internal sealed class RunJsonLog : IRunLog
         writer.WriteString("invocationID", invocationId);
     }
 
-    private static void WriteUsage(Utf8JsonWriter writer, string name, TokenUsage? usage)
+    internal static void WriteUsage(Utf8JsonWriter writer, string name, TokenUsage? usage)
     {
         if (usage is null)
         {
@@ -231,11 +282,13 @@ internal sealed class RunJsonLog : IRunLog
 
     private void Emit(string type, Action<Utf8JsonWriter> write)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        _buffer.ResetWrittenCount();
+        using (var writer = new Utf8JsonWriter(_buffer))
         {
             writer.WriteStartObject();
             writer.WriteString("type", type);
+            writer.WriteNumber("sequence", ++_sequence);
+
             writer.WriteString(
                 "timestamp",
                 DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
@@ -248,6 +301,10 @@ internal sealed class RunJsonLog : IRunLog
             writer.WriteEndObject();
         }
 
-        _output.WriteLine(Encoding.UTF8.GetString(stream.ToArray()));
+        _output.WriteLine(Encoding.UTF8.GetString(_buffer.WrittenSpan));
+        if (_buffer.Capacity > MaximumRetainedCapacity)
+        {
+            _buffer = new ArrayBufferWriter<byte>();
+        }
     }
 }

@@ -65,6 +65,17 @@ public sealed class StreamingTurn
         var consecutivePauses = 0;
         var usage = new UsageAccumulator();
         ContextAnchor? anchor = null;
+        bool roundActive = false;
+        TokenUsage? roundUsage = null;
+
+        void FinishRound(string reason)
+        {
+            if (roundActive)
+            {
+                roundActive = false;
+                _observer?.OnModelRoundFinished(reason, roundUsage);
+            }
+        }
 
         using var durationSource = _limits.MaximumDuration is TimeSpan duration
             ? new CancellationTokenSource(duration)
@@ -119,7 +130,12 @@ public sealed class StreamingTurn
                     ImageMarkerText.ForTextModel(outbound),
                     _executor.Definitions,
                     _reasoning);
+                linked.Token.ThrowIfCancellationRequested();
+                roundUsage = null;
+                roundActive = true;
+                _observer?.OnModelRoundStarted();
                 var response = await StreamModelAsync(request, usage, linked.Token);
+                roundUsage = response.Usage;
                 usage.Add(response.Usage);
                 _observer?.OnUsageUpdated(response.Usage ?? usage.Last, usage.Build());
                 await ReportResponseAsync(response, linked.Token);
@@ -135,6 +151,7 @@ public sealed class StreamingTurn
                     if (++consecutivePauses > CandidateRound.MaximumConsecutivePauses)
                     {
                         _observer?.OnFault(CandidateRound.PauseLimitFault);
+                        FinishRound(TurnStopReason.Failed.Value);
                         return Create(
                             TurnStopReason.Failed,
                             modelCallCount,
@@ -143,6 +160,7 @@ public sealed class StreamingTurn
                             transcript);
                     }
 
+                    FinishRound("paused");
                     continue;
                 }
 
@@ -156,6 +174,7 @@ public sealed class StreamingTurn
                     }
 
                     _observer?.OnModelRoundClosed();
+                    FinishRound(stopReason.Value);
                     return Create(
                         stopReason,
                         modelCallCount,
@@ -171,6 +190,7 @@ public sealed class StreamingTurn
                     Commit(transcript, marked);
                     PublishAnchor(response.Usage, transcript);
                     _observer?.OnModelRoundClosed();
+                    FinishRound(TurnStopReason.Completed.Value);
                     return Create(
                         TurnStopReason.Completed,
                         modelCallCount,
@@ -185,6 +205,7 @@ public sealed class StreamingTurn
                     CandidateRound.AppendWithoutToolCalls(transcript, candidate.Items);
                     Commit(transcript, marked);
                     _observer?.OnModelRoundClosed();
+                    FinishRound(TurnStopReason.ToolCallLimitReached.Value);
                     return Create(
                         TurnStopReason.ToolCallLimitReached,
                         modelCallCount,
@@ -206,12 +227,14 @@ public sealed class StreamingTurn
                 transcript.AddRange(toolResults);
                 Commit(transcript, marked);
                 _observer?.OnToolResults(toolResults);
+                FinishRound(TurnStopReason.Completed.Value);
                 _observer?.OnContextEstimated(TokenEstimator.Context(transcript, anchor));
             }
         }
         catch (OperationCanceledException) when (durationSource.IsCancellationRequested)
         {
             _observer?.OnModelRoundClosed();
+            FinishRound(TurnStopReason.DurationLimitReached.Value);
             return Create(
                 TurnStopReason.DurationLimitReached,
                 modelCallCount,
@@ -222,6 +245,7 @@ public sealed class StreamingTurn
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             _observer?.OnModelRoundClosed();
+            FinishRound(TurnStopReason.Interrupted.Value);
             return Create(
                 TurnStopReason.Interrupted,
                 modelCallCount,
@@ -236,6 +260,7 @@ public sealed class StreamingTurn
             // failed request rather than an interrupt.
             _observer?.OnModelRoundClosed();
             _observer?.OnFault(exception);
+            FinishRound(TurnStopReason.Failed.Value);
             return Create(
                 TurnStopReason.Failed,
                 modelCallCount,

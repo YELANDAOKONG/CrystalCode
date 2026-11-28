@@ -9,7 +9,9 @@ namespace CrystalCode.Run;
 /// </summary>
 internal sealed class UnattendedUserPrompt : IUserPrompt
 {
-    public int Dismissed { get; private set; }
+    private int _dismissed;
+
+    public int Dismissed => Volatile.Read(ref _dismissed);
 
     public ValueTask<QuestionResponse> AskAsync(
         IReadOnlyList<UserQuestion> questions,
@@ -17,7 +19,7 @@ internal sealed class UnattendedUserPrompt : IUserPrompt
     {
         ArgumentNullException.ThrowIfNull(questions);
         cancellationToken.ThrowIfCancellationRequested();
-        Dismissed++;
+        Interlocked.Increment(ref _dismissed);
         return ValueTask.FromResult(new QuestionResponse([], true, IsUnavailable: true));
     }
 }

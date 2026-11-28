@@ -36,6 +36,7 @@ public sealed class MultimodalStreamingTurnTests
         Assert.Equal(TurnStopReason.Completed, result.StopReason);
         Assert.Equal([(1, 0), (1, 1), (2, 1)], observer.Counts);
         Assert.Equal((result.ModelCallCount, result.ToolCallCount), observer.Counts[^1]);
+        Assert.Equal(["start", "issued", "result", "completed", "start", "completed"], observer.Rounds);
         var toolResult = Assert.Single(result.Transcript.OfType<ToolResult>());
         Assert.Contains("[Image #1]", toolResult.Text, StringComparison.Ordinal);
         Assert.Single(images);
@@ -122,6 +123,7 @@ public sealed class MultimodalStreamingTurnTests
 
         Assert.Equal(TurnStopReason.ToolCallLimitReached, result.StopReason);
         Assert.Equal([(1, 0)], observer.Counts);
+        Assert.Equal(["start", "tool_call_limit_reached"], observer.Rounds);
         Assert.Equal(0, result.ToolCallCount);
         Assert.DoesNotContain(result.Transcript, static item => item is ToolCall or ToolResult);
         Assert.Equal("partial", Assert.IsType<ChatMessage>(result.Transcript[^1]).Text);
@@ -154,8 +156,16 @@ public sealed class MultimodalStreamingTurnTests
         public void OnStreamEvent(ChatStreamEvent streamEvent) { }
         public void OnRetry(SessionRetryAttempt attempt) { }
         public void OnModelRoundClosed() { }
-        public void OnToolCalls(IReadOnlyList<ToolCall> calls) => Assert.Equal((1, 1), Counts[^1]);
-        public void OnToolResults(IReadOnlyList<ToolResult> results) { }
+        public List<string> Rounds { get; } = [];
+        public void OnModelRoundStarted() => Rounds.Add("start");
+        public void OnModelRoundFinished(string reason, TokenUsage? usage) => Rounds.Add(reason);
+        public void OnToolCalls(IReadOnlyList<ToolCall> calls)
+        {
+            Assert.Equal((1, 1), Counts[^1]);
+            Rounds.Add("issued");
+        }
+
+        public void OnToolResults(IReadOnlyList<ToolResult> results) => Rounds.Add("result");
         public void OnUsageUpdated(TokenUsage? contextUsage, TokenUsage? turnCumulativeUsage = null) { }
         public void OnFault(string message) { }
     }

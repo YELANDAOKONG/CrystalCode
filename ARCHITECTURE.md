@@ -3080,9 +3080,7 @@ through `SessionRunner.SubmitAsync` and reads `SessionInputResult`; the
 server's `PUT /options/{id}` does exactly that and checks the command's scope
 with `ServerScopes.ForInput`.
 
-`crystal run` is the headless front end in this executable, not a second
-assembly. Refactoring and optimizing it is high-priority product work and
-does not change the contract below until a specific change defines otherwise.
+`crystal run` is the headless front end in this executable.
 It reads one task from an argument or from stdin, applies
 process-only overrides, starts one user turn, and exits. The interactive
 `crystal` and `crystal space` commands apply the same session overrides:
@@ -3127,29 +3125,9 @@ tools keep a short head excerpt and an omitted-line count. `edit`, `multi_edit`,
 `apply_patch` keep their result. `bash` keeps the command, the exit status, and a short
 tail, with a longer tail when the command fails. Other failures keep the
 result text. Labels use square brackets, exit status uses parentheses, and
-omitted-line markers use angle brackets. `--format json` writes one JSON object per
-line, with `type`, a UTC `timestamp`, and `sessionID`, and keeps the full
-tool output. Event types are
-`step_start`, `text`, `reasoning`, `tool_use`, `error`, `note`, `retry`,
-`step_finish`, `stopped`, and `session`. `text` and `reasoning` carry one
-segment each, not stream deltas. A `retry` discards the failed attempt's
-unsent segment. `tool_use` carries `callId`, `status`, and `output`, and
-`name` and `arguments` only when a call with the same id was issued; a
-result is never paired with another call. `output` shows trusted image
-markers as plain `[Image #N]`, and `images` lists those numbers.
-`step_finish` carries `reason`, `modelCalls`, `toolCalls`, `contextWindow`,
-and three usage objects with `inputTokens`, `outputTokens`, and optional
-`reasoningTokens`: `usage` for the turn total, including children,
-`lastRequestUsage` for the final request, and `cumulativeUsage` for the
-session. An object is omitted when a provider did not report it. A turn
-that faults before it reports a result still gets a `step_finish` with
-reason `failed` and no counts. Child events reuse the parent shapes with a
-`child_` prefix (`child_text`, `child_reasoning`, `child_tool_use`,
-`child_error`, `child_note`, `child_retry`) and add `childSessionID` and
-`invocationID`. `child_status` reports `agent`, `label`, `status`,
-`modelCalls`, `toolCalls`, `images`, and, once known, `usage`.
-Thinking text is omitted unless
-`--show-thinking` is set. The process then prints the saved session id.
+omitted-line markers use angle brackets. The readable trace ends with a
+resume hint when the session closes successfully.
+
 Exit 0 means the turn completed and no operator prompt was denied or
 dismissed. Exit 1 is an
 invalid command, configuration, credential, workspace, or prompt set. Exit
@@ -3160,6 +3138,54 @@ budget, or context overflow. Exit 4 is a finish that was not a failure,
 budget stop, or interrupt, after an operator denial or a dismissed question.
 Exit 5 is an interrupt. A failure, budget stop, or interrupt outranks a
 denial.
+
+The run host observes turn completion independently of its output format.
+It collects pending turn work before closing the session and builds one process
+result for the exit code and the terminal output. The first SIGINT, SIGTERM,
+or SIGHUP requests cancellation. Interrupting a running turn drains it
+without accepting more input. A failure collecting or saving the session is
+reported separately. It makes a completed or denied run exit 2 and preserves
+an earlier invalid, failed, limited, or interrupted exit. `pursue_blocked`
+and unrecognized engine stop reasons exit 2, including after an operator
+denial. Failure to write stdout interrupts active work and exits 2.
+
+`--format json` uses the session event boundary, with separate
+run, turn, model round, tool, and approval records. A model round begins
+when a logical request is dispatched after preflight checks. Its retries
+reuse that round. The round finishes after the tool batch settles or the
+round stops. Usage on a round is the final response's usage when reported.
+The turn total keeps provider usage retained from failed attempts as well.
+Pursue work segments share the parent round numbering. Pursue checks,
+review requests, and compaction do not open work rounds.
+Preflight stops before dispatch produce only the turn outcome.
+
+`ApprovalPolicy` publishes the decision facts where it evaluates a call.
+They carry a call ID, a stage, an outcome, and a reason code. Existing
+review-start notifications supply the start of a primary or extended
+review. Question and MCP form dismissal reports include the source and
+the originating call ID when available. The terminal uses its existing
+approval cards. Server explicitly maps the additional events, and Bridge
+uses its existing ACP updates and interaction requests.
+
+The JSON writer numbers records under its output lock and tracks a child
+stream by child session and invocation. Child events carry the `child_`
+prefix, `childSessionID`, and `invocationID`. `child_status` includes the
+agent, label, status, call counts, image references, and available usage.
+Text and reasoning retain whitespace and are grouped into segments.
+A retry discards the failed attempt's unsent segment. Tool results pair
+by call ID and carry full tool output. Trusted image markers appear as
+`[Image #N]` and their numbers also appear in `images`.
+`turn_finished` reports stop reason, call counts, context window, turn
+usage including children, last-request usage, and cumulative session usage
+when available. A fault before the engine reports a result closes the
+turn without counts.
+
+Stdout carries JSON records once the command starts. The first record
+is `run_started`. The final record, `run_finished`, reports the process
+result and available session save state for startup errors as well as turn
+outcomes. A broken stdout or forced process termination may leave an
+incomplete stream. See [the headless run guide](docs/user-guide.md#headless-run)
+for the event fields.
 
 ## Display
 

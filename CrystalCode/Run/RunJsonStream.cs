@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
+using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
@@ -20,6 +21,8 @@ internal sealed class RunJsonStream
 {
     private readonly Action<string, Action<Utf8JsonWriter>> _emit;
     private readonly bool _showThinking;
+    private int _round;
+    private bool _roundOpen;
     private readonly StringBuilder _reply = new();
     private readonly StringBuilder _thinking = new();
     private readonly ReasoningStreamText _thinkingText = new();
@@ -40,6 +43,44 @@ internal sealed class RunJsonStream
             case StreamReceived received:
                 Append(received.StreamEvent);
                 break;
+            case ModelRoundStarted:
+                _round++;
+                _roundOpen = true;
+                Emit("round_started", static _ => { });
+                break;
+            case ModelRoundFinished round:
+                FinishRound(round.Reason, round.Usage);
+                break;
+            case ApprovalReviewing reviewing:
+                WriteApproval(reviewing.Call.CallId, reviewing.Stage.Value, "started", "review_started");
+                break;
+            case ApprovalDecisionReported decision:
+                WriteApproval(decision.CallId, decision.Stage, decision.Outcome, decision.Reason);
+                break;
+            case OperatorInputUnavailable unavailable:
+                Emit("input_unavailable", writer =>
+                {
+                    writer.WriteString("source", unavailable.Source);
+                    if (unavailable.CallId is { } callId)
+                    {
+                        writer.WriteString("callId", callId);
+                    }
+                });
+                break;
+            case CompactionStarted compaction:
+                Emit("compaction_started", writer =>
+                {
+                    writer.WriteString("id", compaction.Id);
+                    writer.WriteBoolean("manual", compaction.Manual);
+                });
+                break;
+            case CompactionFinished compaction:
+                Emit("compaction_finished", writer =>
+                {
+                    writer.WriteString("id", compaction.Id);
+                    writer.WriteString("status", compaction.Status);
+                });
+                break;
             case ModelRoundClosed:
                 Flush();
                 break;
@@ -48,6 +89,12 @@ internal sealed class RunJsonStream
                 foreach (var call in issued.Calls)
                 {
                     _calls[call.CallId] = call;
+                    Emit("tool_issued", writer =>
+                    {
+                        writer.WriteString("callId", call.CallId);
+                        writer.WriteString("name", call.Name);
+                        writer.WriteString("inputKind", call.InputKind.Value);
+                    });
                 }
 
                 break;
@@ -61,15 +108,19 @@ internal sealed class RunJsonStream
                 break;
             case ErrorWritten error:
                 Flush();
-                _emit("error", writer => writer.WriteString("message", error.Text));
+                Emit("error", writer =>
+                {
+                    writer.WriteString("reasonCode", error.TurnFailure ? "turn_failed" : "session_error");
+                    writer.WriteBoolean("turnFailure", error.TurnFailure);
+                });
                 break;
             case NoteWritten note:
                 Flush();
-                _emit("note", writer => writer.WriteString("message", note.Text));
+                Emit("note", writer => writer.WriteString("message", note.Text));
                 break;
             case PursueChecked pursueChecked:
                 Flush();
-                _emit("pursue_check", writer =>
+                Emit("pursue_check", writer =>
                 {
                     writer.WriteNumber("index", pursueChecked.Index);
                     writer.WriteString("verdict", pursueChecked.Verdict);
@@ -79,7 +130,7 @@ internal sealed class RunJsonStream
                 break;
             case PursueChanged { Pursue: { Status: not PursueStatus.Active } stopped }:
                 Flush();
-                _emit("pursue", writer =>
+                Emit("pursue", writer =>
                 {
                     writer.WriteString("status", PursueState.StatusToken(stopped.Status));
                     writer.WriteString("reasonCode", stopped.ReasonCode);
@@ -93,12 +144,11 @@ internal sealed class RunJsonStream
                 _reply.Clear();
                 _thinking.Clear();
                 _thinkingText.Reset();
-                _emit(
+                Emit(
                     "retry",
                     writer =>
                     {
                         writer.WriteNumber("attempt", retry.Attempt.Attempt);
-                        writer.WriteString("message", retry.Attempt.Message);
                         writer.WriteNumber("delaySeconds", retry.Attempt.Delay.TotalSeconds);
                     });
                 break;
@@ -107,19 +157,77 @@ internal sealed class RunJsonStream
         }
     }
 
-    public void Flush()
+    public void Close(string reason)
+    {
+        FinishRound(reason, null);
+        Flush();
+        _calls.Clear();
+    }
+
+    private void FinishRound(string reason, TokenUsage? usage)
+    {
+        if (!_roundOpen)
+        {
+            return;
+        }
+
+        Flush();
+        Emit("round_finished", writer =>
+        {
+            writer.WriteString("reason", reason);
+            RunJsonLog.WriteUsage(writer, "usage", usage);
+            if (_calls.Count > 0)
+            {
+                writer.WriteStartArray("unresolvedCallIds");
+                foreach (var callId in _calls.Keys)
+                {
+                    writer.WriteStringValue(callId);
+                }
+
+                writer.WriteEndArray();
+            }
+        });
+        _roundOpen = false;
+        _calls.Clear();
+    }
+
+    private void WriteApproval(string callId, string stage, string outcome, string reason) =>
+        Emit("approval", writer =>
+        {
+            writer.WriteString("callId", callId);
+            writer.WriteString("stage", stage);
+            writer.WriteString("outcome", outcome);
+            writer.WriteString("reasonCode", reason);
+        });
+
+    private void Emit(string type, Action<Utf8JsonWriter> write)
+    {
+        if (!_roundOpen)
+        {
+            _emit(type, write);
+            return;
+        }
+
+        _emit(type, writer =>
+        {
+            writer.WriteNumber("round", _round);
+            write(writer);
+        });
+    }
+
+    private void Flush()
     {
         var thinking = Take(_thinking);
         _thinkingText.Reset();
         if (thinking.Length > 0)
         {
-            _emit("reasoning", writer => writer.WriteString("text", thinking));
+            Emit("reasoning", writer => writer.WriteString("text", thinking));
         }
 
         var text = Take(_reply);
         if (text.Length > 0)
         {
-            _emit("text", writer => writer.WriteString("text", text));
+            Emit("text", writer => writer.WriteString("text", text));
         }
     }
 
@@ -142,18 +250,28 @@ internal sealed class RunJsonStream
     {
         _calls.Remove(result.CallId, out var call);
         var images = ImageMarkerText.Matches(result.Text)
-            .Select(static match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))
+            .Select(static match => int.TryParse(match.Groups[1].Value, NumberStyles.None,
+                CultureInfo.InvariantCulture, out var number) ? number : 0)
+            .Where(static number => number > 0)
             .Distinct()
             .ToArray();
-        _emit(
-            "tool_use",
+        Emit(
+            "tool_result",
             writer =>
             {
                 writer.WriteString("callId", result.CallId);
                 if (call is not null)
                 {
                     writer.WriteString("name", call.Name);
-                    WriteArguments(writer, call.Arguments);
+                    writer.WriteString("inputKind", call.InputKind.Value);
+                    if (call.InputKind == ToolInputKind.Text)
+                    {
+                        writer.WriteString("arguments", call.Arguments);
+                    }
+                    else
+                    {
+                        WriteArguments(writer, call.Arguments);
+                    }
                 }
 
                 writer.WriteString(
@@ -198,7 +316,7 @@ internal sealed class RunJsonStream
 
     private static string Take(StringBuilder buffer)
     {
-        var text = buffer.ToString().TrimEnd();
+        var text = buffer.ToString();
         buffer.Clear();
         return text;
     }

@@ -105,14 +105,17 @@ public sealed class QuestionTool : ITool
                     ToolResultStatus.Failure));
         }
 
-        return AskAsync(questions, cancellationToken);
+        return AskAsync(call.CallId, questions, cancellationToken);
     }
 
     private async ValueTask<ToolOutput> AskAsync(
+        string callId,
         IReadOnlyList<UserQuestion> questions,
         CancellationToken cancellationToken)
     {
-        var response = await _prompt.AskAsync(questions, cancellationToken);
+        var response = _prompt is ICallQuestionPrompt identified
+            ? await identified.AskAsync(callId, questions, cancellationToken)
+            : await _prompt.AskAsync(questions, cancellationToken);
         if (response.IsUnavailable)
         {
             return new ToolOutput(
