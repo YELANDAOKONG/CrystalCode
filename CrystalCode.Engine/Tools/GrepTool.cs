@@ -22,9 +22,8 @@ public sealed class GrepTool : ITool
     private const string CountMode = "count";
 
     private static readonly string ToolDescription =
-        "Searches text files under the requested path. Supply exactly one of pattern or patterns: use pattern for one .NET regular expression, "
-        + $"or patterns for up to {MaximumPatterns} independent expressions in one scan; do not supply both. "
-        + "With patterns, each matching line shows its 1-based pattern numbers. Each line counts once. "
+        $"Searches text files under the requested path. Use pattern for one .NET regular expression, patterns for multiple expressions, or both to combine them (up to {MaximumPatterns} total). "
+        + "With multiple expressions, each matching line shows its 1-based pattern numbers. Each line counts once. "
         + "Optional path may be workspace-relative or absolute and defaults to the workspace root; an optional file-name glob narrows the search. "
         + "output_mode content (the default) prints path:line:text. files lists only the paths that match. count prints path:count for each matching file. "
         + $"context adds up to {WorkspaceLimits.MaximumGrepContextLines} lines before and after each match in content mode, printed as path-line-text, with -- between separate groups. "
@@ -56,7 +55,7 @@ public sealed class GrepTool : ITool
                       "minItems": 1,
                       "maxItems": {{MaximumPatterns}},
                       "items": { "type": "string" },
-                      "description": "Independent .NET regular expressions. Use instead of pattern."
+                      "description": "Additional independent .NET regular expressions. May be combined with pattern, up to {{MaximumPatterns}} total."
                     },
                     "path": {
                       "type": "string",
@@ -98,21 +97,24 @@ public sealed class GrepTool : ITool
             || !ToolArguments.TryReadOptionalString(call.Arguments, "pattern", out var pattern)
             || !ToolArguments.TryReadOptionalStringArray(call.Arguments, "patterns", out var patterns))
         {
-            return Fail($"Supply exactly one of pattern or patterns, not both: pattern must be nonblank, or patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
+            return Fail($"pattern must be nonblank, and the combined patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
         }
 
-        var matchingSinglePattern = pattern is not null
-            && patterns is { Count: 1 }
-            && patterns[0] == pattern;
-        if ((pattern is not null && patterns is not null && !matchingSinglePattern)
-            || ((pattern is null) == (patterns is null) && !matchingSinglePattern)
-            || (pattern is not null && string.IsNullOrWhiteSpace(pattern))
-            || patterns?.Count is < 1 or > MaximumPatterns)
+        if ((pattern is not null && string.IsNullOrWhiteSpace(pattern))
+            || patterns?.Count is < 1 or > MaximumPatterns
+            || (pattern is not null && patterns is not null
+                && patterns.Count + (patterns.Contains(pattern, StringComparer.Ordinal) ? 0 : 1) > MaximumPatterns))
         {
-            return Fail($"Supply exactly one of pattern or patterns, not both: pattern must be nonblank, or patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
+            return Fail($"pattern must be nonblank, and the combined patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
         }
 
-        if (matchingSinglePattern)
+        if (pattern is not null && patterns is not null)
+        {
+            patterns = patterns.Contains(pattern, StringComparer.Ordinal)
+                ? patterns
+                : [pattern, .. patterns];
+        }
+        else if (pattern is not null)
         {
             patterns = null;
         }
