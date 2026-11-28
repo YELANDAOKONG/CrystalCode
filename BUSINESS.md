@@ -113,8 +113,9 @@ separate library with no terminal code. The product can:
   as a background token value leaves the terminal background visible. `/theme` lists and
   selects it and writes `config.json`; `--theme <name>` on `crystal`,
   `crystal space`, and `crystal run` affects that process only. Themes are
-  Home-only so a repository cannot change the interface. `crystal run`, plain
-  text output, and other front ends do not use it;
+  Home-only so a repository cannot change the interface. `crystal run` rich
+  text uses built-in semantic styles rather than this theme; plain text output
+  and other front ends do not use it;
 - run an operator-authored command when the session waits for the operator,
   such as a desktop notification or a webhook. `operatorNotify` in
   `config.json` holds the command, an `enabled` switch, the events
@@ -268,8 +269,10 @@ separate library with no terminal code. The product can:
   named prompt attachments, skills, external tools, rule files, and turn quotas for that process only.
   They are not written to `config.json` or `prompt.json`. Stdout is a
   readable plain-text trace by default, including model rounds, approval
-  decisions, and a final run result. `--format json` writes JSON Lines with the
-  same run facts in a machine-readable format. Review and Audit still use the
+  decisions, and a final run result. `--format rich` uses Spectre.Console for
+  colored section headings and indented details, with color only when stdout is
+  a terminal. `--format json` writes JSON Lines with the same run facts in a
+  machine-readable format. Review and Audit still use the
   reviewing model. That model can be a separate provider and model, and the
   choice can be turned off.
   Anything that would ask the operator is denied. Directory trust for that

@@ -23,7 +23,12 @@ public sealed class TaskRunCommand : AsyncCommand<TaskRunSettings>
         var output = Console.Out;
         var error = Console.Error;
         var console = AnsiConsole.Console;
-        var json = RunFormat.TryParse(settings.Format, out var format, out _) && format != RunFormat.Default;
+        var formatParsed = RunFormat.TryParse(settings.Format, out var format, out _);
+        var json = formatParsed && format == RunFormat.Json;
+        var colorOutput = formatParsed
+            && format == RunFormat.Rich
+            && !Console.IsOutputRedirected
+            && Environment.GetEnvironmentVariable("NO_COLOR") is null;
         if (json)
         {
             Console.SetOut(error);
@@ -36,7 +41,14 @@ public sealed class TaskRunCommand : AsyncCommand<TaskRunSettings>
         try
         {
             return await TaskRunHost.ExecuteAsync(
-                settings, Console.In, output, error, Console.IsInputRedirected, plugins: null, stop.Token);
+                settings,
+                Console.In,
+                output,
+                error,
+                Console.IsInputRedirected,
+                plugins: null,
+                stop.Token,
+                colorOutput: colorOutput);
         }
         finally
         {

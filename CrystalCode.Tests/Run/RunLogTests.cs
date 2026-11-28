@@ -186,4 +186,27 @@ public sealed class RunLogTests
         Assert.Contains("[Turn]\nCompleted · 1 model calls · 1 tool calls · Turn Input 20 / Output 5 / Reasoning 2 · Session Input 20 / Output 5 / Reasoning 2", text, StringComparison.Ordinal);
         Assert.Contains("[Run]\nCompleted", text, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RichFormatting_ColorsHeadingsOnlyWhenEnabled(bool colorOutput)
+    {
+        var output = new StringWriter();
+        var log = new RunLog(output, showThinking: false, richFormatting: true, colorOutput: colorOutput);
+        log.OnEvent(new ModelRoundStarted());
+        log.OnEvent(new ModelRoundFinished("completed", null));
+
+        var text = output.ToString();
+        Assert.Contains("[Round 1]", text, StringComparison.Ordinal);
+        Assert.Contains("  Completed", text, StringComparison.Ordinal);
+        if (colorOutput)
+        {
+            Assert.Contains("\u001b[", text, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.DoesNotContain("\u001b[", text, StringComparison.Ordinal);
+        }
+    }
 }

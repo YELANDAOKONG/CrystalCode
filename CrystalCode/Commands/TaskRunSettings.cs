@@ -26,6 +26,6 @@ public sealed class TaskRunSettings : SessionLaunchSettings
     [CommandOption("--pursue")]
     public bool Pursue { get; init; }
 
-    [CommandOption("--format <default|json>")]
+    [CommandOption("--format <default|rich|json>")]
     public string? Format { get; init; }
 }

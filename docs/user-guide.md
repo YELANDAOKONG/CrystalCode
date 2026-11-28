@@ -400,7 +400,7 @@ checks the directory. `unlimited` removes that one cap.
 | `--disable-tool <name>` | Repeatable. Omits that built-in tool for this process. An unknown name refuses to start. Does not write the file, and does not free the name |
 | `--show-thinking` | Print reasoning text for this run, and label each reply `[Assistant]`. Independent of `verboseThinking` |
 | `--pursue` | Treat the task as the objective of `/pursue`: the run continues until the checker finds it met, is blocked, or a limit is reached. Checker model and limits come from `pursueModel`, `pursueLimits`, and the `--pursue-*` flags. Exit codes: met 0, blocked 2 (4 if an operator prompt was denied), limit 3, checker failure 2 |
-| `--format` | `default` for plain text, or `json` for one JSON object per line |
+| `--format` | `default` for plain text, `rich` for colored terminal output, or `json` for one JSON object per line |
 
 `--approval-model off` cannot be combined with `--approval-provider` or
 `--approval-model-id`. `--approval-model on` needs a saved approval model
@@ -446,6 +446,14 @@ A failure or a budget stop is reported instead of a denial. An interrupt
 is reported instead of a denial. Plain stdout includes round and turn
 summaries, approval and compaction events, then a `[Run]` result. When the
 session was saved, its resume hint follows the result.
+
+### Rich text
+
+Use `crystal run --format rich "Summarize the repository."` for the same
+readable trace with colored section headings and indented details. It uses the
+built-in Spectre.Console styles rather than the saved terminal theme. Color is
+disabled when stdout is redirected or `NO_COLOR` is set; the structured layout
+remains available without ANSI codes.
 
 ### JSON Lines
 

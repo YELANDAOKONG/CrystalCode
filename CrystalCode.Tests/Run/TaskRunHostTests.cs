@@ -93,6 +93,22 @@ public sealed class TaskRunHostTests
     }
 
     [Fact]
+    public async Task RichFormat_UsesFormattedOutputAndHonorsColorSupport()
+    {
+        using var fixture = new RunFixture();
+        var settings = Copy(fixture.Settings("Say hello"), format: "rich");
+        var result = await fixture.RunAsync(
+            new ScriptedRunClient(AllowReview, TextRound("Hello there.")),
+            settings,
+            colorOutput: true);
+
+        Assert.Equal(RunExit.Completed, result.Code);
+        Assert.Contains("[Round 1]", result.Output, StringComparison.Ordinal);
+        Assert.Contains("  Completed", result.Output, StringComparison.Ordinal);
+        Assert.Contains("\u001b[", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task UntrustedWorkspace_IsDeniedWithoutCreatingASession()
     {
         using var fixture = new RunFixture();
@@ -814,7 +830,7 @@ public sealed class TaskRunHostTests
         var result = await fixture.RunAsync(client, settings);
 
         Assert.Equal(RunExit.Invalid, result.Code);
-        Assert.Contains("Format must be default or json.", result.Error, StringComparison.Ordinal);
+        Assert.Contains("Format must be default, rich, or json.", result.Error, StringComparison.Ordinal);
         Assert.Equal(string.Empty, result.Output);
         Assert.Equal(0, client.RequestCount);
     }
@@ -1188,7 +1204,8 @@ public sealed class TaskRunHostTests
             TaskRunSettings settings,
             TextReader? input = null,
             bool inputRedirected = false,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool colorOutput = false)
         {
             var output = new StringWriter();
             var error = new StringWriter();
@@ -1202,7 +1219,8 @@ public sealed class TaskRunHostTests
                 error,
                 inputRedirected,
                 plugins,
-                cancellationToken);
+                cancellationToken,
+                colorOutput);
             return (code, output.ToString(), error.ToString());
         }
 

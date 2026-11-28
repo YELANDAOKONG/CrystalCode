@@ -1,5 +1,7 @@
 using System.Text;
 
+using Spectre.Console;
+
 using Crystal.Chat;
 using Crystal.Tools;
 
@@ -23,16 +25,28 @@ internal sealed class RunLog : IRunLog
     private readonly object _gate = new();
     private readonly StringBuilder _reply = new();
     private readonly StringBuilder _thinking = new();
+    private readonly StringWriter? _formattedOutput;
+    private readonly IAnsiConsole? _console;
     private readonly ReasoningStreamText _thinkingText = new();
     private readonly Dictionary<string, ToolCall> _calls = new(StringComparer.Ordinal);
     private bool _wrote;
     private int _round;
 
-    public RunLog(TextWriter output, bool showThinking)
+    public RunLog(TextWriter output, bool showThinking, bool richFormatting = false, bool colorOutput = false)
     {
         ArgumentNullException.ThrowIfNull(output);
         _output = output;
         _showThinking = showThinking;
+        if (richFormatting)
+        {
+            _formattedOutput = new StringWriter();
+            _console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Out = new AnsiConsoleOutput(_formattedOutput),
+                Ansi = colorOutput ? AnsiSupport.Yes : AnsiSupport.No,
+                ColorSystem = colorOutput ? ColorSystemSupport.Standard : ColorSystemSupport.NoColors
+            });
+        }
     }
 
     public void BindSession(string sessionId)
@@ -281,10 +295,18 @@ internal sealed class RunLog : IRunLog
     {
         var normalized = Normalize(body);
         WriteBreak();
-        _output.WriteLine(label);
+        if (_console is null)
+        {
+            _output.WriteLine(label);
+        }
+        else
+        {
+            WriteFormattedLine($"[{StyleFor(label)}]{Markup.Escape(label)}[/]");
+        }
+
         if (normalized.Length > 0)
         {
-            WriteNormalized(normalized);
+            WriteNormalized(normalized, indent: _console is not null);
         }
 
         _wrote = true;
@@ -298,12 +320,29 @@ internal sealed class RunLog : IRunLog
         }
     }
 
-    private void WriteNormalized(string text)
+    private void WriteNormalized(string text, bool indent = false)
     {
         foreach (var line in text.Split('\n'))
         {
-            _output.WriteLine(line);
+            _output.WriteLine(indent && line.Length > 0 ? "  " + line : line);
         }
+    }
+
+    private static string StyleFor(string label) => label switch
+    {
+        "[Approval]" => "bold yellow",
+        "[Compaction]" => "bold magenta",
+        "[Error]" or "[Input Unavailable]" => "bold red",
+        "[Run]" or "[Turn]" => "bold cyan",
+        _ when label.StartsWith("[Round ", StringComparison.Ordinal) => "bold cyan",
+        _ => "bold blue"
+    };
+
+    private void WriteFormattedLine(string markup)
+    {
+        _formattedOutput!.GetStringBuilder().Clear();
+        _console!.MarkupLine(markup);
+        _output.WriteLine(_formattedOutput.ToString().TrimEnd('\r', '\n'));
     }
 
     private static string Normalize(string text) =>

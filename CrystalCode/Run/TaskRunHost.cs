@@ -17,7 +17,8 @@ internal static class TaskRunHost
         TextWriter error,
         bool inputRedirected,
         PluginRegistry? plugins,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool colorOutput = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(input);
@@ -31,9 +32,15 @@ internal static class TaskRunHost
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var stdout = new RunOutput(output, stop);
-        IRunLog log = format == RunFormat.Default
-            ? new RunLog(stdout, settings.ShowThinking)
-            : new RunJsonLog(stdout, settings.ShowThinking);
+        IRunLog log = format switch
+        {
+            RunFormat.Json => new RunJsonLog(stdout, settings.ShowThinking),
+            _ => new RunLog(
+                stdout,
+                settings.ShowThinking,
+                richFormatting: format == RunFormat.Rich,
+                colorOutput: colorOutput)
+        };
         var observer = new RunObserver(log);
         var approvals = new UnattendedApprovalPrompt();
         var questions = new UnattendedUserPrompt();
