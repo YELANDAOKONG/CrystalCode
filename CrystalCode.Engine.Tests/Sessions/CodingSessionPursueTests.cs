@@ -92,8 +92,9 @@ public sealed class CodingSessionPursueTests
         await headless.Session.StartAsync(CancellationToken.None);
         var registry = Assert.IsType<BackgroundTaskRegistry>(typeof(CodingSession)
             .GetField("_backgroundTasks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(headless.Session));
+        var releasePath = Path.Combine(headless.WorkspacePath, "release").Replace('\\', '/');
         Assert.True(registry.TryStart(
-            "while [ ! -f release ]; do sleep 0.1; done; exit 7", out var background, out var error), error);
+            $"while [ ! -f '{releasePath}' ]; do sleep 0.1; done; exit 7", out var background, out var error), error);
         verdict.AddRange(Text(
             $$"""{"verdict":"wait","reason":"Wait for background work.","waitFor":["{{background.TaskId}}"]}"""));
 
