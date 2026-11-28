@@ -20,9 +20,9 @@ public sealed class GrepToolTests
         Assert.False(schema.TryGetProperty("anyOf", out _));
         Assert.False(schema.TryGetProperty("allOf", out _));
         Assert.True(schema.GetProperty("properties").TryGetProperty("pattern", out _));
-        Assert.True(schema.GetProperty("properties").TryGetProperty("patterns", out _));
-        Assert.Contains("Use pattern for one", tool.Definition.Description);
-        Assert.Contains("or both to combine them", tool.Definition.Description);
+        Assert.False(schema.GetProperty("properties").TryGetProperty("patterns", out _));
+        Assert.Equal("pattern", schema.GetProperty("required")[0].GetString());
+        Assert.Contains("one .NET regular expression", tool.Definition.Description);
     }
 
     [Fact]
@@ -201,100 +201,16 @@ public sealed class GrepToolTests
         Assert.Equal(expected, output.Text);
     }
 
-    [Theory]
-    [InlineData("content", "a.txt-1-before\na.txt:2:[1,2] alpha beta\na.txt:3:[2] beta\na.txt-4-after")]
-    [InlineData("files", "a.txt")]
-    [InlineData("count", "a.txt:2")]
-    public async Task InvokeAsync_MultiplePatternsReportEachLineOnce(string mode, string expected)
-    {
-        using var root = new TemporaryWorkspace();
-        File.WriteAllText(Path.Combine(root.Path, "a.txt"), "before\nalpha beta\nbeta\nafter\n");
-        var tool = new GrepTool(new Workspace(root.Path));
-
-        var output = await tool.InvokeAsync(JsonToolCall(
-            "1",
-            GrepTool.ToolName,
-            $$"""{"patterns":["alpha","beta"],"output_mode":"{{mode}}","context":1}"""));
-
-        Assert.Equal(ToolResultStatus.Success, output.Status);
-        Assert.Equal(expected, output.Text);
-    }
-
     [Fact]
-    public async Task InvokeAsync_MultiplePatternsCountOnlySelectedMatchesAtTheContextLimit()
-    {
-        using var root = new TemporaryWorkspace();
-        File.WriteAllText(Path.Combine(root.Path, "a.txt"), "alpha beta\nbeta\n");
-        var tool = new GrepTool(new Workspace(root.Path));
-
-        var output = await tool.InvokeAsync(JsonToolCall(
-            "1",
-            GrepTool.ToolName,
-            """{"patterns":["alpha","beta"],"context":1,"limit":1}"""));
-
-        Assert.Equal("a.txt:1:[1,2] alpha beta\na.txt-2-beta\n[truncated to 1 matches]", output.Text);
-    }
-
-    [Theory]
-    [InlineData("""{"patterns":[]}""")]
-    [InlineData("""{"patterns":[" "]}""")]
-    [InlineData("""{"patterns":["a","b","c","d","e","f","g","h","i"]}""")]
-    [InlineData("""{"patterns":["alpha","["]}""")]
-    public async Task InvokeAsync_RejectsInvalidPatternArguments(string arguments)
+    public async Task InvokeAsync_RequiresPattern()
     {
         using var root = new TemporaryWorkspace();
         var tool = new GrepTool(new Workspace(root.Path));
 
-        var output = await tool.InvokeAsync(JsonToolCall("1", GrepTool.ToolName, arguments));
+        var output = await tool.InvokeAsync(JsonToolCall("1", GrepTool.ToolName, "{}"));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
-    }
-
-    [Fact]
-    public async Task InvokeAsync_RejectsCombinedPatternSetOverLimit()
-    {
-        using var root = new TemporaryWorkspace();
-        var tool = new GrepTool(new Workspace(root.Path));
-
-        var output = await tool.InvokeAsync(JsonToolCall(
-            "1",
-            GrepTool.ToolName,
-            """{"pattern":"alpha","patterns":["a","b","c","d","e","f","g","h"]}"""));
-
-        Assert.Equal(ToolResultStatus.Failure, output.Status);
-        Assert.Contains("combined patterns must contain 1 to 8", output.Text);
-    }
-
-    [Fact]
-    public async Task InvokeAsync_CombinesPatternAndPatterns()
-    {
-        using var root = new TemporaryWorkspace();
-        File.WriteAllText(Path.Combine(root.Path, "a.txt"), "alpha\nbeta\n");
-        var tool = new GrepTool(new Workspace(root.Path));
-
-        var output = await tool.InvokeAsync(JsonToolCall(
-            "1",
-            GrepTool.ToolName,
-            """{"pattern":"alpha","patterns":["beta"]}"""));
-
-        Assert.Equal(ToolResultStatus.Success, output.Status);
-        Assert.Equal("a.txt:1:[1] alpha\na.txt:2:[2] beta", output.Text);
-    }
-
-    [Fact]
-    public async Task InvokeAsync_AcceptsMatchingPatternAndSingleItemPatterns()
-    {
-        using var root = new TemporaryWorkspace();
-        File.WriteAllText(Path.Combine(root.Path, "a.txt"), "alpha\n");
-        var tool = new GrepTool(new Workspace(root.Path));
-
-        var output = await tool.InvokeAsync(JsonToolCall(
-            "1",
-            GrepTool.ToolName,
-            """{"pattern":"alpha","patterns":["alpha"]}"""));
-
-        Assert.Equal(ToolResultStatus.Success, output.Status);
-        Assert.Equal("a.txt:1:[1] alpha", output.Text);
+        Assert.Equal("pattern must be a nonblank .NET regular expression.", output.Text);
     }
 
     [Fact]

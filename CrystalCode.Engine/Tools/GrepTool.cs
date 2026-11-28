@@ -12,9 +12,6 @@ public sealed class GrepTool : ITool
 {
     public const string ToolName = "grep";
 
-    // Store the matches for each line with one bit per pattern.
-    private const int MaximumPatterns = 8;
-
     private const string ContentMode = "content";
 
     private const string FilesMode = "files";
@@ -22,8 +19,7 @@ public sealed class GrepTool : ITool
     private const string CountMode = "count";
 
     private static readonly string ToolDescription =
-        $"Searches text files under the requested path. Use pattern for one .NET regular expression, patterns for multiple expressions, or both to combine them (up to {MaximumPatterns} total). "
-        + "With multiple expressions, each matching line shows its 1-based pattern numbers. Each line counts once. "
+        "Searches text files under the requested path with one .NET regular expression. "
         + "Optional path may be workspace-relative or absolute and defaults to the workspace root; an optional file-name glob narrows the search. "
         + "output_mode content (the default) prints path:line:text. files lists only the paths that match. count prints path:count for each matching file. "
         + $"context adds up to {WorkspaceLimits.MaximumGrepContextLines} lines before and after each match in content mode, printed as path-line-text, with -- between separate groups. "
@@ -50,13 +46,6 @@ public sealed class GrepTool : ITool
                       "type": "string",
                       "description": ".NET regular expression searched line by line."
                     },
-                    "patterns": {
-                      "type": "array",
-                      "minItems": 1,
-                      "maxItems": {{MaximumPatterns}},
-                      "items": { "type": "string" },
-                      "description": "Additional independent .NET regular expressions. May be combined with pattern, up to {{MaximumPatterns}} total."
-                    },
                     "path": {
                       "type": "string",
                       "description": "Optional workspace-relative or absolute file or directory. Defaults to the workspace root."
@@ -78,7 +67,8 @@ public sealed class GrepTool : ITool
                       "type": "integer",
                       "description": "Maximum matching lines in content mode, or files in files and count modes, up to {{WorkspaceLimits.MaximumGrepMatches}}; defaults to {{WorkspaceLimits.DefaultGrepMatches}}."
                     }
-                  }
+                  },
+                  "required": ["pattern"]
                 }
                 """),
             ToolDescription);
@@ -94,29 +84,9 @@ public sealed class GrepTool : ITool
         ArgumentNullException.ThrowIfNull(call);
 
         if (!ToolArguments.IsObjectOrEmpty(call.Arguments)
-            || !ToolArguments.TryReadOptionalString(call.Arguments, "pattern", out var pattern)
-            || !ToolArguments.TryReadOptionalStringArray(call.Arguments, "patterns", out var patterns))
+            || !ToolArguments.TryReadRequiredString(call.Arguments, "pattern", out var pattern))
         {
-            return Fail($"pattern must be nonblank, and the combined patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
-        }
-
-        if ((pattern is not null && string.IsNullOrWhiteSpace(pattern))
-            || patterns?.Count is < 1 or > MaximumPatterns
-            || (pattern is not null && patterns is not null
-                && patterns.Count + (patterns.Contains(pattern, StringComparer.Ordinal) ? 0 : 1) > MaximumPatterns))
-        {
-            return Fail($"pattern must be nonblank, and the combined patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
-        }
-
-        if (pattern is not null && patterns is not null)
-        {
-            patterns = patterns.Contains(pattern, StringComparer.Ordinal)
-                ? patterns
-                : [pattern, .. patterns];
-        }
-        else if (pattern is not null)
-        {
-            patterns = null;
+            return Fail("pattern must be a nonblank .NET regular expression.");
         }
 
         if (!ToolArguments.TryReadOptionalString(call.Arguments, "path", out var relativePath)
@@ -147,15 +117,13 @@ public sealed class GrepTool : ITool
         var context = contextValue ?? 0;
         var limit = limitValue ?? WorkspaceLimits.DefaultGrepMatches;
 
-        var labelMatches = patterns is not null;
-        patterns ??= [pattern!];
-        Regex[] expressions;
+        Regex expression;
         try
         {
-            expressions = patterns.Select(static expression => new Regex(
-                expression,
+            expression = new Regex(
+                pattern,
                 RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(1))).ToArray();
+                TimeSpan.FromSeconds(1));
         }
         catch (ArgumentException exception)
         {
@@ -200,9 +168,9 @@ public sealed class GrepTool : ITool
 
             stopped = mode switch
             {
-                FilesMode => AppendFile(file, relative, expressions, limit, builder, ref emitted, cancellationToken),
-                CountMode => AppendCount(file, relative, expressions, limit, builder, ref emitted, cancellationToken),
-                _ => AppendContent(file, relative, expressions, labelMatches, context, limit, builder, ref emitted, cancellationToken)
+                FilesMode => AppendFile(file, relative, expression, limit, builder, ref emitted, cancellationToken),
+                CountMode => AppendCount(file, relative, expression, limit, builder, ref emitted, cancellationToken),
+                _ => AppendContent(file, relative, expression, context, limit, builder, ref emitted, cancellationToken)
             };
             if (stopped)
             {
@@ -240,8 +208,7 @@ public sealed class GrepTool : ITool
     private static bool AppendContent(
         string fullPath,
         string relative,
-        Regex[] expressions,
-        bool labelMatches,
+        Regex expression,
         int context,
         int limit,
         StringBuilder builder,
@@ -249,11 +216,11 @@ public sealed class GrepTool : ITool
         CancellationToken cancellationToken)
     {
         var lines = File.ReadAllLines(fullPath);
-        var matches = FindMatchingLines(lines, expressions, limit - emitted, cancellationToken, out var hasMore);
+        var matches = FindMatchingLines(lines, expression, limit - emitted, cancellationToken, out var hasMore);
         var printedThrough = -1;
         for (var index = 0; index < matches.Length; index++)
         {
-            if (matches[index] == 0)
+            if (!matches[index])
             {
                 continue;
             }
@@ -270,14 +237,9 @@ public sealed class GrepTool : ITool
 
             for (var line = start; line <= end; line++)
             {
-                var patternMask = matches[line];
-                var marker = patternMask != 0 ? ':' : '-';
+                var isMatch = matches[line];
+                var marker = isMatch ? ':' : '-';
                 builder.Append(relative).Append(marker).Append(line + 1).Append(marker);
-                if (patternMask != 0 && labelMatches)
-                {
-                    AppendPatternNumbers(builder, patternMask, expressions.Length);
-                }
-
                 ToolOutputText.AppendLine(builder, lines[line]);
             }
 
@@ -292,25 +254,29 @@ public sealed class GrepTool : ITool
         return hasMore;
     }
 
-    private static byte[] FindMatchingLines(
+    private static bool[] FindMatchingLines(
         string[] lines,
-        Regex[] expressions,
+        Regex expression,
         int remaining,
         CancellationToken cancellationToken,
         out bool hasMore)
     {
         hasMore = false;
-        var matches = new byte[lines.Length];
+        var matches = new bool[lines.Length];
         for (var index = 0; index < lines.Length; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var mask = MatchPatterns(expressions, lines[index], stopAtFirst: false, out var timedOut);
-            if (timedOut)
+            bool isMatch;
+            try
+            {
+                isMatch = expression.IsMatch(lines[index]);
+            }
+            catch (RegexMatchTimeoutException)
             {
                 break;
             }
 
-            if (mask == 0)
+            if (!isMatch)
             {
                 continue;
             }
@@ -321,46 +287,23 @@ public sealed class GrepTool : ITool
                 break;
             }
 
-            matches[index] = (byte)mask;
+            matches[index] = true;
             remaining--;
         }
 
         return matches;
     }
 
-    private static void AppendPatternNumbers(StringBuilder builder, int mask, int patternCount)
-    {
-        builder.Append('[');
-        var first = true;
-        for (var index = 0; index < patternCount; index++)
-        {
-            if ((mask & (1 << index)) == 0)
-            {
-                continue;
-            }
-
-            if (!first)
-            {
-                builder.Append(',');
-            }
-
-            builder.Append(index + 1);
-            first = false;
-        }
-
-        builder.Append("] ");
-    }
-
     private static bool AppendFile(
         string fullPath,
         string relative,
-        Regex[] expressions,
+        Regex expression,
         int limit,
         StringBuilder builder,
         ref int emitted,
         CancellationToken cancellationToken)
     {
-        if (CountMatchingLines(fullPath, expressions, stopAfterFirstLine: true, cancellationToken) == 0)
+        if (CountMatchingLines(fullPath, expression, stopAfterFirstLine: true, cancellationToken) == 0)
         {
             return false;
         }
@@ -378,13 +321,13 @@ public sealed class GrepTool : ITool
     private static bool AppendCount(
         string fullPath,
         string relative,
-        Regex[] expressions,
+        Regex expression,
         int limit,
         StringBuilder builder,
         ref int emitted,
         CancellationToken cancellationToken)
     {
-        var count = CountMatchingLines(fullPath, expressions, stopAfterFirstLine: false, cancellationToken);
+        var count = CountMatchingLines(fullPath, expression, stopAfterFirstLine: false, cancellationToken);
         if (count == 0)
         {
             return false;
@@ -403,7 +346,7 @@ public sealed class GrepTool : ITool
 
     private static int CountMatchingLines(
         string fullPath,
-        Regex[] expressions,
+        Regex expression,
         bool stopAfterFirstLine,
         CancellationToken cancellationToken)
     {
@@ -411,13 +354,17 @@ public sealed class GrepTool : ITool
         foreach (var line in File.ReadLines(fullPath))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var mask = MatchPatterns(expressions, line, stopAtFirst: true, out var timedOut);
-            if (timedOut)
+            bool isMatch;
+            try
+            {
+                isMatch = expression.IsMatch(line);
+            }
+            catch (RegexMatchTimeoutException)
             {
                 break;
             }
 
-            if (mask == 0)
+            if (!isMatch)
             {
                 continue;
             }
@@ -432,31 +379,4 @@ public sealed class GrepTool : ITool
         return count;
     }
 
-    private static int MatchPatterns(Regex[] expressions, string line, bool stopAtFirst, out bool timedOut)
-    {
-        timedOut = false;
-        var mask = 0;
-        try
-        {
-            for (var index = 0; index < expressions.Length; index++)
-            {
-                if (!expressions[index].IsMatch(line))
-                {
-                    continue;
-                }
-
-                mask |= 1 << index;
-                if (stopAtFirst)
-                {
-                    break;
-                }
-            }
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            timedOut = true;
-        }
-
-        return mask;
-    }
 }
