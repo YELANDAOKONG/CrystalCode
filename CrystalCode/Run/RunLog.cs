@@ -27,6 +27,7 @@ internal sealed class RunLog : IRunLog
     private readonly StringBuilder _thinking = new();
     private readonly StringWriter? _formattedOutput;
     private readonly IAnsiConsole? _console;
+    private readonly bool _colorOutput;
     private readonly ReasoningStreamText _thinkingText = new();
     private readonly Dictionary<string, ToolCall> _calls = new(StringComparer.Ordinal);
     private bool _wrote;
@@ -37,6 +38,7 @@ internal sealed class RunLog : IRunLog
         ArgumentNullException.ThrowIfNull(output);
         _output = output;
         _showThinking = showThinking;
+        _colorOutput = colorOutput;
         if (richFormatting)
         {
             _formattedOutput = new StringWriter();
@@ -295,7 +297,7 @@ internal sealed class RunLog : IRunLog
     {
         var normalized = Normalize(body);
         WriteBreak();
-        if (_console is null)
+        if (_console is null || !_colorOutput)
         {
             _output.WriteLine(label);
         }
