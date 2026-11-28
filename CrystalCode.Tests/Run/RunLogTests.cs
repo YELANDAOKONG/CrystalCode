@@ -182,7 +182,7 @@ public sealed class RunLogTests
         Assert.Contains("[Input Unavailable]\nquestion", text, StringComparison.Ordinal);
         Assert.Contains("[Compaction]\nStarted (Manual)", text, StringComparison.Ordinal);
         Assert.Contains("[Compaction]\nCompleted", text, StringComparison.Ordinal);
-        Assert.Contains("[Round 1]\nCompleted · Input 10 / Output 3 / Reasoning 1", text, StringComparison.Ordinal);
+        Assert.Contains("[Round (1)]\nCompleted · Input 10 / Output 3 / Reasoning 1", text, StringComparison.Ordinal);
         Assert.Contains("[Turn]\nCompleted · 1 model calls · 1 tool calls · Turn Input 20 / Output 5 / Reasoning 2 · Session Input 20 / Output 5 / Reasoning 2", text, StringComparison.Ordinal);
         Assert.Contains("[Run]\nCompleted", text, StringComparison.Ordinal);
     }
@@ -198,7 +198,7 @@ public sealed class RunLogTests
         log.OnEvent(new ModelRoundFinished("completed", null));
 
         var text = output.ToString();
-        Assert.Contains("[Round 1]", text, StringComparison.Ordinal);
+        Assert.Contains("[Round (1)]", text, StringComparison.Ordinal);
         Assert.Contains("  Completed", text, StringComparison.Ordinal);
         if (colorOutput)
         {

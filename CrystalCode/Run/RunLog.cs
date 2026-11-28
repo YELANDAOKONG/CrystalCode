@@ -100,7 +100,7 @@ internal sealed class RunLog : IRunLog
                     break;
                 case ModelRoundFinished round:
                     Flush();
-                    WriteSection($"[Round {_round}]", FormatRound(round));
+                    WriteSection($"[Round ({_round})]", FormatRound(round));
                     break;
                 case ApprovalReviewing reviewing:
                     Flush();
@@ -334,7 +334,7 @@ internal sealed class RunLog : IRunLog
         "[Compaction]" => "bold magenta",
         "[Error]" or "[Input Unavailable]" => "bold red",
         "[Run]" or "[Turn]" => "bold cyan",
-        _ when label.StartsWith("[Round ", StringComparison.Ordinal) => "bold cyan",
+        _ when label.StartsWith("[Round (", StringComparison.Ordinal) => "bold cyan",
         _ => "bold blue"
     };
 

@@ -103,7 +103,7 @@ public sealed class TaskRunHostTests
             colorOutput: true);
 
         Assert.Equal(RunExit.Completed, result.Code);
-        Assert.Contains("[Round 1]", result.Output, StringComparison.Ordinal);
+        Assert.Contains("[Round (1)]", result.Output, StringComparison.Ordinal);
         Assert.Contains("  Completed", result.Output, StringComparison.Ordinal);
         Assert.Contains("\u001b[", result.Output, StringComparison.Ordinal);
     }
