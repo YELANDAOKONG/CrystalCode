@@ -792,11 +792,17 @@ implemented in the current build.
   method, or plugin contract for them. A sign-in keeps the engine free of vendor names
   and the console, never puts tokens in source, logs, diagnostics, or on a
   command line, and makes `crystal run` fail instead of asking the operator.
-- Request-shape switches for protocols other than `responses`. Only a
-  `responses` model can adapt its request to an endpoint that differs from
-  the public API; the other built-in protocols cannot. Which fields, and
-  whether each protocol gets its own model object, are not defined. Do not
-  reserve a field or a model object for them.
+- Additional request-shape settings for built-in protocols beyond the
+  existing targeted settings. A `responses` model can adapt to endpoints that
+  differ from the public API. Other protocols do not have a general-purpose
+  settings object like `responses`, but OpenAI-compatible providers already
+  have provider-level switches such as `tokenLimit`, `requireAssistantContent`,
+  and `replayReasoningContent`; model `options` can set `temperature` and
+  `topP`. These switches do not establish a need for a broader configuration
+  system. No further concrete endpoint requirement is defined. If one is
+  identified, determine from the actual endpoint whether the behavior is
+  endpoint-wide or model-specific before choosing its configuration scope.
+  Do not reserve a field or a model object ahead of a real need.
 - Publishing a NuGet package. Package id, which assemblies ship, and whether
   a library is also published are not defined. Do not reserve a package id or
   add a project. This item is not permission to add or update a package

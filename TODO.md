@@ -172,14 +172,16 @@ behavior stands until a specific change defines otherwise.
 - Request-shape switches for protocols other than `responses`. A model of a
   `responses` provider may carry a `responses` object (`systemAsInstructions`,
   `systemAsDeveloper`, `includeEncryptedReasoning`, `omitSampling`) so one
-  codec fits endpoints
-  that differ from the public API, such as an account endpoint. The OpenAI
-  compatible, Anthropic, Gemini, DeepSeek, and Ollama protocols have no such
-  object, and an endpoint that rejects a field they always send cannot be
-  adapted from `providers.json`. Which fields, and whether each protocol
-  gets its own object like `responses`, are not defined; design it against a
-  real endpoint, not ahead of one. Do not reserve a field or a model object
-  for them.
+  codec fits endpoints that differ from the public API, such as an account
+  endpoint. This does not mean other protocols have no request-shape settings:
+  OpenAI-compatible providers already have provider-level switches such as
+  `tokenLimit`, `requireAssistantContent`, and `replayReasoningContent`, and
+  model `options` can set `temperature` and `topP`. Those are targeted
+  exceptions, not a general request-shape configuration model. No additional
+  concrete endpoint requirement has been established yet. If one arises,
+  determine whether it applies to the endpoint or only particular models before
+  deciding its configuration scope. Do not reserve a field or a model object
+  ahead of a real need.
 - Image generation. Letting the session produce images, whether through a
   tool or as native model output. Which path comes first, which providers and
   protocols, how a model declares it, how a generated image is stored,
