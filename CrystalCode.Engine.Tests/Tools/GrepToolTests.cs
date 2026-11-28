@@ -21,6 +21,8 @@ public sealed class GrepToolTests
         Assert.False(schema.TryGetProperty("allOf", out _));
         Assert.True(schema.GetProperty("properties").TryGetProperty("pattern", out _));
         Assert.True(schema.GetProperty("properties").TryGetProperty("patterns", out _));
+        Assert.Contains("Supply exactly one of pattern or patterns", tool.Definition.Description);
+        Assert.Contains("do not supply both", tool.Definition.Description);
     }
 
     [Fact]
@@ -247,6 +249,39 @@ public sealed class GrepToolTests
         var output = await tool.InvokeAsync(JsonToolCall("1", GrepTool.ToolName, arguments));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_RejectsPatternAndPatternsTogetherWithExplanation()
+    {
+        using var root = new TemporaryWorkspace();
+        var tool = new GrepTool(new Workspace(root.Path));
+
+        var output = await tool.InvokeAsync(JsonToolCall(
+            "1",
+            GrepTool.ToolName,
+            """{"pattern":"alpha","patterns":["beta"]}"""));
+
+        Assert.Equal(ToolResultStatus.Failure, output.Status);
+        Assert.Equal(
+            "Supply exactly one of pattern or patterns, not both: pattern must be nonblank, or patterns must contain 1 to 8 nonblank expressions.",
+            output.Text);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_AcceptsMatchingPatternAndSingleItemPatterns()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllText(Path.Combine(root.Path, "a.txt"), "alpha\n");
+        var tool = new GrepTool(new Workspace(root.Path));
+
+        var output = await tool.InvokeAsync(JsonToolCall(
+            "1",
+            GrepTool.ToolName,
+            """{"pattern":"alpha","patterns":["alpha"]}"""));
+
+        Assert.Equal(ToolResultStatus.Success, output.Status);
+        Assert.Equal("a.txt:1:alpha", output.Text);
     }
 
     [Fact]

@@ -22,8 +22,8 @@ public sealed class GrepTool : ITool
     private const string CountMode = "count";
 
     private static readonly string ToolDescription =
-        "Searches text files under the requested path. Supply either pattern for one .NET regular expression or "
-        + $"patterns for up to {MaximumPatterns} independent expressions in one scan. "
+        "Searches text files under the requested path. Supply exactly one of pattern or patterns: use pattern for one .NET regular expression, "
+        + $"or patterns for up to {MaximumPatterns} independent expressions in one scan; do not supply both. "
         + "With patterns, each matching line shows its 1-based pattern numbers. Each line counts once. "
         + "Optional path may be workspace-relative or absolute and defaults to the workspace root; an optional file-name glob narrows the search. "
         + "output_mode content (the default) prints path:line:text. files lists only the paths that match. count prints path:count for each matching file. "
@@ -96,12 +96,25 @@ public sealed class GrepTool : ITool
 
         if (!ToolArguments.IsObjectOrEmpty(call.Arguments)
             || !ToolArguments.TryReadOptionalString(call.Arguments, "pattern", out var pattern)
-            || !ToolArguments.TryReadOptionalStringArray(call.Arguments, "patterns", out var patterns)
-            || (pattern is null) == (patterns is null)
+            || !ToolArguments.TryReadOptionalStringArray(call.Arguments, "patterns", out var patterns))
+        {
+            return Fail($"Supply exactly one of pattern or patterns, not both: pattern must be nonblank, or patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
+        }
+
+        var matchingSinglePattern = pattern is not null
+            && patterns is { Count: 1 }
+            && patterns[0] == pattern;
+        if ((pattern is not null && patterns is not null && !matchingSinglePattern)
+            || ((pattern is null) == (patterns is null) && !matchingSinglePattern)
             || (pattern is not null && string.IsNullOrWhiteSpace(pattern))
             || patterns?.Count is < 1 or > MaximumPatterns)
         {
-            return Fail($"Supply either a nonblank pattern or patterns with 1 to {MaximumPatterns} nonblank expressions.");
+            return Fail($"Supply exactly one of pattern or patterns, not both: pattern must be nonblank, or patterns must contain 1 to {MaximumPatterns} nonblank expressions.");
+        }
+
+        if (matchingSinglePattern)
+        {
+            patterns = null;
         }
 
         if (!ToolArguments.TryReadOptionalString(call.Arguments, "path", out var relativePath)
