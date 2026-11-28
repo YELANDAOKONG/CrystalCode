@@ -56,6 +56,8 @@ internal static class ProtocolStream
         ArgumentNullException.ThrowIfNull(create);
         ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);
 
+        var eventData = new StringBuilder();
+        var hasEventData = false;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
             // A JSON body can be mislabelled as an event stream by a gateway,
@@ -68,12 +70,42 @@ internal static class ProtocolStream
                 throw ProtocolFaults.FromBody(body, vendorName, "stream", create, observe);
             }
 
-            if (!jsonLines && !line.StartsWith("data:", StringComparison.Ordinal))
+            if (!jsonLines)
             {
+                if (line.Length == 0)
+                {
+                    if (hasEventData)
+                    {
+                        var eventPayload = eventData.ToString(0, eventData.Length - 1);
+                        eventData.Clear();
+                        hasEventData = false;
+                        if (eventPayload.Length > 0 && eventPayload != "[DONE]")
+                        {
+                            yield return eventPayload;
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (!line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var dataLine = line[5..];
+                if (dataLine.StartsWith(' '))
+                {
+                    dataLine = dataLine[1..];
+                }
+
+                eventData.Append(dataLine);
+                eventData.Append('\n');
+                hasEventData = true;
                 continue;
             }
 
-            var data = jsonLines ? line : line[5..].TrimStart();
+            var data = line;
             if (data.Length == 0 || data == "[DONE]")
             {
                 continue;
@@ -87,6 +119,15 @@ internal static class ProtocolStream
             }
 
             yield return data;
+        }
+
+        if (!jsonLines && hasEventData)
+        {
+            var data = eventData.ToString(0, eventData.Length - 1);
+            if (data.Length > 0 && data != "[DONE]")
+            {
+                yield return data;
+            }
         }
     }
 

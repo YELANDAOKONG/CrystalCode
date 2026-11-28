@@ -101,6 +101,26 @@ public sealed class GeminiProviderTests
     }
 
     [Fact]
+    public async Task StreamAsync_JoinsDataLinesWithinOneSseEvent()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            "data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"text\":\"joined\"}],\n"
+            + "data: \"role\":\"model\"},\"finishReason\":\"STOP\"}]}\n\n"));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("test-key", "gemini-test"), http);
+        var events = new List<ChatStreamEvent>();
+
+        await foreach (var streamEvent in provider.StreamAsync(
+            new ChatRequest([new ChatMessage(ChatRole.User, "hi")])))
+        {
+            events.Add(streamEvent);
+        }
+
+        Assert.Equal("joined", string.Concat(events.OfType<ChatTextDelta>().Select(static delta => delta.Text)));
+        Assert.Single(events.OfType<ChatCandidateCompleted>());
+    }
+
+    [Fact]
     public async Task StreamAsync_IgnoresNullFinishReasonUntilTheCandidateStops()
     {
         var handler = new RecordingHandler(JsonResponse.CreateStream(

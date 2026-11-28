@@ -93,6 +93,30 @@ public sealed class DeepSeekMultimodalProviderTests
     }
 
     [Fact]
+    public async Task StreamAsync_StartsMessagesForEachCandidate()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"first\"},\"finish_reason\":\"stop\"},"
+            + "{\"index\":1,\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\n"));
+        using var http = new HttpClient(handler);
+        using var provider = CreateProvider(http);
+        var events = new List<MultimodalChatStreamEvent>();
+
+        await foreach (var streamEvent in provider.StreamAsync(new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User, [new TextContent("Hi")])
+        ])))
+        {
+            events.Add(streamEvent);
+        }
+
+        var started = events.OfType<MultimodalMessageStarted>().ToArray();
+        Assert.Equal(2, started.Length);
+        Assert.Contains(started, item => item.CandidateIndex == 0 && item.ItemIndex == 0);
+        Assert.Contains(started, item => item.CandidateIndex == 1 && item.ItemIndex == 0);
+    }
+
+    [Fact]
     public async Task CompleteAsync_RejectsAssistantImageBeforeRequest()
     {
         using var provider = CreateProvider(new HttpClient());

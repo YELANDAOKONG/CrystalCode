@@ -8,7 +8,7 @@ namespace CrystalCode.Providers.Compatible;
 
 internal sealed class CompatibleMultimodalOutput
 {
-    private readonly HashSet<int> _startedMessages = [];
+    private readonly HashSet<(int CandidateIndex, int ItemIndex)> _startedMessages = [];
 
     public static MultimodalChatResponse Convert(ChatResponse response) =>
         new(
@@ -23,7 +23,7 @@ internal sealed class CompatibleMultimodalOutput
     {
         var events = new List<MultimodalChatStreamEvent>();
         if (streamEvent is ChatTextDelta text
-            && _startedMessages.Add(text.ItemIndex))
+            && _startedMessages.Add((text.CandidateIndex, text.ItemIndex)))
         {
             events.Add(new MultimodalMessageStarted(
                 text.CandidateIndex,

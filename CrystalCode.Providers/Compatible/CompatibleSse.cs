@@ -22,6 +22,8 @@ internal static class CompatibleSse
         ArgumentNullException.ThrowIfNull(faults);
         ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);
 
+        var eventData = new StringBuilder();
+        var hasData = false;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
             // A JSON body can be mislabelled as an event stream by a gateway,
@@ -36,23 +38,50 @@ internal static class CompatibleSse
                 throw faults.InvalidStreamBody(vendorName, payload.ToString(), observe);
             }
 
+            if (line.Length == 0)
+            {
+                if (hasData)
+                {
+                    var eventPayload = eventData.ToString(0, eventData.Length - 1);
+                    eventData.Clear();
+                    hasData = false;
+                    if (eventPayload == "[DONE]")
+                    {
+                        yield break;
+                    }
+
+                    if (eventPayload.Length > 0)
+                    {
+                        yield return eventPayload;
+                    }
+                }
+
+                continue;
+            }
+
             if (!line.StartsWith("data:", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var data = line[5..].TrimStart();
-            if (data.Length == 0)
+            var data = line[5..];
+            if (data.StartsWith(' '))
             {
-                continue;
+                data = data[1..];
             }
 
-            if (data == "[DONE]")
-            {
-                yield break;
-            }
+            eventData.Append(data);
+            eventData.Append('\n');
+            hasData = true;
+        }
 
-            yield return data;
+        if (hasData)
+        {
+            var data = eventData.ToString(0, eventData.Length - 1);
+            if (data.Length > 0 && data != "[DONE]")
+            {
+                yield return data;
+            }
         }
     }
 }

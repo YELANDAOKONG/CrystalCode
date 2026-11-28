@@ -301,6 +301,23 @@ public sealed class DeepSeekProviderTests
     }
 
     [Fact]
+    public async Task StreamAsync_JoinsDataLinesWithinOneSseEvent()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\n"
+            + "data: \"content\":\"joined\"},\"finish_reason\":\"stop\"}]}\n\n"
+            + "data: [DONE]\n\n"));
+        using var http = new HttpClient(handler);
+        using var provider = new DeepSeekProvider(
+            new DeepSeekOptions("test-key", "deepseek-v4-flash"),
+            http);
+        var events = await CollectAsync(provider);
+
+        Assert.Equal("joined", string.Concat(events.OfType<ChatTextDelta>().Select(static delta => delta.Text)));
+        Assert.Single(events.OfType<ChatCandidateCompleted>());
+    }
+
+    [Fact]
     public async Task StreamAsync_ThrowsJsonErrorBody()
     {
         var handler = new RecordingHandler(JsonResponse.Create(
