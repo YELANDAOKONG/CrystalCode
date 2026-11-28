@@ -9623,9 +9623,9 @@ public sealed class CodingSession : ITurnObserver
             {
                 _inputCapture.Value = capture;
             }
-        }
 
-        SetTopicActivity(naming: true);
+            SetTopicActivity(naming: true);
+        }
     }
 
     private async Task RunTopicAsync(

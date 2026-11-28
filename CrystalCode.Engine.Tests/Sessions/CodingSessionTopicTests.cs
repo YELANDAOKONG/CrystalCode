@@ -347,6 +347,25 @@ public sealed class CodingSessionTopicTests
     }
 
     [Fact]
+    public async Task ClearWhileNaming_LeavesActivityIdle()
+    {
+        var model = new HeldTopicStreamingClient("Fix the login redirect");
+        using var headless = new HeadlessSession(model, settings: Settings().WithTopicModel(new TopicModelSettings(true)));
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        await headless.RunTurnAsync("The login page redirects twice.");
+        await model.TopicStarted.WaitAsync(TimeSpan.FromSeconds(5));
+        headless.Observer.Clear();
+        await headless.Session.SubmitAsync("/new", CancellationToken.None);
+        await headless.Session.TopicTask;
+
+        var activities = headless.Observer.Events.OfType<ActivityChanged>().Select(static changed => changed.Activity).ToArray();
+        Assert.Contains(SessionActivity.Idle, activities);
+        Assert.Equal(SessionActivity.Idle, activities[^1]);
+        Assert.DoesNotContain(activities, static activity => activity == SessionActivity.NamingTopic);
+    }
+
+    [Fact]
     public async Task TopicRequest_KeepsTheModelsOwnOutputLimit()
     {
         var model = new ScriptedStreamingClient(Text("Done."), Text("Fix the build"));
