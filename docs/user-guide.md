@@ -470,7 +470,7 @@ events. This format keeps the full tool output.
 | `approval` | `callId`, `stage`, `outcome`, and `reasonCode`. Stages include `policy`, `primary`, `extended`, and `operator`. Review stages can start and then allow, deny, ask, fail, or be cancelled. Policy approval and tool success are separate facts |
 | `input_unavailable` | A question or MCP elicitation that needed an operator. Includes `source` and `callId` when available |
 | `compaction_started`, `compaction_finished` | Context compaction boundaries and completion status |
-| `pursue_check`, `pursue`, `note`, `error` | Pursue progress and session diagnostics |
+| `pursue_check`, `pursue`, `note`, `error` | Pursue progress and session diagnostics. Turn-failure `error` records include readable `message` and structured `failure` (`summary`, optional `httpStatusCode`, optional `errorCode`, adapter `message`, and bounded `providerMessage`) |
 | `run_finished` | Final record, with `status`, `reasonCode`, and `exitCode`. Includes `sessionSaved`, `turnStopReason`, `closeFailure`, and Pursue status fields when applicable |
 
 Every record has a UTC `timestamp` and a one-based `sequence`. A

@@ -33,5 +33,6 @@ internal interface IProtocolCodec
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null);
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null);
 }

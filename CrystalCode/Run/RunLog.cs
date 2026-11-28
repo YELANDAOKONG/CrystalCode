@@ -150,7 +150,7 @@ internal sealed class RunLog : IRunLog
                     break;
                 case ErrorWritten error:
                     Flush();
-                    WriteSection("[Error]", error.Text);
+                    WriteSection("[Error]", error.Failure?.ToDisplayText() ?? error.Text);
                     break;
                 case NoteWritten note:
                     Flush();

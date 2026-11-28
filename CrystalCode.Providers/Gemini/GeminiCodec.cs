@@ -221,8 +221,9 @@ internal sealed class GeminiCodec : IProtocolCodec
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null) =>
-        new GeminiException(message, statusCode, innerException, errorCode, retryAfter);
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null) =>
+        new GeminiException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
     internal static void AddPart(JsonArray contents, string role, JsonObject part)
     {

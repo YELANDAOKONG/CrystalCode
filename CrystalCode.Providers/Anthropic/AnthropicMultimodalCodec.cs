@@ -96,8 +96,9 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null) =>
-        _textCodec.CreateException(message, statusCode, innerException, errorCode, retryAfter);
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null) =>
+        _textCodec.CreateException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
     private static ChatItem ConvertItem(
         MultimodalChatItem item,

@@ -2978,6 +2978,11 @@ Events are immutable sealed records, one type per file under `Events`:
 - Conversation: `HistoryReplayed`, `ConversationCleared`, `TodosChanged`.
 - Text and reports: `NoteWritten`, `ErrorWritten`, `HelpRequested`,
   `StatusReported`, `ToolsListed`, `TodosListed`.
+  A failed model turn's `ErrorWritten` includes immutable `TurnFailureDetails`
+  with the host summary, nullable HTTP status and provider code, and a bounded
+  provider message. The details are archived with the turn failure and mapped
+  explicitly by every front end; adapters must not collapse them back to a
+  generic error string.
 
 Events carry plain data. `ToolsListed` carries a `ToolCatalogReport` (Plan and
 Work definitions, external tool metadata and notes, the external-tools switch,

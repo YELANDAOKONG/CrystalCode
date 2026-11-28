@@ -197,8 +197,8 @@ internal sealed class ResponsesCodec : IProtocolCodec
         return null;
     }
 
-    public Exception CreateException(string message, int? statusCode = null, Exception? innerException = null, string? errorCode = null, TimeSpan? retryAfter = null) =>
-        new ResponsesException(message, statusCode, innerException, errorCode, retryAfter);
+    public Exception CreateException(string message, int? statusCode = null, Exception? innerException = null, string? errorCode = null, TimeSpan? retryAfter = null, string? providerMessage = null) =>
+        new ResponsesException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
     private void WriteItem(Utf8JsonWriter writer, ChatItem item, IReadOnlySet<string> folded, string? phase)
     {

@@ -100,7 +100,7 @@ public static class TranscriptReplay
         if (ErrorWritten.ArchivedTurnFailure(message) is { } failure)
         {
             kind = TranscriptKind.Error;
-            text = failure;
+            text = failure.ToDisplayText();
             return true;
         }
 

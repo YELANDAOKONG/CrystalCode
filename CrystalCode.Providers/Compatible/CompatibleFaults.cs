@@ -6,11 +6,11 @@ namespace CrystalCode.Providers.Compatible;
 
 internal sealed class CompatibleFaults
 {
-    private readonly Func<string, int?, Exception?, string?, TimeSpan?, Exception> _create;
+    private readonly Func<string, int?, Exception?, string?, TimeSpan?, string?, Exception> _create;
 
     public CompatibleFaults(
         Type exceptionType,
-        Func<string, int?, Exception?, string?, TimeSpan?, Exception> create)
+        Func<string, int?, Exception?, string?, TimeSpan?, string?, Exception> create)
     {
         ArgumentNullException.ThrowIfNull(exceptionType);
         ArgumentNullException.ThrowIfNull(create);
@@ -32,10 +32,11 @@ internal sealed class CompatibleFaults
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null)
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
-        return _create(message, statusCode, innerException, errorCode, retryAfter);
+        return _create(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
     }
 
     public Exception FromResponse(
@@ -64,7 +65,8 @@ internal sealed class CompatibleFaults
             message,
             status,
             errorCode: code,
-            retryAfter: CompatibleRetryAfter.Read(headers));
+            retryAfter: CompatibleRetryAfter.Read(headers),
+            providerMessage: providerMessage);
     }
 
     public Exception FromResponseError(
@@ -75,7 +77,8 @@ internal sealed class CompatibleFaults
         ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);
         return Create(
             BuildMessage(vendorName, "response", code, providerMessage),
-            errorCode: code);
+            errorCode: code,
+            providerMessage: providerMessage);
     }
 
     public Exception FromStreamError(
@@ -86,7 +89,8 @@ internal sealed class CompatibleFaults
         ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);
         return Create(
             BuildMessage(vendorName, "chat stream", code, providerMessage),
-            errorCode: code);
+            errorCode: code,
+            providerMessage: providerMessage);
     }
 
     public Exception InvalidStreamBody(string vendorName, string body, Action<JsonElement>? observe = null)

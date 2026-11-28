@@ -45,6 +45,9 @@ separate library with no terminal code. The product can:
 - retry a failed model round on rate limits, server errors, timeouts,
   network faults, and incomplete streams, waiting with backoff, a
   countdown on the progress row, and a transcript note;
+- report failed model requests with both a human-readable summary and
+  structured HTTP status, provider error code, and bounded provider message
+  on every operator surface, including replayed session history;
 - switch the configured provider and model from `/model` without restarting;
 - declare per-model context budgets in `providers.json` with `contextWindows`,
   switch them through `/context`, remember each model's choice, and show the

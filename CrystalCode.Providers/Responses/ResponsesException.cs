@@ -9,8 +9,9 @@ public sealed class ResponsesException : ChatProviderException
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null)
-        : base(message, statusCode, innerException, errorCode, retryAfter)
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null)
+        : base(message, statusCode, innerException, errorCode, retryAfter, providerMessage)
     {
     }
 }

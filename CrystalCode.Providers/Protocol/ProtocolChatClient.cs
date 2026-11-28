@@ -178,6 +178,9 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
             var bodyText = await response.Content.ReadAsStringAsync(cancellationToken)
                 .ConfigureAwait(false);
             var (code, providerMessage) = CompatibleWire.ReadError(bodyText, tracking.Observe);
+            providerMessage = string.IsNullOrWhiteSpace(providerMessage)
+                ? CompatibleWire.DescribeBody(bodyText)
+                : providerMessage;
             var status = (int)response.StatusCode;
             var message = code is null
                 ? $"{_options.VendorName} request failed (HTTP {status})."
@@ -196,7 +199,8 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
                 message,
                 status,
                 errorCode: code,
-                retryAfter: CompatibleRetryAfter.Read(response.Headers));
+                retryAfter: CompatibleRetryAfter.Read(response.Headers),
+                providerMessage: providerMessage);
         }
         catch (OperationCanceledException)
         {

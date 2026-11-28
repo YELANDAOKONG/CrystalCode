@@ -38,6 +38,12 @@ internal sealed class ChildTurnObserver(
     public void OnCallCountsUpdated(int modelCalls, int toolCalls) => callCounts?.Invoke(modelCalls, toolCalls);
 
     public void OnFault(string message) => publish(new ErrorWritten(message));
+
+    public void OnFault(Exception exception)
+    {
+        var failure = SessionRetry.DescribeFailure(exception);
+        publish(new ErrorWritten(failure.Summary) { Failure = failure });
+    }
     public void OnUsageUpdated(TokenUsage? contextUsage, TokenUsage? turnCumulativeUsage = null) =>
         usage?.Invoke(contextUsage, turnCumulativeUsage);
 }

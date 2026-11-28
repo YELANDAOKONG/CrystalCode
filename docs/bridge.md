@@ -141,11 +141,15 @@ crystal bridge [session launch options] [-w|--workspace <PATH>] [--space]
   (`-32603`), not an authentication request, so a client never starts a
   login flow for it. No other code in the `-32000` to `-32099` range is
   used, because ACP reserves that range for its own errors.
-- `error.message` is the engine's English text, one short sentence.
+- `error.message` is the engine's readable failure text, including the
+  provider diagnostic when a model request failed.
   `error.data.crystal` carries the detail: `kind` (`launch_refused`,
   `command_refused`, `turn_failed`, `context_overflow`, `trust_refused`,
   `internal`), the engine stop reason when a turn ended, and the turn counts
-  and usage. No error text or data contains a secret.
+  and usage. A failed model request also carries `failure` with `summary`,
+  optional `httpStatusCode` and `errorCode`, `message` with adapter context,
+  and optional bounded `providerMessage` with the parsed provider response
+  message. No error text or data contains a secret.
 - Stdin closing starts shutdown. SIGINT, SIGTERM, and SIGHUP do too.
   Shutdown interrupts the turn, collects it without starting queued work,
   cancels pending interactions, answers running requests with `-32800`, runs
@@ -421,7 +425,7 @@ Crystal-aware client can tell sources apart. Child events also carry
 | `LoadingProgressed` | `_crystal/loading` with `kind` (`tool_set`, `plugin`, or `mcp_server`) and `name` |
 | `QueueChanged` | `_crystal/queue` |
 | `PursueChanged`, `PursueChecked` | `_crystal/pursue` (`pursue`, same fields as `crystal server`) and `_crystal/pursueChecked` (`index`, `verdict`, `reason`, `nextStep`, `evidence`, `usage`); only for a client that opted in under `clientCapabilities._meta.crystal`. `_crystal/snapshot` carries `pursue`. Other clients see the engine's `Note` lines. `/pursue start` and `resume` are one prompt turn: the prompt is answered once, when the whole run ends |
-| `NoteWritten`, `ErrorWritten` | With notices: `notice` info or error. Without notices: prompt-origin notes become `agent_message_chunk` reports with kind `note`, errors become `agent_message_chunk`, and background notes are omitted |
+| `NoteWritten`, `ErrorWritten` | With notices: `notice` info or error. Without notices: prompt-origin notes become `agent_message_chunk` reports with kind `note`, errors become `agent_message_chunk`, and background notes are omitted. Failed model turns include structured `failure` in opted-in `_meta.crystal` and always include its readable details in the text |
 | `HelpRequested`, `StatusReported`, `StatsReported`, `ToolsListed`, `TodosListed`, `DocumentWritten` | agent message text from the engine's plain-text report renderers (`HelpText`, `StatusText`, `StatsText`, `ToolListText`, `TodoList.Format`, `TranscriptDocument.ToText`), `_meta.crystal.report` with the kind (`help`, `status`, `stats`, `tools`, `todos`, `document`), and `_crystal/report` with the kind and the structured values |
 | `SideQuestionSnapshot` | `_crystal/side` notification; never conversation content |
 | `HistoryReplayed` | the replay sequence above |

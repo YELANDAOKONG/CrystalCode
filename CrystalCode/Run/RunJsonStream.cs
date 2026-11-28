@@ -112,6 +112,28 @@ internal sealed class RunJsonStream
                 {
                     writer.WriteString("reasonCode", error.TurnFailure ? "turn_failed" : "session_error");
                     writer.WriteBoolean("turnFailure", error.TurnFailure);
+                    writer.WriteString("message", error.Failure?.ToDisplayText() ?? error.Text);
+                    if (error.Failure is { } failure)
+                    {
+                        writer.WriteStartObject("failure");
+                        writer.WriteString("summary", failure.Summary);
+                        if (failure.HttpStatusCode is int statusCode)
+                        {
+                            writer.WriteNumber("httpStatusCode", statusCode);
+                        }
+
+                        if (failure.ErrorCode is not null)
+                        {
+                            writer.WriteString("errorCode", failure.ErrorCode);
+                        }
+
+                        writer.WriteString("message", failure.Message);
+                        if (failure.ProviderMessage is not null)
+                        {
+                            writer.WriteString("providerMessage", failure.ProviderMessage);
+                        }
+                        writer.WriteEndObject();
+                    }
                 });
                 break;
             case NoteWritten note:

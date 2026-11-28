@@ -99,7 +99,7 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.WriteNote(note.Text);
                 break;
             case ErrorWritten error:
-                _renderer.WriteError(error.Text);
+                _renderer.WriteError(error.Failure?.ToDisplayText() ?? error.Text);
                 break;
             case UserMessageSent user:
                 _renderer.WriteUser(user.Text);

@@ -533,7 +533,8 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         {
             return cancelled
                 ? Reply(TurnWire.Cancelled, null)
-                : throw JsonRpcException.Refused("turn_failed", Failure(outcome.Error));
+                : throw JsonRpcException.Refused("turn_failed", Failure(outcome.Error), writer =>
+                    WriteFailure(writer, outcome.Failure));
         }
 
         bridge.Saved();
@@ -541,7 +542,11 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         if (stop is null)
         {
             var kind = finished.Result.StopReason == TurnStopReason.ContextOverflow ? "context_overflow" : "turn_failed";
-            throw JsonRpcException.Refused(kind, Failure(outcome.Error), writer => TurnWire.Crystal(writer, finished));
+            throw JsonRpcException.Refused(kind, Failure(outcome.Error), writer =>
+            {
+                TurnWire.Crystal(writer, finished);
+                WriteFailure(writer, outcome.Failure);
+            });
         }
 
         return Reply(stop, finished);
@@ -566,6 +571,26 @@ internal sealed class BridgeAgent : IJsonRpcHandler
 
     private static string Failure(string? error) =>
         string.IsNullOrWhiteSpace(error) ? "The turn failed." : error;
+
+    private static void WriteFailure(Utf8JsonWriter writer, Engine.Events.TurnFailureDetails? failure)
+    {
+        if (failure is null)
+        {
+            return;
+        }
+
+        writer.WriteStartObject("failure");
+        writer.WriteString("summary", failure.Summary);
+        if (failure.HttpStatusCode is int statusCode)
+        {
+            writer.WriteNumber("httpStatusCode", statusCode);
+        }
+
+        JsonText.Optional(writer, "errorCode", failure.ErrorCode);
+        writer.WriteString("message", failure.Message);
+        JsonText.Optional(writer, "providerMessage", failure.ProviderMessage);
+        writer.WriteEndObject();
+    }
 
     private static JsonRpcReply Reply(string stopReason, Engine.Events.TurnFinished? finished) =>
         new(writer => TurnWire.Response(writer, stopReason, finished));

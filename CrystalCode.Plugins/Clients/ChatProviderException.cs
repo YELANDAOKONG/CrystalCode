@@ -11,12 +11,14 @@ public abstract class ChatProviderException : Exception
         int? statusCode,
         Exception? innerException,
         string? errorCode,
-        TimeSpan? retryAfter)
+        TimeSpan? retryAfter,
+        string? providerMessage = null)
         : base(message, innerException)
     {
         StatusCode = statusCode;
         ErrorCode = errorCode;
         RetryAfter = retryAfter;
+        ProviderMessage = providerMessage;
     }
 
     /// <summary>
@@ -33,4 +35,7 @@ public abstract class ChatProviderException : Exception
     /// Gets the wait requested by Retry-After or retry-after-ms, when present.
     /// </summary>
     public TimeSpan? RetryAfter { get; }
+
+    /// <summary>Gets the provider's parsed message from its HTTP error response, when present.</summary>
+    public string? ProviderMessage { get; }
 }

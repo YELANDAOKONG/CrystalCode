@@ -190,6 +190,23 @@ public sealed class RunJsonLogTests
     }
 
     [Fact]
+    public void Error_WritesStructuredProviderFailureDetails()
+    {
+        var output = new StringWriter();
+        var log = Bound(output);
+        log.OnEvent(new ErrorWritten("Access denied.")
+        {
+            TurnFailure = true,
+            Failure = new TurnFailureDetails("Access denied.", 401, "invalid_api_key", "OpenAI request failed (HTTP 401). Invalid API key", "Invalid API key")
+        });
+
+        var error = Single(output, "error");
+        Assert.Equal("HTTP status: 401", error.GetProperty("message").GetString()!.Split('\n')[1]);
+        Assert.Equal(401, error.GetProperty("failure").GetProperty("httpStatusCode").GetInt32());
+        Assert.Equal("Invalid API key", error.GetProperty("failure").GetProperty("providerMessage").GetString());
+    }
+
+    [Fact]
     public void Json_ClosesAnInterruptedBatchAndIsolatesChildInvocations()
     {
         var output = new StringWriter();

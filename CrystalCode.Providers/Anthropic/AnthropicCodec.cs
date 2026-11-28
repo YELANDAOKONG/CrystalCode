@@ -127,8 +127,8 @@ internal sealed class AnthropicCodec : IProtocolCodec
 
     public IProtocolStreamParser CreateStreamParser() => new StreamParser(this);
 
-    public Exception CreateException(string message, int? statusCode = null, Exception? innerException = null, string? errorCode = null, TimeSpan? retryAfter = null) =>
-        new AnthropicException(message, statusCode, innerException, errorCode, retryAfter);
+    public Exception CreateException(string message, int? statusCode = null, Exception? innerException = null, string? errorCode = null, TimeSpan? retryAfter = null, string? providerMessage = null) =>
+        new AnthropicException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
     private Exception ReadStreamError(JsonElement root)
     {

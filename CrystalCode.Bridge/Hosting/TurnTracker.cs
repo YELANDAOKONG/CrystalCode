@@ -18,6 +18,7 @@ internal sealed class TurnTracker
     private bool _active;
     private bool _closed;
     private string? _lastError;
+    private TurnFailureDetails? _lastFailure;
 
     public int Started
     {
@@ -48,16 +49,18 @@ internal sealed class TurnTracker
             _started++;
             _active = true;
             _lastError = null;
+            _lastFailure = null;
         }
     }
 
-    public void OnError(string text)
+    public void OnError(string text, TurnFailureDetails? failure)
     {
         lock (_gate)
         {
             if (_active)
             {
                 _lastError = text;
+                _lastFailure = failure;
             }
         }
     }
@@ -144,15 +147,18 @@ internal sealed class TurnTracker
     {
         TaskCompletionSource<TurnOutcome> completion;
         string? error;
+        TurnFailureDetails? failure;
         lock (_gate)
         {
             _active = false;
             error = _lastError;
+            failure = _lastFailure;
             _lastError = null;
+            _lastFailure = null;
             completion = Slot(_started);
         }
 
-        completion.TrySetResult(new TurnOutcome(finished, error));
+        completion.TrySetResult(new TurnOutcome(finished, error, Failure: failure));
     }
 
     private TaskCompletionSource<TurnOutcome> Slot(int number)

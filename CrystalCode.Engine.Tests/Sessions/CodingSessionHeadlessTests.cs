@@ -5,6 +5,7 @@ using Crystal.Tools;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Plugins.Clients;
 
 using Xunit;
 
@@ -494,7 +495,17 @@ public sealed class CodingSessionHeadlessTests
         await headless.RunTurnAsync("hello");
 
         var error = headless.Observer.Events.OfType<ErrorWritten>().Single();
-        Assert.Equal("The model request failed.", error.Text);
+        Assert.Equal("The model provider denied access. Check the configured credentials and model access.", error.Text);
+        Assert.Equal(error.Text, error.Failure?.Summary);
+        Assert.Equal(401, error.Failure?.HttpStatusCode);
+        Assert.Equal("invalid_api_key", error.Failure?.ErrorCode);
+        Assert.Contains("Invalid API key", error.Failure?.Message, StringComparison.Ordinal);
+        Assert.Contains("Invalid API key", error.Failure?.ProviderMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-test-secret", error.Failure?.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-json-secret", error.Failure?.ProviderMessage, StringComparison.Ordinal);
+        Assert.Contains("HTTP status: 401", error.Failure?.ToDisplayText(), StringComparison.Ordinal);
+        var archivedFailure = ErrorWritten.ArchivedTurnFailure(error.ToArchiveMessage());
+        Assert.Equal(error.Failure, archivedFailure);
         var finished = headless.Observer.Events.OfType<TurnFinished>().Single();
         Assert.Equal(TurnStopReason.Failed, finished.Result.StopReason);
         Assert.Contains(
@@ -584,11 +595,21 @@ public sealed class CodingSessionHeadlessTests
         public IAsyncEnumerable<ChatStreamEvent> StreamAsync(
             ChatRequest request,
             CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("The model request failed.");
+            throw new ScriptedProviderException(
+                statusCode: 401,
+                errorCode: "invalid_api_key",
+                message: "OpenAI request failed (HTTP 401, code: invalid_api_key). Invalid API key api_key=sk-test-secret",
+                providerMessage: "Invalid API key api_key=sk-test-secret and {\"api_key\":\"sk-json-secret\"}");
 
         public Task<ChatResponse> CompleteAsync(
             ChatRequest request,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("StreamingTurn uses StreamAsync.");
     }
+
+    private sealed class ScriptedProviderException(
+        int statusCode,
+        string errorCode,
+        string message,
+        string providerMessage) : ChatProviderException(message, statusCode, null, errorCode, null, providerMessage);
 }

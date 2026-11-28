@@ -103,8 +103,9 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null) =>
-        _text.CreateException(message, statusCode, innerException, errorCode, retryAfter);
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null) =>
+        _text.CreateException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
     private static void AttachFunctionImages(
         JsonObject functionResponse,

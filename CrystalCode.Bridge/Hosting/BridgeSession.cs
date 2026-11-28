@@ -391,12 +391,13 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
 
                 break;
             case ErrorWritten error:
-                Turns.OnError(error.Text);
+                var errorText = error.Failure?.ToDisplayText() ?? error.Text;
+                Turns.OnError(errorText, error.Failure);
                 if (error.Origin is { } origin)
                 {
                     lock (_gate)
                     {
-                        _errors[origin] = error.Text;
+                        _errors[origin] = errorText;
                     }
                 }
 

@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 
+using CrystalCode.Engine.Events;
 using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Engine.Sessions;
@@ -13,6 +14,10 @@ namespace CrystalCode.Engine.Sessions;
 public static class SessionRetry
 {
     public static readonly TimeSpan MaximumDelay = TimeSpan.FromMilliseconds(int.MaxValue);
+    private const int FailureMessageLimit = 2000;
+    private static readonly Regex CredentialValue = new(
+        @"(?i)([""']?\b(?:api[_-]?key|authorization|token|password|secret)\b[""']?\s*[:=]\s*[""']?)(?:Bearer\s+)?[^\s,;""'}]+|\bBearer\s+[A-Za-z0-9._~+/=-]+",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A peer that has already closed the socket fails again on the same
@@ -166,6 +171,29 @@ public static class SessionRetry
             _ when exception is HttpRequestException { StatusCode: null } => "The model provider could not be reached.",
             _ => "The model request failed."
         };
+    }
+
+    internal static TurnFailureDetails DescribeFailure(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var summary = DescribeFinalFault(exception);
+        var providerFailure = exception as ChatProviderException;
+        return new TurnFailureDetails(
+            summary,
+            providerFailure?.StatusCode,
+            providerFailure?.ErrorCode is { } errorCode ? SafeFailureMessage(errorCode) : null,
+            SafeFailureMessage(exception.Message),
+            providerFailure?.ProviderMessage is { } providerMessage
+                ? SafeFailureMessage(providerMessage)
+                : null);
+    }
+
+    private static string SafeFailureMessage(string message)
+    {
+        var redacted = CredentialValue.Replace(message, "$1[redacted]");
+        return redacted.Length <= FailureMessageLimit
+            ? redacted
+            : redacted[..FailureMessageLimit];
     }
 
     private static ChatProviderException? FindFault(Exception exception)

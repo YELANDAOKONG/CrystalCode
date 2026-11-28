@@ -278,8 +278,12 @@ public static class WireEvents
                 writer.WriteString("text", note.Text);
                 break;
             case ErrorWritten error:
-                writer.WriteString("text", error.Text);
+                writer.WriteString("text", error.Failure?.ToDisplayText() ?? error.Text);
                 writer.WriteBoolean("turnFailure", error.TurnFailure);
+                if (error.Failure is { } failure)
+                {
+                    WireWriter.Failure(writer, "failure", failure);
+                }
                 break;
             case HelpRequested help:
                 WireWriter.Commands(writer, "builtIn", BuiltInHelp());

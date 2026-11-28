@@ -25,6 +25,34 @@ namespace CrystalCode.Server.Tests;
 /// </summary>
 public sealed class ServerParityTests
 {
+    [Fact]
+    public void TurnFailure_WireCarriesStructuredProviderFacts()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            WireEvents.Data(writer, new ErrorWritten("The provider denied access.")
+            {
+                TurnFailure = true,
+                Failure = new TurnFailureDetails(
+                    "The provider denied access.",
+                    401,
+                    "invalid_api_key",
+                    "OpenAI request failed (HTTP 401). Invalid API key",
+                    "Invalid API key")
+            });
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(stream.ToArray());
+        var failure = document.RootElement.GetProperty("data").GetProperty("failure");
+        Assert.Equal(401, failure.GetProperty("httpStatusCode").GetInt32());
+        Assert.Equal("invalid_api_key", failure.GetProperty("errorCode").GetString());
+        Assert.Equal("OpenAI request failed (HTTP 401). Invalid API key", failure.GetProperty("message").GetString());
+        Assert.Equal("Invalid API key", failure.GetProperty("providerMessage").GetString());
+    }
+
     /// <summary>
     /// Each public <see cref="CodingSession"/> member a front end may call, and
     /// the route or mechanism that reaches it. An entry without a route names

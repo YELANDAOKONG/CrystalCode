@@ -26,6 +26,23 @@ namespace CrystalCode.Server.Wire;
 /// </summary>
 public static class WireWriter
 {
+    public static void Failure(Utf8JsonWriter writer, string name, TurnFailureDetails failure)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(failure);
+        writer.WriteStartObject(name);
+        writer.WriteString("summary", failure.Summary);
+        if (failure.HttpStatusCode is int statusCode)
+        {
+            writer.WriteNumber("httpStatusCode", statusCode);
+        }
+
+        Optional(writer, "errorCode", failure.ErrorCode);
+        writer.WriteString("message", failure.Message);
+        Optional(writer, "providerMessage", failure.ProviderMessage);
+        writer.WriteEndObject();
+    }
+
     public static void Usage(Utf8JsonWriter writer, string name, TokenUsage? usage)
     {
         if (usage is null)
@@ -528,7 +545,8 @@ public static class WireWriter
         {
             case ChatMessage message when ErrorWritten.ArchivedTurnFailure(message) is { } failure:
                 writer.WriteString("kind", "turn_failure");
-                writer.WriteString("text", failure);
+                writer.WriteString("text", failure.ToDisplayText());
+                Failure(writer, "failure", failure);
                 break;
             case ChatMessage message:
                 writer.WriteString("kind", "message");

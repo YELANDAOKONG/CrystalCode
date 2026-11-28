@@ -89,6 +89,25 @@ public sealed class BridgeCommandTests
     }
 
     [Fact]
+    public void TurnFailure_UpdateCarriesStructuredFactsForOptedInClients()
+    {
+        var sent = new List<JsonElement>();
+        var wire = Capture(sent, static () => "", extensions: true);
+        wire.Apply(new ErrorWritten("Access denied.")
+        {
+            TurnFailure = true,
+            Failure = new TurnFailureDetails("Access denied.", 401, "invalid_api_key", "OpenAI request failed (HTTP 401). Invalid API key", "Invalid API key")
+        });
+
+        var update = Assert.Single(sent);
+        var failure = update.GetProperty("_meta").GetProperty("crystal").GetProperty("failure");
+        Assert.Equal(401, failure.GetProperty("httpStatusCode").GetInt32());
+        Assert.Equal("invalid_api_key", failure.GetProperty("errorCode").GetString());
+        Assert.Equal("Invalid API key", failure.GetProperty("providerMessage").GetString());
+        Assert.Contains("Invalid API key", update.GetProperty("content").GetProperty("text").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EmptyTopic_SendsTheFallbackTitleOnce()
     {
         var fallback = "remember me";
@@ -408,12 +427,12 @@ public sealed class BridgeCommandTests
         await queued.WaitAsync(BridgeFixture.Wait);
     }
 
-    private static SessionUpdates Capture(List<JsonElement> sent, Func<string> untitled) =>
+    private static SessionUpdates Capture(List<JsonElement> sent, Func<string> untitled, bool extensions = false) =>
         new(write =>
         {
             using var document = JsonDocument.Parse(JsonText.Write(write));
             sent.Add(document.RootElement.Clone());
-        }, static () => "/workspace", false, untitled: _ => untitled());
+        }, static () => "/workspace", false, extensions: extensions, untitled: _ => untitled());
 
     private static SessionChrome Chrome(string workspace, string topic, string sessionId = "engine-1") =>
         new("model", workspace, false, ApprovalMode.Default, "", "", SessionId: sessionId, Topic: topic);

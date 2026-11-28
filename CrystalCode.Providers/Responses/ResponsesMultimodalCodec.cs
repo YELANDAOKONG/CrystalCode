@@ -175,13 +175,15 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null) =>
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null) =>
         _textCodec.CreateException(
             message,
             statusCode,
             innerException,
             errorCode,
-            retryAfter);
+            retryAfter,
+            providerMessage);
 
     private void WriteItem(Utf8JsonWriter writer, MultimodalChatItem item, IReadOnlySet<string> folded, string? phase)
     {

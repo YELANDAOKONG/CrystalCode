@@ -1296,6 +1296,7 @@ public sealed class CodingSession : ITurnObserver
     private string? _turnUserText;
     private string? _turnFault;
     private string? _turnFailureSummary;
+    private TurnFailureDetails? _turnFailureDetails;
     private readonly object _recallGate = new();
     private bool _recallOpen;
     private bool _recallPending;
@@ -11472,6 +11473,7 @@ public sealed class CodingSession : ITurnObserver
         _turnUserText = message;
         _turnFault = null;
         _turnFailureSummary = null;
+        _turnFailureDetails = null;
         _turnModelCallsBaseline = _ledger.ModelCalls;
         _turnToolCallsBaseline = _ledger.ToolCalls;
         _parentModelContext = null;
@@ -12747,7 +12749,11 @@ public sealed class CodingSession : ITurnObserver
         if (stop == TurnStopReason.Failed && _turnFailureSummary is { } summary)
         {
             PublishRecallIfStripped();
-            var recorded = new ErrorWritten(summary) { TurnFailure = true };
+            var recorded = new ErrorWritten(summary)
+            {
+                TurnFailure = true,
+                Failure = _turnFailureDetails ?? new TurnFailureDetails(summary, null, null, summary)
+            };
             lock (_archiveGate)
             {
                 _archive.Add(recorded.ToArchiveMessage());
@@ -12777,6 +12783,7 @@ public sealed class CodingSession : ITurnObserver
         _turnUserText = null;
         _turnFault = null;
         _turnFailureSummary = null;
+        _turnFailureDetails = null;
         PublishRecallIfStripped();
         if (result is null)
         {
@@ -12980,8 +12987,12 @@ public sealed class CodingSession : ITurnObserver
             ? CandidateRound.PauseLimitFault
             : "The model returned an unexpected finish reason.");
 
-    void ITurnObserver.OnFault(Exception exception) =>
-        CaptureTurnFault(exception.Message, SessionRetry.DescribeFinalFault(exception));
+    void ITurnObserver.OnFault(Exception exception)
+    {
+        var failure = SessionRetry.DescribeFailure(exception);
+        CaptureTurnFault(exception.Message, failure.Summary);
+        _turnFailureDetails = failure;
+    }
 
     private void CaptureTurnFault(string message, string summary)
     {

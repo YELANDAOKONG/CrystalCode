@@ -51,8 +51,8 @@ public sealed class OpenAIProvider : IStreamingChatClient, IDisposable
             requireAssistantContent: options.RequireAssistantContent,
             faults: new CompatibleFaults(
                 typeof(OpenAIException),
-                static (message, statusCode, inner, errorCode, retryAfter) =>
-                    new OpenAIException(message, statusCode, inner, errorCode, retryAfter)))
+                static (message, statusCode, inner, errorCode, retryAfter, providerMessage) =>
+                    new OpenAIException(message, statusCode, inner, errorCode, retryAfter, providerMessage)))
         {
             ReservedHeaders = [CompatibleWire.OrganizationHeader, CompatibleWire.ProjectHeader]
         };

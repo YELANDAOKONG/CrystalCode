@@ -280,6 +280,7 @@ public sealed class OllamaProviderTests
         Assert.Equal(404, exception.StatusCode);
         Assert.Null(exception.ErrorCode);
         Assert.Contains("model 'qwen' not found", exception.Message, StringComparison.Ordinal);
+        Assert.Equal("model 'qwen' not found", exception.ProviderMessage);
     }
 
     [Fact]

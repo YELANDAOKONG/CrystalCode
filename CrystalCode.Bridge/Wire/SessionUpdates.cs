@@ -395,20 +395,28 @@ internal sealed class SessionUpdates
                     }
                     break;
                 case ErrorWritten error:
+                {
+                    var text = error.Failure?.ToDisplayText() ?? error.Text;
                     if (_notices)
                     {
-                        Notice("error", error.Text, null, "ErrorWritten");
+                        Notice("error", text, null, "ErrorWritten",
+                            _extensions && error.Failure is { } noticeFailure
+                                ? writer => WriteFailure(writer, noticeFailure)
+                                : null);
                     }
                     else
                     {
                         Update("agent_message_chunk", "ErrorWritten", writer =>
                         {
-                            TextContent(writer, error.Text);
+                            TextContent(writer, text);
                             writer.WriteString("messageId", "error-" + Guid.NewGuid().ToString("N"));
-                        });
+                        }, _extensions && error.Failure is { } updateFailure
+                            ? writer => WriteFailure(writer, updateFailure)
+                            : null);
                     }
 
                     break;
+                }
                 default:
                     break;
             }
@@ -730,15 +738,16 @@ internal sealed class SessionUpdates
                 case ChatMessage failed when ErrorWritten.ArchivedTurnFailure(failed) is { } failure:
                     if (_notices)
                     {
-                        Notice("error", failure, null, "HistoryReplayed");
+                        Notice("error", failure.ToDisplayText(), null, "HistoryReplayed",
+                            _extensions ? writer => WriteFailure(writer, failure) : null);
                     }
                     else
                     {
                         Update("agent_message_chunk", "HistoryReplayed", writer =>
                         {
-                            TextContent(writer, failure);
+                            TextContent(writer, failure.ToDisplayText());
                             writer.WriteString("messageId", id);
-                        });
+                        }, _extensions ? writer => WriteFailure(writer, failure) : null);
                     }
 
                     break;
@@ -991,7 +1000,12 @@ internal sealed class SessionUpdates
     }
 
     /// <summary>Notes and retries are notices; a client without notices does not get them.</summary>
-    private void Notice(string severity, string title, string? description, string? eventName)
+    private void Notice(
+        string severity,
+        string title,
+        string? description,
+        string? eventName,
+        Action<Utf8JsonWriter>? crystal = null)
     {
         if (!_notices || string.IsNullOrWhiteSpace(title))
         {
@@ -1003,7 +1017,22 @@ internal sealed class SessionUpdates
             writer.WriteString("severity", severity);
             writer.WriteString("title", title);
             JsonText.Optional(writer, "description", description);
-        });
+        }, crystal);
+    }
+
+    private static void WriteFailure(Utf8JsonWriter writer, TurnFailureDetails failure)
+    {
+        writer.WriteStartObject("failure");
+        writer.WriteString("summary", failure.Summary);
+        if (failure.HttpStatusCode is int statusCode)
+        {
+            writer.WriteNumber("httpStatusCode", statusCode);
+        }
+
+        JsonText.Optional(writer, "errorCode", failure.ErrorCode);
+        writer.WriteString("message", failure.Message);
+        JsonText.Optional(writer, "providerMessage", failure.ProviderMessage);
+        writer.WriteEndObject();
     }
 
     private string MessageId(string kind, int candidate) =>

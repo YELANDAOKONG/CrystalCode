@@ -212,8 +212,9 @@ internal sealed class OllamaCodec : IProtocolCodec
         int? statusCode = null,
         Exception? innerException = null,
         string? errorCode = null,
-        TimeSpan? retryAfter = null) =>
-        new OllamaException(message, statusCode, innerException, errorCode, retryAfter);
+        TimeSpan? retryAfter = null,
+        string? providerMessage = null) =>
+        new OllamaException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
     internal static IReadOnlyList<ChatItem> ReadMessage(JsonElement message)
     {

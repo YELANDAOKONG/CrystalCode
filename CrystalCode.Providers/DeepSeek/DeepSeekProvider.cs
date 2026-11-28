@@ -47,8 +47,8 @@ public sealed class DeepSeekProvider : IStreamingChatClient, IDisposable
             tokenLimit: CompatibleTokenLimit.MaxTokens,
             faults: new CompatibleFaults(
                 typeof(DeepSeekException),
-                static (message, statusCode, inner, errorCode, retryAfter) =>
-                    new DeepSeekException(message, statusCode, inner, errorCode, retryAfter)));
+                static (message, statusCode, inner, errorCode, retryAfter, providerMessage) =>
+                    new DeepSeekException(message, statusCode, inner, errorCode, retryAfter, providerMessage)));
 
     /// <inheritdoc />
     public Task<ChatResponse> CompleteAsync(
