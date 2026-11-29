@@ -103,10 +103,12 @@ public sealed class SessionRenderer : IDisposable
     private QuickPromptPicker? _quickPicker;
     private ResumePicker? _resumePicker;
     private bool _quickOpenRequested;
+    private bool _transcriptSettingsRequested;
     private bool _quickSubmission;
     private FullScreenEditor? _editor;
 
     public Func<CancellationToken, Task<QuickPromptCatalog>>? LoadQuickPromptsAsync { get; set; }
+    public Func<CancellationToken, Task>? OpenTranscriptSettingsAsync { get; set; }
     public Func<string, CancellationToken, Task>? QueueQuickPromptAsync { get; set; }
     private string? _streamKind;
     private readonly ReasoningStreamText _reasoningText = new();
@@ -418,6 +420,27 @@ public sealed class SessionRenderer : IDisposable
         {
             _showTodoBar = visible;
             _todoBarRows = rows;
+            PaintUnlocked(force: true);
+        }
+    }
+
+    public TranscriptDisplaySettings TranscriptDisplaySettings
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _log.DisplaySettings;
+            }
+        }
+    }
+
+    public void SetTranscriptDisplaySettings(TranscriptDisplaySettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        lock (_gate)
+        {
+            _log.SetDisplaySettings(settings);
             PaintUnlocked(force: true);
         }
     }
@@ -995,6 +1018,7 @@ public sealed class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             AddHelpUnlocked(
+                "F4           Transcript display settings",
                 "F5           Browse process details",
                 "F7           Inspect child sessions; Esc returns to parent",
                 "F8           Full-screen editor; F8 or Ctrl+S applies, Esc cancels",
@@ -1158,6 +1182,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
+            _log.CompleteProcessTurn();
             ApplyUsageUnlocked(
                 usage ?? result.Usage,
                 cumulativeUsage,
@@ -1248,6 +1273,7 @@ public sealed class SessionRenderer : IDisposable
                 WriteFallback(line.Kind, line.Text, line.ToolName);
             }
 
+            _log.CollapseCompletedHistory(Math.Max(1, CurrentRegions().Width - TranscriptScrollbar.Columns));
             PaintUnlocked(force: true);
         }
     }
@@ -1257,6 +1283,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
+            _log.BeginProcessTurn();
             _log.BreakProcess();
             _turnClock = Stopwatch.StartNew();
             _toolNames.Clear();
@@ -1900,7 +1927,8 @@ public sealed class SessionRenderer : IDisposable
                     _sideClearRequested = false;
                     cancelSide = _sideCancelRequested;
                     _sideCancelRequested = false;
-                    if (submitted is not null || pasteImage || clearSide || cancelSide || _quickOpenRequested)
+                    if (submitted is not null || pasteImage || clearSide || cancelSide
+                        || _quickOpenRequested || _transcriptSettingsRequested)
                     {
                         break;
                     }
@@ -1927,6 +1955,15 @@ public sealed class SessionRenderer : IDisposable
                             PaintUnlocked(force: true);
                         }
                     }
+                }
+            }
+
+            if (_transcriptSettingsRequested)
+            {
+                _transcriptSettingsRequested = false;
+                if (OpenTranscriptSettingsAsync is not null)
+                {
+                    await OpenTranscriptSettingsAsync(cancellationToken);
                 }
             }
 
@@ -2293,6 +2330,13 @@ public sealed class SessionRenderer : IDisposable
             return null;
         }
 
+        if (item is InputKey { Key: ConsoleKey.F4, Modifiers: ConsoleModifiers.None }
+            && !_fullPageOverlay && !_sideOpen && !ChildViewActive && !_composerPaused)
+        {
+            _transcriptSettingsRequested = true;
+            return null;
+        }
+
         if (!_fullPageOverlay && !_sideOpen && !_holdSubmission
             && item is InputKey { Key: ConsoleKey.F9, Modifiers: ConsoleModifiers.None })
         {
@@ -2538,6 +2582,7 @@ public sealed class SessionRenderer : IDisposable
         AddHelpUnlocked(
             "/btw         Side question; not saved. Esc or Ctrl+C closes, X clears",
             "Enter        Submit; queue while working",
+            "F4           Transcript display settings",
             "F5           Browse process details",
             "F6           Quick prompts; Tab: Fill / Send",
             "F7           Inspect child sessions; Esc returns to parent",

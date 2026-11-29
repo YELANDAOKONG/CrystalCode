@@ -567,10 +567,14 @@ The interactive terminal groups adjacent thinking, tool calls, and successful
 tool results under a `Process` heading in live and restored conversations.
 User and assistant messages, approvals, notes, and errors keep their places.
 Visible detail follows the existing verbosity preferences. Sections start
-expanded. F5 enters process navigation, Up and Down select headings, Enter
-toggles the visible selection, PageUp and PageDown scroll, and Esc or F5
-returns to the unchanged draft. Dialogs receive their own input first. Folding
-is view state and ends when the transcript is replaced or cleared.
+expanded by default. TUI auto-fold preferences live in the terminal-only
+`~/.crystal/terminal.json` file and do not affect Web or other front ends.
+F4 opens transcript display settings; each category supports Off, Keep Latest,
+and Collapse When Done, plus an option to reopen automatically folded sections
+when a new reply starts. F5 enters process navigation, Up and Down select
+headings, Enter toggles the visible selection, PageUp and PageDown scroll, and
+Esc or F5 returns to the unchanged draft. Dialogs receive their own input
+first. Folding is view state and ends when the transcript is replaced or cleared.
 The session archive, model context, and sequential terminal output are unaffected.
 
 ## Plugin syntax highlighting

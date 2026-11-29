@@ -51,6 +51,8 @@
 - Terminal transcript folding stays in the view. Section identity must survive
   reflow and live commits, and hiding a detail must leave its heading available
   as a scroll anchor.
+- Terminal-only display preferences stay out of shared `config.json` and are
+  stored by the executable front end under its own settings file.
 - Structured option values use the shared slash command path. A model picker
   represents a configured selection independently of any enable switch.
 - Direct and queued input share the busy rules for built-in settings.

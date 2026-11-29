@@ -32,10 +32,13 @@ public sealed class TranscriptLog
     private readonly List<ProcessSection?> _entryProcesses = [];
     private readonly List<ProcessSection> _processes = [];
     private readonly HashSet<int> _collapsedProcesses = [];
+    private readonly HashSet<int> _autoCollapsedProcesses = [];
+    private readonly HashSet<int> _turnProcesses = [];
     private readonly HashSet<int> _processBoundaries = [];
     private ProcessSection? _tailProcess;
     private int _nextEntryId;
     private readonly bool _foldable;
+    private TranscriptDisplaySettings _displaySettings = TranscriptDisplaySettings.Default;
     private bool _verboseTools = true;
     private bool _verboseCommands = true;
     private bool _verboseResults = true;
@@ -344,6 +347,8 @@ public sealed class TranscriptLog
         _entryProcesses.Clear();
         _processes.Clear();
         _collapsedProcesses.Clear();
+        _autoCollapsedProcesses.Clear();
+        _turnProcesses.Clear();
         _processBoundaries.Clear();
         _tailProcess = null;
         _nextEntryId = 0;
@@ -390,8 +395,62 @@ public sealed class TranscriptLog
         _tailProcess = null;
     }
 
+    public void BeginProcessTurn()
+    {
+        if (_displaySettings.ReopenOnNewReply)
+        {
+            foreach (var id in _autoCollapsedProcesses)
+            {
+                _collapsedProcesses.Remove(id);
+            }
+
+            _autoCollapsedProcesses.Clear();
+        }
+
+        _turnProcesses.Clear();
+        InvalidateCache();
+    }
+
+    public TranscriptDisplaySettings DisplaySettings => _displaySettings;
+
+    public void CompleteProcessTurn()
+    {
+        foreach (var section in _processes.Where(section => _turnProcesses.Contains(section.Id)))
+        {
+            if (Mode(section) == AutoFoldMode.CollapseWhenDone)
+            {
+                CollapseAutomatically(section.Id);
+            }
+        }
+
+        _turnProcesses.Clear();
+        InvalidateCache();
+    }
+
+    public void CollapseCompletedHistory(int width)
+    {
+        EnsureCommittedLines(width);
+        foreach (var section in _processes)
+        {
+            if (Mode(section) == AutoFoldMode.CollapseWhenDone)
+            {
+                CollapseAutomatically(section.Id);
+            }
+        }
+
+        InvalidateCache();
+    }
+
+    public void SetDisplaySettings(TranscriptDisplaySettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _displaySettings = settings;
+        InvalidateCache();
+    }
+
     public void ToggleProcess(int id)
     {
+        _autoCollapsedProcesses.Remove(id);
         if (!_collapsedProcesses.Add(id))
         {
             _collapsedProcesses.Remove(id);
@@ -673,11 +732,42 @@ public sealed class TranscriptLog
         }
 
         section.Count(entry.Kind);
+        _turnProcesses.Add(section.Id);
+        var mode = Mode(section);
+        if (mode == AutoFoldMode.KeepLatest)
+        {
+            foreach (var previous in _processes.Where(previous => previous.Id != section.Id && SameCategory(previous, section)))
+            {
+                CollapseAutomatically(previous.Id);
+            }
+        }
+
         var collapsed = _collapsedProcesses.Contains(section.Id);
         _committedLines[section.HeaderRow] = section.Header(width, collapsed);
         var lines = collapsed ? [] : ready ?? RenderEntry(entry, width);
         _committedLines.AddRange(lines);
         _entryRows.Add(headerRows + lines.Count);
+    }
+
+    private AutoFoldMode Mode(ProcessSection section) =>
+        section.HasThinking && section.HasTools
+            ? _displaySettings.Process
+            : section.HasThinking
+                ? _displaySettings.Thinking
+                : _displaySettings.ToolCalls;
+
+    private static bool SameCategory(ProcessSection first, ProcessSection second) =>
+        first.HasThinking == second.HasThinking && first.HasTools == second.HasTools;
+
+    private void CollapseAutomatically(int id)
+    {
+        _collapsedProcesses.Add(id);
+        _autoCollapsedProcesses.Add(id);
+        var section = _processes.Find(candidate => candidate.Id == id);
+        if (section is { HeaderRow: >= 0 } && _cachedWidth > 0)
+        {
+            _committedLines[section.HeaderRow] = section.Header(_cachedWidth, collapsed: true);
+        }
     }
 
     private int EntryStart(int entryIndex)
@@ -882,6 +972,8 @@ public sealed class TranscriptLog
 
         public int Id { get; } = id;
         public int HeaderRow { get; set; } = -1;
+        public bool HasThinking => _thinking > 0;
+        public bool HasTools => _calls > 0 || _results > 0;
 
         public void Count(TranscriptKind kind)
         {

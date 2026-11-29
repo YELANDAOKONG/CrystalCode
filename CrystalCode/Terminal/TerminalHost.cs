@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using CrystalCode.Commands;
 using CrystalCode.Display.Composer;
 using CrystalCode.Display.Shell;
+using CrystalCode.Display.Transcript;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
@@ -51,7 +52,10 @@ internal sealed class TerminalHost
     {
         ArgumentNullException.ThrowIfNull(launch);
         ArgumentNullException.ThrowIfNull(plugins);
+        var transcriptSettingsStore = new TranscriptDisplaySettingsStore(launch.Home.Root);
         var renderer = new SessionRenderer();
+        renderer.SetTranscriptDisplaySettings(transcriptSettingsStore.Load());
+        renderer.OpenTranscriptSettingsAsync = new TranscriptDisplaySettingsPicker(renderer, transcriptSettingsStore).OpenAsync;
         var syntaxCache = new TerminalSyntaxCache();
         renderer.BindSyntax(syntaxCache);
         var projection = new SessionProjection(renderer, launch.Home);

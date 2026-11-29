@@ -63,6 +63,44 @@ public sealed class TranscriptLogTests
     }
 
     [Fact]
+    public void CompleteProcessTurn_CollapsesConfiguredSectionsAndReopensThemOnNextTurn()
+    {
+        var log = new TranscriptLog(foldable: true);
+        log.SetDisplaySettings(new TranscriptDisplaySettings(
+            Thinking: AutoFoldMode.CollapseWhenDone,
+            ReopenOnNewReply: true));
+        log.BeginProcessTurn();
+        log.Add(TranscriptKind.Thinking, "First turn reasoning");
+        var first = Assert.Single(log.ProcessHeaders(80));
+        log.CompleteProcessTurn();
+        Assert.StartsWith("  > Process", log.BuildLines(80)[first.Row].Plain);
+
+        log.BeginProcessTurn();
+        log.BreakProcess();
+        Assert.StartsWith("  v Process", log.BuildLines(80)[first.Row].Plain);
+        log.Add(TranscriptKind.Thinking, "Second turn reasoning");
+        log.CompleteProcessTurn();
+        var headers = log.ProcessHeaders(80);
+        Assert.StartsWith("  > Process", log.BuildLines(80)[headers[0].Row].Plain);
+        Assert.StartsWith("  > Process", log.BuildLines(80)[headers[1].Row].Plain);
+    }
+
+    [Fact]
+    public void AppendNewProcess_KeepsOnlyLatestConfiguredCategoryExpanded()
+    {
+        var log = new TranscriptLog(foldable: true);
+        log.SetDisplaySettings(new TranscriptDisplaySettings(Thinking: AutoFoldMode.KeepLatest));
+        log.Add(TranscriptKind.Thinking, "Older thinking");
+        log.Add(TranscriptKind.Assistant, "An answer in between");
+        log.Add(TranscriptKind.Thinking, "Latest thinking");
+
+        var headers = log.ProcessHeaders(80);
+        var lines = log.BuildLines(80);
+        Assert.StartsWith("  > Process", lines[headers[0].Row].Plain);
+        Assert.StartsWith("  v Process", lines[headers[1].Row].Plain);
+    }
+
+    [Fact]
     public void RemoveLast_DropsOnlyATrailingUserEntry()
     {
         var log = new TranscriptLog();

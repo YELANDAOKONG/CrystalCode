@@ -266,7 +266,10 @@ static command reports remain committed transcript widgets.
 view-local identities and keeps hidden entries available for expansion.
 `SessionRenderer` routes process navigation before composer input and uses the
 existing viewport and scroll anchor. Live events and replay feed the same
-transcript projection. Folding does not cross the terminal boundary.
+transcript projection. Automatic folding policy values are display-neutral
+types in `CrystalCode.Display`; the terminal owns their picker and persists
+them in `~/.crystal/terminal.json`, separate from shared session settings.
+Folding does not cross the terminal boundary.
 
 Terminal `PursuePage` owns the live inspector's stable check-id selection,
 follow-latest state, cached unstyled detail rows, and independent detail

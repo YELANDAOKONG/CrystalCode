@@ -496,6 +496,7 @@ public sealed class InputDecoder
             4 or 8 => ConsoleKey.End,
             5 => ConsoleKey.PageUp,
             6 => ConsoleKey.PageDown,
+            13 => ConsoleKey.F4,
             15 => ConsoleKey.F5,
             17 => ConsoleKey.F6,
             19 => ConsoleKey.F8,

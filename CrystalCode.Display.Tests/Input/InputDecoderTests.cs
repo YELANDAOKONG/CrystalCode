@@ -9,6 +9,7 @@ namespace CrystalCode.Display.Tests.Input;
 public sealed class InputDecoderTests
 {
     [Theory]
+    [InlineData(ConsoleKey.F4, "\u001b[13~")]
     [InlineData(ConsoleKey.F5, "\u001b[15~")]
     [InlineData(ConsoleKey.F9, "\u001b[20~")]
     public void Push_FunctionKeyMatchesTheNativeAndVtKey(ConsoleKey key, string sequence)
