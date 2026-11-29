@@ -1,5 +1,9 @@
 # Deferred work
 
+> We plan to refactor the entire terminal user interface (TUI) to support more advanced features.
+>
+> The current TUI no longer seems to meet our needs. For now, the CrystalCode web front end appears to offer the best experience. We plan to add advanced features such as mouse support as part of the TUI refactor.
+
 > **CrystalCode stays a general tool. It is not bound to one vendor or one protocol. We are still weighing that against the protocols already common in the ecosystem.
 
 This file only assigns a bucket. [BUSINESS.md](BUSINESS.md) owns what each item
@@ -148,6 +152,8 @@ These are part of the product direction and are not in the current build.
 The constraints are in `BUSINESS.md` under Deferred product work. Current
 behavior stands until a specific change defines otherwise.
 
+- Refactor the TUI.
+- Let operators select a message in the TUI and copy it to the clipboard.
 - Foldable TUI process transcript: let operators collapse or expand a model
   turn's thinking and tool activity while retaining a compact activity summary
   and keeping user messages and final assistant responses visible. This is
