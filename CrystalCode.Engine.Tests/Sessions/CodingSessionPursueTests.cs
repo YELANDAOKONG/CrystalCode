@@ -133,8 +133,15 @@ public sealed class CodingSessionPursueTests
             Assert.Equal(PursueReasonCodes.ReviewInvalid, LastState(headless).ReasonCode);
             Assert.Equal(4, model.RequestCount);
             Assert.Equal(1, LastState(headless).Continuations);
-            Assert.Contains(headless.ReadSaved().Archive!, item =>
-                item.Text?.Contains($"{background.TaskId}: Failed (exit code 7)", StringComparison.Ordinal) == true);
+            var archive = headless.ReadSaved().Archive!;
+            Assert.True(archive.Any(item =>
+                    item.Text?.Contains($"{background.TaskId}: Failed (exit code 7)", StringComparison.Ordinal) == true),
+                "Background task snapshot: "
+                    + (registry.TryGetSnapshot(background.TaskId, out var finalSnapshot)
+                        ? $"{finalSnapshot.Status}, exit code {finalSnapshot.ExitCode?.ToString() ?? "unknown"}. "
+                        : "missing. ")
+                    + "Archive: "
+                    + string.Join(" | ", archive.Select(static item => item.Text ?? item.Kind)));
         }
     }
 
