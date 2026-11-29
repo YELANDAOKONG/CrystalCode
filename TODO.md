@@ -365,6 +365,15 @@ it speculatively, and do not reserve types or configuration for it.
   reserve a field name, configuration field, or gauge name.
 - A `/debug` option. Not decided, including whether it exists and what it
   covers. Do not reserve a command, configuration field, or public type for it.
+- Retaining complete raw provider error responses for diagnostics. Decide
+  whether raw HTTP error bodies and raw stream error events should be retained,
+  where and for how long they may exist, and how diagnostics can access them.
+  They may contain credentials, personal data, or unbounded content, so define
+  redaction, size limits, persistence, and exposure rules before implementation.
+  The existing bounded, redacted failure details remain the operator-facing
+  behavior; retaining raw text must not make it visible or persist it by
+  default. Stream failures may provide only the original error event, not a
+  complete response body. Do not reserve an event, wire field, or public type.
 - More hook methods, added later on the existing hook interfaces. They are
   not reserved as empty types.
 - Whether plugins declare dependencies on one another, and related loading
