@@ -103,7 +103,12 @@ public sealed class BackgroundBashToolTests
                     out var snapshot,
                     out var error),
                 error);
-            await WaitForTerminalStatusAsync(registry, snapshot.TaskId);
+            Assert.True(await registry.WaitAnyAsync(
+                [snapshot.TaskId],
+                includeCompleted: true,
+                CancellationToken.None));
+            Assert.True(registry.TryGetSnapshot(snapshot.TaskId, out var completed));
+            Assert.False(completed.Status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running);
         }
     }
 
