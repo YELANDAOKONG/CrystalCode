@@ -487,7 +487,7 @@ public sealed class CodingSessionContextTests
             cancellationToken.ThrowIfCancellationRequested();
             Summaries++;
             return Task.FromResult(new ChatResponse([
-                new ChatCandidate([new ChatMessage(ChatRole.Assistant, "Earlier facts retained.")], FinishReason.Stop)
+                new ChatCandidate([new ChatMessage(ChatRole.Assistant, CompactionTestSummary.Create("Earlier facts retained."))], FinishReason.Stop)
             ]));
         }
     }
@@ -514,7 +514,7 @@ public sealed class CodingSessionContextTests
             cancellationToken.ThrowIfCancellationRequested();
             Summaries++;
             return Task.FromResult(new ChatResponse([
-                new ChatCandidate([new ChatMessage(ChatRole.Assistant, "Earlier facts retained.")], FinishReason.Stop)
+                new ChatCandidate([new ChatMessage(ChatRole.Assistant, CompactionTestSummary.Create("Earlier facts retained."))], FinishReason.Stop)
             ]));
         }
     }
@@ -573,7 +573,7 @@ public sealed class CodingSessionContextTests
         private static ChatResponse Summary() =>
             new([
                 new ChatCandidate(
-                    [new ChatMessage(ChatRole.Assistant, "Earlier facts retained.")],
+                    [new ChatMessage(ChatRole.Assistant, CompactionTestSummary.Create("Earlier facts retained."))],
                     FinishReason.Stop)
             ]);
     }

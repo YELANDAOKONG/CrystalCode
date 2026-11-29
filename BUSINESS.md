@@ -792,6 +792,15 @@ implemented in the current build.
 
 ### High priority
 
+- Compaction diagnostics and precomputation. Operators need enough safe
+  accounting detail to explain automatic compaction, including whether the
+  decision used provider-reported usage or a local estimate and the applicable
+  ceiling. Diagnostics must not expose prompts, transcript text, or secrets.
+  Investigate preparing a summary before the hard compaction point to reduce
+  wait time; stale or cancelled background summaries must never replace newer
+  context. The event and front-end representation, lifecycle, and invalidation
+  rules are not defined. Do not reserve a public event, configuration field,
+  or command before defining them.
 - Provider sign-in beyond the first integration. The ChatGPT account
   integration is implemented, and `crystal server`, `crystal bridge`, and disk
   plugins can sign in and supply integrations. A Grok account integration and

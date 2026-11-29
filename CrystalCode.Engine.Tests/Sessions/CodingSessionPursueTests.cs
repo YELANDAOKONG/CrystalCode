@@ -434,7 +434,7 @@ public sealed class CodingSessionPursueTests
             cancellationToken.ThrowIfCancellationRequested();
             Summaries++;
             return Task.FromResult(new ChatResponse([
-                new ChatCandidate([new ChatMessage(ChatRole.Assistant, "Summary of earlier work.")], FinishReason.Stop)
+                new ChatCandidate([new ChatMessage(ChatRole.Assistant, CompactionTestSummary.Create("Summary of earlier work."))], FinishReason.Stop)
             ]));
         }
     }

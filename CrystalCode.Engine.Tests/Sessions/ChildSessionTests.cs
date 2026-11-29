@@ -294,7 +294,7 @@ public sealed class ChildSessionTests
         }
         finally
         {
-            model.Release("Earlier work is summarized.");
+            model.Release(CompactionTestSummary.Create("Earlier work is summarized."));
             await resumed.Session.TurnTask!.WaitAsync(TimeSpan.FromSeconds(10));
             await resumed.Session.FinishTurnAsync();
         }

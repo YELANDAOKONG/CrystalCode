@@ -1,3 +1,5 @@
+using System.Text;
+
 using Crystal;
 using Crystal.Chat;
 using Crystal.Reasoning;
@@ -185,11 +187,65 @@ public sealed class ContextCompactor
         }
 
         summary = Finish(PluginCompactionPhase.Summary, summary.Trim());
+        if (string.IsNullOrWhiteSpace(summary))
+        {
+            return FinishWithoutSummary(pruned, prunedChanged);
+        }
+
+        summary = summary.Trim();
+        var expectsDefaultStructure = prompt.Contains(
+            CompactionPrompt.OutputTemplateText,
+            StringComparison.Ordinal);
+        if (!IsUsableSummary(summary, expectsDefaultStructure))
+        {
+            return FinishWithoutSummary(pruned, prunedChanged);
+        }
+
         var stored = FormatSummary(summary, todos);
         return new CompactionOutcome(
             Rebuild(pruned, split, stored),
             CompactionKind.Applied,
             stored);
+    }
+
+    private const int NumericSummaryMinimumDigits = 24;
+
+    private static bool IsUsableSummary(string summary, bool expectsDefaultStructure)
+    {
+        if (expectsDefaultStructure && !HasDefaultStructure(summary))
+        {
+            return false;
+        }
+
+        var letters = 0;
+        var digits = 0;
+        foreach (var rune in summary.EnumerateRunes())
+        {
+            if (Rune.IsLetter(rune))
+            {
+                letters++;
+            }
+            else if (Rune.IsDigit(rune))
+            {
+                digits++;
+            }
+        }
+
+        return letters > 0
+            && (digits < NumericSummaryMinimumDigits || letters >= digits);
+    }
+
+    private static bool HasDefaultStructure(string summary)
+    {
+        var expectedHeadings = CompactionPrompt.OutputTemplateText
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith('#'))
+            .Select(line => line.Trim());
+        var summaryHeadings = summary
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+        return expectedHeadings.All(summaryHeadings.Contains);
     }
 
     private static CompactionOutcome FinishWithoutSummary(

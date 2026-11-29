@@ -1,10 +1,13 @@
+using System.Text;
+
 using Crystal.Chat;
 using Crystal.Tools;
 
 namespace CrystalCode.Engine.Compaction;
 
 /// <summary>
-/// Local token estimate. Four characters per token, matching OpenCode.
+/// Conservative local estimate: four ASCII characters per token and one token
+/// per non-ASCII Unicode scalar. Provider-reported usage remains authoritative.
 /// </summary>
 public static class TokenEstimator
 {
@@ -17,7 +20,7 @@ public static class TokenEstimator
             return 0;
         }
 
-        return Math.Max(0, (int)Math.Round(count / CharactersPerToken));
+        return Math.Max(0, (int)Math.Ceiling(count / CharactersPerToken));
     }
 
     public static int Text(string? value)
@@ -27,7 +30,21 @@ public static class TokenEstimator
             return 0;
         }
 
-        return Characters(value.Length);
+        var asciiCharacters = 0;
+        var nonAsciiScalars = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            if (rune.IsAscii)
+            {
+                asciiCharacters++;
+            }
+            else
+            {
+                nonAsciiScalars++;
+            }
+        }
+
+        return Characters(asciiCharacters) + nonAsciiScalars;
     }
 
     public static int Items(IReadOnlyList<ChatItem> items)

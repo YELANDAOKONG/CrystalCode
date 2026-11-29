@@ -14,18 +14,23 @@ namespace CrystalCode.Engine.Tests.Compaction;
 public sealed class TokenEstimatorTests
 {
     [Fact]
-    public void Text_UsesFourCharactersPerToken()
+    public void Text_UsesConservativeAsciiAndUnicodeEstimates()
     {
         Assert.Equal(0, TokenEstimator.Text(""));
+        Assert.Equal(1, TokenEstimator.Text("a"));
         Assert.Equal(1, TokenEstimator.Text("abcd"));
         Assert.Equal(2, TokenEstimator.Text("abcdefgh"));
+        Assert.Equal(2, TokenEstimator.Text("你好"));
+        Assert.Equal(4, TokenEstimator.Text("hello世界"));
+        Assert.Equal(1, TokenEstimator.Text("😀"));
     }
 
     [Fact]
-    public void Characters_MatchesTextLength()
+    public void Characters_RoundsUpForSmallValues()
     {
         Assert.Equal(0, TokenEstimator.Characters(0));
         Assert.Equal(0, TokenEstimator.Characters(-3));
+        Assert.Equal(1, TokenEstimator.Characters(1));
         Assert.Equal(1, TokenEstimator.Characters(4));
         Assert.Equal(2, TokenEstimator.Characters(8));
     }

@@ -18,7 +18,7 @@ public sealed class ContextCompactorTests
     [Fact]
     public async Task CompactAsync_ReplacesOlderTurnsWithStructuredSummary()
     {
-        var client = new FixedChatClient("## Objective\n- Read then write App.cs.");
+        var client = new FixedChatClient(StructuredSummary("Read then write App.cs."));
         var compactor = new ContextCompactor(client);
         var transcript = LongTranscript();
 
@@ -54,7 +54,7 @@ public sealed class ContextCompactorTests
     [Fact]
     public async Task CompactAsync_FoldsPreviousSummaryIntoTheNextPrompt()
     {
-        var client = new FixedChatClient("## Objective\n- Continue the edit.");
+        var client = new FixedChatClient(StructuredSummary("Continue the edit."));
         var compactor = new ContextCompactor(client);
         var transcript = new List<ChatItem>
         {
@@ -101,7 +101,7 @@ public sealed class ContextCompactorTests
     [Fact]
     public async Task CompactAsync_ForceSummarizesWhenTheTailAlreadyHoldsEveryTurn()
     {
-        var client = new FixedChatClient("## Objective\n- Continue.");
+        var client = new FixedChatClient(StructuredSummary("Continue."));
         var compactor = new ContextCompactor(client);
 
         var outcome = await compactor.CompactAsync(
@@ -149,7 +149,7 @@ public sealed class ContextCompactorTests
     [Fact]
     public async Task CompactAsync_FullFoldsTheLatestTurnAndKeepsOnlySystemAndSummary()
     {
-        var client = new FixedChatClient("## Objective\n- Continue.");
+        var client = new FixedChatClient(StructuredSummary("Continue."));
         var compactor = new ContextCompactor(client);
         var transcript = new List<ChatItem>
         {
@@ -183,9 +183,45 @@ public sealed class ContextCompactorTests
     }
 
     [Fact]
+    public async Task CompactAsync_RejectsNumericOnlySummary()
+    {
+        var compactor = new ContextCompactor(new FixedChatClient(new string('7', 128)));
+
+        var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", TightLimits);
+
+        Assert.Equal(CompactionKind.Exhausted, outcome.Kind);
+        Assert.Null(outcome.Summary);
+        Assert.Contains(outcome.Transcript, item => item is ChatMessage { Role.Value: "user", Text: "first" });
+    }
+
+    [Fact]
+    public async Task CompactAsync_RejectsMissingDefaultSummarySections()
+    {
+        var compactor = new ContextCompactor(new FixedChatClient("## Objective\nA coherent sentence."));
+
+        var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", TightLimits);
+
+        Assert.Equal(CompactionKind.Exhausted, outcome.Kind);
+        Assert.Null(outcome.Summary);
+    }
+
+    [Fact]
+    public async Task CompactAsync_DoesNotRequireBuiltInHeadingsForCustomPrompt()
+    {
+        var compactor = new ContextCompactor(
+            new FixedChatClient("Earlier work established the required API behavior."),
+            userText: (_, _, _) => "Summarize the older conversation in one sentence.");
+
+        var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", TightLimits);
+
+        Assert.Equal(CompactionKind.Applied, outcome.Kind);
+        Assert.Contains("required API behavior", outcome.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CompactAsync_ReportsTheReturnedSummaryBeforeRebuilding()
     {
-        const string summary = "## Objective\n- Read then write App.cs.";
+        var summary = StructuredSummary("Read then write App.cs.");
         string? seen = null;
         var compactor = new ContextCompactor(
             new FixedChatClient(summary),
@@ -229,7 +265,7 @@ public sealed class ContextCompactorTests
     {
         var client = new FlakyChatClient(
             new DeepSeekException("slow down", statusCode: 429),
-            "## Objective\n- Read then write App.cs.");
+            StructuredSummary("Read then write App.cs."));
         var retries = new List<SessionRetryAttempt>();
         var compactor = new ContextCompactor(
             client,
@@ -275,7 +311,7 @@ public sealed class ContextCompactorTests
     public async Task CompactAsync_PropagatesReportingFailure()
     {
         var compactor = new ContextCompactor(
-            new FixedChatClient("## Objective\n- Read then write App.cs."),
+            new FixedChatClient(StructuredSummary("Read then write App.cs.")),
             reportResponse: (_, _) => throw new InvalidOperationException("usage ledger failed"));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -332,7 +368,7 @@ public sealed class ContextCompactorTests
     [Fact]
     public async Task CompactAsync_ForwardsReasoningAndUsesTheSmallerSummaryWindow()
     {
-        var client = new FixedChatClient("## Objective\n- Kept.");
+        var client = new FixedChatClient(StructuredSummary("Kept."));
         var reasoning = new ReasoningOptions(ReasoningMode.Enabled, new ReasoningEffort("high"));
         var compactor = new ContextCompactor(client, reasoning: reasoning);
         var narrow = new CompactionLimits(100_000, tailBudget: 4_000, summaryWindow: 8_000);
@@ -366,6 +402,33 @@ public sealed class ContextCompactorTests
     }
 
     private static CompactionLimits TightLimits { get; } = new(100_000, tailBudget: 8);
+
+    private static string StructuredSummary(string objective) =>
+        string.Join('\n',
+        [
+            "## Objective",
+            $"- {objective}",
+            "",
+            "## Important Details",
+            "- Preserve the requested constraints.",
+            "",
+            "## Work State",
+            "### Completed",
+            "- Reviewed earlier work.",
+            "",
+            "### Active",
+            "- Continue the task.",
+            "",
+            "### Blocked",
+            "- (none)",
+            "",
+            "## Next Move",
+            "1. Continue the task.",
+            "2. (none)",
+            "",
+            "## Relevant Files",
+            "- (none)"
+        ]);
 
     private static List<ChatItem> LongTranscript() =>
     [

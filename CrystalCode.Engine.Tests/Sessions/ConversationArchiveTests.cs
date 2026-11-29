@@ -279,7 +279,7 @@ public sealed class ConversationArchiveTests
                 new ChatResponse(
                 [
                     new ChatCandidate(
-                        [new ChatMessage(ChatRole.Assistant, "kept the facts")],
+                        [new ChatMessage(ChatRole.Assistant, CompactionTestSummary.Create("kept the facts"))],
                         FinishReason.Stop)
                 ]));
         }

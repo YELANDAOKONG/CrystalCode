@@ -1949,7 +1949,10 @@ with no usage from the endpoint sets no anchor. Without an anchor, the whole
 list is estimated and the last reported usage is checked beside it. With one,
 the anchor already holds that report. A reasoning block counts once: the
 larger of its readable text and its provider state, because that state
-repeats the text.
+repeats the text. When a local estimate is needed, ASCII text uses four
+characters per token rounded up, and each non-ASCII Unicode scalar counts
+as one token. This is a conservative fallback, not a model tokenizer;
+provider-reported usage remains authoritative.
 
 When that size crosses
 the lesser of the configured fraction of the model context window and
@@ -1970,7 +1973,10 @@ the usable window (context minus reserved output), the host:
    without `maxTokens` still sends that cap. The cap is fixed on the
    summary client. Crystal's `ChatRequest` cannot lower one call, and
    the session client keeps the turn cap. A summary whose finish reason
-   is `length` is not stored.
+   is `length` is not stored. When the built-in output template is present,
+   every required heading must be returned. Custom output formats are not
+   forced to use those headings, but empty, non-readable, or strongly
+   digit-dominated responses are rejected.
 3. Stops if the summary request itself cannot fit or the summarizer
    returns nothing and prune did not help. The turn does not retry
    compaction in a loop.

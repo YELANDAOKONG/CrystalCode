@@ -148,6 +148,12 @@ These are part of the product direction and are not in the current build.
 The constraints are in `BUSINESS.md` under Deferred product work. Current
 behavior stands until a specific change defines otherwise.
 
+- Compaction diagnostics and precomputation. Expose safe accounting details
+  that distinguish provider usage from local estimates and explain the
+  effective ceiling, without exposing prompts, transcript text, or secrets.
+  Evaluate preparing summaries before compaction is required; define
+  cancellation, freshness, and invalidation behavior before implementation.
+  Do not reserve a public event, configuration field, or command in advance.
 - Publishing a NuGet package. Package id, which assemblies ship, and whether
   a library is also published are not defined. Do not reserve a package id or
   add a project. This item is not permission to add or update a package

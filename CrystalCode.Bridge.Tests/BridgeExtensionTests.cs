@@ -7,6 +7,7 @@ using Crystal.Multimodal.Chat;
 
 using CrystalCode.Bridge.Tests.Support;
 using CrystalCode.Engine.Home;
+using CrystalCode.Engine.Prompts;
 
 using Xunit;
 
@@ -534,8 +535,10 @@ public sealed class BridgeExtensionTests
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false,
             ScriptedModel.TextRound("first"),
-            ScriptedModel.TextRound("second"),
-            ScriptedModel.TextRound("Summary of earlier work.")));
+            ScriptedModel.TextRound("second"))
+        {
+            Summary = CompactionPrompt.OutputTemplateText + "\nSummary of earlier work."
+        });
         var id = await fixture.OpenAsync(new { session = new { compaction = new { } } });
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "one" } } });
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "two" } } });
@@ -553,8 +556,10 @@ public sealed class BridgeExtensionTests
     public async Task Compaction_WithoutTheCapability_SendsNoCompactionUpdate()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false,
-            ScriptedModel.TextRound("first"),
-            ScriptedModel.TextRound("Summary of earlier work.")));
+            ScriptedModel.TextRound("first"))
+        {
+            Summary = CompactionPrompt.OutputTemplateText + "\nSummary of earlier work."
+        });
         var id = await fixture.OpenAsync();
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "one" } } });
 
