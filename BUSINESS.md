@@ -569,12 +569,14 @@ User and assistant messages, approvals, notes, and errors keep their places.
 Visible detail follows the existing verbosity preferences. Sections start
 expanded by default. TUI auto-fold preferences live in the terminal-only
 `~/.crystal/terminal.json` file and do not affect Web or other front ends.
-F4 opens transcript display settings; each category supports Off, Keep Latest,
-and Collapse When Done, plus an option to reopen automatically folded sections
-when a new reply starts. F5 enters process navigation, Up and Down select
-headings, Enter toggles the visible selection, PageUp and PageDown scroll, and
-Esc or F5 returns to the unchanged draft. Dialogs receive their own input
-first. Folding is view state and ends when the transcript is replaced or cleared.
+F4 opens the full-screen transcript display settings page; each category
+supports Off, Keep Latest, and Collapse When Done, plus an option to reopen
+automatically folded sections when a new reply starts. F5 enters process
+navigation, Up and Down select headings, Enter toggles the visible selection,
+PageUp and PageDown scroll, and Esc or F5 returns to the unchanged draft. While
+navigating, the input box is replaced by the navigation hint and the status line
+stays visible. Dialogs receive their own input first. Folding is view state and
+ends when the transcript is replaced or cleared.
 The session archive, model context, and sequential terminal output are unaffected.
 
 ## Plugin syntax highlighting

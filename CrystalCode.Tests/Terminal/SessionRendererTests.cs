@@ -24,6 +24,19 @@ namespace CrystalCode.Tests.Terminal;
 public sealed class SessionRendererTests
 {
     [Fact]
+    public void ProcessNavigation_ReplacesComposerRowsAndLeavesStatusRowAvailable()
+    {
+        var composer = SessionRenderer.ProcessNavigationComposer(80);
+        var regions = ShellLayout.Measure(80, 24, composer.Lines.Count, overlayWanted: 0);
+        var status = PaintLine.Colored("white", "Current status");
+        var frame = FrameRows.Assemble(regions, [], [], status, [], composer);
+
+        Assert.Contains("Process Navigation", frame[^1].Plain);
+        Assert.Equal("Current status", frame[regions.StatusTop].Plain.Trim());
+        Assert.DoesNotContain("Type a message", frame[^1].Plain);
+    }
+
+    [Fact]
     public void PursueChanged_UpdatesConfiguredStatusItemsAndClearsOnHistoryReplay()
     {
         using var renderer = new SessionRenderer();

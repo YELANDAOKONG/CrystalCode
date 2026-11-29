@@ -1,3 +1,6 @@
+using Spectre.Console;
+
+using CrystalCode.Display.Paint;
 using CrystalCode.Display.Transcript;
 
 namespace CrystalCode.Terminal;
@@ -26,7 +29,8 @@ internal sealed class TranscriptDisplaySettingsPicker
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                _renderer.SetOverlay(Render(_renderer.TranscriptDisplaySettings, _selected));
+                _renderer.SetFullPageOverlay((width, height) =>
+                    Render(_renderer.TranscriptDisplaySettings, _selected, width, height));
                 var key = await _renderer.ReadKeyAsync(scrollPlainArrows: false, cancellationToken);
                 if (key.Modifiers != ConsoleModifiers.None)
                 {
@@ -85,32 +89,75 @@ internal sealed class TranscriptDisplaySettingsPicker
         return (AutoFoldMode)next;
     }
 
-    internal static IReadOnlyList<string> Render(TranscriptDisplaySettings settings, int selected)
+    internal static IReadOnlyList<PaintLine> Render(
+        TranscriptDisplaySettings settings,
+        int selected,
+        int width,
+        int height)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        width = Math.Max(4, width);
+        height = Math.Max(2, height);
+        var lines = Enumerable.Range(0, height)
+            .Select(_ => FrameContent(width, string.Empty, Theme.Chrome))
+            .ToArray();
         var values = new[]
         {
-            ("Before Tool Calls", ModeLabel(settings.ToolCalls)),
-            ("Before Thinking", ModeLabel(settings.Thinking)),
-            ("Thinking and Tool Steps", ModeLabel(settings.Process)),
-            ("Reopen On New Reply", settings.ReopenOnNewReply ? "On" : "Off")
+            ("Before Tool Calls", ModeLabel(settings.ToolCalls), "Fold earlier tool-call sections as new ones appear or complete."),
+            ("Before Thinking", ModeLabel(settings.Thinking), "Fold earlier thinking sections as new ones appear or complete."),
+            ("Thinking and Tool Steps", ModeLabel(settings.Process), "Fold mixed thinking and tool sections together."),
+            ("Reopen On New Reply", settings.ReopenOnNewReply ? "On" : "Off",
+                "Reopen automatically folded sections when a new reply starts.")
         };
-        var lines = new List<string>
-        {
-            "Transcript Display",
-            "Up/Down Select  Left/Right Change  Enter Change  Esc Close",
-            string.Empty
-        };
+        lines[0] = FrameBorder(width, "Transcript Display", top: true);
+        var row = 1;
+        Add("Up/Down Select  Left/Right Change  Enter Change  Esc Close", Theme.Muted);
+        row++;
+        Add("Automatic Folding", Theme.Accent);
+        row++;
         for (var index = 0; index < values.Length; index++)
         {
-            var (label, value) = values[index];
-            lines.Add($"{(index == selected ? ">" : " ")} {label,-26} {value}");
+            var (label, value, description) = values[index];
+            var marker = index == selected ? ">" : " ";
+            Add($"{marker} {label}  {value}", index == selected ? $"bold {Theme.Accent}" : Theme.Chrome);
+            Add($"  {description}", Theme.Muted);
         }
 
-        lines.Add(string.Empty);
-        lines.Add("Keep Latest folds older steps as newer ones appear.");
-        lines.Add("Collapse When Done folds steps when the reply finishes.");
+        Add("Off keeps sections expanded. Keep Latest folds older sections.", Theme.Muted);
+        Add("Collapse When Done folds sections after the reply completes.", Theme.Muted);
+        var footerRow = height - 2;
+        lines[footerRow] = FrameContent(width,
+            "↑/↓ Select  ←/→ Change  Enter Change  Esc Close", Theme.Accent);
+        lines[^1] = FrameBorder(width, string.Empty, top: false);
         return lines;
+
+        void Add(string text, string color)
+        {
+            if (row < height - 1)
+            {
+                lines[row++] = FrameContent(width, text, color);
+            }
+        }
+    }
+
+    private static PaintLine FrameBorder(int width, string title, bool top)
+    {
+        var edgeLeft = top ? '╭' : '╰';
+        var edgeRight = top ? '╮' : '╯';
+        var available = Math.Max(0, width - 2);
+        var label = title.Length == 0 ? string.Empty : $"─ {title} ";
+        label = TextWidth.Truncate(label, available);
+        var fill = Math.Max(0, available - TextWidth.Measure(label));
+        var text = $"{edgeLeft}{label}{new string('─', fill)}{edgeRight}";
+        return PaintLine.Colored(Theme.Chrome, text).Fit(width);
+    }
+
+    private static PaintLine FrameContent(int width, string text, string color)
+    {
+        var innerWidth = Math.Max(0, width - 4);
+        var content = TextWidth.Truncate(text, innerWidth);
+        var padded = content + new string(' ', Math.Max(0, innerWidth - TextWidth.Measure(content)));
+        return PaintLine.Colored(color, $"│ {padded} │").Fit(width);
     }
 
     private static string ModeLabel(AutoFoldMode mode) =>

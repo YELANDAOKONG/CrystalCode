@@ -132,6 +132,7 @@ public sealed class SessionRenderer : IDisposable
     private int _retryAttempt;
     private bool _imagePasteRequested;
     private bool _fullPageOverlay;
+    private Func<int, int, IReadOnlyList<PaintLine>>? _fullPageFrame;
     private int _pageScroll;
     private int _overlayScroll;
     private int _overlayFollowRow = -1;
@@ -1498,6 +1499,7 @@ public sealed class SessionRenderer : IDisposable
             _pageScroll = 0;
             _sideOpen = false;
             _overlayWidget = null;
+            _fullPageFrame = null;
             _modalOverlay.Clear();
             _modalOverlay.AddRange(lines);
             PaintUnlocked(force: true);
@@ -1515,6 +1517,38 @@ public sealed class SessionRenderer : IDisposable
             _sideOpen = false;
             _modalOverlay.Clear();
             _overlayWidget = widget;
+            PaintUnlocked(force: true);
+        }
+    }
+
+    public void SetFullPageOverlay(IRenderable widget)
+    {
+        ArgumentNullException.ThrowIfNull(widget);
+        lock (_gate)
+        {
+            _quickPicker = null;
+            _sideOpen = false;
+            _pageScroll = 0;
+            _modalOverlay.Clear();
+            _overlayWidget = widget;
+            _fullPageFrame = null;
+            _fullPageOverlay = true;
+            PaintUnlocked(force: true);
+        }
+    }
+
+    public void SetFullPageOverlay(Func<int, int, IReadOnlyList<PaintLine>> paintFrame)
+    {
+        ArgumentNullException.ThrowIfNull(paintFrame);
+        lock (_gate)
+        {
+            _quickPicker = null;
+            _sideOpen = false;
+            _pageScroll = 0;
+            _modalOverlay.Clear();
+            _overlayWidget = null;
+            _fullPageFrame = paintFrame;
+            _fullPageOverlay = true;
             PaintUnlocked(force: true);
         }
     }
@@ -2455,6 +2489,7 @@ public sealed class SessionRenderer : IDisposable
     private void CloseFullPageUnlocked()
     {
         _fullPageOverlay = false;
+        _fullPageFrame = null;
         _pageScroll = 0;
         _overlayScroll = 0;
         _overlayFollowRow = -1;
@@ -2765,13 +2800,16 @@ public sealed class SessionRenderer : IDisposable
             return;
         }
 
-        if (_fullPageOverlay && _overlayWidget is not null)
+        if (_fullPageOverlay && (_overlayWidget is not null || _fullPageFrame is not null))
         {
             PaintFullPageUnlocked(width, height, now);
             return;
         }
 
-        var composerView = ProjectComposer(width, ShellLayout.MaxComposerRows);
+        var processFocused = IsProcessNavigationVisibleUnlocked();
+        var composerView = processFocused
+            ? ProcessNavigationComposer(width)
+            : ProjectComposer(width, ShellLayout.MaxComposerRows);
         var overlay = OverlayLines(width);
         var queue = QueueLines(width);
         var todos = TodoLines(width);
@@ -2804,8 +2842,6 @@ public sealed class SessionRenderer : IDisposable
             regions.TranscriptRows,
             _scrollBack);
         _scrollBack = _log.ClampScroll(transcriptWidth, regions.TranscriptRows, _scrollBack);
-        var processFocused = _processNavigation && !_composerPaused && !_sideOpen
-            && !ChildViewActive && _overlayWidget is null && _modalOverlay.Count == 0;
         var transcript = TranscriptScrollbar.Apply(
             _log.Viewport(transcriptWidth, regions.TranscriptRows, _scrollBack,
                 processFocused ? _selectedProcess : null),
@@ -2817,9 +2853,7 @@ public sealed class SessionRenderer : IDisposable
             regions,
             transcript,
             overlay,
-            processFocused
-                ? PaintLine.Colored(Theme.Accent, "Process Navigation | Up/Down Select | Enter Toggle | Esc Back").Fit(regions.Width)
-                : now < _processNoticeUntil && !_composerPaused
+            now < _processNoticeUntil && !_composerPaused
                     ? PaintLine.Colored(Theme.Chrome, "No process details")
                     : _chrome.StatusLine(regions.Width),
             queue,
@@ -2835,6 +2869,17 @@ public sealed class SessionRenderer : IDisposable
 
     private void PaintFullPageUnlocked(int width, int height, DateTimeOffset now)
     {
+        if (_fullPageFrame is not null)
+        {
+            var customFrame = _fullPageFrame(width, height);
+            _painter.PaintFrame(customFrame, width, height,
+                resetFrame: width != _paintedWidth || height != _paintedHeight);
+            _paintedWidth = width;
+            _paintedHeight = height;
+            _lastPaint = now;
+            return;
+        }
+
         var body = _overlayWidget is null
             ? []
             : WidgetPaint.Lines(_overlayWidget, width);
@@ -3268,6 +3313,18 @@ public sealed class SessionRenderer : IDisposable
         _processNoticeUntil = default;
     }
 
+    private bool IsProcessNavigationVisibleUnlocked() =>
+        _processNavigation && !_composerPaused && !_sideOpen && !ChildViewActive
+        && _overlayWidget is null && _modalOverlay.Count == 0;
+
+    internal static ComposerView ProcessNavigationComposer(int width) =>
+        new(
+            [PaintLine.Colored(Theme.Accent,
+                "Process Navigation  Up/Down Select  Enter Toggle  Esc Back").Fit(width)],
+            CursorRow: 0,
+            CursorColumn: 0,
+            TotalRows: 1);
+
     private bool HandleProcessInputUnlocked(IInputEvent item)
     {
         var key = item as InputKey;
@@ -3398,7 +3455,9 @@ public sealed class SessionRenderer : IDisposable
     private ShellRegions CurrentRegions()
     {
         _ = ScreenSize.TryRead(out var width, out var height);
-        var composerView = ProjectComposer(width, ShellLayout.MaxComposerRows);
+        var composerView = IsProcessNavigationVisibleUnlocked()
+            ? ProcessNavigationComposer(width)
+            : ProjectComposer(width, ShellLayout.MaxComposerRows);
         var progressWanted = string.IsNullOrWhiteSpace(_chrome.Progress) ? 0 : 1;
         return ShellLayout.Measure(
             width,
