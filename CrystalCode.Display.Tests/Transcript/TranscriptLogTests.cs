@@ -8,6 +8,61 @@ namespace CrystalCode.Display.Tests.Transcript;
 public sealed class TranscriptLogTests
 {
     [Fact]
+    public void ToggleProcess_CollapsesOnlyTheSelectedSectionAndKeepsErrors()
+    {
+        var log = new TranscriptLog(foldable: true);
+        log.Add(TranscriptKind.Thinking, "Inspecting the command");
+        log.Add(TranscriptKind.Tool, "search *.cs");
+        log.Add(TranscriptKind.Error, "Tool failed");
+        log.Add(TranscriptKind.Thinking, "Trying again");
+        log.Add(TranscriptKind.Assistant, "Here is the answer");
+
+        var first = log.ProcessHeaders(80)[0];
+        var detail = log.MarkAt(80, first.Row + 2);
+        log.ToggleProcess(first.Id);
+        var lines = log.BuildLines(80);
+
+        Assert.Equal("  > Process · 1 Thinking block · 1 Tool call", lines[first.Row].Plain);
+        Assert.Equal(first.Row, log.RowOf(80, detail));
+        Assert.DoesNotContain(lines, line => line.Plain.Contains("Inspecting the command", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("Tool failed", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("Trying again", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("Here is the answer", StringComparison.Ordinal));
+
+        log.ToggleProcess(first.Id);
+        Assert.Contains(log.BuildLines(55), line => line.Plain.Contains("Inspecting the command", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CommitLive_PreservesTheSelectedProcessIdentityAndFold()
+    {
+        var log = new TranscriptLog(foldable: true);
+        log.AppendLive(TranscriptKind.Thinking, "Thinking live");
+        var live = Assert.Single(log.ProcessHeaders(80));
+        log.ToggleProcess(live.Id);
+        log.AppendLive(TranscriptKind.Thinking, " with another delta");
+        Assert.Equal("  > Process · 1 Thinking block", Assert.Single(log.BuildLines(80)).Plain);
+
+        log.CommitLive();
+        log.Add(TranscriptKind.Tool, "search *.cs");
+        Assert.Equal(live, Assert.Single(log.ProcessHeaders(60)));
+        Assert.Equal("  > Process · 1 Thinking block · 1 Tool call", Assert.Single(log.BuildLines(60)).Plain);
+
+        log.ToggleProcess(live.Id);
+        Assert.Contains(log.BuildLines(60), line => line.Plain.Contains("another delta", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ProcessHeaders_OmitsSectionsHiddenByVerbosity()
+    {
+        var log = new TranscriptLog(foldable: true) { VerboseThinking = false, VerboseCalls = false };
+        log.Add(TranscriptKind.Thinking, "Hidden reasoning");
+        log.Add(TranscriptKind.Tool, "Hidden call");
+        Assert.Empty(log.ProcessHeaders(80));
+        Assert.Empty(log.BuildLines(80));
+    }
+
+    [Fact]
     public void RemoveLast_DropsOnlyATrailingUserEntry()
     {
         var log = new TranscriptLog();

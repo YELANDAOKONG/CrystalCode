@@ -29,6 +29,13 @@ public sealed class TranscriptLog
     // Row counts parallel to _entries at the cached width. A zero count is a
     // hidden block, so an anchor can skip it and find the same later row.
     private readonly List<int> _entryRows = [];
+    private readonly List<ProcessSection?> _entryProcesses = [];
+    private readonly List<ProcessSection> _processes = [];
+    private readonly HashSet<int> _collapsedProcesses = [];
+    private readonly HashSet<int> _processBoundaries = [];
+    private ProcessSection? _tailProcess;
+    private int _nextEntryId;
+    private readonly bool _foldable;
     private bool _verboseTools = true;
     private bool _verboseCommands = true;
     private bool _verboseResults = true;
@@ -36,6 +43,11 @@ public sealed class TranscriptLog
     private bool _verboseApprovals = true;
     private bool _verboseReview = true;
     private bool _verboseThinking = true;
+
+    public TranscriptLog(bool foldable = false)
+    {
+        _foldable = foldable;
+    }
 
     public bool VerboseTools
     {
@@ -203,11 +215,11 @@ public sealed class TranscriptLog
             return;
         }
 
-        var entry = new TranscriptEntry(kind, text, widget, toolName, review);
+        var entry = new TranscriptEntry(kind, text, widget, toolName, review) { Id = _nextEntryId++ };
         _entries.Add(entry);
         if (_cachedWidth > 0)
         {
-            AppendCommitted(RenderEntry(entry, _cachedWidth));
+            AppendCommitted(entry, _cachedWidth);
         }
     }
 
@@ -295,12 +307,12 @@ public sealed class TranscriptLog
 
         if (_live.Length > 0)
         {
-            var entry = new TranscriptEntry(_liveKind.Value, _live.ToString());
+            var entry = new TranscriptEntry(_liveKind.Value, _live.ToString()) { Id = _nextEntryId++ };
             _entries.Add(entry);
             if (_cachedWidth > 0)
             {
                 var ready = ReadyLiveLines(_cachedWidth);
-                AppendCommitted(ready ?? RenderEntry(entry, _cachedWidth));
+                AppendCommitted(entry, _cachedWidth, ready);
             }
         }
 
@@ -312,6 +324,10 @@ public sealed class TranscriptLog
 
     public void DiscardLive()
     {
+        if (_foldable && _liveKind == TranscriptKind.Thinking && _live.Length > 0)
+        {
+            _collapsedProcesses.Remove(_nextEntryId++);
+        }
         _streamState.Reset();
         _live.Clear();
         _liveKind = null;
@@ -325,6 +341,12 @@ public sealed class TranscriptLog
         _entries.Clear();
         _committedLines.Clear();
         _entryRows.Clear();
+        _entryProcesses.Clear();
+        _processes.Clear();
+        _collapsedProcesses.Clear();
+        _processBoundaries.Clear();
+        _tailProcess = null;
+        _nextEntryId = 0;
         _cachedWidth = 0;
         _streamState.Reset();
         _live.Clear();
@@ -349,7 +371,36 @@ public sealed class TranscriptLog
         }
     }
 
-    public IReadOnlyList<PaintLine> Viewport(int width, int rows, int scrollBack)
+    public IReadOnlyList<(int Id, int Row)> ProcessHeaders(int width)
+    {
+        EnsureCommittedLines(width);
+        var headers = _processes.Select(section => (section.Id, section.HeaderRow)).ToList();
+        if (LiveStartsProcess())
+        {
+            headers.Add((LiveProcessId(), _committedLines.Count));
+        }
+
+        return headers;
+    }
+
+    public void BreakProcess()
+    {
+        CommitLive();
+        _processBoundaries.Add(_nextEntryId);
+        _tailProcess = null;
+    }
+
+    public void ToggleProcess(int id)
+    {
+        if (!_collapsedProcesses.Add(id))
+        {
+            _collapsedProcesses.Remove(id);
+        }
+
+        InvalidateCache();
+    }
+
+    public IReadOnlyList<PaintLine> Viewport(int width, int rows, int scrollBack, int? selectedProcess = null)
     {
         EnsureCommittedLines(width);
         var live = LiveLines(width);
@@ -367,9 +418,19 @@ public sealed class TranscriptLog
         }
 
         var end = Math.Min(total, start + rows - pad);
+        var selectedRow = selectedProcess is { } id
+            ? _processes.Find(section => section.Id == id)?.HeaderRow
+            : null;
+        if (selectedProcess is { } liveId && LiveStartsProcess() && liveId == LiveProcessId())
+        {
+            selectedRow = _committedLines.Count;
+        }
         for (var i = start; i < end; i++)
         {
-            visible.Add(LineAt(i, live));
+            var line = LineAt(i, live);
+            visible.Add(i == selectedRow
+                ? PaintLine.Colored($"reverse {Theme.Accent}", line.Plain + new string(' ', width - TextWidth.Measure(line.Plain)))
+                : line);
         }
 
         return visible;
@@ -451,6 +512,11 @@ public sealed class TranscriptLog
             return committed + Math.Clamp(mark.Line, 0, live.Count - 1);
         }
 
+        if (mark.EntryIndex == _entries.Count && _tailProcess is { HeaderRow: >= 0 } tail && HidesLiveProcess())
+        {
+            return tail.HeaderRow;
+        }
+
         if ((uint)mark.EntryIndex >= (uint)_entryRows.Count)
         {
             return last;
@@ -459,6 +525,11 @@ public sealed class TranscriptLog
         var entryRows = _entryRows[mark.EntryIndex];
         if (entryRows == 0)
         {
+            if (_entryProcesses[mark.EntryIndex] is { HeaderRow: >= 0 } section)
+            {
+                return section.HeaderRow;
+            }
+
             return NextContentRow(mark.EntryIndex, total);
         }
 
@@ -487,6 +558,18 @@ public sealed class TranscriptLog
 
     private IReadOnlyList<PaintLine> LiveLines(int width)
     {
+        if (LiveStartsProcess())
+        {
+            var collapsed = HidesLiveProcess();
+            var header = ProcessSection.Header(width, collapsed, thinking: 1);
+            return collapsed ? [header] : [header, .. LiveBodyLines(width)];
+        }
+
+        return HidesLiveProcess() ? [] : LiveBodyLines(width);
+    }
+
+    private IReadOnlyList<PaintLine> LiveBodyLines(int width)
+    {
         if (_liveKind is null || _live.Length == 0 || HidesThinking(_liveKind.Value))
         {
             return [];
@@ -511,6 +594,14 @@ public sealed class TranscriptLog
         _otherLiveLength = _live.Length;
         return _otherLive;
     }
+
+    private bool LiveStartsProcess() => _foldable && _liveKind == TranscriptKind.Thinking
+        && _live.Length > 0 && _verboseThinking && (_tailProcess?.HeaderRow ?? -1) < 0;
+
+    private int LiveProcessId() => _tailProcess?.Id ?? _nextEntryId;
+
+    private bool HidesLiveProcess() => _foldable && _liveKind == TranscriptKind.Thinking
+        && _collapsedProcesses.Contains(LiveProcessId());
 
     private IReadOnlyList<PaintLine>? ReadyLiveLines(int width)
     {
@@ -542,10 +633,51 @@ public sealed class TranscriptLog
         _otherLiveLength = -1;
     }
 
-    private void AppendCommitted(IReadOnlyList<PaintLine> lines)
+    private void AppendCommitted(TranscriptEntry entry, int width, IReadOnlyList<PaintLine>? ready = null)
     {
+        if (_processBoundaries.Contains(entry.Id))
+        {
+            _tailProcess = null;
+        }
+
+        if (_foldable && entry.Kind is (TranscriptKind.Thinking or TranscriptKind.Tool or TranscriptKind.Result))
+        {
+            AppendProcessEntry(entry, width, ready);
+            return;
+        }
+
+        _tailProcess = null;
+        _entryProcesses.Add(null);
+        var lines = ready ?? RenderEntry(entry, width);
         _committedLines.AddRange(lines);
         _entryRows.Add(lines.Count);
+    }
+
+    private void AppendProcessEntry(TranscriptEntry entry, int width, IReadOnlyList<PaintLine>? ready)
+    {
+        var section = _tailProcess ??= new ProcessSection(entry.Id);
+        _entryProcesses.Add(section);
+        if (InlineText(entry.Kind, entry.Text, entry.ToolName) is null)
+        {
+            _entryRows.Add(0);
+            return;
+        }
+
+        var headerRows = 0;
+        if (section.HeaderRow < 0)
+        {
+            section.HeaderRow = _committedLines.Count;
+            _processes.Add(section);
+            _committedLines.Add(PaintLine.Blank);
+            headerRows = 1;
+        }
+
+        section.Count(entry.Kind);
+        var collapsed = _collapsedProcesses.Contains(section.Id);
+        _committedLines[section.HeaderRow] = section.Header(width, collapsed);
+        var lines = collapsed ? [] : ready ?? RenderEntry(entry, width);
+        _committedLines.AddRange(lines);
+        _entryRows.Add(headerRows + lines.Count);
     }
 
     private int EntryStart(int entryIndex)
@@ -583,9 +715,17 @@ public sealed class TranscriptLog
         _cachedWidth = width;
         _committedLines.Clear();
         _entryRows.Clear();
+        _entryProcesses.Clear();
+        _processes.Clear();
+        _tailProcess = null;
         for (var i = 0; i < _entries.Count; i++)
         {
-            AppendCommitted(RenderEntry(_entries[i], width));
+            AppendCommitted(_entries[i], width);
+        }
+
+        if (_processBoundaries.Contains(_nextEntryId))
+        {
+            _tailProcess = null;
         }
     }
 
@@ -733,4 +873,55 @@ public sealed class TranscriptLog
             TranscriptKind.Summary => Theme.User,
             _ => Theme.Chrome
         };
+
+    private sealed class ProcessSection(int id)
+    {
+        private int _thinking;
+        private int _calls;
+        private int _results;
+
+        public int Id { get; } = id;
+        public int HeaderRow { get; set; } = -1;
+
+        public void Count(TranscriptKind kind)
+        {
+            switch (kind)
+            {
+                case TranscriptKind.Thinking:
+                    _thinking++;
+                    break;
+                case TranscriptKind.Tool:
+                    _calls++;
+                    break;
+                case TranscriptKind.Result:
+                    _results++;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        public PaintLine Header(int width, bool collapsed) => Header(width, collapsed, _thinking, _calls, _results);
+
+        public static PaintLine Header(int width, bool collapsed, int thinking, int calls = 0, int results = 0)
+        {
+            var marker = collapsed ? '>' : 'v';
+            var text = $"  {marker} Process";
+            if (thinking > 0)
+            {
+                text += $" · {thinking} Thinking {(thinking == 1 ? "block" : "blocks")}";
+            }
+
+            if (calls > 0)
+            {
+                text += $" · {calls} Tool {(calls == 1 ? "call" : "calls")}";
+            }
+            else if (results > 0)
+            {
+                text += $" · {results} Tool {(results == 1 ? "result" : "results")}";
+            }
+
+            return PaintLine.Colored(Theme.Chrome, text).Fit(width);
+        }
+    }
 }

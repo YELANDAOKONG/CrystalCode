@@ -8,13 +8,15 @@ namespace CrystalCode.Display.Tests.Input;
 
 public sealed class InputDecoderTests
 {
-    [Fact]
-    public void Push_F9MatchesTheNativeAndVtKey()
+    [Theory]
+    [InlineData(ConsoleKey.F5, "\u001b[15~")]
+    [InlineData(ConsoleKey.F9, "\u001b[20~")]
+    public void Push_FunctionKeyMatchesTheNativeAndVtKey(ConsoleKey key, string sequence)
     {
-        var native = new InputDecoder().Push(Linux(new ConsoleKeyInfo('\0', ConsoleKey.F9, false, false, false)));
-        Assert.Equal(ConsoleKey.F9, Assert.IsType<InputKey>(Assert.Single(native)).Key);
-        var vt = new InputDecoder().Push(WindowsVt("\u001b[20~"));
-        Assert.Equal(ConsoleKey.F9, Assert.IsType<InputKey>(Assert.Single(vt)).Key);
+        var native = new InputDecoder().Push(Linux(new ConsoleKeyInfo('\0', key, false, false, false)));
+        Assert.Equal(key, Assert.IsType<InputKey>(Assert.Single(native)).Key);
+        var vt = new InputDecoder().Push(WindowsVt(sequence));
+        Assert.Equal(key, Assert.IsType<InputKey>(Assert.Single(vt)).Key);
     }
 
     [Fact]

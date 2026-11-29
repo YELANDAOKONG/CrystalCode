@@ -10,4 +10,7 @@ public sealed record TranscriptEntry(
     string Text,
     IRenderable? Widget = null,
     string? ToolName = null,
-    bool Review = false);
+    bool Review = false)
+{
+    internal int Id { get; init; }
+}

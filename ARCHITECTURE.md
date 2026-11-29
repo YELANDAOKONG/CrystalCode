@@ -262,6 +262,12 @@ text. Non-interactive output renders the same widget directly. The shell
 progress region owns transient indeterminate progress and elapsed time;
 static command reports remain committed transcript widgets.
 
+`TranscriptLog` projects adjacent process entries into headings with stable
+view-local identities and keeps hidden entries available for expansion.
+`SessionRenderer` routes process navigation before composer input and uses the
+existing viewport and scroll anchor. Live events and replay feed the same
+transcript projection. Folding does not cross the terminal boundary.
+
 Terminal `PursuePage` owns the live inspector's stable check-id selection,
 follow-latest state, cached unstyled detail rows, and independent detail
 scroll. It draws `PaintLine` frames using existing theme tokens and

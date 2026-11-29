@@ -48,6 +48,9 @@
   event; `SessionEventDataTests` enforces this.
 - Front ends prepare sessions through `CrystalCode.Engine.Launch` and do not
   copy override, trust, or resume logic.
+- Terminal transcript folding stays in the view. Section identity must survive
+  reflow and live commits, and hiding a detail must leave its heading available
+  as a scroll anchor.
 - Structured option values use the shared slash command path. A model picker
   represents a configured selection independently of any enable switch.
 - Direct and queued input share the busy rules for built-in settings.

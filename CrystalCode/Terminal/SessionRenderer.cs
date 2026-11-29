@@ -31,10 +31,14 @@ public sealed class SessionRenderer : IDisposable
 {
     private const int PollMilliseconds = 40;
     private const int EscapeHoldMilliseconds = 50;
+    private static readonly TimeSpan ProcessNoticeDuration = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan InputModeInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PaintBudget = TimeSpan.FromMilliseconds(33);
     private readonly object _gate = new();
-    private readonly TranscriptLog _log = new();
+    private readonly TranscriptLog _log = new(foldable: true);
+    private bool _processNavigation;
+    private int? _selectedProcess;
+    private DateTimeOffset _processNoticeUntil;
     private TerminalSyntaxCache? _syntaxCache;
     private long _syntaxGeneration;
 
@@ -991,21 +995,22 @@ public sealed class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             AddHelpUnlocked(
-                "f7           Inspect child sessions; Esc returns to parent",
-                "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
-                "enter        Submit; queue while working",
-                "empty enter  Send the queue now",
-                "queue        Stays above the composer; sends after this tool or turn",
-                "ctrl+j       Newline",
-                "\\ enter      Newline",
-                "tab          Cycle modes, or complete / and arguments",
-                "shift+tab    Cycle modes backward",
+                "F5           Browse process details",
+                "F7           Inspect child sessions; Esc returns to parent",
+                "F8           Full-screen editor; F8 or Ctrl+S applies, Esc cancels",
+                "Enter        Submit; queue while working",
+                "Empty Enter  Send the queue now",
+                "Queue        Stays above the composer; sends after this tool or turn",
+                "Ctrl+J       Newline",
+                "\\ Enter      Newline",
+                "Tab          Cycle modes, or complete / and arguments",
+                "Shift+Tab    Cycle modes backward",
                 "?            Shortcuts when empty",
-                "ctrl+o       Toggle verbose tool results",
-                "ctrl+g       Toggle verbose command output",
-                "pageup       Scroll transcript (also pagedown and wheel)",
-                "up/down      Move cursor; at edge, browse prompt history",
-                "shift+drag   Select terminal text (option or fn on some macOS terminals)");
+                "Ctrl+O       Toggle verbose tool results",
+                "Ctrl+G       Toggle verbose command output",
+                "PageUp       Scroll transcript (also PageDown and wheel)",
+                "Up/Down      Move cursor; at edge, browse prompt history",
+                "Shift+Drag   Select terminal text (Option or Fn on some macOS terminals)");
             foreach (var spec in SlashCatalog.BuiltIn)
             {
                 var names = "/" + spec.Name;
@@ -1017,7 +1022,7 @@ public sealed class SessionRenderer : IDisposable
                 AddHelpUnlocked($"{names,-28}{spec.Help}");
             }
 
-            AddHelpUnlocked("ctrl+c      Return the message before output; otherwise stop. Idle clears, twice exits");
+            AddHelpUnlocked("Ctrl+C      Return the message before output; otherwise stop. Idle clears, twice exits");
             if (extras is not null)
             {
                 foreach (var command in extras)
@@ -1184,6 +1189,7 @@ public sealed class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.Clear();
+            ResetProcessNavigationUnlocked();
             _scrollBack = 0;
             _scrollAnchor.Reset();
             PaintUnlocked(force: true);
@@ -1233,6 +1239,7 @@ public sealed class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.Clear();
+            ResetProcessNavigationUnlocked();
             _scrollBack = 0;
             _scrollAnchor.Reset();
             foreach (var line in TranscriptReplay.Lines(items))
@@ -1250,6 +1257,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
+            _log.BreakProcess();
             _turnClock = Stopwatch.StartNew();
             _toolNames.Clear();
             _toolCallNames.Clear();
@@ -2279,6 +2287,12 @@ public sealed class SessionRenderer : IDisposable
             return command;
         }
 
+        if (Framed && !_fullPageOverlay && !_sideOpen && !ChildViewActive
+            && HandleProcessInputUnlocked(item))
+        {
+            return null;
+        }
+
         if (!_fullPageOverlay && !_sideOpen && !_holdSubmission
             && item is InputKey { Key: ConsoleKey.F9, Modifiers: ConsoleModifiers.None })
         {
@@ -2522,25 +2536,26 @@ public sealed class SessionRenderer : IDisposable
     {
         CommitLiveUnlocked();
         AddHelpUnlocked(
-            "/btw         Side question; not saved. Esc or Ctrl+C closes, x clears",
-            "enter        Submit; queue while working",
-            "f6           Quick prompts; Tab: Fill / Send",
-            "f7           Inspect child sessions; Esc returns to parent",
-            "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
-            "f9           Pursue checks and evidence; /pursue view also opens",
-            "empty enter  Send the queue now",
-            "queue        Stays above the composer; sends after this tool or turn",
-            "ctrl+j       Newline",
-            "ctrl+v       Paste clipboard image",
-            "\\ enter      Newline",
-            "tab          Cycle modes, or complete / and arguments",
-            "shift+tab    Cycle modes backward",
+            "/btw         Side question; not saved. Esc or Ctrl+C closes, X clears",
+            "Enter        Submit; queue while working",
+            "F5           Browse process details",
+            "F6           Quick prompts; Tab: Fill / Send",
+            "F7           Inspect child sessions; Esc returns to parent",
+            "F8           Full-screen editor; F8 or Ctrl+S applies, Esc cancels",
+            "F9           Pursue checks and evidence; /pursue view also opens",
+            "Empty Enter  Send the queue now",
+            "Queue        Stays above the composer; sends after this tool or turn",
+            "Ctrl+J       Newline",
+            "Ctrl+V       Paste clipboard image",
+            "\\ Enter      Newline",
+            "Tab          Cycle modes, or complete / and arguments",
+            "Shift+Tab    Cycle modes backward",
             "?            Shortcuts when empty",
-            "ctrl+o       Toggle verbose tool results",
-            "ctrl+g       Toggle verbose command output",
-            "up/down      Move cursor; at edge, browse prompt history",
-            "pageup       Scroll transcript (also pagedown and wheel)",
-            "shift+drag   Select terminal text (option or fn on some macOS terminals)");
+            "Ctrl+O       Toggle verbose tool results",
+            "Ctrl+G       Toggle verbose command output",
+            "Up/Down      Move cursor; at edge, browse prompt history",
+            "PageUp       Scroll transcript (also PageDown and wheel)",
+            "Shift+Drag   Select terminal text (Option or Fn on some macOS terminals)");
         foreach (var option in _slashOptions)
         {
             var aliases = option.Keys
@@ -2556,7 +2571,7 @@ public sealed class SessionRenderer : IDisposable
             AddHelpUnlocked($"{names,-28}{option.Help}");
         }
 
-        AddHelpUnlocked("ctrl+c      Return the message before output; otherwise stop. Idle clears, twice exits");
+        AddHelpUnlocked("Ctrl+C      Return the message before output; otherwise stop. Idle clears, twice exits");
         PaintUnlocked(force: true);
     }
 
@@ -2744,8 +2759,11 @@ public sealed class SessionRenderer : IDisposable
             regions.TranscriptRows,
             _scrollBack);
         _scrollBack = _log.ClampScroll(transcriptWidth, regions.TranscriptRows, _scrollBack);
+        var processFocused = _processNavigation && !_composerPaused && !_sideOpen
+            && !ChildViewActive && _overlayWidget is null && _modalOverlay.Count == 0;
         var transcript = TranscriptScrollbar.Apply(
-            _log.Viewport(transcriptWidth, regions.TranscriptRows, _scrollBack),
+            _log.Viewport(transcriptWidth, regions.TranscriptRows, _scrollBack,
+                processFocused ? _selectedProcess : null),
             regions.Width,
             _log.RowCount(transcriptWidth),
             _scrollBack);
@@ -2754,13 +2772,17 @@ public sealed class SessionRenderer : IDisposable
             regions,
             transcript,
             overlay,
-            _chrome.StatusLine(regions.Width),
+            processFocused
+                ? PaintLine.Colored(Theme.Accent, "Process Navigation | Up/Down Select | Enter Toggle | Esc Back").Fit(regions.Width)
+                : now < _processNoticeUntil && !_composerPaused
+                    ? PaintLine.Colored(Theme.Chrome, "No process details")
+                    : _chrome.StatusLine(regions.Width),
             queue,
             composerView,
             resetFrame,
             progressWanted == 0 ? null : _chrome.ProgressLine(regions.Width),
             todos,
-            showCursor: !_composerPaused && !_sideOpen && !ChildViewActive);
+            showCursor: !_composerPaused && !_sideOpen && !ChildViewActive && !processFocused);
         _paintedWidth = regions.Width;
         _paintedHeight = regions.Height;
         _lastPaint = now;
@@ -3191,7 +3213,116 @@ public sealed class SessionRenderer : IDisposable
             return lines;
         }
 
-        return _picker is null ? [] : _picker.Paint(width);
+        return _picker is null || _processNavigation ? [] : _picker.Paint(width);
+    }
+
+    private void ResetProcessNavigationUnlocked()
+    {
+        _processNavigation = false;
+        _selectedProcess = null;
+        _processNoticeUntil = default;
+    }
+
+    private bool HandleProcessInputUnlocked(IInputEvent item)
+    {
+        var key = item as InputKey;
+        var plainKey = key is { Modifiers: ConsoleModifiers.None } ? key.Key : default;
+        if (_processNavigation && plainKey is ConsoleKey.Escape or ConsoleKey.F5)
+        {
+            ResetProcessNavigationUnlocked();
+            return true;
+        }
+
+        if (!_processNavigation && plainKey != ConsoleKey.F5)
+        {
+            _processNoticeUntil = default;
+            return false;
+        }
+
+        var regions = CurrentRegions();
+        var width = Math.Max(1, regions.Width - TranscriptScrollbar.Columns);
+        var rows = regions.TranscriptRows;
+        var total = _log.RowCount(width);
+        _scrollBack = _scrollAnchor.Resolve(width, _log, rows, _scrollBack);
+        var bottomStart = Math.Max(0, total - rows);
+        var start = bottomStart - _scrollBack;
+        var headers = _log.ProcessHeaders(width);
+
+        if (!_processNavigation)
+        {
+            if (headers.Count == 0)
+            {
+                _processNoticeUntil = DateTimeOffset.UtcNow + ProcessNoticeDuration;
+                return true;
+            }
+
+            _processNavigation = true;
+            _processNoticeUntil = default;
+            var initial = headers.LastOrDefault(header => header.Row < start + rows, headers[0]);
+            _selectedProcess = initial.Id;
+            RevealProcessHeaderUnlocked(initial.Row, start, rows, bottomStart);
+            return true;
+        }
+
+        var delta = 0;
+        if (item is InputWheel wheel)
+        {
+            delta = wheel.Delta;
+        }
+        else if (key is not null)
+        {
+            ScrollInput.TryKeyScroll(key, false, rows - 1, out delta);
+        }
+
+        if (delta != 0)
+        {
+            var back = Math.Clamp(_scrollBack + delta, 0, bottomStart);
+            var nextStart = bottomStart - back;
+            var visible = headers.Where(header => header.Row >= nextStart && header.Row < nextStart + rows).ToArray();
+            _selectedProcess = visible.Any(header => header.Id == _selectedProcess)
+                ? _selectedProcess
+                : visible.Length == 0 ? null : visible[^1].Id;
+            SetProcessScrollUnlocked(back);
+            return true;
+        }
+
+        var selected = headers.FirstOrDefault(header => header.Id == _selectedProcess, (Id: -1, Row: -1));
+        if (plainKey == ConsoleKey.Enter && selected.Row >= start && selected.Row < start + rows)
+        {
+            _log.ToggleProcess(selected.Id);
+            _scrollBack = _scrollAnchor.Resolve(width, _log, rows, _scrollBack);
+            var nextBottom = Math.Max(0, _log.RowCount(width) - rows);
+            var header = _log.ProcessHeaders(width).First(candidate => candidate.Id == selected.Id);
+            RevealProcessHeaderUnlocked(header.Row, nextBottom - _scrollBack, rows, nextBottom);
+        }
+        else if (plainKey is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
+        {
+            var target = plainKey == ConsoleKey.UpArrow
+                ? headers.LastOrDefault(header => header.Row < (selected.Row < 0 ? start + rows : selected.Row), selected)
+                : headers.FirstOrDefault(header => header.Row > (selected.Row < 0 ? start - 1 : selected.Row), selected);
+            if (target.Row >= 0)
+            {
+                _selectedProcess = target.Id;
+                RevealProcessHeaderUnlocked(target.Row, start, rows, bottomStart);
+            }
+        }
+
+        return true;
+    }
+
+    private void RevealProcessHeaderUnlocked(int row, int start, int rows, int bottomStart)
+    {
+        var nextStart = Reveal(start, rows, row, bottomStart + rows);
+        if (nextStart != start)
+        {
+            SetProcessScrollUnlocked(bottomStart - nextStart);
+        }
+    }
+
+    private void SetProcessScrollUnlocked(int back)
+    {
+        _scrollBack = back;
+        _scrollAnchor.Reset();
     }
 
     private IReadOnlyList<PaintLine> QueueLines(int width)
@@ -3374,10 +3505,16 @@ public sealed class SessionRenderer : IDisposable
                 tooSmall = haveSize && BelowUsableSize(pollWidth, pollHeight);
                 var sizeChanged = pollWidth != _paintedWidth || pollHeight != _paintedHeight;
                 var now = DateTimeOffset.UtcNow;
+                var processNoticeExpired = _processNoticeUntil != default && now >= _processNoticeUntil;
+                if (processNoticeExpired)
+                {
+                    _processNoticeUntil = default;
+                }
+
                 var pluginStatusDirty = _pluginStatusDirty | RefreshSyntaxUnlocked();
                 _pluginStatusDirty = false;
                 var startupDue = _startupPage && now - _startupSpinnerAt >= ProgressSpinner.Interval;
-                if (sizeChanged || startupDue || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                if (sizeChanged || startupDue || processNoticeExpired || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);

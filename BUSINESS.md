@@ -561,6 +561,18 @@ separate library with no terminal code. The product can:
   the session. Approval, trust, the workspace fence, and
   `ToolInvocationPolicy` still apply to its tool calls;
 
+## Terminal process transcript
+
+The interactive terminal groups adjacent thinking, tool calls, and successful
+tool results under a `Process` heading in live and restored conversations.
+User and assistant messages, approvals, notes, and errors keep their places.
+Visible detail follows the existing verbosity preferences. Sections start
+expanded. F5 enters process navigation, Up and Down select headings, Enter
+toggles the visible selection, PageUp and PageDown scroll, and Esc or F5
+returns to the unchanged draft. Dialogs receive their own input first. Folding
+is view state and ends when the transcript is replaced or cleared.
+The session archive, model context, and sequential terminal output are unaffected.
+
 ## Plugin syntax highlighting
 
 Plugins may provide tokenizers for assistant Markdown fences in the terminal.
@@ -792,16 +804,10 @@ implemented in the current build.
 
 ### High priority
 
-- Foldable TUI process transcript. In the terminal, operators should be able
-  to collapse and expand a model turn's process details (thinking and tool
-  calls/results) while keeping a compact indication of the hidden activity;
-  the final assistant response and user messages remain visible. This is a
-  display-only behavior: it does not remove or alter conversation content,
-  saved sessions, model context, or other front ends. The grouping rule for
-  interleaved thinking and tool activity, the default collapsed state for
-  completed versus active turns, keyboard selection, and mouse hit testing
-  remain to be defined before implementation. Any interaction must preserve
-  transcript scroll anchoring, live updates, and terminal text selection.
+- Automatic folding and mouse interaction for the terminal process transcript.
+  The keyboard can already fold a contiguous process section. Automatic
+  folding preferences, click targets, and folding inside a section remain to
+  be defined. Preserve scroll anchoring, live updates, and text selection.
 - Compaction diagnostics and precomputation. Operators need enough safe
   accounting detail to explain automatic compaction, including whether the
   decision used provider-reported usage or a local estimate and the applicable
