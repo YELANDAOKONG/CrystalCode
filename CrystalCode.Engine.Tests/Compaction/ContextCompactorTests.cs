@@ -210,7 +210,22 @@ public sealed class ContextCompactorTests
     {
         var compactor = new ContextCompactor(
             new FixedChatClient("Earlier work established the required API behavior."),
-            userText: (_, _, _) => "Summarize the older conversation in one sentence.");
+            userText: (_, _, _) => "Summarize the older conversation in one sentence.",
+            requireDefaultStructure: () => false);
+
+        var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", TightLimits);
+
+        Assert.Equal(CompactionKind.Applied, outcome.Kind);
+        Assert.Contains("required API behavior", outcome.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CompactAsync_DoesNotInferStructureRequirementFromRenderedPromptContent()
+    {
+        var compactor = new ContextCompactor(
+            new FixedChatClient("Earlier work established the required API behavior."),
+            userText: (_, _, _) => CompactionPrompt.OutputTemplateText,
+            requireDefaultStructure: () => false);
 
         var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", TightLimits);
 

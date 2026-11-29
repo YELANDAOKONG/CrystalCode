@@ -537,7 +537,8 @@ public sealed class CodingSession : ITurnObserver
                         },
                         userText: (conversation, todoText, prior) => CompactionPrompt.UserText(conversation, todoText, prior,
                             CurrentPromptBinding(facts.WithMode("compaction")), _prompts.CompactionUser),
-                        reasoning: summarySelection.ThinkingEffort.ToReasoningOptions(summarySelection.ActiveModel));
+                        reasoning: summarySelection.ThinkingEffort.ToReasoningOptions(summarySelection.ActiveModel),
+                        requireDefaultStructure: () => CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser));
                     var compacted = await compactor.CompactAsync(context, todos.Format(), compactionLimits, token);
                     if (!compacted.Compacted || TokenEstimator.Items(compacted.Transcript) >= TokenEstimator.Items(context))
                     {
@@ -12164,7 +12165,8 @@ public sealed class CodingSession : ITurnObserver
                 },
                 userText: (conversation, todoText, prior) => CompactionPrompt.UserText(
                     conversation, todoText, prior, CurrentPromptBinding(facts), _prompts.CompactionUser),
-                reasoning: summarySelection.ThinkingEffort.ToReasoningOptions(summarySelection.ActiveModel));
+                reasoning: summarySelection.ThinkingEffort.ToReasoningOptions(summarySelection.ActiveModel),
+                requireDefaultStructure: () => CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser));
             var result = await compactor.CompactAsync(transcript, string.Empty, limits, cancellationToken);
             return result.Compacted ? result.Transcript : null;
         }
@@ -12675,7 +12677,8 @@ public sealed class CodingSession : ITurnObserver
                 previous,
                 CurrentPromptBinding(CurrentPromptContext().WithMode("compaction")),
                 _prompts.CompactionUser),
-            reasoning);
+            reasoning,
+            () => CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser));
 
     /// <summary>
     /// Collects the finished turn: records its transcript, compacts when over

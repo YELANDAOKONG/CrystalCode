@@ -27,6 +27,7 @@ public sealed class ContextCompactor
     private readonly Func<ChatResponse, CancellationToken, Task>? _reportResponse;
     private readonly Func<string, string, string?, string>? _userText;
     private readonly ReasoningOptions? _reasoning;
+    private readonly Func<bool>? _requireDefaultStructure;
 
     public ContextCompactor(
         IChatClient client,
@@ -37,7 +38,8 @@ public sealed class ContextCompactor
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>? prepareHead = null,
         Func<ChatResponse, CancellationToken, Task>? reportResponse = null,
         Func<string, string, string?, string>? userText = null,
-        ReasoningOptions? reasoning = null)
+        ReasoningOptions? reasoning = null,
+        Func<bool>? requireDefaultStructure = null)
         : this(
             Client(client),
             retry,
@@ -47,7 +49,8 @@ public sealed class ContextCompactor
             prepareHead,
             reportResponse,
             userText,
-            reasoning)
+            reasoning,
+            requireDefaultStructure)
     {
     }
 
@@ -66,7 +69,8 @@ public sealed class ContextCompactor
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>? prepareHead = null,
         Func<ChatResponse, CancellationToken, Task>? reportResponse = null,
         Func<string, string, string?, string>? userText = null,
-        ReasoningOptions? reasoning = null)
+        ReasoningOptions? reasoning = null,
+        Func<bool>? requireDefaultStructure = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         _client = client;
@@ -77,6 +81,7 @@ public sealed class ContextCompactor
         _reportResponse = reportResponse;
         _userText = userText;
         _reasoning = reasoning;
+        _requireDefaultStructure = requireDefaultStructure;
         _systemText = systemText
             ?? (() => CompactionPrompt.ComposeSystem(
                 PromptContext.InstructionsOnly(string.Empty).WithMode("compaction")));
@@ -193,10 +198,8 @@ public sealed class ContextCompactor
         }
 
         summary = summary.Trim();
-        var expectsDefaultStructure = prompt.Contains(
-            CompactionPrompt.OutputTemplateText,
-            StringComparison.Ordinal);
-        if (!IsUsableSummary(summary, expectsDefaultStructure))
+        var requiresDefaultStructure = _requireDefaultStructure?.Invoke() ?? _userText is null;
+        if (!IsUsableSummary(summary, requiresDefaultStructure))
         {
             return FinishWithoutSummary(pruned, prunedChanged);
         }

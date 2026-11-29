@@ -76,6 +76,12 @@ public static class CompactionPrompt
         - Do not mention the summary process or that context was compacted.
         """;
 
+    internal static bool RequiresDefaultStructure(string userTemplate)
+    {
+        ArgumentNullException.ThrowIfNull(userTemplate);
+        return userTemplate.Contains("{{output_template}}", StringComparison.Ordinal);
+    }
+
     public static string ComposeSystem(
         PromptContext context,
         PluginPlaceholderTable? placeholders = null,
