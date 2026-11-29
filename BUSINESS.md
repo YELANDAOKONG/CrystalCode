@@ -792,6 +792,16 @@ implemented in the current build.
 
 ### High priority
 
+- Foldable TUI process transcript. In the terminal, operators should be able
+  to collapse and expand a model turn's process details (thinking and tool
+  calls/results) while keeping a compact indication of the hidden activity;
+  the final assistant response and user messages remain visible. This is a
+  display-only behavior: it does not remove or alter conversation content,
+  saved sessions, model context, or other front ends. The grouping rule for
+  interleaved thinking and tool activity, the default collapsed state for
+  completed versus active turns, keyboard selection, and mouse hit testing
+  remain to be defined before implementation. Any interaction must preserve
+  transcript scroll anchoring, live updates, and terminal text selection.
 - Compaction diagnostics and precomputation. Operators need enough safe
   accounting detail to explain automatic compaction, including whether the
   decision used provider-reported usage or a local estimate and the applicable

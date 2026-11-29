@@ -148,6 +148,13 @@ These are part of the product direction and are not in the current build.
 The constraints are in `BUSINESS.md` under Deferred product work. Current
 behavior stands until a specific change defines otherwise.
 
+- Foldable TUI process transcript: let operators collapse or expand a model
+  turn's thinking and tool activity while retaining a compact activity summary
+  and keeping user messages and final assistant responses visible. This is
+  display-only and must not change saved or model-bound conversation content.
+  Grouping across interleaved thinking and tool calls, default state, keyboard
+  selection, and mouse hit testing need definition. Preserve scroll anchoring,
+  live updates, and terminal text selection.
 - Compaction diagnostics and precomputation. Expose safe accounting details
   that distinguish provider usage from local estimates and explain the
   effective ceiling, without exposing prompts, transcript text, or secrets.
