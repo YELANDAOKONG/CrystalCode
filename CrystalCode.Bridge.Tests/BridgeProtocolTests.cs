@@ -355,7 +355,13 @@ public sealed class BridgeProtocolTests
         while (true)
         {
             var response = await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "/status" } } });
-            if (response.TryGetProperty("error", out _) || DateTime.UtcNow > deadline)
+            if (response.TryGetProperty("error", out var error)
+                && error.GetProperty("code").GetInt32() == -32002)
+            {
+                return response;
+            }
+
+            if (DateTime.UtcNow > deadline)
             {
                 return response;
             }
