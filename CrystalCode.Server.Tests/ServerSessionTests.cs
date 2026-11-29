@@ -756,7 +756,7 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
-    public async Task Image_UploadIsSentWithThePrompt()
+    public async Task Image_SettingsPreserveTheDraftAndTheImageReachesTheModel()
     {
         var vision = new VisionModel();
         await using var fixture = await ServerFixture.StartAsync(
@@ -769,7 +769,11 @@ public sealed class ServerSessionTests
                   "seen": {
                     "protocol": "ollama",
                     "baseUri": "http://127.0.0.1:9/",
-                    "models": { "eyes": { "contextWindow": 8192, "imageInput": true } }
+                    "models": {
+                      "eyes": { "contextWindow": 8192, "imageInput": true },
+                      "other": { "contextWindow": 8192, "imageInput": true },
+                      "text": { "contextWindow": 8192 }
+                    }
                   }
                 }
                 """));
@@ -779,12 +783,38 @@ public sealed class ServerSessionTests
 
         var attached = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/images", new ByteArrayContent(png)));
         var number = attached.GetProperty("number").GetInt32();
-        var bytes = await fixture.Http.GetByteArrayAsync("/images/" + number);
-        await fixture.PostAsync(fixture.Http, "/input", new { text = "what is this " + attached.GetProperty("trustedMarker").GetString() });
+        var marker = attached.GetProperty("trustedMarker").GetString();
+        var route = $"/images/{number}";
+        var removed = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/images", new ByteArrayContent(png)));
+        await PutAsync(fixture, fixture.Http, "/draft", new { text = marker });
+        using var discarded = await fixture.Http.GetAsync($"/images/{removed.GetProperty("number").GetInt32()}");
+        Assert.Equal(HttpStatusCode.NotFound, discarded.StatusCode);
+
+        var directMode = await fixture.PostAsync(fixture.Http, "/mode", new { action = "set", name = "plan" });
+        Assert.Equal("plan", directMode.GetProperty("mode").GetString());
+        Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
+        var slashMode = await fixture.PostAsync(fixture.Http, "/input", new { text = "/mode work" });
+        Assert.True(slashMode.GetProperty("accepted").GetBoolean());
+        Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
+        var optionMode = await PutAsync(fixture, fixture.Http, "/options/mode", new { value = "plan" });
+        Assert.Equal("plan", Option(optionMode, "mode").GetProperty("current").GetString());
+        Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
+
+        var textModel = await fixture.PostAsync(fixture.Http, "/input", new { text = "/model seen text" });
+        Assert.True(textModel.GetProperty("accepted").GetBoolean());
+        var refused = await fixture.PostAsync(fixture.Http, "/input", new { text = "what is this " + marker });
+        Assert.False(refused.GetProperty("accepted").GetBoolean());
+        Assert.Contains("do not support image input", refused.GetProperty("error").GetString());
+        Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
+
+        var visionModel = await fixture.PostAsync(fixture.Http, "/input", new { text = "/model seen other" });
+        Assert.True(visionModel.GetProperty("accepted").GetBoolean());
+        Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
+        var submitted = await fixture.PostAsync(fixture.Http, "/input", new { text = "what is this " + marker });
+        Assert.True(submitted.GetProperty("accepted").GetBoolean());
         var sent = await events.WaitForAsync("message.sent");
         await events.WaitForAsync("turn.finished");
 
-        Assert.Equal(png, bytes);
         Assert.Equal("what is this [Image #" + number + "]", sent.GetProperty("data").GetProperty("text").GetString());
         Assert.Equal(number, sent.GetProperty("data").GetProperty("images")[0].GetInt32());
         Assert.Contains(

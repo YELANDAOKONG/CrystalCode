@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 
 using Crystal.Tools;
 
+using CrystalCode.Bridge.Prompts;
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Bridge.Wire;
 using CrystalCode.Engine.Approvals;
@@ -28,6 +29,8 @@ namespace CrystalCode.Bridge.Hosting;
 /// </summary>
 internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPrompt, ISessionChooser, IWorkspaceTrustPrompt
 {
+    private const string DraftOrigin = "composer-draft";
+
     private readonly JsonRpcConnection _connection;
     private readonly ClientFeatures _features;
     private readonly object _gate = new();
@@ -188,21 +191,54 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
         ResumeRequest.TryParse(argument, Workspace!, _store!, out var request, out _)
         && request.Target != ResumeRequest.Kind.Session;
 
-    /// <summary>Records an image from <c>_crystal/image/attach</c> that a prompt may name as plain text.</summary>
-    public void Attached(int number)
+    public Task<(bool Attached, ImageAttachment? Image, string Error)> AttachImageAsync(ReadOnlyMemory<byte> bytes) =>
+        Runner!.InvokeAsync(session =>
+        {
+            var attached = session.TryAttachImage(bytes, out var image, out var error);
+            if (image is not null)
+            {
+                lock (_gate)
+                {
+                    _attached.Add(image.Number);
+                }
+            }
+
+            return (attached, image, error);
+        }, DraftOrigin);
+
+    public Task SyncDraftAsync(string text) => Runner!.InvokeAsync(session =>
+    {
+        // Draft updates never submit these markers. The engine only considers
+        // images owned by this draft when deciding what it can discard.
+        session.NotifyDraftChanged(PromptContent.TrustAttached(text, static _ => true));
+        lock (_gate)
+        {
+            _attached.RemoveWhere(number => !session.TryGetImage(number, out _));
+        }
+
+        return true;
+    }, DraftOrigin);
+
+    /// <summary>Takes an attached number once; see <see cref="PromptContent.TrustAttached"/>.</summary>
+    public ImageAttachment? TakeAttached(int number)
     {
         lock (_gate)
         {
-            _attached.Add(number);
+            return _attached.Remove(number) && Session!.TryGetImage(number, out var image) ? image : null;
         }
     }
 
-    /// <summary>Takes an attached number once; see <see cref="PromptContent.TrustAttached"/>.</summary>
-    public bool TakeAttached(int number)
+    public void RestoreAttached(IReadOnlyList<ImageAttachment> images)
     {
         lock (_gate)
         {
-            return _attached.Remove(number);
+            foreach (var image in images)
+            {
+                if (Session!.TryGetImage(image.Number, out var current) && ReferenceEquals(image, current))
+                {
+                    _attached.Add(image.Number);
+                }
+            }
         }
     }
 

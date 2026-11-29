@@ -777,7 +777,10 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 A client cannot type the invisible marker prefix, so a prompt names an image
 from `_crystal/image/attach` as its plain `[Image #N]`. Bridge turns that
 text into the trusted marker once, and only for a number attached that way
-and not yet used. Any other `[Image #N]` stays plain text.
+and not yet used in an accepted prompt. Any other `[Image #N]` stays plain text.
+`_crystal/draft` accepts the same plain markers (or the returned trusted
+markers). It releases unreferenced uploaded images while idle, without
+consuming the markers it keeps. Mode and config changes leave the draft alone.
 
 Every new public `CodingSession` member must be mapped here or in a standard
 method, or listed as an exclusion; the parity tests enforce it.

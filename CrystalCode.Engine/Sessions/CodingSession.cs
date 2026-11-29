@@ -1843,7 +1843,6 @@ public sealed class CodingSession : ITurnObserver
         }
 
         await SavePromptHistoryAsync(text, cancellationToken);
-        PruneDraftImages(input);
         if (RefuseBusyCommand(input))
         {
             return false;
@@ -1900,7 +1899,11 @@ public sealed class CodingSession : ITurnObserver
             return command.Exit;
         }
 
-        await StartTurnAsync(input, cancellationToken);
+        if (PrepareSubmittedDraft(input))
+        {
+            await StartTurnAsync(input, cancellationToken);
+        }
+
         return false;
     }
 
@@ -2944,7 +2947,6 @@ public sealed class CodingSession : ITurnObserver
                 else
                 {
                     Error(fullError);
-                    PruneDraftImages(string.Empty);
                     return (true, false);
                 }
             }
@@ -2997,7 +2999,6 @@ public sealed class CodingSession : ITurnObserver
                     Error("Compact accepts no argument, or full, model, thinking, tier, speed, context, summary, auto, and micro.");
                 }
 
-                PruneDraftImages(string.Empty);
                 return (true, false);
             }
 
@@ -3014,25 +3015,19 @@ public sealed class CodingSession : ITurnObserver
 
             if (ConsumeQuit())
             {
-                PruneDraftImages(string.Empty);
                 return (true, true);
             }
 
-            var exit = await StartTurnIfQueuedAsync(cancellationToken);
-            PruneDraftImages(string.Empty);
-            return (true, exit);
+            return (true, await StartTurnIfQueuedAsync(cancellationToken));
         }
 
         if (parsed.Verb == SessionVerb.Resume)
         {
             await ResumeSessionAsync(parsed.Argument, cancellationToken);
-            PruneDraftImages(string.Empty);
             return (true, false);
         }
 
-        var handled = await HandleCommandAsync(parsed, cancellationToken);
-        PruneDraftImages(string.Empty);
-        return handled;
+        return await HandleCommandAsync(parsed, cancellationToken);
     }
 
     private async Task<(bool Handled, bool Exit)> HandleCommandAsync(
@@ -11103,7 +11098,22 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        QueueFollowUp(AttachPendingImages(trimmed));
+        if (PrepareSubmittedDraft(trimmed))
+        {
+            QueueFollowUp(AttachPendingImages(trimmed));
+        }
+    }
+
+    private bool PrepareSubmittedDraft(string text)
+    {
+        if (_multimodalClient is null && ReferencesImage(text, ImageSnapshot()))
+        {
+            Error("The selected model and provider do not support image input. Remove the images or switch to a model that supports them.");
+            return false;
+        }
+
+        PruneDraftImages(text);
+        return true;
     }
 
     private void QueueFollowUp(string text, bool quickPrompt = false)
@@ -12418,18 +12428,19 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        return _transcript.Any(item =>
-        {
-            var text = item switch
+        return _queue.Snapshot().Any(text => ReferencesImage(text, images))
+            || _transcript.Any(item => item switch
             {
-                ChatMessage message => message.Text,
-                ToolResult result => result.Text,
-                _ => null
-            };
-            return text is not null && images.Values.Any(image =>
-                text.Contains(image.TrustedMarker, StringComparison.Ordinal));
-        });
+                ChatMessage message => ReferencesImage(message.Text, images),
+                ToolResult result => ReferencesImage(result.Text, images),
+                _ => false
+            });
     }
+
+    private static bool ReferencesImage(string text, IReadOnlyDictionary<int, ImageAttachment> images) =>
+        ImageMarkerText.Matches(text).Any(marker =>
+            int.TryParse(marker.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            && images.ContainsKey(number));
 
     private void CommitArchive(IReadOnlyList<ChatItem> items)
     {

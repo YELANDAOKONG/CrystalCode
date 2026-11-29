@@ -2934,7 +2934,10 @@ images from a paste or `TryAttachImage`, pending `/attach` images, and the
 recall window belong to the origin that made them: `NotifyDraftChanged`
 discards only that origin's draft images, a submission takes only that
 origin's pending images, and `UserMessageRecalled` carries the sending
-origin. Closing the session discards every origin's drafts.
+origin. Slash commands do not replace the composer draft. A model that
+cannot take images refuses a prompt with an attached image before the draft
+or queue changes. Prompts already queued with images prevent an incompatible
+model change. Closing or replacing the session discards its drafts.
 
 `SessionState` is the front-end-neutral reducer. A front end that must redraw
 at any time applies every event and reads `SessionSnapshot`: chrome,

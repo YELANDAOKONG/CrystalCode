@@ -132,15 +132,10 @@ internal static class Extensions
                 }, origin);
                 return Result(writer => writer.WriteBoolean("enabled", on));
             case "_crystal/draft":
-                var draft = JsonParams.RequiredString(parameters, "text");
-                await runner.InvokeAsync(value =>
-                {
-                    value.NotifyDraftChanged(draft);
-                    return true;
-                }, origin);
+                await bridge.SyncDraftAsync(JsonParams.RequiredString(parameters, "text"));
                 return JsonRpcReply.Empty;
             case "_crystal/image/attach":
-                return await AttachAsync(bridge, parameters, origin);
+                return await AttachAsync(bridge, parameters);
             case "_crystal/image/get":
                 return Image(session, parameters);
             case "_crystal/quickPrompts/list":
@@ -355,7 +350,7 @@ internal static class Extensions
         });
     }
 
-    private static async Task<JsonRpcReply> AttachAsync(BridgeSession bridge, JsonElement parameters, string origin)
+    private static async Task<JsonRpcReply> AttachAsync(BridgeSession bridge, JsonElement parameters)
     {
         byte[] bytes;
         try
@@ -367,17 +362,12 @@ internal static class Extensions
             throw JsonRpcException.InvalidParams("data is not valid base64.");
         }
 
-        var (attached, image, error) = await bridge.Runner!.InvokeAsync(session =>
-        {
-            var ok = session.TryAttachImage(bytes, out var value, out var message);
-            return (ok, value, message);
-        }, origin);
+        var (attached, image, error) = await bridge.AttachImageAsync(bytes);
         if (!attached || image is null)
         {
             throw JsonRpcException.InvalidParams(error);
         }
 
-        bridge.Attached(image.Number);
         return Result(writer =>
         {
             writer.WriteNumber("number", image.Number);

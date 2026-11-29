@@ -352,6 +352,11 @@ and the `server.state` event.
 | `GET /auth/tokens`, `POST /auth/tokens`, `DELETE /auth/tokens/{id}` | admin | List, issue (`scope`, optional `label`), and revoke process-local tokens; the startup token cannot be revoked |
 | `POST /shutdown` | admin | Same as `/quit` |
 
+Slash commands, including the commands run by `PUT /options/{id}`, do not
+consume the client's draft attachments. Report removal through `PUT /draft`.
+If the current model cannot take images, submitting a prompt with a held
+image returns `accepted: false` without consuming the attachment.
+
 `POST /input` accepts `/quick` or `/quick list` (alias `/shortcuts`) to list
 the Home catalog through `report.document`, including disabled reasons.
 `/quick send <name>` treats the entire remainder as the name, including spaces,

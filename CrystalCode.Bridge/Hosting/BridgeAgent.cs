@@ -459,14 +459,13 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             throw JsonRpcException.InvalidParams("prompt has no content.");
         }
 
-        var text = PromptContent.TrustAttached(content.Text, bridge.TakeAttached);
         foreach (var warning in content.Warnings)
         {
             bridge.Updates.Warn(warning);
         }
 
-        var command = SessionCommand.TryParse(text.Trim(), out var parsed);
-        var pluginCommand = command && bridge.IsPluginCommand(text);
+        var command = SessionCommand.TryParse(content.Text.Trim(), out var parsed);
+        var pluginCommand = command && bridge.IsPluginCommand(content.Text);
         if (command && !pluginCommand && CommandUnavailable(bridge, parsed) is { } unavailable)
         {
             throw JsonRpcException.Refused("command_refused", unavailable);
@@ -485,6 +484,17 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         // A retracted prompt already has an outcome, even before its reply is sent.
         using var cancel = cancellationToken.Register(waiting is null ? bridge.Cancel : waiting.Cancel);
 
+        var reservedImages = new List<ImageAttachment>();
+        var text = command ? content.Text : PromptContent.TrustAttached(content.Text, number =>
+        {
+            if (bridge.TakeAttached(number) is not { } image)
+            {
+                return false;
+            }
+
+            reservedImages.Add(image);
+            return true;
+        });
         SessionInputResult result;
         try
         {
@@ -498,9 +508,14 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         var refused = bridge.TakeError(origin);
         var startedTurn = bridge.Turns.Started > before;
         var queued = turnInput && result.Accepted && result.Queued;
-        if (command && refused is not null && !startedTurn)
+        if (!startedTurn && !result.Accepted)
         {
-            throw JsonRpcException.Refused("command_refused", refused);
+            bridge.RestoreAttached(reservedImages);
+        }
+
+        if (refused is not null && !startedTurn)
+        {
+            throw JsonRpcException.Refused(command ? "command_refused" : "turn_failed", refused);
         }
 
         if (result.Quit || (command && !turnInput && busy) || (!startedTurn && !queued))

@@ -248,6 +248,61 @@ public sealed class BridgeExtensionTests
     }
 
     [Fact]
+    public async Task DraftImages_SyncReleasesRemovedImagesAndKeepsAnImageForRetry()
+    {
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        var vision = new VisionModel();
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: static launch => launch with { Provider = "seen", Model = "eyes" },
+            prepare: static (home, _) => File.WriteAllText(
+                Path.Combine(home.Root, "providers.json"),
+                """
+                {"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{
+                  "eyes":{"contextWindow":8192,"imageInput":true},"text":{"contextWindow":8192}}}}
+                """));
+        var id = await fixture.OpenAsync();
+        var kept = await AttachAsync();
+        var removed = await AttachAsync();
+        var marker = kept.GetProperty("marker").GetString();
+        var number = kept.GetProperty("number").GetInt32();
+        var prompt = new[] { new { type = "text", text = "What is this? " + marker } };
+
+        var sync = await fixture.RequestAsync("_crystal/draft", new { sessionId = id, text = marker });
+        Assert.True(sync.TryGetProperty("result", out _));
+        var discarded = await FetchAsync(removed.GetProperty("number").GetInt32());
+        Assert.Equal(-32002, discarded.GetProperty("error").GetProperty("code").GetInt32());
+
+        var mode = await fixture.RequestAsync("session/set_mode", new { sessionId = id, modeId = "plan" });
+        Assert.True(mode.TryGetProperty("result", out _));
+        await SwitchModelAsync("seen/text");
+        var refused = await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt });
+        Assert.Contains("do not support image input", refused.GetProperty("error").GetProperty("message").GetString());
+        var fetched = await FetchAsync(number);
+        Assert.Equal(Convert.FromBase64String(png), fetched.GetProperty("result").GetProperty("data").GetBytesFromBase64());
+
+        await SwitchModelAsync("seen/eyes");
+        var sent = await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt });
+        Assert.Equal("end_turn", sent.GetProperty("result").GetProperty("stopReason").GetString());
+        Assert.Single(Assert.Single(vision.Requests).Items.OfType<MultimodalMessage>()
+            .SelectMany(static message => message.Contents).OfType<ImageContent>());
+
+        async Task<JsonElement> AttachAsync() =>
+            (await fixture.RequestAsync("_crystal/image/attach", new { sessionId = id, data = png })).GetProperty("result");
+
+        Task<JsonElement> FetchAsync(int imageNumber) =>
+            fixture.RequestAsync("_crystal/image/get", new { sessionId = id, number = imageNumber });
+
+        async Task SwitchModelAsync(string value)
+        {
+            var response = await fixture.RequestAsync("session/set_config_option", new { sessionId = id, configId = "model", value });
+            var option = Assert.Single(response.GetProperty("result").GetProperty("configOptions").EnumerateArray(),
+                static option => option.GetProperty("id").GetString() == "model");
+            Assert.Equal(value, option.GetProperty("currentValue").GetString());
+        }
+    }
+
+    [Fact]
     public void PlainMarker_IsTrustedOnlyForAnAttachedNumberOnce()
     {
         var attached = new HashSet<int> { 2 };
