@@ -55,6 +55,22 @@ internal sealed class AnthropicCodec : IProtocolCodec
             throw new ArgumentException($"{_vendorName} requires at least one transcript item.", nameof(request));
         }
 
+        if (request.Items.OfType<ChatMessage>().Any(static message => message.Text.Length == 0))
+        {
+            throw new ArgumentException($"{_vendorName} does not accept empty message text.", nameof(request));
+        }
+
+        if (!request.Items.Any(static item => item switch
+        {
+            ChatMessage message => message.Role != ChatRole.System,
+            ChatReasoningItem reasoning => CanWrite(reasoning),
+            ToolCall or ToolResult => true,
+            _ => false
+        }))
+        {
+            throw new ArgumentException($"{_vendorName} requires at least one non-system message.", nameof(request));
+        }
+
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
         {

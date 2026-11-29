@@ -50,6 +50,43 @@ public sealed class AnthropicProviderTests
     }
 
     [Fact]
+    public async Task CompleteAsync_RejectsSystemOnlyRequest()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new AnthropicProvider(
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://example.test/v1/")),
+            http);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => provider.CompleteAsync(
+            new ChatRequest([new ChatMessage(ChatRole.System, "system")])));
+
+        Assert.Contains("requires at least one non-system message", exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Request);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompleteAsync_RejectsEmptyMessageText(bool isSystem)
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new AnthropicProvider(
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://example.test/v1/")),
+            http);
+        var role = isSystem ? ChatRole.System : ChatRole.User;
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => provider.CompleteAsync(
+            new ChatRequest([new ChatMessage(role, "")])));
+
+        Assert.Contains("does not accept empty message text", exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Request);
+    }
+
+    [Fact]
     public async Task StreamAsync_PreservesThinkingSignatureAndUsage()
     {
         var handler = new RecordingHandler(JsonResponse.CreateStream(
