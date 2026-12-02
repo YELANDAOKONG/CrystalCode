@@ -1,6 +1,7 @@
 using System.Text;
 
 using CrystalCode.Engine.Sessions.Transcripts;
+using CrystalCode.Engine.Tools;
 
 namespace CrystalCode.Engine.Sessions;
 
@@ -11,10 +12,10 @@ internal static class PluginDocumentText
     {
         ArgumentNullException.ThrowIfNull(document);
         var text = new StringBuilder();
-        text.AppendLine(document.Title);
+        ToolOutputText.AppendLine(text, document.Title);
         foreach (var block in document.Blocks)
         {
-            text.AppendLine();
+            text.Append(ToolOutputText.LineSeparator);
             Append(text, block);
         }
 
@@ -28,14 +29,15 @@ internal static class PluginDocumentText
             case "paragraph":
                 foreach (var line in block.Lines)
                 {
-                    text.AppendLine(line);
+                    ToolOutputText.AppendLine(text, line);
                 }
 
                 break;
             case "list":
                 foreach (var line in block.Lines)
                 {
-                    text.Append("- ").AppendLine(line);
+                    text.Append("- ");
+                    ToolOutputText.AppendLine(text, line);
                 }
 
                 break;
@@ -43,7 +45,8 @@ internal static class PluginDocumentText
                 var keyWidth = block.Rows.Count == 0 ? 0 : block.Rows.Max(static row => row[0].Length);
                 foreach (var row in block.Rows)
                 {
-                    text.Append(row[0].PadRight(keyWidth)).Append("  ").AppendLine(row[1]);
+                    text.Append(row[0].PadRight(keyWidth)).Append("  ");
+                    ToolOutputText.AppendLine(text, row[1]);
                 }
 
                 break;
@@ -58,14 +61,18 @@ internal static class PluginDocumentText
                 }
 
                 break;
+            default:
+                break;
         }
 
         if (block.Omitted > 0)
         {
-            text.AppendLine($"({block.Omitted} more omitted)");
+            ToolOutputText.AppendLine(text, $"({block.Omitted} more omitted)");
         }
     }
 
     private static void Row(StringBuilder text, IReadOnlyList<string> cells, int[] widths) =>
-        text.AppendLine(string.Join("  ", cells.Select((cell, index) => cell.PadRight(widths[index]))).TrimEnd());
+        ToolOutputText.AppendLine(
+            text,
+            string.Join("  ", cells.Select((cell, index) => cell.PadRight(widths[index]))).TrimEnd());
 }

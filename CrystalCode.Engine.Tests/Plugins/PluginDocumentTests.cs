@@ -23,7 +23,7 @@ public sealed class PluginDocumentTests
             ]);
 
         Assert.Equal(
-            "Report\n\na     1\nlong  2\n\nname  ms\n----  --\nx     10\nyyyy  2".Replace("\n", Environment.NewLine),
+            "Report\n\na     1\nlong  2\n\nname  ms\n----  --\nx     10\nyyyy  2",
             PluginDocuments.Copy(document).ToText());
     }
 

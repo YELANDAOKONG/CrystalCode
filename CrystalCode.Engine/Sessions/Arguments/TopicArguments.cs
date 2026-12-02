@@ -77,6 +77,8 @@ internal static class TopicArguments
             case "thinking":
                 request = new Request(Action.Thinking, Value: tail.Length == 0 ? null : tail);
                 return true;
+            default:
+                break;
         }
 
         if (ApprovalSlotArguments.TryParse(text, out var slot))
