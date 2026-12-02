@@ -7,7 +7,9 @@ public static class SessionConverter
         CrystalHome home,
         SessionStorageKind from,
         SessionStorageKind to,
-        bool overwrite = false)
+        bool overwrite = false,
+        Action<SessionConversionProgress>? reportProgress = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(home);
         if (!Enum.IsDefined(from))
@@ -27,14 +29,20 @@ public static class SessionConverter
 
         var source = new SessionStore(home, new SessionStorageOptions(from));
         var destination = new SessionStore(home, new SessionStorageOptions(to));
+        var ids = source.ListIds();
         var converted = 0;
         var skipped = 0;
         var errors = new List<string>();
-        foreach (var id in source.ListIds())
+        reportProgress?.Invoke(new SessionConversionProgress(0, ids.Count, null, converted, skipped));
+        for (var index = 0; index < ids.Count; index++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var id = ids[index];
+            reportProgress?.Invoke(new SessionConversionProgress(index, ids.Count, id, converted, skipped));
             if (destination.Exists(id) && !overwrite)
             {
                 skipped++;
+                reportProgress?.Invoke(new SessionConversionProgress(index + 1, ids.Count, null, converted, skipped));
                 continue;
             }
 
@@ -44,6 +52,7 @@ public static class SessionConverter
                 {
                     skipped++;
                     errors.Add(id + ": could not read the session.");
+                    reportProgress?.Invoke(new SessionConversionProgress(index + 1, ids.Count, null, converted, skipped));
                     continue;
                 }
 
@@ -59,6 +68,8 @@ public static class SessionConverter
                 skipped++;
                 errors.Add(id + ": " + exception.Message);
             }
+
+            reportProgress?.Invoke(new SessionConversionProgress(index + 1, ids.Count, null, converted, skipped));
         }
 
         return new SessionConversionResult(converted, skipped, errors);

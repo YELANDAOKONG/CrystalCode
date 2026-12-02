@@ -281,9 +281,17 @@ public sealed class SessionStoreTests
         });
         Assert.True(json.TryLoad("convert-me", out var original));
 
-        var toSqlite = SessionConverter.Convert(home.Home, SessionStorageKind.Json, SessionStorageKind.Sqlite);
+        var progress = new List<SessionConversionProgress>();
+        var toSqlite = SessionConverter.Convert(
+            home.Home,
+            SessionStorageKind.Json,
+            SessionStorageKind.Sqlite,
+            reportProgress: progress.Add);
 
         Assert.Equal(1, toSqlite.Converted);
+        Assert.Equal(1, progress[^1].Completed);
+        Assert.Equal(1, progress[^1].Total);
+        Assert.Null(progress[^1].CurrentSessionId);
         Assert.Empty(toSqlite.Errors);
         var sqlite = new SessionStore(home.Home);
         Assert.True(sqlite.TryLoad("convert-me", out var relational));

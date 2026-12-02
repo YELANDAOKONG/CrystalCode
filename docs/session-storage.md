@@ -11,7 +11,9 @@ search both backends and resolve a duplicate id to the document with the later
 `updatedUtc`; writes still target only the selected backend. `crystal sessions
 convert --from json|sqlite --to json|sqlite` copies sessions in either
 direction. It skips destination ids unless `--overwrite` is specified and
-leaves the source untouched.
+leaves the source untouched. The default output uses a rich progress bar and
+reports converted and skipped totals. Use `--format text` for plain per-session
+progress and a plain-text summary.
 
 ## JSON session document
 

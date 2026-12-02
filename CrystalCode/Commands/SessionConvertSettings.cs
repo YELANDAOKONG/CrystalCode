@@ -18,6 +18,9 @@ public sealed class SessionConvertSettings : CommandSettings
     [CommandOption("--overwrite")]
     public bool Overwrite { get; init; }
 
+    [CommandOption("--format <text>")]
+    public string? Format { get; init; }
+
     public override ValidationResult Validate()
     {
         if (!TryKind(From, out _))
@@ -28,6 +31,12 @@ public sealed class SessionConvertSettings : CommandSettings
         if (!TryKind(To, out _))
         {
             return ValidationResult.Error("--to must be sqlite or json.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(Format)
+            && !Format.Trim().Equals("text", StringComparison.OrdinalIgnoreCase))
+        {
+            return ValidationResult.Error("--format must be text.");
         }
 
         return string.Equals(From, To, StringComparison.OrdinalIgnoreCase)
