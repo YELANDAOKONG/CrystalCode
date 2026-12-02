@@ -93,6 +93,43 @@ public sealed class ChildSessionTests
         Assert.DoesNotContain("PARENT ATTACHMENT", system, StringComparison.Ordinal);
         Assert.DoesNotContain("{{session_id}}", system, StringComparison.Ordinal);
         Assert.DoesNotContain("{{mode}}", system, StringComparison.Ordinal);
+        foreach (var block in new[] { "<env>", "<clock>", "<approval>", "WORKSPACE RULE", "Return a concise report" })
+        {
+            Assert.Equal(1, CountOccurrences(system, block));
+        }
+    }
+
+    [Theory]
+    [InlineData("general")]
+    [InlineData("work")]
+    [InlineData("explore")]
+    public async Task BuiltInAgent_DefaultTemplateStatesEachHostBlockOnce(string agent)
+    {
+        var arguments = JsonSerializer.Serialize(new { agent, label = "dedupe", prompt = "inspect" });
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            Tool("task", arguments), Text("child"), Text("parent")), settings: Settings(),
+            prepare: (_, workspace) => File.WriteAllText(Path.Combine(workspace, "AGENTS.md"), "WORKSPACE RULE"));
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("delegate");
+        var child = Assert.Single(session.ReadSaved().Children);
+        var system = Assert.Single(child.Items, item => item.Role == "system").Text!;
+        foreach (var block in new[] { "<env>", "<clock>", "<approval>", "WORKSPACE RULE", "Parent mode:" })
+        {
+            Assert.Equal(1, CountOccurrences(system, block));
+        }
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal);
+            index >= 0;
+            index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     [Fact]

@@ -439,16 +439,15 @@ public sealed class CodingSession : ITurnObserver
                     : agent == "work"
                         ? _prompts.ComposeAgentWork(facts, _placeholders)
                         : _prompts.ComposeAgentGeneral(facts, _placeholders);
-            system += "\n\n" + AgentPrompt.Rules + "\n\n" + PromptBinder.Apply(child.SystemPrompt, facts, _placeholders)
-                + "\n\n" + facts.EnvironmentBlock
-                + "\n\n" + facts.ClockBlock
-                + "\n\n" + facts.ApprovalBlock
-                + "\n\nParent mode: " + (EffectiveChildPlanMode ? "Plan. Inspect and report only." : "Work.")
-                + "\n\n" + _prompts.Instructions + "\n\n" + directories;
-            if (skills.Length > 0)
-            {
-                system += "\n\n" + skills;
-            }
+            system += "\n\n" + AgentPrompt.Rules + "\n\n" + PromptBinder.Apply(child.SystemPrompt, facts, _placeholders);
+            // An overridden or manifest template may omit a slot the built-in templates declare. Add only what is missing.
+            system = AppendMissing(system, facts.EnvironmentBlock);
+            system = AppendMissing(system, facts.ClockBlock);
+            system = AppendMissing(system, facts.ApprovalBlock);
+            system += "\n\nParent mode: " + (EffectiveChildPlanMode ? "Plan. Inspect and report only." : "Work.");
+            system = AppendMissing(system, _prompts.Instructions);
+            system = AppendMissing(system, directories);
+            system = AppendMissing(system, skills);
             if (items.FirstOrDefault() is ChatMessage { Role: var role } && role == ChatRole.System)
             {
                 items[0] = new ChatMessage(ChatRole.System, system);
@@ -13394,6 +13393,11 @@ public sealed class CodingSession : ITurnObserver
         command.Verb == SessionVerb.Pursue
         && PursueArguments.TryParse(command.Argument, out var request, out _)
         && request.Action is PursueArguments.Action.Pause or PursueArguments.Action.Clear;
+
+    private static string AppendMissing(string system, string block) =>
+        block.Length == 0 || system.Contains(block, StringComparison.Ordinal)
+            ? system
+            : system + "\n\n" + block;
 
     private static bool StopsBusyTurn(SessionVerb verb) =>
         verb is SessionVerb.Quit
