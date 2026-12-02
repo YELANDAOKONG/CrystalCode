@@ -331,7 +331,7 @@ public sealed class PluginRegistry
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(credential.ApiKey);
         }
-        if (!settings.ActiveModel.ImageInput && !settings.ActiveModel.VideoInput)
+        if (!ResourceKinds.All.Any(kind => ResourceKinds.Accepts(settings.ActiveModel, kind)))
         {
             return null;
         }

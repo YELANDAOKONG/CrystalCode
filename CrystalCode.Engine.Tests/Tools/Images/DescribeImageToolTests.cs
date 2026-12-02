@@ -8,6 +8,7 @@ using Crystal.Tools;
 using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Images;
+using CrystalCode.Engine.Tools.Resources;
 
 using Xunit;
 
@@ -32,7 +33,11 @@ public sealed class DescribeImageToolTests
             PromptContext.Create(root.Path, "openai", "gpt-6-sol", "image", string.Empty, string.Empty));
         var tool = new DescribeImageTool(
             new Workspace(root.Path),
-            new ImageDescriber(() => client, system, reasoning));
+            new ResourceDescriber(
+                () => client,
+                system,
+                reasoning,
+                question => ImageDescriptionPrompt.UserText(question)));
 
         var output = await tool.InvokeAsync(
             JsonToolCall("1", DescribeImageTool.ToolName, """{"path":"shot.png","question":"what color"}"""));
@@ -63,10 +68,11 @@ public sealed class DescribeImageToolTests
         File.WriteAllBytes(Path.Combine(root.Path, "shot.png"), Png);
         var tool = new DescribeImageTool(
             new Workspace(root.Path),
-            new ImageDescriber(
+            new ResourceDescriber(
                 () => new ScriptedImageClient(string.Empty),
                 ImageDescriptionPrompt.DescribeRequest,
-                reasoning: null));
+                reasoning: null,
+                question => ImageDescriptionPrompt.UserText(question)));
 
         var output = await tool.InvokeAsync(
             JsonToolCall("1", DescribeImageTool.ToolName, """{"path":"shot.png"}"""));
@@ -82,10 +88,11 @@ public sealed class DescribeImageToolTests
         File.WriteAllBytes(Path.Combine(root.Path, "shot.png"), Png);
         var tool = new DescribeImageTool(
             new Workspace(root.Path),
-            new ImageDescriber(
+            new ResourceDescriber(
                 () => throw new InvalidOperationException("missing credential"),
                 ImageDescriptionPrompt.DescribeRequest,
-                reasoning: null));
+                reasoning: null,
+                question => ImageDescriptionPrompt.UserText(question)));
 
         var output = await tool.InvokeAsync(
             JsonToolCall("1", DescribeImageTool.ToolName, """{"path":"shot.png"}"""));

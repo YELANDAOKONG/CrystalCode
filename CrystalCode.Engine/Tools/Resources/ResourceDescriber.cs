@@ -1,52 +1,44 @@
 using System.Text;
 
-using Crystal.Media;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Reasoning;
 
-using CrystalCode.Engine.Plugins;
-using CrystalCode.Engine.Prompts;
-
-namespace CrystalCode.Engine.Tools.Images;
+namespace CrystalCode.Engine.Tools.Resources;
 
 /// <summary>
-/// Asks a separate vision model to describe one image. The side request
-/// carries no tools and is not part of the session transcript.
+/// Asks a separate description model to describe one media block. The side
+/// request carries no tools and is not part of the session transcript.
 /// </summary>
-public sealed class ImageDescriber
+public sealed class ResourceDescriber
 {
     private readonly Func<IStreamingMultimodalChatClient> _client;
     private readonly string _systemText;
-    private readonly string _userTemplate;
+    private readonly Func<string?, string> _userText;
     private readonly ReasoningOptions? _reasoning;
-    private readonly PluginPlaceholderTable? _placeholders;
 
-    public ImageDescriber(
+    /// <param name="userText">Builds the user message text from the optional question.</param>
+    public ResourceDescriber(
         Func<IStreamingMultimodalChatClient> client,
         string systemText,
         ReasoningOptions? reasoning,
-        string? userTemplate = null,
-        PluginPlaceholderTable? placeholders = null)
+        Func<string?, string> userText)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(systemText);
+        ArgumentNullException.ThrowIfNull(userText);
         _client = client;
         _systemText = systemText.Trim();
-        _userTemplate = string.IsNullOrWhiteSpace(userTemplate)
-            ? ImageDescriptionPrompt.UserTemplate
-            : userTemplate.Trim();
         _reasoning = reasoning;
-        _placeholders = placeholders;
+        _userText = userText;
     }
 
     public async Task<string> DescribeAsync(
-        ReadOnlyMemory<byte> data,
-        string mimeType,
+        MultimodalContent resource,
         string? question,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(mimeType);
+        ArgumentNullException.ThrowIfNull(resource);
         cancellationToken.ThrowIfCancellationRequested();
         var client = _client();
         var response = await client.CompleteAsync(
@@ -57,12 +49,7 @@ public sealed class ImageDescriber
                         [new TextContent(_systemText)]),
                     new MultimodalMessage(
                         MultimodalChatRole.User,
-                        [
-                            new TextContent(ImageDescriptionPrompt.UserText(question, _userTemplate, _placeholders)),
-                            new ImageContent(new ImageMedia(
-                                new InlineMediaSource(data),
-                                new MediaMimeType(mimeType)))
-                        ])
+                        [new TextContent(_userText(question)), resource])
                 ],
                 reasoning: _reasoning),
             cancellationToken);

@@ -1,3 +1,4 @@
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tests.Tools.Questions;
@@ -6,7 +7,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
-using CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Tools.Resources;
 
 using Xunit;
 
@@ -135,10 +136,11 @@ public sealed class WorkspaceCatalogTests
         Assert.Null(without.Find(DescribeImageTool.ToolName));
         Assert.Null(workWithout.Find(DescribeImageTool.ToolName));
 
-        var describer = new ImageDescriber(
+        var describer = new ResourceDescriber(
             () => throw new InvalidOperationException("The image client is not used by catalog construction."),
             ImageDescriptionPrompt.SystemText,
-            reasoning: null);
+            reasoning: null,
+            question => question ?? string.Empty);
         var plan = WorkspaceCatalog.CreatePlan(
             workspace,
             todos,
@@ -162,18 +164,21 @@ public sealed class WorkspaceCatalogTests
         var todos = new TodoList();
         var prompt = new FixedUserPrompt("ok");
 
-        Assert.Null(WorkspaceCatalog.CreatePlan(workspace, todos, prompt).Find(DescribeVideoTool.ToolName));
-        Assert.Null(WorkspaceCatalog.CreateWork(workspace, todos, prompt).Find(DescribeVideoTool.ToolName));
+        Assert.Null(WorkspaceCatalog.CreatePlan(workspace, todos, prompt).Find(DescribeResourceTool.VideoToolName));
+        Assert.Null(WorkspaceCatalog.CreateWork(workspace, todos, prompt).Find(DescribeResourceTool.VideoToolName));
 
-        var describer = new VideoDescriber(
-            () => throw new InvalidOperationException("The video client is not used by catalog construction."),
-            "system",
-            reasoning: null,
-            question => question ?? "Describe this video.");
-        Assert.NotNull(WorkspaceCatalog.CreatePlan(workspace, todos, prompt, videoDescriber: describer)
-            .Find(DescribeVideoTool.ToolName));
-        Assert.NotNull(WorkspaceCatalog.CreateWork(workspace, todos, prompt, videoDescriber: describer)
-            .Find(DescribeVideoTool.ToolName));
+        var describers = new Dictionary<ResourceKind, ResourceDescriber>
+        {
+            [ResourceKind.Video] = new(
+                () => throw new InvalidOperationException("The video client is not used by catalog construction."),
+                "system",
+                reasoning: null,
+                question => question ?? "Describe this video.")
+        };
+        Assert.NotNull(WorkspaceCatalog.CreatePlan(workspace, todos, prompt, describers: describers)
+            .Find(DescribeResourceTool.VideoToolName));
+        Assert.NotNull(WorkspaceCatalog.CreateWork(workspace, todos, prompt, describers: describers)
+            .Find(DescribeResourceTool.VideoToolName));
     }
 
     [Fact]
@@ -183,10 +188,11 @@ public sealed class WorkspaceCatalogTests
         var workspace = new Workspace(root.Path);
         var todos = new TodoList();
         var prompt = new FixedUserPrompt("ok");
-        var describer = new ImageDescriber(
+        var describer = new ResourceDescriber(
             () => throw new InvalidOperationException("The image client is not used by catalog construction."),
             ImageDescriptionPrompt.SystemText,
-            reasoning: null);
+            reasoning: null,
+            question => question ?? string.Empty);
         var disabled = new[] { " read ", "bash", "bash_start", "describe_image", "skill", "read" };
         var plan = WorkspaceCatalog.CreatePlan(
             workspace,

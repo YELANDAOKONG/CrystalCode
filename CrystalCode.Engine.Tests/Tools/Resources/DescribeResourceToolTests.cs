@@ -6,13 +6,14 @@ using Crystal.Reasoning;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Tools;
-using CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Tools.Resources;
 
 using Xunit;
 
-namespace CrystalCode.Engine.Tests.Tools.Videos;
+namespace CrystalCode.Engine.Tests.Tools.Resources;
 
-public sealed class DescribeVideoToolTests
+public sealed class DescribeResourceToolTests
 {
     private static readonly byte[] Mp4 =
     [
@@ -26,12 +27,13 @@ public sealed class DescribeVideoToolTests
         File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
         var client = new ScriptedVideoClient("a button turns green");
         var reasoning = new ReasoningOptions(ReasoningMode.Enabled, ReasoningEffort.Low);
-        var tool = new DescribeVideoTool(
+        var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            new VideoDescriber(() => client, "You describe one video.", reasoning, question => "Question: " + question));
+            ResourceKind.Video,
+            new ResourceDescriber(() => client, "You describe one video.", reasoning, question => "Question: " + question));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"clip.mp4","question":"what changes"}"""));
+            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"clip.mp4","question":"what changes"}"""));
 
         Assert.Equal(ToolResultStatus.Success, output.Status);
         Assert.Equal("a button turns green", output.Text);
@@ -52,16 +54,17 @@ public sealed class DescribeVideoToolTests
     {
         using var root = new TemporaryWorkspace();
         File.WriteAllText(Path.Combine(root.Path, "notes.txt"), "not a video");
-        var tool = new DescribeVideoTool(
+        var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            new VideoDescriber(
+            ResourceKind.Video,
+            new ResourceDescriber(
                 () => throw new InvalidOperationException("must not be called"),
                 "system",
                 reasoning: null,
                 question => question ?? string.Empty));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"notes.txt"}"""));
+            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"notes.txt"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Contains("not a supported", output.Text, StringComparison.Ordinal);
@@ -75,19 +78,20 @@ public sealed class DescribeVideoToolTests
         using (var stream = File.Create(path))
         {
             stream.Write(Mp4);
-            stream.SetLength(VideoFile.MaximumBytes + 1);
+            stream.SetLength(ResourceFile.MaximumBytes + 1);
         }
 
-        var tool = new DescribeVideoTool(
+        var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            new VideoDescriber(
+            ResourceKind.Video,
+            new ResourceDescriber(
                 () => throw new InvalidOperationException("must not be called"),
                 "system",
                 reasoning: null,
                 question => question ?? string.Empty));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"big.mp4"}"""));
+            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"big.mp4"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Equal("The video file exceeds the 20 MiB host limit.", output.Text);
@@ -98,16 +102,17 @@ public sealed class DescribeVideoToolTests
     {
         using var root = new TemporaryWorkspace();
         File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
-        var tool = new DescribeVideoTool(
+        var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            new VideoDescriber(
+            ResourceKind.Video,
+            new ResourceDescriber(
                 () => new ScriptedVideoClient(string.Empty),
                 "system",
                 reasoning: null,
                 question => question ?? string.Empty));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"clip.mp4"}"""));
+            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"clip.mp4"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Equal("The video model returned no description.", output.Text);
@@ -118,16 +123,17 @@ public sealed class DescribeVideoToolTests
     {
         using var root = new TemporaryWorkspace();
         File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
-        var tool = new DescribeVideoTool(
+        var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            new VideoDescriber(
+            ResourceKind.Video,
+            new ResourceDescriber(
                 () => throw new InvalidOperationException("missing credential"),
                 "system",
                 reasoning: null,
                 question => question ?? string.Empty));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"clip.mp4"}"""));
+            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"clip.mp4"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Equal("The video model failed: missing credential", output.Text);

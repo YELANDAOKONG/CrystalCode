@@ -8,7 +8,7 @@ using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
-using CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Bridge.Wire;
 
@@ -25,7 +25,7 @@ internal static class ToolCallWire
         return call.Name switch
         {
             ReadTool.ToolName or "multi_read" or ListTool.ToolName or TreeTool.ToolName or SkillTool.ToolName
-                or ViewImageTool.ToolName or DescribeImageTool.ToolName or DescribeVideoTool.ToolName
+                or ViewImageTool.ToolName or DescribeImageTool.ToolName or DescribeResourceTool.VideoToolName
                 or "read_mcp_resource" or "list_mcp_resources" => "read",
             GlobTool.ToolName or GrepTool.ToolName or SearchTool.ToolName => "search",
             EditTool.ToolName or MultiEditTool.ToolName or WriteTool.ToolName => "edit",

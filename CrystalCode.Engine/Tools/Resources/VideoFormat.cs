@@ -1,38 +1,8 @@
-namespace CrystalCode.Engine.Tools.Videos;
+namespace CrystalCode.Engine.Tools.Resources;
 
-/// <summary>Loads a supported local video file as bytes without decoding it.</summary>
-internal static class VideoFile
+/// <summary>Detects the video containers the video description model accepts.</summary>
+internal static class VideoFormat
 {
-    public const int MaximumBytes = 20 * 1024 * 1024;
-
-    public static VideoData Load(string fullPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
-        using var stream = new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            FileOptions.SequentialScan);
-        if (stream.Length == 0)
-        {
-            throw new InvalidDataException("The video file is empty.");
-        }
-
-        if (stream.Length > MaximumBytes)
-        {
-            throw new InvalidDataException("The video file exceeds the 20 MiB host limit.");
-        }
-
-        var data = new byte[stream.Length];
-        stream.ReadExactly(data);
-        var mimeType = DetectMimeType(data)
-            ?? throw new InvalidDataException(
-                "The file is not a supported MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP video.");
-        return new VideoData(mimeType, data);
-    }
-
     public static string? DetectMimeType(ReadOnlySpan<byte> data)
     {
         if (data.Length >= 12 && data.Slice(4, 4).SequenceEqual("ftyp"u8))

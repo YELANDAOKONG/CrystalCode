@@ -1,4 +1,5 @@
 using Crystal.Tools;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Plugins.Disk;
 using CrystalCode.Engine.Skills;
@@ -7,7 +8,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
-using CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Tools;
 
@@ -24,10 +25,10 @@ public static class WorkspaceCatalog
         SkillCatalog? skills = null,
         ExternalCatalog? external = null,
         PluginCatalog? disk = null,
-        ImageDescriber? imageDescriber = null,
+        ResourceDescriber? imageDescriber = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
-        VideoDescriber? videoDescriber = null)
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(todos);
@@ -45,7 +46,7 @@ public static class WorkspaceCatalog
                 imageDescriber: imageDescriber,
                 disabledBuiltInTools: disabledBuiltInTools,
                 mcpTools: mcpTools,
-                videoDescriber: videoDescriber));
+                describers: describers));
     }
 
     public static ToolCatalog CreateWork(
@@ -57,11 +58,11 @@ public static class WorkspaceCatalog
         ExternalCatalog? external = null,
         int? bashTimeoutSeconds = WorkspaceLimits.BashTimeoutSeconds,
         PluginCatalog? disk = null,
-        ImageDescriber? imageDescriber = null,
+        ResourceDescriber? imageDescriber = null,
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
-        VideoDescriber? videoDescriber = null)
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(todos);
@@ -89,7 +90,7 @@ public static class WorkspaceCatalog
                 backgroundTasks,
                 disabledBuiltInTools,
                 mcpTools,
-                videoDescriber));
+                describers));
     }
 
     private static IReadOnlyList<ITool> CreateTools(
@@ -102,11 +103,11 @@ public static class WorkspaceCatalog
         HostToolCatalog catalog,
         int? bashTimeoutSeconds = WorkspaceLimits.BashTimeoutSeconds,
         PluginCatalog? disk = null,
-        ImageDescriber? imageDescriber = null,
+        ResourceDescriber? imageDescriber = null,
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
-        VideoDescriber? videoDescriber = null)
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null)
     {
         var tools = new List<ITool>(
             (registry ?? PluginRegistry.CreateBuiltIn())
@@ -148,9 +149,12 @@ public static class WorkspaceCatalog
             tools.Add(new DescribeImageTool(workspace, imageDescriber));
         }
 
-        if (videoDescriber is not null)
+        if (describers is not null)
         {
-            tools.Add(new DescribeVideoTool(workspace, videoDescriber));
+            foreach (var (kind, describer) in describers)
+            {
+                tools.Add(new DescribeResourceTool(workspace, kind, describer));
+            }
         }
 
         if (disk is not null && !disk.Replacements.IsEmpty)

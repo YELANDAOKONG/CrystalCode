@@ -48,7 +48,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
-using CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Tools.Resources;
 using CrystalCode.Plugins.Clients;
 using CrystalCode.Plugins.Commands;
 using CrystalCode.Plugins.Hooks;
@@ -145,7 +145,7 @@ public sealed class CodingSession : ITurnObserver
         var planNames = plan
             ? WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), _questions, _plugins, _skills, _external,
                 _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
-                McpPlanTools(), CreateVideoDescriber()).Definitions.Select(tool => tool.Name)
+                McpPlanTools(), CreateResourceDescribers()).Definitions.Select(tool => tool.Name)
                 .Append("view_image").ToHashSet(StringComparer.Ordinal)
             : null;
         foreach (var definition in catalog.Definitions)
@@ -289,11 +289,11 @@ public sealed class CodingSession : ITurnObserver
     private ToolCatalog ChildCatalog(TodoList todos) => EffectiveChildPlanMode
         ? WorkspaceCatalog.CreatePlan(_workspace, todos, _questions, _plugins, _skills, _external,
             _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
-            McpPlanTools(), CreateVideoDescriber())
+            McpPlanTools(), CreateResourceDescribers())
         : WorkspaceCatalog.CreateWork(_workspace, todos, _questions, _plugins, _skills, _external,
             _settings.BashTimeoutSeconds, _loadedPlugins, CreateImageDescriber(),
             disabledBuiltInTools: _settings.DisabledBuiltInTools.For(false),
-            mcpTools: McpWorkTools(), videoDescriber: CreateVideoDescriber());
+            mcpTools: McpWorkTools(), describers: CreateResourceDescribers());
 
     private IReadOnlyList<Crystal.Multimodal.Tools.IMultimodalTool> ChildImageTools(TodoList todos)
     {
@@ -1185,8 +1185,7 @@ public sealed class CodingSession : ITurnObserver
     private IStreamingChatClient? _compactionClient;
     private string? _compactionClientKey;
     private IStreamingMultimodalChatClient? _multimodalClient;
-    private IStreamingMultimodalChatClient? _imageDescriptionClient;
-    private IStreamingMultimodalChatClient? _videoDescriptionClient;
+    private readonly Dictionary<ResourceKind, IStreamingMultimodalChatClient> _descriptionClients = [];
     private HarnessSettings _settings;
 
     // Disk snapshot plus operator edits. Launch overrides stay on _settings
@@ -4284,8 +4283,7 @@ public sealed class CodingSession : ITurnObserver
 
         SaveSettings(current => current.WithContextWindow(provider, model, selected));
         _clientView.ReleaseSession(_client, _multimodalClient);
-        ReleaseImageDescriptionClient();
-        ReleaseVideoDescriptionClient();
+        ReleaseDescriptionClients();
         ReleaseFittedApprovalClient();
         if (!RefreshSummaryClient(out var summaryError))
         {
@@ -4523,25 +4521,25 @@ public sealed class CodingSession : ITurnObserver
         return true;
     }
 
-    private void ReleaseImageDescriptionClient()
+    private void ReleaseDescriptionClient(ResourceKind kind)
     {
-        if (_imageDescriptionClient is null)
+        if (!_descriptionClients.Remove(kind, out var client))
         {
             return;
         }
 
-        if (!ReferenceEquals(_imageDescriptionClient, _multimodalClient))
+        if (!ReferenceEquals(client, _multimodalClient))
         {
-            DisposeClient(_imageDescriptionClient);
+            DisposeClient(client);
         }
-
-        _imageDescriptionClient = null;
     }
 
-    private void ReleaseVideoDescriptionClient()
+    private void ReleaseDescriptionClients()
     {
-        DisposeClient(_videoDescriptionClient);
-        _videoDescriptionClient = null;
+        foreach (var kind in ResourceKinds.All)
+        {
+            ReleaseDescriptionClient(kind);
+        }
     }
 
     private void ChangeThinking(string argument)
@@ -6422,7 +6420,7 @@ public sealed class CodingSession : ITurnObserver
     private IStreamingMultimodalChatClient? CreateSideImageClient() =>
         CreateMultimodalClient(_settings, auxiliary: true);
 
-    private ImageDescriber? CreateImageDescriber()
+    private ResourceDescriber? CreateImageDescriber()
     {
         var image = _settings.ResourceModels.Image;
         if (!image.Enabled)
@@ -6431,86 +6429,68 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var selected = _settings.ForResource(image);
-        return new ImageDescriber(
-            OpenImageDescriptionClient,
-            ImageDescriptionSystemText(selected),
+        var system = ImageDescriptionPrompt.ComposeSystem(
+            DescriptionContext(selected, "image"),
+            _placeholders,
+            _prompts.ImageSystem);
+        return new ResourceDescriber(
+            () => OpenDescriptionClient(ResourceKind.Image),
+            system,
             image.ThinkingEffort.ToReasoningOptions(selected.ActiveModel),
-            _prompts.ImageUser,
-            _placeholders);
+            question => ImageDescriptionPrompt.UserText(question, _prompts.ImageUser, _placeholders));
     }
 
-    private VideoDescriber? CreateVideoDescriber()
+    /// <summary>The audio, video, and document description tools for the models that are on.</summary>
+    private IReadOnlyDictionary<ResourceKind, ResourceDescriber> CreateResourceDescribers()
     {
-        var video = _settings.ResourceModels.Video;
-        if (!video.Enabled)
+        var describers = new Dictionary<ResourceKind, ResourceDescriber>();
+        foreach (var kind in ResourceKinds.All)
         {
-            return null;
+            var resource = _settings.ResourceModels.For(kind);
+            if (kind == ResourceKind.Image || !resource.Enabled || !ResourceKinds.IsConnected(kind))
+            {
+                continue;
+            }
+
+            var selected = _settings.ForResource(resource);
+            var prompt = _prompts.ResourceDescriptions.Single(item => item.Kind == kind);
+            var system = prompt.ComposeSystem(DescriptionContext(selected, ResourceKinds.Word(kind)), _placeholders);
+            describers[kind] = new ResourceDescriber(
+                () => OpenDescriptionClient(kind),
+                system,
+                resource.ThinkingEffort.ToReasoningOptions(selected.ActiveModel),
+                question => prompt.ComposeUser(question, _placeholders));
         }
 
-        var selected = _settings.ForResource(video);
-        var prompt = _prompts.ResourceDescriptions.Single(static item => item.Kind == ResourceKind.Video);
-        var system = prompt.ComposeSystem(
-            PromptContext.Create(
-                _workspace.Root,
-                selected.Provider.Value,
-                selected.Model,
-                "video",
-                skills: string.Empty,
-                instructions: string.Empty,
-                sessionId: _sessionId ?? string.Empty,
-                approval: _approval.Value,
-                directories: DirectoryAccessText.Render(_workspace.Access.Snapshot())),
-            _placeholders);
-        return new VideoDescriber(
-            OpenVideoDescriptionClient,
-            system,
-            video.ThinkingEffort.ToReasoningOptions(selected.ActiveModel),
-            question => prompt.ComposeUser(question, _placeholders));
+        return describers;
     }
 
-    private IStreamingMultimodalChatClient OpenVideoDescriptionClient()
+    private PromptContext DescriptionContext(HarnessSettings selected, string mode) =>
+        PromptContext.Create(
+            _workspace.Root,
+            selected.Provider.Value,
+            selected.Model,
+            mode,
+            skills: string.Empty,
+            instructions: string.Empty,
+            sessionId: _sessionId ?? string.Empty,
+            approval: _approval.Value,
+            directories: DirectoryAccessText.Render(_workspace.Access.Snapshot()));
+
+    private IStreamingMultimodalChatClient OpenDescriptionClient(ResourceKind kind)
     {
-        if (_videoDescriptionClient is not null)
+        if (_descriptionClients.TryGetValue(kind, out var existing))
         {
-            return _videoDescriptionClient;
+            return existing;
         }
 
         var client = CreateMultimodalClient(
-                _settings.ForResource(_settings.ResourceModels.Video),
+                _settings.ForResource(_settings.ResourceModels.For(kind)),
                 auxiliary: true,
-                ContentModality.Video)
+                kind)
             ?? throw new InvalidOperationException(
-                "The video model does not accept video input.");
-        _videoDescriptionClient = client;
-        return client;
-    }
-
-    private string ImageDescriptionSystemText(HarnessSettings selected) =>
-        ImageDescriptionPrompt.ComposeSystem(
-            PromptContext.Create(
-                _workspace.Root,
-                selected.Provider.Value,
-                selected.Model,
-                "image",
-                skills: string.Empty,
-                instructions: string.Empty,
-                sessionId: _sessionId ?? string.Empty,
-                approval: _approval.Value,
-                directories: DirectoryAccessText.Render(_workspace.Access.Snapshot())),
-            _placeholders,
-            _prompts.ImageSystem);
-
-    private IStreamingMultimodalChatClient OpenImageDescriptionClient()
-    {
-        if (_imageDescriptionClient is not null)
-        {
-            return _imageDescriptionClient;
-        }
-
-        var client = CreateMultimodalClient(_settings.ForResource(_settings.ResourceModels.Image), auxiliary: true)
-            ?? throw new InvalidOperationException(
-                "The image model does not accept image input.");
-        _imageDescriptionClient = client;
+                $"The {ResourceKinds.Word(kind)} model does not accept {ResourceKinds.Word(kind)} input.");
+        _descriptionClients[kind] = client;
         return client;
     }
 
@@ -6579,18 +6559,15 @@ public sealed class CodingSession : ITurnObserver
     private IStreamingMultimodalChatClient? CreateMultimodalClient(
         HarnessSettings settings,
         bool auxiliary = false,
-        ContentModality? requested = null)
+        ResourceKind kind = ResourceKind.Image)
     {
-        var modality = requested ?? ContentModality.Image;
+        var modality = ResourceKinds.Modality(kind);
         if (!_credentials.TryOpen(settings.ActiveProvider, FindIntegration, out var credential, out var error))
         {
             throw new InvalidOperationException(error);
         }
 
-        var declared = Equals(modality, ContentModality.Video)
-            ? settings.ActiveModel.VideoInput
-            : settings.ActiveModel.ImageInput;
-        if (!declared)
+        if (!ResourceKinds.Accepts(settings.ActiveModel, kind))
         {
             return null;
         }
@@ -6623,9 +6600,7 @@ public sealed class CodingSession : ITurnObserver
         ReleaseCompactionClient();
         DisposeClient(_client);
         DisposeClient(_multimodalClient);
-        DisposeClient(_imageDescriptionClient);
-        _imageDescriptionClient = null;
-        ReleaseVideoDescriptionClient();
+        ReleaseDescriptionClients();
     }
 
     private static void DisposeClient(IStreamingChatClient? client)
@@ -8200,7 +8175,7 @@ public sealed class CodingSession : ITurnObserver
         var options = new ToolExecutionOptions(ToolExecutionMode.Serial, 1);
         var childPlanTools = WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), question, _plugins, _skills,
             _external, _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.Plan,
-            McpPlanTools(), CreateVideoDescriber()).Definitions
+            McpPlanTools(), CreateResourceDescribers()).Definitions
             .Select(tool => tool.Name).Append(ViewImageTool.ToolName).ToHashSet(StringComparer.Ordinal);
         async ValueTask<ToolInvocationDecision> DecideAsync(ToolCall call, CancellationToken token)
         {
@@ -8230,7 +8205,7 @@ public sealed class CodingSession : ITurnObserver
         }
         _childPolicy = DecideAsync;
         var imageDescriber = CreateImageDescriber();
-        var videoDescriber = CreateVideoDescriber();
+        var describers = CreateResourceDescribers();
         var workExecutor = new CallScreeningExecutor(new ToolExecutor(
             WithTask(WorkspaceCatalog.CreateWork(
                 _workspace,
@@ -8245,7 +8220,7 @@ public sealed class CodingSession : ITurnObserver
                 _backgroundTasks,
                 _settings.DisabledBuiltInTools.Work,
                 McpWorkTools(),
-                videoDescriber), planMode: false),
+                describers), planMode: false),
             options,
             DecideAsync,
             HarnessExceptionMapper.MapAsync));
@@ -8261,7 +8236,7 @@ public sealed class CodingSession : ITurnObserver
                 imageDescriber,
                 _settings.DisabledBuiltInTools.Plan,
                 McpPlanTools(),
-                videoDescriber), planMode: true),
+                describers), planMode: true),
             options,
             DecideAsync,
             HarnessExceptionMapper.MapAsync));
@@ -8269,7 +8244,7 @@ public sealed class CodingSession : ITurnObserver
         foreach (var mode in _modes.Definitions)
         {
             var customText = new CallScreeningExecutor(new ToolExecutor(
-                CreateCustomCatalog(mode, question, imageDescriber, videoDescriber),
+                CreateCustomCatalog(mode, question, imageDescriber, describers),
                 options,
                 DecideAsync,
                 HarnessExceptionMapper.MapAsync));
@@ -8305,14 +8280,15 @@ public sealed class CodingSession : ITurnObserver
     // Write + Workspace floor does not appear in a read-only mode. The Work
     // disabled list applies to every custom mode.
     private ToolCatalog CreateCustomCatalog(
-        ModeDefinition mode, IUserPrompt question, ImageDescriber? imageDescriber, VideoDescriber? videoDescriber)
+        ModeDefinition mode, IUserPrompt question, ResourceDescriber? imageDescriber,
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber> describers)
     {
         var disabled = _settings.DisabledBuiltInTools.Work;
         var baseCatalog = mode.HasWriteTools
             ? WorkspaceCatalog.CreateWork(_workspace, _todos, question, _plugins, _skills, _external,
-                _settings.BashTimeoutSeconds, _loadedPlugins, imageDescriber, _backgroundTasks, disabled, McpWorkTools(), videoDescriber)
+                _settings.BashTimeoutSeconds, _loadedPlugins, imageDescriber, _backgroundTasks, disabled, McpWorkTools(), describers)
             : WorkspaceCatalog.CreatePlan(_workspace, _todos, question, _plugins, _skills, _external,
-                _loadedPlugins, imageDescriber, disabled, McpPlanTools(), videoDescriber);
+                _loadedPlugins, imageDescriber, disabled, McpPlanTools(), describers);
         var catalog = new ToolCatalog(mode.Select(baseCatalog));
         return mode.Lists(TaskTool.ToolName)
             ? WithTask(catalog, planMode: true, disabled)
@@ -9531,15 +9507,10 @@ public sealed class CodingSession : ITurnObserver
             _settingsStore.Save(_persisted);
         }
 
-        if (request.Kind == ResourceKind.Image)
+        if (ResourceKinds.IsConnected(request.Kind))
         {
-            // The describer and its client were built for the previous image model.
-            ReleaseImageDescriptionClient();
-            RebuildExecutors();
-        }
-        else if (request.Kind == ResourceKind.Video)
-        {
-            ReleaseVideoDescriptionClient();
+            // The describer and its client were built for the previous model.
+            ReleaseDescriptionClient(request.Kind);
             RebuildExecutors();
         }
 

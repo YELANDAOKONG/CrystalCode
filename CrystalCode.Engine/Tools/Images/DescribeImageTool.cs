@@ -1,6 +1,10 @@
 using Crystal.Tools;
 
+using Crystal.Media;
+using Crystal.Multimodal;
+
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Tools.Images;
 
@@ -21,9 +25,9 @@ public sealed class DescribeImageTool : ITool
         + "PNG, JPEG, GIF, and WebP files up to 20 MiB are accepted.";
 
     private readonly Workspace _workspace;
-    private readonly ImageDescriber _describer;
+    private readonly ResourceDescriber _describer;
 
-    public DescribeImageTool(Workspace workspace, ImageDescriber describer)
+    public DescribeImageTool(Workspace workspace, ResourceDescriber describer)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(describer);
@@ -80,8 +84,9 @@ public sealed class DescribeImageTool : ITool
         try
         {
             var text = await _describer.DescribeAsync(
-                image.Data!.Value,
-                image.MimeType,
+                new ImageContent(new ImageMedia(
+                    new InlineMediaSource(image.Data!.Value),
+                    new MediaMimeType(image.MimeType))),
                 question,
                 cancellationToken);
             if (string.IsNullOrWhiteSpace(text))

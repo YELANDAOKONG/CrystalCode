@@ -1,55 +1,67 @@
 using Crystal.Tools;
 
-namespace CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Configuration;
+
+namespace CrystalCode.Engine.Tools.Resources;
 
 /// <summary>
-/// Describes a video file through a configured video model so a model that
-/// cannot watch video can still read one.
+/// Describes an audio, video, or document file through its configured
+/// description model so a model that cannot read it can still use it.
 /// </summary>
-public sealed class DescribeVideoTool : ITool
+public sealed class DescribeResourceTool : ITool
 {
-    public const string ToolName = "describe_video";
-
-    private const string ToolDescription =
-        "Describes a video file through a video model and returns text. "
-        + "path may be workspace-relative or absolute. "
-        + "Paths inside the workspace run without asking. "
-        + "Paths outside the workspace require approval unless covered by session read or write access. "
-        + "Use question when you need a specific answer from the video. "
-        + "MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP files up to 20 MiB are accepted.";
+    public const string AudioToolName = "describe_audio";
+    public const string VideoToolName = "describe_video";
+    public const string DocumentToolName = "describe_document";
 
     private readonly Workspace _workspace;
-    private readonly VideoDescriber _describer;
+    private readonly ResourceKind _kind;
+    private readonly ResourceDescriber _describer;
+    private readonly string _word;
 
-    public DescribeVideoTool(Workspace workspace, VideoDescriber describer)
+    public DescribeResourceTool(Workspace workspace, ResourceKind kind, ResourceDescriber describer)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(describer);
+        if (kind == ResourceKind.Image)
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Images use describe_image.");
+        }
+
         _workspace = workspace;
+        _kind = kind;
         _describer = describer;
+        _word = ResourceKinds.Word(kind);
         Definition = ToolDefinition.Json(
-            ToolName,
+            NameOf(kind),
             ToolSchema.Parse(
-                """
+                $$"""
                 {
                   "type": "object",
                   "properties": {
                     "path": {
                       "type": "string",
-                      "description": "Workspace-relative or absolute video path."
+                      "description": "Workspace-relative or absolute {{_word}} path."
                     },
                     "question": {
                       "type": "string",
-                      "description": "Optional question to answer from the video."
+                      "description": "Optional question to answer from the {{_word}}."
                     }
                   },
                   "required": ["path"]
                 }
                 """),
-            ToolDescription);
+            $"Describes a {_word} file through a {_word} model and returns text. "
+            + "path may be workspace-relative or absolute. "
+            + "Paths inside the workspace run without asking. "
+            + "Paths outside the workspace require approval unless covered by session read or write access. "
+            + $"Use question when you need a specific answer from the {_word}. "
+            + $"{ResourceFile.Formats(kind)} files up to 20 MiB are accepted.");
     }
 
     public ToolDefinition Definition { get; }
+
+    public static string NameOf(ResourceKind kind) => "describe_" + ResourceKinds.Word(kind);
 
     public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,
@@ -70,7 +82,7 @@ public sealed class DescribeVideoTool : ITool
             question = null;
         }
 
-        if (!VideoAccess.TryLoad(_workspace, path, out var video, out var error) || video is null)
+        if (!ResourceAccess.TryLoad(_workspace, _kind, path, out var resource, out var error) || resource is null)
         {
             return new ToolOutput(error, ToolResultStatus.Failure);
         }
@@ -78,14 +90,13 @@ public sealed class DescribeVideoTool : ITool
         try
         {
             var text = await _describer.DescribeAsync(
-                video.Data,
-                video.MimeType,
+                ResourceFile.ToContent(_kind, resource),
                 question,
                 cancellationToken);
             if (string.IsNullOrWhiteSpace(text))
             {
                 return new ToolOutput(
-                    "The video model returned no description.",
+                    $"The {_word} model returned no description.",
                     ToolResultStatus.Failure);
             }
 
@@ -98,7 +109,7 @@ public sealed class DescribeVideoTool : ITool
         catch (Exception exception)
         {
             return new ToolOutput(
-                "The video model failed: " + exception.Message,
+                $"The {_word} model failed: " + exception.Message,
                 ToolResultStatus.Failure);
         }
     }

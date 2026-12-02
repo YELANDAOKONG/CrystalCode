@@ -1,15 +1,18 @@
-namespace CrystalCode.Engine.Tools.Videos;
+using CrystalCode.Engine.Configuration;
 
-/// <summary>Loads one video file with the same path fence as <see cref="ReadTool"/>.</summary>
-internal static class VideoAccess
+namespace CrystalCode.Engine.Tools.Resources;
+
+/// <summary>Loads one resource file with the same path fence as <see cref="ReadTool"/>.</summary>
+internal static class ResourceAccess
 {
     public static bool TryLoad(
         Workspace workspace,
+        ResourceKind kind,
         string path,
-        out VideoData? video,
+        out ResourceData? resource,
         out string error)
     {
-        video = null;
+        resource = null;
         if (!ReadablePath.TryResolve(workspace, path, out var fullPath, out error))
         {
             return false;
@@ -17,7 +20,7 @@ internal static class VideoAccess
 
         try
         {
-            video = VideoFile.Load(fullPath);
+            resource = ResourceFile.Load(kind, fullPath);
             error = string.Empty;
             return true;
         }

@@ -573,7 +573,7 @@ public sealed class PluginCatalog
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (!settings.ActiveModel.ImageInput && !settings.ActiveModel.VideoInput)
+        if (!ResourceKinds.All.Any(kind => ResourceKinds.Accepts(settings.ActiveModel, kind)))
         {
             return null;
         }
