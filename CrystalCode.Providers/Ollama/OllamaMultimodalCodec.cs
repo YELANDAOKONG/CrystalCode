@@ -43,7 +43,8 @@ internal sealed class OllamaMultimodalCodec : IMultimodalProtocolCodec
         JsonOutputGuard.Reject(request.JsonOutput, "Ollama");
         var bridge = new NativeMultimodalRequest();
         var body = _text.WriteRequest(options, bridge.Convert(request), stream);
-        if (bridge.Images.Count == 0)
+        var available = bridge.Images;
+        if (available.Count == 0)
         {
             return body;
         }
@@ -59,7 +60,7 @@ internal sealed class OllamaMultimodalCodec : IMultimodalProtocolCodec
                 continue;
             }
 
-            var matches = bridge.Images
+            var matches = available
                 .Where(pair => text.Contains(pair.Key, StringComparison.Ordinal))
                 .OrderBy(pair => text.IndexOf(pair.Key, StringComparison.Ordinal))
                 .ToArray();

@@ -88,6 +88,14 @@ internal static class BodySettings
             {
                 MergeInto(existing, property.Value);
             }
+            else if (property.Value.ValueKind == JsonValueKind.Object)
+            {
+                // Keep the overlay's nulls: they stay as removals for the request
+                // overlay, but are not written into a provider body as null fields.
+                var created = new JsonObject();
+                target[property.Name] = created;
+                MergeInto(created, property.Value);
+            }
             else
             {
                 target[property.Name] = JsonNode.Parse(property.Value.GetRawText());

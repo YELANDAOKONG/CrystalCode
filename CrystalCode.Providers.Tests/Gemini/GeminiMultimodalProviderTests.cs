@@ -197,4 +197,30 @@ public sealed class GeminiMultimodalProviderTests
         Assert.Contains(ContentModality.Video, modalities);
         Assert.Contains(ContentModality.File, modalities);
     }
+
+    [Fact]
+    public async Task CompleteAsync_AcceptsGoogleStorageUrisAndRejectsOtherSchemes()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiMultimodalProvider(
+            new GeminiOptions("test-key", "gemini-4-hydrogen"), http);
+
+        MultimodalChatRequest Request(string uri) => new(
+        [
+            new MultimodalMessage(MultimodalChatRole.User,
+            [
+                new FileContent(new FileMedia(
+                    new UriMediaSource(new Uri(uri)), new MediaMimeType("application/pdf")))
+            ])
+        ]);
+
+        await provider.CompleteAsync(Request("gs://bucket/a.pdf"));
+        Assert.Contains("\"fileUri\":\"gs://bucket/a.pdf\"", handler.Body, StringComparison.Ordinal);
+
+        var rejected = await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(Request("file:///etc/passwd")));
+        Assert.Contains("HTTP, HTTPS, or gs://", rejected.Message, StringComparison.Ordinal);
+    }
 }

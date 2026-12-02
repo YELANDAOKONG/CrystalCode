@@ -197,7 +197,7 @@ public sealed class AnthropicMultimodalProviderTests
         var handler = new RecordingHandler(JsonResponse.Create("{}"));
         using var http = new HttpClient(handler);
         using var provider = new AnthropicMultimodalProvider(
-            new AnthropicOptions("test-key", "claude-test", new Uri("https://example.test/v1/")), http);
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://api.anthropic.com/v1/")), http);
         MultimodalContent content = kind == "image"
             ? new ImageContent(new ImageMedia(new InlineMediaSource(new byte[] { 1 }), new MediaMimeType(mimeType)))
             : new FileContent(new FileMedia(new InlineMediaSource(new byte[] { 1 }), new MediaMimeType(mimeType)));
@@ -207,6 +207,48 @@ public sealed class AnthropicMultimodalProviderTests
                 [new MultimodalMessage(MultimodalChatRole.User, [content])])));
 
         Assert.Contains(mimeType, exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Body);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_PassesAnyImageTypeThroughAGateway()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new AnthropicMultimodalProvider(
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://gateway.example/v1/")), http);
+
+        await provider.CompleteAsync(new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User,
+            [
+                new ImageContent(new ImageMedia(
+                    new InlineMediaSource(new byte[] { 1 }), new MediaMimeType("image/heic")))
+            ])
+        ]));
+
+        Assert.Contains("\"media_type\":\"image/heic\"", handler.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_RejectsATextDocumentThatIsNotUtf8AsUnsupportedInput()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create("{}"));
+        using var http = new HttpClient(handler);
+        using var provider = new AnthropicMultimodalProvider(
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://example.test/v1/")), http);
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(new MultimodalChatRequest(
+            [
+                new MultimodalMessage(MultimodalChatRole.User,
+                [
+                    new FileContent(new FileMedia(
+                        new InlineMediaSource(new byte[] { 0xFF, 0xFE }), new MediaMimeType("text/plain")))
+                ])
+            ])));
+
         Assert.Null(handler.Body);
     }
 }

@@ -1060,8 +1060,10 @@ and fails at startup. Change its protocol to `responses`, or rename it.
 GPT-6.2 does not support Flex, so its models do not list it. `ultrafast` is a
 Responses tier, listed under `speeds` only for the models OpenAI names.
 
-Chat Completions and Responses accept PNG, JPEG, WebP, and GIF images and
-reject any other image type before the request is sent. Responses also accepts
+On the official OpenAI endpoint, Chat Completions and Responses accept PNG,
+JPEG, WebP, and GIF images and reject any other image type before the request
+is sent. The same applies to Anthropic Messages on `api.anthropic.com`. A
+gateway endpoint is not checked, because it may accept more types. Responses also accepts
 `input_file` content from inline bytes or an HTTP(S) URL. Anthropic Messages
 accepts JPEG, PNG, GIF, and WebP images, and `document` blocks for PDF (inline
 or HTTP(S) URL) and plain text. A model refusal on Chat Completions arrives as
@@ -1069,9 +1071,10 @@ its own field and ends the turn as a content filter, with the refusal text
 kept. No command attaches files yet.
 
 Gemini and Ollama native adapters accept inline images in user messages.
-Tool images are sent on Gemini `functionResponse` parts and on the Ollama
-tool message `images` array. Gemini tool media require a model that accepts
-multimodal function responses. The Gemini adapter can also carry audio,
+Gemini also accepts an image, audio, video, or file given by URL (HTTP, HTTPS,
+or `gs://`). Tool images are sent on Gemini `functionResponse` parts and on the
+Ollama tool message `images` array. Gemini tool media require a model that
+accepts multimodal function responses. The Gemini adapter can carry audio,
 video, and file content, but no command attaches them yet.
 
 `thinkingEffort` is a host setting, not a model field. Changing

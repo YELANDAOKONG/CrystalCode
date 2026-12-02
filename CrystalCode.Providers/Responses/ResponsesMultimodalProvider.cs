@@ -20,7 +20,11 @@ public sealed class ResponsesMultimodalProvider
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolMultimodalChatClient(
-            new ResponsesMultimodalCodec(options.VendorName, options.TextTools, options.RequestShape),
+            new ResponsesMultimodalCodec(
+                options.VendorName,
+                options.TextTools,
+                options.RequestShape,
+                MediaTypes.IsOpenAIEndpoint(options.BaseUri)),
             options.ToProtocolOptions(),
             httpClient, httpHeaders);
     }

@@ -220,7 +220,7 @@ public sealed class ServerCommandTests
     [Fact]
     public void WebSettings_FixTheApiBaseAndServeTheHomeWebDirectory()
     {
-        using var home = new TemporaryDirectory();
+        using var home = new TemporaryDirectory("crystal-web-settings-");
         var crystalHome = new CrystalHome(home.Root);
         var configured = new DiskSettingsStore(crystalHome).LoadOrCreate();
 
@@ -237,7 +237,7 @@ public sealed class ServerCommandTests
     [InlineData("OFF", false)]
     public void WebSettings_SpaFallbackFlagOverridesTheConfig(string flag, bool expected)
     {
-        using var home = new TemporaryDirectory();
+        using var home = new TemporaryDirectory("crystal-web-settings-");
         var crystalHome = new CrystalHome(home.Root);
         var store = new DiskSettingsStore(crystalHome);
         store.Save(store.LoadOrCreate());
@@ -255,7 +255,7 @@ public sealed class ServerCommandTests
     [Fact]
     public void WebSettings_RejectAnUnknownSpaFallbackValue()
     {
-        using var home = new TemporaryDirectory();
+        using var home = new TemporaryDirectory("crystal-web-settings-");
         var crystalHome = new CrystalHome(home.Root);
         var configured = new DiskSettingsStore(crystalHome).LoadOrCreate();
 
@@ -268,7 +268,7 @@ public sealed class ServerCommandTests
     [Fact]
     public void ServerSettings_ApiBaseFlagOverridesTheConfig()
     {
-        using var home = new TemporaryDirectory();
+        using var home = new TemporaryDirectory("crystal-web-settings-");
         var crystalHome = new CrystalHome(home.Root);
         var store = new DiskSettingsStore(crystalHome);
         store.Save(store.LoadOrCreate());
@@ -313,7 +313,7 @@ public sealed class ServerCommandTests
     [Fact]
     public void DefaultAuth_IsTokenForServerAndNoneForWebUnlessConfigured()
     {
-        using var home = new TemporaryDirectory();
+        using var home = new TemporaryDirectory("crystal-web-settings-");
         var crystalHome = new CrystalHome(home.Root);
         var store = new DiskSettingsStore(crystalHome);
         var plain = store.LoadOrCreate();
@@ -342,11 +342,4 @@ public sealed class ServerCommandTests
             TokenStdin = tokenStdin,
             Resume = new FlagValue<string?>()
         };
-
-    private sealed class TemporaryDirectory : IDisposable
-    {
-        public string Root { get; } = Directory.CreateTempSubdirectory("crystal-web-settings-").FullName;
-
-        public void Dispose() => Directory.Delete(Root, recursive: true);
-    }
 }

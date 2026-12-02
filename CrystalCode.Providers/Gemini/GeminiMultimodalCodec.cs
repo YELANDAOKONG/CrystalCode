@@ -14,6 +14,22 @@ namespace CrystalCode.Providers.Gemini;
 
 internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
 {
+    private static readonly Dictionary<string, string[]> SupportedTypes = new(StringComparer.Ordinal)
+    {
+        ["image"] = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"],
+        ["audio"] =
+        [
+            "audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac",
+            "audio/mpeg", "audio/m4a", "audio/l16", "audio/opus", "audio/alaw", "audio/mulaw",
+            "audio/webm"
+        ],
+        ["video"] =
+        [
+            "video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg",
+            "video/webm", "video/wmv", "video/3gpp"
+        ]
+    };
+
     private static readonly MediaSourceKind[] MediaKinds = [MediaSourceKind.Inline, MediaSourceKind.Uri];
 
     private readonly GeminiCodec _text;
@@ -187,22 +203,6 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         return new TakenMedia(kept, found);
     }
 
-    private static readonly Dictionary<string, string[]> SupportedTypes = new(StringComparer.Ordinal)
-    {
-        ["image"] = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"],
-        ["audio"] =
-        [
-            "audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac",
-            "audio/mpeg", "audio/m4a", "audio/l16", "audio/opus", "audio/alaw", "audio/mulaw",
-            "audio/webm"
-        ],
-        ["video"] =
-        [
-            "video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg",
-            "video/webm", "video/wmv", "video/3gpp"
-        ]
-    };
-
     private static JsonObject MediaPart(MultimodalContent content)
     {
         var (source, mimeType) = content switch
@@ -216,12 +216,9 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         };
 
         var modality = content.Modality.Value;
-        var bare = mimeType.Split(';')[0].Trim().ToLowerInvariant();
-        if (SupportedTypes.TryGetValue(modality, out var supported)
-            && !supported.Contains(bare, StringComparer.Ordinal))
+        if (SupportedTypes.TryGetValue(modality, out var supported))
         {
-            throw new NotSupportedException(
-                $"Gemini does not accept {modality} type '{mimeType}'.");
+            MediaTypes.Require("Gemini", modality, mimeType, supported);
         }
 
         return source switch
@@ -234,7 +231,7 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
                     ["data"] = Convert.ToBase64String(inline.Data.Span)
                 }
             },
-            UriMediaSource uri => new JsonObject
+            UriMediaSource uri when uri.Uri.Scheme is "http" or "https" or "gs" => new JsonObject
             {
                 ["fileData"] = new JsonObject
                 {
@@ -242,6 +239,8 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
                     ["fileUri"] = uri.Uri.AbsoluteUri
                 }
             },
+            UriMediaSource => throw new NotSupportedException(
+                "Gemini file URIs must use HTTP, HTTPS, or gs://."),
             _ => throw new NotSupportedException(
                 $"Gemini {modality} input must use inline bytes or a URI.")
         };

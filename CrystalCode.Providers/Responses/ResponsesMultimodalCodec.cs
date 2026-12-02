@@ -23,13 +23,16 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
 
     private readonly IReadOnlyList<TextToolBinding> _textTools;
     private readonly ResponsesRequestShape _shape;
+    private readonly bool _officialEndpoint;
 
     public ResponsesMultimodalCodec(
         string vendorName,
         IReadOnlyList<TextToolBinding>? textTools = null,
-        ResponsesRequestShape? shape = null)
+        ResponsesRequestShape? shape = null,
+        bool officialEndpoint = false)
     {
         _vendorName = vendorName;
+        _officialEndpoint = officialEndpoint;
         _textTools = textTools ?? [];
         _shape = shape ?? new ResponsesRequestShape();
         _textCodec = new ResponsesCodec(vendorName, _textTools, _shape);
@@ -357,10 +360,9 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         switch (file.Source)
         {
             case InlineMediaSource inline:
-                if (file.FileName is { } name)
-                {
-                    writer.WriteString("filename", name);
-                }
+                // OpenAI's own examples always send a filename with file_data, and
+                // it uses the extension to pick a parser, so give an unnamed file one.
+                writer.WriteString("filename", file.FileName ?? DefaultFileName(file.MimeType.Value));
 
                 writer.WriteString(
                     "file_data",
@@ -377,9 +379,21 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         }
     }
 
+    private static string DefaultFileName(string mimeType) =>
+        mimeType.Split(';')[0].Trim().ToLowerInvariant() switch
+        {
+            "application/pdf" => "document.pdf",
+            "text/plain" => "document.txt",
+            "text/markdown" => "document.md",
+            "text/csv" => "document.csv",
+            "application/json" => "document.json",
+            _ => "document"
+        };
+
     private string ImageUrl(ImageMedia image)
     {
-        var type = MediaTypes.Require(_vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
+        var type = MediaTypes.RequireOnOfficialEndpoint(
+            _officialEndpoint, _vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
         return image.Source switch
         {
             InlineMediaSource inline =>

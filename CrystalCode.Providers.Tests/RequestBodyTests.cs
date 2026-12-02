@@ -37,6 +37,19 @@ public sealed class RequestBodyTests
     }
 
     [Fact]
+    public void Apply_DoesNotWriteANestedNullWhereThereIsNothingToRemove()
+    {
+        using var overlay = JsonDocument.Parse("""{"gen":{"top_p":null,"keep":1}}""");
+        var body = """{"model":"m"}"""u8.ToArray();
+
+        using var merged = JsonDocument.Parse(RequestBodyOverlay.Apply(body, overlay.RootElement));
+
+        var gen = merged.RootElement.GetProperty("gen");
+        Assert.False(gen.TryGetProperty("top_p", out _));
+        Assert.Equal(1, gen.GetProperty("keep").GetInt32());
+    }
+
+    [Fact]
     public void Apply_WithoutOverlay_ReturnsTheSameBytes()
     {
         var body = """{"a":1}"""u8.ToArray();

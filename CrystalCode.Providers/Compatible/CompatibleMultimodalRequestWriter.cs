@@ -50,7 +50,7 @@ internal static class CompatibleMultimodalRequestWriter
                 continue;
             }
 
-            var parts = Expand(profile, text, replacements);
+            var parts = Expand(profile, options, text, replacements);
             if (parts is not null)
             {
                 message["content"] = parts;
@@ -137,6 +137,7 @@ internal static class CompatibleMultimodalRequestWriter
 
     private static JsonArray? Expand(
         CompatibleProfile profile,
+        CompatibleOptions options,
         string text,
         IReadOnlyDictionary<string, ImageContent> replacements)
     {
@@ -168,7 +169,7 @@ internal static class CompatibleMultimodalRequestWriter
                 ["type"] = "image_url",
                 ["image_url"] = new JsonObject
                 {
-                    ["url"] = ImageUrl(profile.VendorName, image.Image)
+                    ["url"] = ImageUrl(profile.VendorName, options.BaseUri, image.Image)
                 }
             });
             cursor = index + token.Length;
@@ -186,9 +187,10 @@ internal static class CompatibleMultimodalRequestWriter
         return parts;
     }
 
-    private static string ImageUrl(string vendorName, ImageMedia image)
+    private static string ImageUrl(string vendorName, Uri baseUri, ImageMedia image)
     {
-        var type = MediaTypes.Require(vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
+        var type = MediaTypes.RequireOnOfficialEndpoint(
+            MediaTypes.IsOpenAIEndpoint(baseUri), vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
         return image.Source switch
         {
             InlineMediaSource inline =>

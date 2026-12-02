@@ -2740,7 +2740,7 @@ The host stores every token in lowercase and does not interpret it.
 cannot be spelled here. An empty `thinkingEfforts` list is on/off only. Built-in
 DeepSeek V4 models enable thinking with `low`, `high`, and `max`. `thinkingCanDisable` defaults to true. Set it to
 false when the model rejects a request to turn thinking off. Built-in
-Gemini 3 and Gemini 4 models do. `/thinking` then omits Off. A stored Off gear falls
+Gemini 4 models do. `/thinking` then omits Off. A stored Off gear falls
 back to the provider default and the status bar shows `Think Default`.
 An explicit `/thinking off` is refused.
 

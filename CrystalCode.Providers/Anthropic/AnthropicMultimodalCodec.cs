@@ -20,14 +20,16 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
 {
     private readonly AnthropicCodec _textCodec;
     private readonly string _vendorName;
+    private readonly bool _officialEndpoint;
 
     public ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) =>
         AnthropicCodec.ReadRequestUsage(root, previous);
 
-    public AnthropicMultimodalCodec(string vendorName, bool summarizeThinking = true)
+    public AnthropicMultimodalCodec(string vendorName, bool summarizeThinking = true, bool officialEndpoint = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);
         _vendorName = vendorName;
+        _officialEndpoint = officialEndpoint;
         _textCodec = new AnthropicCodec(vendorName, summarizeThinking);
     }
 
@@ -177,7 +179,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
         return text.ToString();
     }
 
-    private static void ExpandBlocks(
+    private void ExpandBlocks(
         JsonArray blocks,
         IReadOnlyDictionary<string, MultimodalContent> media)
     {
@@ -233,7 +235,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
         ["type"] = "ephemeral"
     };
 
-    private static JsonArray Expand(
+    private JsonArray Expand(
         string text,
         IReadOnlyDictionary<string, MultimodalContent> media)
     {
@@ -280,11 +282,10 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
         ["text"] = text
     };
 
-    private static readonly string[] ImageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
-
-    private static JsonObject ImageBlock(ImageMedia image)
+    private JsonObject ImageBlock(ImageMedia image)
     {
-        var type = RequireType("image", image.MimeType.Value, ImageTypes);
+        var type = MediaTypes.RequireOnOfficialEndpoint(
+            _officialEndpoint, _vendorName, "image", image.MimeType.Value, MediaTypes.AnthropicImages);
         return image.Source switch
         {
             InlineMediaSource inline => new JsonObject
@@ -310,25 +311,27 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
                 "Anthropic image URIs must be HTTP(S)."),
             _ => throw new NotSupportedException(
                 $"Anthropic does not support image source {image.Source.Kind.Value}.")
-    
+
         };
     }
 
-    private static string RequireType(string kind, string mimeType, string[] supported)
+    // Documents are PDF, sent as base64 or by URL, or plain text, sent as text.
+    private static string DecodeText(ReadOnlySpan<byte> data)
     {
-        var bare = mimeType.Split(';')[0].Trim().ToLowerInvariant();
-        if (!supported.Contains(bare, StringComparer.Ordinal))
+        try
         {
-            throw new NotSupportedException($"Anthropic does not accept {kind} type '{mimeType}'.");
+            return new System.Text.UTF8Encoding(false, true).GetString(data);
         }
-
-        return bare;
+        catch (System.Text.DecoderFallbackException)
+        {
+            throw new NotSupportedException("Anthropic text documents must be valid UTF-8.");
+        }
     }
 
-    // Documents are PDF, sent as base64 or by URL, or plain text, sent as text.
-    private static JsonObject DocumentBlock(FileMedia file)
+    private JsonObject DocumentBlock(FileMedia file)
     {
-        var type = RequireType("document", file.MimeType.Value, ["application/pdf", "text/plain"]);
+        var type = MediaTypes.RequireOnOfficialEndpoint(
+            _officialEndpoint, _vendorName, "document", file.MimeType.Value, MediaTypes.AnthropicDocuments);
         JsonObject source = (file.Source, type) switch
         {
             (InlineMediaSource inline, "application/pdf") => new JsonObject
@@ -341,7 +344,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
             {
                 ["type"] = "text",
                 ["media_type"] = type,
-                ["data"] = new System.Text.UTF8Encoding(false, true).GetString(inline.Data.Span)
+                ["data"] = DecodeText(inline.Data.Span)
             },
             (UriMediaSource uri, "application/pdf") when uri.Uri.Scheme is "http" or "https" => new JsonObject
             {

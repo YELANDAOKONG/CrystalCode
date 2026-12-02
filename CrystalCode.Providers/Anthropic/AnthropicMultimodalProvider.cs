@@ -21,7 +21,10 @@ public sealed class AnthropicMultimodalProvider
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolMultimodalChatClient(
-            new AnthropicMultimodalCodec(options.VendorName, options.SummarizeThinking),
+            new AnthropicMultimodalCodec(
+                options.VendorName,
+                options.SummarizeThinking,
+                options.BaseUri.Host.Equals("api.anthropic.com", StringComparison.OrdinalIgnoreCase)),
             options.ToProtocolOptions(),
             httpClient, httpHeaders);
     }

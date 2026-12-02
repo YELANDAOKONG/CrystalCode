@@ -34,9 +34,16 @@ internal static class RequestBodyOverlay
             {
                 target.Remove(property.Name);
             }
-            else if (property.Value.ValueKind == JsonValueKind.Object
-                && target[property.Name] is JsonObject existing)
+            else if (property.Value.ValueKind == JsonValueKind.Object)
             {
+                // A null below a key the codec did not write has nothing to
+                // remove and must not reach the provider.
+                if (target[property.Name] is not JsonObject existing)
+                {
+                    existing = new JsonObject();
+                    target[property.Name] = existing;
+                }
+
                 Merge(existing, property.Value);
             }
             else
