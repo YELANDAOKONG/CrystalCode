@@ -24,7 +24,8 @@ public sealed record ModelSettings
         IReadOnlyList<string>? serviceTiers = null,
         IReadOnlyList<string>? speeds = null,
         JsonElement? options = null,
-        ResponsesRequestSettings? responses = null)
+        ResponsesRequestSettings? responses = null,
+        JsonElement? body = null)
     {
         if (contextWindow <= 0)
         {
@@ -37,6 +38,11 @@ public sealed record ModelSettings
         if (options is { ValueKind: not JsonValueKind.Object })
         {
             throw new ArgumentException("Model options must be a JSON object.", nameof(options));
+        }
+
+        if (body is { ValueKind: not (JsonValueKind.Object or JsonValueKind.Null) })
+        {
+            throw new ArgumentException("Model body must be a JSON object.", nameof(body));
         }
 
         if (maxTokens is <= 0)
@@ -60,6 +66,7 @@ public sealed record ModelSettings
         Array.Sort(windows);
         ContextWindows = Array.AsReadOnly(windows);
         Options = options?.Clone();
+        Body = body is { ValueKind: JsonValueKind.Object } ? body.Value.Clone() : null;
         MaxTokens = maxTokens;
         Thinking = thinking;
         ThinkingEfforts = NormalizeEfforts(thinking, thinkingEfforts);
@@ -86,6 +93,12 @@ public sealed record ModelSettings
 
     /// <summary>Gets the JSON options interpreted by the selected provider adapter.</summary>
     public JsonElement? Options { get; }
+
+    /// <summary>
+    /// Gets the JSON object merged into every request body for this model after
+    /// the endpoint's body. A null value removes a field the adapter writes.
+    /// </summary>
+    public JsonElement? Body { get; }
 
     public int? MaxTokens { get; }
 

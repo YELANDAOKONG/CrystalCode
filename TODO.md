@@ -190,12 +190,12 @@ behavior stands until a specific change defines otherwise.
   method, or plugin contract for them. See MCP gaps for remote MCP server OAuth.
 - Request-shape switches for protocols other than `responses`. A model of a
   `responses` provider may carry a `responses` object (`systemAsInstructions`,
-  `systemAsDeveloper`, `includeEncryptedReasoning`, `omitSampling`) so one
+  `systemAsDeveloper`, `includeEncryptedReasoning`, `omitMaxOutputTokens`) so one
   codec fits endpoints that differ from the public API, such as an account
   endpoint. This does not mean other protocols have no request-shape settings:
   OpenAI-compatible providers already have provider-level switches such as
   `tokenLimit`, `requireAssistantContent`, and `replayReasoningContent`, and
-  model `options` can set `temperature` and `topP`. Those are targeted
+  an endpoint or a model can send extra request fields through `body`. Those are targeted
   exceptions, not a general request-shape configuration model. No additional
   concrete endpoint requirement has been established yet. If one arises,
   determine whether it applies to the endpoint or only particular models before

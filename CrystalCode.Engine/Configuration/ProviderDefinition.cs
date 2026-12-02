@@ -24,7 +24,8 @@ public sealed record ProviderDefinition
         bool requireAssistantContent = false,
         IReadOnlyDictionary<string, string?>? httpHeaders = null,
         ProviderType type = ProviderType.Key,
-        string? integration = null)
+        string? integration = null,
+        System.Text.Json.JsonElement? body = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(protocol);
@@ -99,6 +100,7 @@ public sealed record ProviderDefinition
             && (requiresApiKey ?? protocol != ProviderProtocol.Ollama);
         ResourceTrim = resourceTrim;
         HttpHeaders = HeaderSettings.Copy(httpHeaders);
+        Body = body is { ValueKind: System.Text.Json.JsonValueKind.Object } ? body.Value.Clone() : null;
         ThinkingDisplay = thinkingDisplay == ThinkingDisplay.Omitted
             ? ThinkingDisplay.Omitted
             : null;
@@ -155,6 +157,12 @@ public sealed record ProviderDefinition
     public ResourceTrimOverride? ResourceTrim { get; }
 
     public IReadOnlyDictionary<string, string?> HttpHeaders { get; }
+
+    /// <summary>
+    /// Gets the JSON object merged into every request body sent to this
+    /// endpoint. A model's own body is applied after it.
+    /// </summary>
+    public System.Text.Json.JsonElement? Body { get; }
 
     public bool TryGetModel(string model, out ModelSettings settings)
     {

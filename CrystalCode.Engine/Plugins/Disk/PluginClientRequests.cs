@@ -38,6 +38,7 @@ internal static class PluginClientRequests
             modelOptions: model.Options,
             httpHeaders: settings.EffectiveHttpHeaders)
         {
+            RequestBody = settings.EffectiveRequestBody,
             Handler = credential.Handler,
             RequestContext = requestContext
         };

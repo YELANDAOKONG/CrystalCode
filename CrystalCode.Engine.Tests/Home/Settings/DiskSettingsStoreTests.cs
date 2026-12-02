@@ -978,7 +978,7 @@ public sealed class DiskSettingsStoreTests
                   "models": {
                     "anthropic/claude-sonnet-4": {
                       "contextWindow": 200000,
-                      "options": { "temperature": 0.2, "topP": 0.9 },
+                      "body": { "temperature": 0.2, "top_p": 0.9 },
                       "maxTokens": 4096
                     }
                   }
@@ -994,8 +994,8 @@ public sealed class DiskSettingsStoreTests
         Assert.Equal(ProviderProtocol.OpenAI, settings.ActiveProvider.Protocol);
         Assert.Equal(TokenLimitStyle.MaxTokens, settings.ActiveProvider.TokenLimit);
         Assert.Equal(200000, settings.ActiveModel.ContextWindow);
-        Assert.Equal(0.2, settings.ActiveModel.Options!.Value.GetProperty("temperature").GetDouble());
-        Assert.Equal(0.9, settings.ActiveModel.Options!.Value.GetProperty("topP").GetDouble());
+        Assert.Equal(0.2, settings.ActiveModel.Body!.Value.GetProperty("temperature").GetDouble());
+        Assert.Equal(0.9, settings.EffectiveRequestBody!.Value.GetProperty("top_p").GetDouble());
         Assert.Equal(4096, settings.ActiveModel.MaxTokens);
         Assert.False(settings.ActiveModel.Thinking);
         Assert.Equal(ThinkingSelection.Default, settings.ThinkingEffort);

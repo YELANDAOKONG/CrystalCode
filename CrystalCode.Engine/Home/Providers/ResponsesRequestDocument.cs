@@ -6,6 +6,9 @@ internal sealed class ResponsesRequestDocument
 
     public bool? IncludeEncryptedReasoning { get; set; }
 
+    public bool? OmitMaxOutputTokens { get; set; }
+
+    /// <summary>Removed switch. Present only so a file that still sets it fails loading.</summary>
     public bool? OmitSampling { get; set; }
 
     public bool? SystemAsDeveloper { get; set; }

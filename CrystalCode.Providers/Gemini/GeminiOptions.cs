@@ -12,8 +12,6 @@ public sealed record GeminiOptions
         string apiKey,
         string model,
         Uri? baseUri = null,
-        double? temperature = null,
-        double? topP = null,
         int? maxTokens = null,
         string? vendorName = null,
         TimeSpan? requestTimeout = null,
@@ -25,18 +23,10 @@ public sealed record GeminiOptions
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         if (modelOptions is { } configured)
         {
-            (temperature, topP) = SamplingOptions.Read(configured, temperature, topP);
+            ModelOptionsGuard.RequireNone(configured);
         }
 
-        if (temperature is < 0 or > 2)
-        {
-            throw new ArgumentOutOfRangeException(nameof(temperature));
-        }
 
-        if (topP is < 0 or > 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(topP));
-        }
 
         if (maxTokens is <= 0)
         {
@@ -52,8 +42,6 @@ public sealed record GeminiOptions
         Model = model;
         BaseUri = CompatibleWire.NormalizeBaseUri(
             baseUri ?? new Uri("https://generativelanguage.googleapis.com/v1beta/"));
-        Temperature = temperature;
-        TopP = topP;
         MaxTokens = maxTokens;
         VendorName = string.IsNullOrWhiteSpace(vendorName) ? "Gemini" : vendorName.Trim();
         RequestTimeout = requestTimeout ?? TimeSpan.FromMinutes(10);
@@ -65,8 +53,6 @@ public sealed record GeminiOptions
     public string ApiKey { get; }
     public string Model { get; }
     public Uri BaseUri { get; }
-    public double? Temperature { get; }
-    public double? TopP { get; }
     public int? MaxTokens { get; }
     public string VendorName { get; }
     public TimeSpan RequestTimeout { get; }
@@ -77,20 +63,25 @@ public sealed record GeminiOptions
 
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
+    /// <summary>
+    /// Gets the operator's JSON object merged into every request body after the
+    /// adapter writes it. A null value removes a field.
+    /// </summary>
+    public JsonElement? RequestBody { get; init; }
+
     internal ProtocolOptions ToProtocolOptions() =>
         new(
             ApiKey,
             Model,
             BaseUri,
-            Temperature,
-            TopP,
             MaxTokens,
             RequestTimeout,
             VendorName,
             ServiceTier,
             Speed)
         {
-            RequestContext = RequestContext
+            RequestContext = RequestContext,
+            RequestBody = RequestBody
         };
 
     public override string ToString() => nameof(GeminiOptions);

@@ -232,7 +232,7 @@ public sealed class ProviderCredentialTests
 
         Assert.Equal(expected, shape.SystemAsDeveloper);
         Assert.Equal(systemAsInstructions ?? false, shape.SystemAsInstructions);
-        Assert.False(shape.OmitSampling);
+        Assert.False(shape.OmitMaxOutputTokens);
         var capture = new CaptureInner();
         using var http = new HttpClient(capture);
         var usage = new List<ProviderRequestUsage>();

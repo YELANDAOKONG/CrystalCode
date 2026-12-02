@@ -122,22 +122,9 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
             writer.WriteEndArray();
             WriteTools(writer, request.Tools);
             WriteReasoning(writer, request.Reasoning);
-            if (!_shape.OmitSampling)
+            if (!_shape.OmitMaxOutputTokens && options.MaxTokens is { } maxTokens)
             {
-                if (options.MaxTokens is { } maxTokens)
-                {
-                    writer.WriteNumber("max_output_tokens", maxTokens);
-                }
-
-                if (options.Temperature is { } temperature)
-                {
-                    writer.WriteNumber("temperature", temperature);
-                }
-
-                if (options.TopP is { } topP)
-                {
-                    writer.WriteNumber("top_p", topP);
-                }
+                writer.WriteNumber("max_output_tokens", maxTokens);
             }
 
             ProcessingSlots.WriteShared(writer, options.ServiceTier, options.Speed, options.VendorName);

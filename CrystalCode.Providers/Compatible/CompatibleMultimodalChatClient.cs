@@ -159,7 +159,7 @@ internal sealed class CompatibleMultimodalChatClient
             HttpMethod.Post,
             new Uri(_options.BaseUri, _profile.ChatCompletionsPath))
         {
-            Content = new ByteArrayContent(body)
+            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody))
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
         {

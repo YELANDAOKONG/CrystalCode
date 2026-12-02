@@ -6,8 +6,6 @@ internal sealed record ProtocolOptions(
     string ApiKey,
     string Model,
     Uri BaseUri,
-    double? Temperature,
-    double? TopP,
     int? MaxTokens,
     TimeSpan RequestTimeout,
     string VendorName,
@@ -17,4 +15,6 @@ internal sealed record ProtocolOptions(
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
     public ProviderRequestContext? ActiveRequest { get; init; }
+
+    public System.Text.Json.JsonElement? RequestBody { get; init; }
 }

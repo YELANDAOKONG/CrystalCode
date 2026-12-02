@@ -275,6 +275,14 @@ internal static class SettingsMapper
                         $"Model '{model}' on provider '{name}' options must be a JSON object.");
                 }
 
+                BodySettings.RejectRemovedSampling(modelEntry.Options, $"Model '{model}' on provider '{name}'");
+                if (modelEntry.Responses?.OmitSampling is not null)
+                {
+                    throw new InvalidOperationException(
+                        $"Model '{model}' on provider '{name}' sets responses.omitSampling, which was removed. "
+                        + "Use responses.omitMaxOutputTokens to leave out the output token cap.");
+                }
+
                 models[model] = new ModelSettings(
                     contextWindow,
                     contextWindows: modelEntry.ContextWindows,
@@ -294,11 +302,12 @@ internal static class SettingsMapper
                         ? new ResponsesRequestSettings(
                             shape.SystemAsInstructions,
                             shape.IncludeEncryptedReasoning,
-                            shape.OmitSampling,
+                            shape.OmitMaxOutputTokens,
                             shape.SystemAsDeveloper,
                             shape.SessionAffinity,
                             shape.PromptCacheKey)
-                        : null);
+                        : null,
+                    body: BodySettings.Read(modelEntry.Body, $"Model '{model}' on provider '{name}'"));
             }
         }
 
@@ -323,7 +332,8 @@ internal static class SettingsMapper
             entry.RequireAssistantContent ?? false,
             HeaderSettings.Read(entry.HttpHeaders, $"provider {name} httpHeaders", allowNull: true),
             type,
-            entry.Integration);
+            entry.Integration,
+            BodySettings.Read(entry.Body, $"Provider '{name}'"));
     }
 
     private static ResourceTrimOverride? ReadResourceTrim(ProviderResourceTrimDocument? document) =>
@@ -358,6 +368,7 @@ internal static class SettingsMapper
                     ? null
                     : [.. settings.ContextWindows],
                 Options = settings.Options,
+                Body = settings.Body,
                 MaxTokens = settings.MaxTokens,
                 Thinking = settings.Thinking ? true : null,
                 ThinkingEfforts = settings.ThinkingEfforts.Count == 0
@@ -374,7 +385,7 @@ internal static class SettingsMapper
                     {
                         SystemAsInstructions = responses.SystemAsInstructions,
                         IncludeEncryptedReasoning = responses.IncludeEncryptedReasoning,
-                        OmitSampling = responses.OmitSampling,
+                        OmitMaxOutputTokens = responses.OmitMaxOutputTokens,
                         SystemAsDeveloper = responses.SystemAsDeveloper,
                         SessionAffinity = responses.SessionAffinity,
                         PromptCacheKey = responses.PromptCacheKey
@@ -409,6 +420,7 @@ internal static class SettingsMapper
             Options = EndpointOptionsReader.Write(provider.ThinkingDisplay),
             ResourceTrim = WriteResourceTrim(provider.ResourceTrim),
             HttpHeaders = HeaderSettings.Write(provider.HttpHeaders),
+            Body = provider.Body,
             Models = models
         };
     }

@@ -306,11 +306,11 @@ it builds its `HttpClient` around the handler (`CredentialHttp`) and the
 adapter skips its own key header because the key is empty. A factory that
 does not override the credential overloads refuses a handler instead of
 dropping it. A model's optional `responses` object (`ResponsesRequestSettings`)
-sets `systemAsInstructions`, `includeEncryptedReasoning`, and `omitSampling`
+sets `systemAsInstructions`, `includeEncryptedReasoning`, and `omitMaxOutputTokens`
 for endpoints whose request shape differs. Omitted switches default to
 `false`, `true`, `false`, except that a request carrying an integration handler
 defaults the first and last to `true`, because an account endpoint rejects
-system message items and sampling fields. It holds no UI, no `~/.crystal` layout, and no login
+system message items and the output token cap. It holds no UI, no `~/.crystal` layout, and no login
 flow.
 
 For the official OpenAI Responses endpoint, `systemAsDeveloper` defaults to
@@ -2635,8 +2635,18 @@ Context size, output caps, and thinking capability live on each model. The
 current thinking gear is a host setting. A model's optional `options` is a
 JSON object. Engine snapshots and passes it through to the selected built-in
 adapter or plugin client factory, which owns key validation and wire encoding.
-Built-in adapters read `temperature` and `topP` when the
-client is created, then validate them with their protocol options.
+Built-in adapters read no model `options` keys and reject any they find.
+The host sets no sampling parameter: `temperature`, `topP`, and `topK` are not
+settings, and a model `options` object that names one fails catalog loading.
+An endpoint or a model may carry a `body` object. `HarnessSettings.EffectiveRequestBody`
+merges the endpoint's body and then the model's, with objects merging by key,
+other values replacing, and null removing. Each built-in factory hands the result
+to its adapter options as `RequestBody`; the text and image clients of every
+protocol merge it into the request bytes the codec wrote, in one place
+(`RequestBodyOverlay`), after the codec and before the HTTP content is created.
+The host does not validate field names or values, so the overlay can also change
+fields the codec owns. Disk plugins receive the same object as
+`PluginClientRequest.RequestBody` and apply it themselves.
 An endpoint's own `options` holds protocol settings shared by its models.
 The recognized endpoint option is Anthropic `thinkingDisplay`, with values
 `summarized` (the default) and `omitted`. Unknown endpoint keys fail catalog
@@ -2659,7 +2669,7 @@ loading. The API key for `openrouter` belongs in
       "models": {
         "anthropic/claude-sonnet-4": {
           "contextWindow": 200000,
-          "options": { "temperature": 0.2 },
+          "body": { "temperature": 0.2 },
           "maxTokens": 8192,
           "thinking": true,
           "thinkingEfforts": ["low", "medium", "high"]

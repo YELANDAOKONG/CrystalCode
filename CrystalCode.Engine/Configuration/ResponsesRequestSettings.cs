@@ -11,8 +11,8 @@ namespace CrystalCode.Engine.Configuration;
 /// <param name="IncludeEncryptedReasoning">
 /// Ask for encrypted reasoning content so reasoning can be replayed.
 /// </param>
-/// <param name="OmitSampling">
-/// Leave out <c>temperature</c>, <c>top_p</c>, and the output token cap.
+/// <param name="OmitMaxOutputTokens">
+/// Leave out the output token cap.
 /// </param>
 /// <param name="SystemAsDeveloper">
 /// Send system messages as developer messages in input, overriding <c>SystemAsInstructions</c>.
@@ -22,7 +22,7 @@ namespace CrystalCode.Engine.Configuration;
 public sealed record ResponsesRequestSettings(
     bool? SystemAsInstructions = null,
     bool? IncludeEncryptedReasoning = null,
-    bool? OmitSampling = null,
+    bool? OmitMaxOutputTokens = null,
     bool? SystemAsDeveloper = null,
     bool? SessionAffinity = null,
     bool? PromptCacheKey = null);

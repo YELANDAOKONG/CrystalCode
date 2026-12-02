@@ -148,7 +148,7 @@ internal sealed class ProtocolMultimodalChatClient
             HttpMethod.Post,
             new Uri(_options.BaseUri, _codec.GetPath(stream)))
         {
-            Content = new ByteArrayContent(body)
+            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody))
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
         {

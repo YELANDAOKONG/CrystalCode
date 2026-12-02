@@ -148,16 +148,6 @@ internal sealed class OllamaCodec : IProtocolCodec
         }
 
         var generation = new JsonObject();
-        if (options.Temperature is { } temperature)
-        {
-            generation["temperature"] = temperature;
-        }
-
-        if (options.TopP is { } topP)
-        {
-            generation["top_p"] = topP;
-        }
-
         if (options.MaxTokens is { } maxTokens)
         {
             generation["num_predict"] = maxTokens;

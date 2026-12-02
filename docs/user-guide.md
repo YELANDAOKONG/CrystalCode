@@ -703,6 +703,43 @@ Changes take effect after restart. Disk plugins receive effective headers and
 are responsible for applying them and validating their protocol rules. MCP
 connections use their own header configuration.
 
+### Provider request body
+
+Set `body` inside a provider endpoint, or inside one model of an endpoint, to
+add fields to the JSON request the adapter sends. The host does not check
+the field names or values. The adapter writes its own request first, then the
+host merges the endpoint `body`, then the model `body`, over it:
+
+- An object merges by key with an object the adapter wrote, to any depth.
+- Any other value, including an array, replaces the adapter's value.
+- A `null` removes the field. This turns off a field the adapter normally sends,
+  such as `max_output_tokens`.
+
+A user endpoint overlaid on a built-in endpoint merges its `body` over the
+built-in one. The same merge applies to a model `body` and an endpoint `body`.
+A `body` that is not a JSON object, or that lists a key twice, fails loading.
+
+```json
+"models": {
+  "gateway-model": {
+    "contextWindow": 200000,
+    "body": { "temperature": 0.2, "chat_template_kwargs": { "enable_thinking": false } }
+  }
+}
+```
+
+`body` is the way to send any field the host has no setting for, such as a
+vendor extension, a seed, or a sampling field an endpoint still accepts. Fields
+the adapter writes for host features (`model`, `messages`, `input`, `tools`,
+`stream`, and the thinking, service-tier, and speed fields) can be overwritten
+or removed too. The host does not guard them, so a bad value fails at the
+endpoint. Do not put a secret in `body`: it is stored in `providers.json`
+like the other fields. Use the credential settings for keys.
+
+It applies to text and image clients of every built-in protocol. Disk plugins
+receive the merged object as `RequestBody` and apply it themselves. It takes
+effect after restart. `crystal run` has no body option.
+
 ### Split provider files
 
 You can spread providers across several files. The host reads these, in order:
@@ -983,7 +1020,8 @@ are not supported by the current adapter.
 | :--- | :--- |
 | `contextWindow` | Required positive maximum model context size in tokens. Upper bound for selectable local budgets; used as the sole budget when `contextWindows` is omitted or empty |
 | `contextWindows` | Optional distinct positive token budgets no greater than `contextWindow`, for example `[272000, 1000000]`. `/context` cycles these values; the lowest is the initial budget. Compaction and the status bar use the selected budget |
-| `options` | Optional JSON object interpreted by the selected adapter. Built-in adapters accept `temperature` and `topP` here. Custom adapters define their own keys and values |
+| `options` | Optional JSON object interpreted by the selected adapter. Built-in adapters accept no keys here and reject any they find. Custom adapters define their own keys and values |
+| `body` | Optional JSON object merged into every request body sent for this model. See Provider request body |
 | `maxTokens` | Optional positive output-token cap. The host lowers the cap a request asks for so the prompt and the reply fit the selected context budget; it never raises it. Anthropic Messages requires a cap on every request, so an `anthropic` model without `maxTokens` is sent 8192 and long replies stop at `max_tokens`. Declare `maxTokens` for every Claude model |
 | `thinking` | Whether the model accepts reasoning hints |
 | `thinkingEfforts` | Effort tokens this endpoint accepts. A token starts with a letter and then uses only letters, digits, underscores, and hyphens. `max` and `maximum` are different tokens. The host stores each token in lowercase and sends it unchanged |
@@ -998,10 +1036,11 @@ are not supported by the current adapter.
 
 `audioInput`, `videoInput`, and `fileInput` are configuration declarations
 visible to plugins. Native attachments and multimodal tools use `imageInput`.
-Move existing `temperature` and `topP` fields from the model entry into its
-`options` object. Built-in adapters validate them when they create a client.
-Temperature ranges from 0 to 1 for Anthropic and 0 to 2 for the other built-in
-protocols. Top-p ranges from 0 to 1. Omitted or null values use server defaults.
+The host no longer has `temperature`, `topP`, or `topK` settings, because
+many current models reject them. A model `options` object that still carries
+`temperature`, `topP`, `top_p`, `topK`, or `top_k` fails loading with a message
+that names the key. If an endpoint still accepts one of these fields, send it
+through `body`.
 Service tier and speed are sent only when the active model lists the
 selected token. The host does not choose the JSON field and does not
 compare the response with the request. Chat Completions and OpenAI
@@ -1070,7 +1109,7 @@ product ships no model table and never fetches one. The integration sends the
 token only to `https://api.openai.com/v1/` and requires the `responses`
 protocol. The account endpoint accepts developer messages and rejects system
 message items. Crystal Code sends developer messages by default and omits
-`temperature`, `top_p`, and the output token cap. The model id and context
+the output token cap. The model id and context
 size below only show the shape.
 
 ChatGPT account requests use SSE on the wire. Approval review and other
@@ -1120,9 +1159,9 @@ the legacy format with its normal defaults.
 
 With the legacy format, `systemAsInstructions` selects top-level
 `instructions` when true and system message items when false.
-`omitSampling` leaves out `temperature`, `top_p`, and
-`max_output_tokens`. Both switches default to `true` for account providers
-and `false` for API-key providers. `includeEncryptedReasoning` defaults
+`omitMaxOutputTokens` leaves out `max_output_tokens`. Both switches
+default to `true` for account providers and `false` for API-key providers.
+The former `omitSampling` name is rejected when the file loads. `includeEncryptedReasoning` defaults
 to `true` and asks for encrypted reasoning so it can be replayed. Another
 protocol rejects a `responses` object.
 
@@ -1150,7 +1189,7 @@ file. Write it in `~/.crystal/credentials.json` under `openrouter`.
     "models": {
       "anthropic/claude-sonnet-4": {
         "contextWindow": 200000,
-        "options": { "temperature": 0.2 },
+        "body": { "temperature": 0.2 },
         "maxTokens": 8192,
         "thinking": true,
         "thinkingEfforts": ["low", "medium", "high"]
@@ -1204,8 +1243,7 @@ in `thinkingEfforts`, such as `max` or `xhigh`. The adapter sends that
 token unchanged, and it asks for summarized thinking text whenever thinking is on. Set
 `options.thinkingDisplay` to `omitted` on this endpoint to leave the
 Anthropic `display` field off. `summarized` is the default and is not
-written back. The name is valid only for the `anthropic` protocol. Omit
-`temperature` and `topP` for models that reject sampling parameters.
+written back. The name is valid only for the `anthropic` protocol.
 Thinking tokens count toward `maxTokens`.
 
 Token usage for this protocol is the sum of `input_tokens`,

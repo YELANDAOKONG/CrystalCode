@@ -71,6 +71,9 @@ public sealed class AnthropicClientFactory : IChatClientFactory
             summarizeThinking: provider.ThinkingDisplay != ThinkingDisplay.Omitted,
             serviceTier: settings.ServiceTier,
             speed: settings.Speed,
-            modelOptions: model.Options);
+            modelOptions: model.Options)
+        {
+            RequestBody = settings.EffectiveRequestBody
+        };
     }
 }

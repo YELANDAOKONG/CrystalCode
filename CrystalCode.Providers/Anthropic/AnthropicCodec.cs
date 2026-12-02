@@ -81,16 +81,6 @@ internal sealed class AnthropicCodec : IProtocolCodec
             WriteMessages(writer, request.Items, _vendorName);
             WriteTools(writer, request.Tools);
             WriteReasoning(writer, request.Reasoning, _summarizeThinking);
-            if (options.Temperature is { } temperature)
-            {
-                writer.WriteNumber("temperature", temperature);
-            }
-
-            if (options.TopP is { } topP)
-            {
-                writer.WriteNumber("top_p", topP);
-            }
-
             ProcessingSlots.WriteSeparate(writer, options.ServiceTier, options.Speed);
 
             writer.WriteBoolean("stream", stream);

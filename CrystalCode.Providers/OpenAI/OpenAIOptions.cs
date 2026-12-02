@@ -24,8 +24,6 @@ public sealed record OpenAIOptions
     /// </param>
     /// <param name="organization">Optional OpenAI organization identifier.</param>
     /// <param name="project">Optional OpenAI project identifier.</param>
-    /// <param name="temperature">Optional sampling temperature in the range 0 to 2.</param>
-    /// <param name="topP">Optional nucleus sampling probability in the range 0 to 1.</param>
     /// <param name="maxTokens">
     /// Optional positive maximum output-token count. Sent as
     /// <c>max_completion_tokens</c>.
@@ -56,8 +54,6 @@ public sealed record OpenAIOptions
         Uri? baseUri = null,
         string? organization = null,
         string? project = null,
-        double? temperature = null,
-        double? topP = null,
         int? maxTokens = null,
         bool replayReasoningContent = false,
         bool useMaxCompletionTokens = true,
@@ -78,24 +74,10 @@ public sealed record OpenAIOptions
 
         if (modelOptions is { } configured)
         {
-            (temperature, topP) = SamplingOptions.Read(configured, temperature, topP);
+            ModelOptionsGuard.RequireNone(configured);
         }
 
-        if (temperature is < 0 or > 2)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(temperature),
-                temperature,
-                "Temperature must be between 0 and 2.");
-        }
 
-        if (topP is < 0 or > 1)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(topP),
-                topP,
-                "Top-P must be between 0 and 1.");
-        }
 
         if (maxTokens is <= 0)
         {
@@ -119,8 +101,6 @@ public sealed record OpenAIOptions
             baseUri ?? new Uri("https://api.openai.com/v1/"));
         Organization = organization;
         Project = project;
-        Temperature = temperature;
-        TopP = topP;
         MaxTokens = maxTokens;
         ReplayReasoningContent = replayReasoningContent;
         UseMaxCompletionTokens = useMaxCompletionTokens;
@@ -161,16 +141,6 @@ public sealed record OpenAIOptions
     public string? Project { get; }
 
     /// <summary>
-    /// Gets the optional sampling temperature.
-    /// </summary>
-    public double? Temperature { get; }
-
-    /// <summary>
-    /// Gets the optional nucleus sampling probability.
-    /// </summary>
-    public double? TopP { get; }
-
-    /// <summary>
     /// Gets the optional maximum output-token count.
     /// </summary>
     public int? MaxTokens { get; }
@@ -206,13 +176,17 @@ public sealed record OpenAIOptions
 
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
+    /// <summary>
+    /// Gets the operator's JSON object merged into every request body after the
+    /// adapter writes it. A null value removes a field.
+    /// </summary>
+    public JsonElement? RequestBody { get; init; }
+
     internal CompatibleOptions ToCompatibleOptions() =>
         new(
             ApiKey,
             Model,
             BaseUri,
-            Temperature,
-            TopP,
             MaxTokens,
             RequestTimeout,
             Organization,
@@ -220,6 +194,7 @@ public sealed record OpenAIOptions
             ServiceTier,
             Speed)
         {
-            RequestContext = RequestContext
+            RequestContext = RequestContext,
+            RequestBody = RequestBody
         };
 }

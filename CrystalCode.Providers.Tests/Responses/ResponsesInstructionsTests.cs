@@ -13,7 +13,7 @@ namespace CrystalCode.Providers.Tests.Responses;
 public sealed class ResponsesInstructionsTests
 {
     private static readonly ProtocolOptions Options = new(
-        string.Empty, "m", new Uri("https://example.test/v1/"), null, null, null, TimeSpan.FromMinutes(1), "x");
+        string.Empty, "m", new Uri("https://example.test/v1/"), null, TimeSpan.FromMinutes(1), "x");
 
     private static ChatRequest Request() => new(
     [
@@ -36,17 +36,17 @@ public sealed class ResponsesInstructionsTests
     }
 
     [Fact]
-    public void OmitSamplingAndNoReasoningInclude_LeaveThoseFieldsOut()
+    public void OmitMaxOutputTokensAndNoReasoningInclude_LeaveThoseFieldsOut()
     {
-        var options = Options with { Temperature = 0.2, TopP = 0.9, MaxTokens = 100 };
-        var shape = new ResponsesRequestShape(IncludeEncryptedReasoning: false, OmitSampling: true);
+        var options = Options with { MaxTokens = 100 };
+        var shape = new ResponsesRequestShape(IncludeEncryptedReasoning: false, OmitMaxOutputTokens: true);
 
         using var shaped = JsonDocument.Parse(
             new ResponsesCodec("x", shape: shape).WriteRequest(options, Request(), stream: true));
         using var plain = JsonDocument.Parse(
             new ResponsesCodec("x").WriteRequest(options, Request(), stream: true));
 
-        foreach (var name in new[] { "temperature", "top_p", "max_output_tokens", "include" })
+        foreach (var name in new[] { "max_output_tokens", "include" })
         {
             Assert.False(shaped.RootElement.TryGetProperty(name, out _), name);
             Assert.True(plain.RootElement.TryGetProperty(name, out _), name);

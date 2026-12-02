@@ -155,6 +155,7 @@ public sealed class ProviderCatalog
             replacement.RequireAssistantContent,
             HeaderSettings.Merge(existing.HttpHeaders, replacement.HttpHeaders),
             replacement.Type,
-            replacement.Integration);
+            replacement.Integration,
+            BodySettings.Merge(existing.Body, replacement.Body));
     }
 }

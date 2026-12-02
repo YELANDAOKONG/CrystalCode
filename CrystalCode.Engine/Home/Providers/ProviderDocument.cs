@@ -37,5 +37,7 @@ internal sealed class ProviderDocument
     /// </summary>
     public JsonElement? Options { get; set; }
 
+    public JsonElement? Body { get; set; }
+
     public Dictionary<string, ModelDocument>? Models { get; set; }
 }

@@ -8,8 +8,6 @@ internal sealed record CompatibleOptions
         string apiKey,
         string model,
         Uri baseUri,
-        double? temperature,
-        double? topP,
         int? maxTokens,
         TimeSpan requestTimeout,
         string? organization,
@@ -29,8 +27,6 @@ internal sealed record CompatibleOptions
         ApiKey = apiKey;
         Model = model;
         BaseUri = baseUri;
-        Temperature = temperature;
-        TopP = topP;
         MaxTokens = maxTokens;
         RequestTimeout = requestTimeout;
         Organization = organization;
@@ -45,10 +41,6 @@ internal sealed record CompatibleOptions
 
     public Uri BaseUri { get; }
 
-    public double? Temperature { get; }
-
-    public double? TopP { get; }
-
     public int? MaxTokens { get; }
 
     public TimeSpan RequestTimeout { get; }
@@ -62,6 +54,8 @@ internal sealed record CompatibleOptions
     public string? Speed { get; }
 
     public Func<ProviderRequestContext>? RequestContext { get; init; }
+
+    public System.Text.Json.JsonElement? RequestBody { get; init; }
 
     private static string? BlankToNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

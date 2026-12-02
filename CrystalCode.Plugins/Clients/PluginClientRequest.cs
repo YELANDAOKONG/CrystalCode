@@ -87,6 +87,13 @@ public sealed record PluginClientRequest
     public IReadOnlyDictionary<string, string> HttpHeaders { get; }
 
     /// <summary>
+    /// Gets the JSON object the operator set for this endpoint and model, or
+    /// null. The factory merges it into each request body after it writes the
+    /// request: objects merge by key, other values replace, and null removes a field.
+    /// </summary>
+    public JsonElement? RequestBody { get; init; }
+
+    /// <summary>
     /// Gets the handler of the account login this request belongs to, or null
     /// for an API key provider. The factory must send every request through
     /// it, because it attaches the credential; <see cref="ApiKey"/> is empty

@@ -54,10 +54,10 @@ public sealed class ChatClientFactoryTests
         var handler = new CapturingHandler(
             """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}""");
         using var http = new HttpClient(handler);
-        using var options = JsonDocument.Parse("""{"temperature":0,"topP":0.9}""");
+        using var body = JsonDocument.Parse("""{"temperature":0,"top_p":0.9,"max_output_tokens":null}""");
         using var provider = new ResponsesProvider(
             new ResponsesOptions("key", "m", new Uri("https://example.test/"),
-                textTools: [binding], modelOptions: options.RootElement),
+                textTools: [binding]) { RequestBody = body.RootElement },
             http);
 
         await provider.CompleteAsync(new Crystal.Chat.ChatRequest(
@@ -68,6 +68,7 @@ public sealed class ChatClientFactoryTests
         Assert.Equal("custom", sent.RootElement.GetProperty("tools")[0].GetProperty("type").GetString());
         Assert.Equal(0, sent.RootElement.GetProperty("temperature").GetDouble());
         Assert.Equal(0.9, sent.RootElement.GetProperty("top_p").GetDouble());
+        Assert.False(sent.RootElement.TryGetProperty("max_output_tokens", out _));
     }
 
     private sealed class CapturingHandler(string response) : HttpMessageHandler
@@ -185,7 +186,7 @@ public sealed class ChatClientFactoryTests
     [InlineData("deepseek")]
     public void Clients_DelegateModelOptionsValidationToBuiltInAdapters(string protocol)
     {
-        using var options = JsonDocument.Parse("""{"temperature":"invalid"}""");
+        using var options = JsonDocument.Parse("""{"temperature":0.2}""");
         var provider = new ProviderDefinition(
             new ProviderName("gateway"), ProviderProtocol.Parse(protocol), new Uri("https://example.test/"),
             new Dictionary<string, ModelSettings> { ["m"] = new(8192, imageInput: true, options: options.RootElement) });

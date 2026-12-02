@@ -150,16 +150,6 @@ internal sealed class GeminiCodec : IProtocolCodec
         }
 
         var generation = new JsonObject();
-        if (options.Temperature is { } temperature)
-        {
-            generation["temperature"] = temperature;
-        }
-
-        if (options.TopP is { } topP)
-        {
-            generation["topP"] = topP;
-        }
-
         if (options.MaxTokens is { } maxTokens)
         {
             generation["maxOutputTokens"] = maxTokens;

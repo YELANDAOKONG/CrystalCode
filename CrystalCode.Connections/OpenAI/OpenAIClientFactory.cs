@@ -78,6 +78,9 @@ public sealed class OpenAIClientFactory : IChatClientFactory
             serviceTier: settings.ServiceTier,
             speed: settings.Speed,
             requireAssistantContent: provider.RequireAssistantContent,
-            modelOptions: model.Options);
+            modelOptions: model.Options)
+        {
+            RequestBody = settings.EffectiveRequestBody
+        };
     }
 }

@@ -14,8 +14,6 @@ public sealed record ResponsesOptions
         string apiKey,
         string model,
         Uri baseUri,
-        double? temperature = null,
-        double? topP = null,
         int? maxTokens = null,
         string? vendorName = null,
         TimeSpan? requestTimeout = null,
@@ -35,18 +33,10 @@ public sealed record ResponsesOptions
 
         if (modelOptions is { } configured)
         {
-            (temperature, topP) = SamplingOptions.Read(configured, temperature, topP);
+            ModelOptionsGuard.RequireNone(configured);
         }
 
-        if (temperature is < 0 or > 2)
-        {
-            throw new ArgumentOutOfRangeException(nameof(temperature), temperature, "Temperature must be between 0 and 2.");
-        }
 
-        if (topP is < 0 or > 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(topP), topP, "Top-P must be between 0 and 1.");
-        }
 
         if (maxTokens is <= 0)
         {
@@ -61,8 +51,6 @@ public sealed record ResponsesOptions
         ApiKey = apiKey;
         Model = model;
         BaseUri = CompatibleWire.NormalizeBaseUri(baseUri);
-        Temperature = temperature;
-        TopP = topP;
         MaxTokens = maxTokens;
         VendorName = string.IsNullOrWhiteSpace(vendorName) ? "OpenAI Responses" : vendorName.Trim();
         RequestTimeout = requestTimeout ?? DefaultRequestTimeout;
@@ -80,11 +68,15 @@ public sealed record ResponsesOptions
 
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
+    /// <summary>
+    /// Gets the operator's JSON object merged into every request body after the
+    /// adapter writes it. A null value removes a field.
+    /// </summary>
+    public JsonElement? RequestBody { get; init; }
+
     public string ApiKey { get; }
     public string Model { get; }
     public Uri BaseUri { get; }
-    public double? Temperature { get; }
-    public double? TopP { get; }
     public int? MaxTokens { get; }
     public string VendorName { get; }
     public TimeSpan RequestTimeout { get; }
@@ -104,14 +96,13 @@ public sealed record ResponsesOptions
             ApiKey,
             Model,
             BaseUri,
-            Temperature,
-            TopP,
             MaxTokens,
             RequestTimeout,
             VendorName,
             ServiceTier,
             Speed)
         {
-            RequestContext = RequestContext
+            RequestContext = RequestContext,
+            RequestBody = RequestBody
         };
 }

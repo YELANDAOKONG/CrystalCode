@@ -21,8 +21,6 @@ public sealed record DeepSeekOptions
     /// <param name="baseUri">
     /// The API base URI. Defaults to <c>https://api.deepseek.com/</c>.
     /// </param>
-    /// <param name="temperature">Optional sampling temperature in the range 0 to 2.</param>
-    /// <param name="topP">Optional nucleus sampling probability in the range 0 to 1.</param>
     /// <param name="maxTokens">Optional positive maximum output-token count.</param>
     /// <param name="requestTimeout">
     /// Timeout applied when this adapter creates its own <see cref="HttpClient"/>.
@@ -31,8 +29,6 @@ public sealed record DeepSeekOptions
         string apiKey,
         string model,
         Uri? baseUri = null,
-        double? temperature = null,
-        double? topP = null,
         int? maxTokens = null,
         TimeSpan? requestTimeout = null,
         string? serviceTier = null,
@@ -49,24 +45,10 @@ public sealed record DeepSeekOptions
 
         if (modelOptions is { } configured)
         {
-            (temperature, topP) = SamplingOptions.Read(configured, temperature, topP);
+            ModelOptionsGuard.RequireNone(configured);
         }
 
-        if (temperature is < 0 or > 2)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(temperature),
-                temperature,
-                "Temperature must be between 0 and 2.");
-        }
 
-        if (topP is < 0 or > 1)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(topP),
-                topP,
-                "Top-P must be between 0 and 1.");
-        }
 
         if (maxTokens is <= 0)
         {
@@ -87,8 +69,6 @@ public sealed record DeepSeekOptions
         ApiKey = apiKey;
         Model = model;
         BaseUri = CompatibleWire.NormalizeBaseUri(baseUri ?? new Uri("https://api.deepseek.com/"));
-        Temperature = temperature;
-        TopP = topP;
         MaxTokens = maxTokens;
         RequestTimeout = requestTimeout ?? DefaultRequestTimeout;
         ServiceTier = string.IsNullOrWhiteSpace(serviceTier) ? null : serviceTier.Trim();
@@ -115,16 +95,6 @@ public sealed record DeepSeekOptions
     public Uri BaseUri { get; }
 
     /// <summary>
-    /// Gets the optional sampling temperature.
-    /// </summary>
-    public double? Temperature { get; }
-
-    /// <summary>
-    /// Gets the optional nucleus sampling probability.
-    /// </summary>
-    public double? TopP { get; }
-
-    /// <summary>
     /// Gets the optional maximum output-token count.
     /// </summary>
     public int? MaxTokens { get; }
@@ -140,13 +110,17 @@ public sealed record DeepSeekOptions
 
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
+    /// <summary>
+    /// Gets the operator's JSON object merged into every request body after the
+    /// adapter writes it. A null value removes a field.
+    /// </summary>
+    public JsonElement? RequestBody { get; init; }
+
     internal CompatibleOptions ToCompatibleOptions() =>
         new(
             ApiKey,
             Model,
             BaseUri,
-            Temperature,
-            TopP,
             MaxTokens,
             RequestTimeout,
             organization: null,
@@ -154,6 +128,7 @@ public sealed record DeepSeekOptions
             serviceTier: ServiceTier,
             speed: Speed)
         {
-            RequestContext = RequestContext
+            RequestContext = RequestContext,
+            RequestBody = RequestBody
         };
 }

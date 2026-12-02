@@ -104,14 +104,17 @@ public sealed class ResponsesClientFactory : IChatClientFactory
             speed: settings.Speed,
             textTools: TextToolsFor(model),
             modelOptions: model.Options,
-            // Account endpoints reject system items and sampling fields.
+            // Account endpoints reject system items and the output token cap.
             requestShape: new ResponsesRequestShape(
                 shape?.SystemAsInstructions ?? accountEndpoint,
                 shape?.IncludeEncryptedReasoning ?? true,
-                shape?.OmitSampling ?? accountEndpoint,
+                shape?.OmitMaxOutputTokens ?? accountEndpoint,
                 SystemAsDeveloper: systemAsDeveloper,
                 CompleteOverStream: accountEndpoint && officialEndpoint,
                 SessionAffinity: chatGpt && shape?.SessionAffinity != false,
-                PromptCacheKey: chatGpt && shape?.PromptCacheKey == true));
+                PromptCacheKey: chatGpt && shape?.PromptCacheKey == true))
+        {
+            RequestBody = settings.EffectiveRequestBody
+        };
     }
 }

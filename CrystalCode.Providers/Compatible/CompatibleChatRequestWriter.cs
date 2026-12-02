@@ -37,16 +37,6 @@ internal static class CompatibleChatRequestWriter
             WriteReasoning(writer, profile, request.Reasoning);
             WriteTokenLimit(writer, profile, options);
 
-            if (options.Temperature is { } temperature)
-            {
-                writer.WriteNumber("temperature", temperature);
-            }
-
-            if (options.TopP is { } topP)
-            {
-                writer.WriteNumber("top_p", topP);
-            }
-
             if (profile.Processing == CompatibleProcessing.SharedServiceTier)
             {
                 ProcessingSlots.WriteShared(

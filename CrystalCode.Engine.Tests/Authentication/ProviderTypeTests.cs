@@ -87,7 +87,7 @@ public sealed class ProviderTypeTests
                   "model-a": {
                     "contextWindow": 64000,
                     "responses": {
-                      "systemAsInstructions": true, "omitSampling": false, "systemAsDeveloper": true,
+                      "systemAsInstructions": true, "omitMaxOutputTokens": false, "systemAsDeveloper": true,
                       "sessionAffinity": false, "promptCacheKey": true
                     }
                   }
@@ -122,7 +122,7 @@ public sealed class ProviderTypeTests
               "other": {
                 "protocol": "openai",
                 "baseUri": "https://example.test/v1/",
-                "models": { "m": { "contextWindow": 1000, "responses": { "omitSampling": true } } }
+                "models": { "m": { "contextWindow": 1000, "responses": { "omitMaxOutputTokens": true } } }
               }
             }
             """);

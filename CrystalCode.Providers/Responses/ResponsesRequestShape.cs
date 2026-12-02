@@ -9,8 +9,8 @@ namespace CrystalCode.Providers.Responses;
 /// <param name="IncludeEncryptedReasoning">
 /// Ask for <c>reasoning.encrypted_content</c> so reasoning can be replayed.
 /// </param>
-/// <param name="OmitSampling">
-/// Leave out <c>temperature</c>, <c>top_p</c>, and <c>max_output_tokens</c>.
+/// <param name="OmitMaxOutputTokens">
+/// Leave out <c>max_output_tokens</c>.
 /// </param>
 /// <param name="SystemAsDeveloper">
 /// Write system messages as developer messages in input, overriding <c>SystemAsInstructions</c>.
@@ -23,7 +23,7 @@ namespace CrystalCode.Providers.Responses;
 public sealed record ResponsesRequestShape(
     bool SystemAsInstructions = false,
     bool IncludeEncryptedReasoning = true,
-    bool OmitSampling = false,
+    bool OmitMaxOutputTokens = false,
     bool SystemAsDeveloper = false,
     bool CompleteOverStream = false,
     bool SessionAffinity = false,

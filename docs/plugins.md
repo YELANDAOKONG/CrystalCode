@@ -180,8 +180,10 @@ provider reported. Leave unavailable fields null and preserve explicit zero
 counts. Cache write breakdown keys are lifetimes in seconds. Both ordinary and
 built-in override factories receive this accessor for text and multimodal clients.
 `ModelOptions` carries the model's JSON `options` object, or null
-when omitted. The factory interprets and validates the object. Read sampling
-settings there in place of the former `Temperature` and `TopP` properties.
+when omitted. The factory interprets and validates the object. The host no longer
+has sampling settings. `RequestBody` carries the merged endpoint and model `body`
+object, or null. Merge it into each request body after the factory writes it:
+objects merge by key, other values replace, and null removes a field.
 The request also carries the model's input
 declarations (`AudioInput`, `VideoInput`, and `FileInput`), plus `ServiceTier`
 and `Speed` when those slots are set.

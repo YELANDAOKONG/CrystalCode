@@ -51,8 +51,7 @@ public sealed class OpenAIProviderTests
                 "test-key",
                 "gpt-5.6-sol",
                 organization: "org_test",
-                maxTokens: 256,
-                temperature: 0.2),
+                maxTokens: 256),
             http);
 
         var response = await provider.CompleteAsync(

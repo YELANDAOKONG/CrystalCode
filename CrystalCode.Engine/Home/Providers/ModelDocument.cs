@@ -10,6 +10,8 @@ internal sealed class ModelDocument
 
     public JsonElement? Options { get; set; }
 
+    public JsonElement? Body { get; set; }
+
     public int? MaxTokens { get; set; }
 
     public bool? Thinking { get; set; }

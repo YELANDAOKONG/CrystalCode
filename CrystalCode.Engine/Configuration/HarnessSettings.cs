@@ -556,6 +556,13 @@ public sealed record HarnessSettings
     public IReadOnlyDictionary<string, string> EffectiveHttpHeaders =>
         HeaderSettings.Effective(HttpHeaders, ActiveProvider.HttpHeaders);
 
+    /// <summary>
+    /// Gets the request body overlay for the selected model: the endpoint's body
+    /// with the model's body merged over it, or null when neither is set.
+    /// </summary>
+    public System.Text.Json.JsonElement? EffectiveRequestBody =>
+        BodySettings.Merge(ActiveProvider.Body, ActiveModel.Body);
+
     /// <summary>The image, audio, video, and document resource description models.</summary>
     public ResourceModels ResourceModels { get; }
 

@@ -70,6 +70,9 @@ public sealed class GeminiClientFactory : IChatClientFactory
             vendorName: provider.Name.Value,
             serviceTier: settings.ServiceTier,
             speed: settings.Speed,
-            modelOptions: model.Options);
+            modelOptions: model.Options)
+        {
+            RequestBody = settings.EffectiveRequestBody
+        };
     }
 }

@@ -849,9 +849,10 @@ implemented in the current build.
   differ from the public API. Other protocols do not have a general-purpose
   settings object like `responses`, but OpenAI-compatible providers already
   have provider-level switches such as `tokenLimit`, `requireAssistantContent`,
-  and `replayReasoningContent`; model `options` can set `temperature` and
-  `topP`. These switches do not establish a need for a broader configuration
-  system. No further concrete endpoint requirement is defined. If one is
+  and `replayReasoningContent`. An endpoint or a model can send any extra
+  request field through `body`, which the host merges without interpreting
+  it; the host has no temperature, topP, or topK setting. These switches and
+  `body` do not establish a need for a broader configuration system. No further concrete endpoint requirement is defined. If one is
   identified, determine from the actual endpoint whether the behavior is
   endpoint-wide or model-specific before choosing its configuration scope.
   Do not reserve a field or a model object ahead of a real need.
