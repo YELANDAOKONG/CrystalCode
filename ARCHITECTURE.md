@@ -173,6 +173,21 @@ overrides, trust and resume preparation, the session runner, event data
 guards, a headless session driven by a scripted model, and the dependency
 guard. Does not reference the host executable.
 
+### CrystalCode.Storage
+
+The standalone .NET class library for new data stored in SQLite. It owns the
+EF Core SQLite provider and the explicit native SQLite package reference.
+The library is built with the solution. Runtime integration starts with the
+first feature that uses it, which defines its data model, database location,
+and lifetime. Existing session files, configuration, and image blobs stay in
+their current stores.
+
+The native SQLite package is pinned because its Linux x64 and ARM64 builds
+require glibc 2.28, while the provider's default native package requires
+glibc 2.34. Before referencing this library from the application, verify
+database operations on the released targets and resolve the native SQLite
+requirement against the supported Linux baseline.
+
 ### CrystalCode.Server
 
 The HTTP front end behind `crystal server` and `crystal web`: ASP.NET Core Minimal API endpoints

@@ -249,7 +249,8 @@ behavior stands until a specific change defines otherwise.
   Bridge carry the input are not defined. Preserve existing choice and
   custom-answer questions. Do not reserve public types or wire fields before
   defining the behavior and ownership.
-- Refactor data storage using SQLite and EF Core.
+- Define the first new data to store in SQLite through `CrystalCode.Storage`,
+  including its database location and lifetime.
 
 ## Medium priority
 
