@@ -20,6 +20,6 @@ public static class AgentGeneralPrompt
 
         {{clock}}
 
-        {{session}}
+        {{approval_info}}
         """;
 }

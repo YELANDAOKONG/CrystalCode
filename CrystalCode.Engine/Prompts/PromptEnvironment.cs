@@ -130,6 +130,14 @@ public static class PromptEnvironment
             : string.Join(Environment.NewLine, ["<session>", .. lines, "</session>"]);
     }
 
+    public static string FormatApproval(string approval)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        return approval.Length == 0
+            ? string.Empty
+            : string.Join(Environment.NewLine, "<approval>", $"  Mode: {approval}", "</approval>");
+    }
+
     public static string FormatBlock(PromptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

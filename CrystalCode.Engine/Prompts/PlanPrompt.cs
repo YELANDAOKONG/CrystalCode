@@ -47,6 +47,6 @@ public static class PlanPrompt
 
         {{clock}}
 
-        {{session}}
+        {{approval_info}}
         """;
 }

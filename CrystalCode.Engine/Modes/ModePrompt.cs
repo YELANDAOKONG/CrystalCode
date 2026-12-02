@@ -18,7 +18,7 @@ internal static class ModePrompt
         "{{instructions_section}}",
         "{{disabled_tools}}",
         "{{clock}}",
-        "{{session}}"
+        "{{approval_info}}"
     ];
 
     public static string Compose(

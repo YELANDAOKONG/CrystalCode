@@ -1202,7 +1202,7 @@ uses the same `{{name}}` placeholders as Work and Plan, plus `{{mode}}` set to
 the mode name. It is not replaced by prompt sets, direct prompt overrides, or
 prompt attachments. The host appends `{{env}}`, `{{skills}}`,
 `{{instructions_section}}`, `{{disabled_tools}}`, `{{clock}}`, and
-`{{session}}` when the body does not name that slot, so a short prompt still receives the same workspace facts as
+`{{approval_info}}` when the body does not name that slot, so a short prompt still receives the same workspace facts as
 Plan and Work.
 
 A custom mode's catalog is built from the built-in tool set for Work, then
@@ -1302,7 +1302,7 @@ classification, grants, automatic passes, and prompt overrides still apply.
 
 Live Work and Plan system text is assembled from overlayable templates using
 host-owned placeholders (`{{name}}`). Review and compaction prompts use the
-same placeholder syntax. Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`,
+same placeholder syntax. Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`, `{{approval_info}}`,
 `{{model_info}}`, `{{skills}}`, `{{directories}}`, and
 `{{instructions_section}}` or raw `{{instructions}}`. Atomic session slots
 include `{{workspace}}`, `{{is_git_repo}}`, `{{git_root}}`, `{{platform}}`,
@@ -1321,11 +1321,13 @@ is `plan` or `work` for Work and Plan, the mode name for a custom mode, `review`
 `document` for the corresponding description system text. The `{{env}}` block holds only stable
 workspace facts: workspace, git, platform, operating system, and
 architecture, plus the git root when one is found. It carries no provider or
-model. `{{clock}}` is a `<clock>` block with the date and local time, and
+model. `{{clock}}` is a `<clock>` block with the date and local time,
+`{{approval_info}}` is an `<approval>` block with the approval mode, and
 `{{session}}` is a `<session>` block with the session id and approval mode;
 each is empty when the host has no value. The built-in Work, Plan, and child
-Agent templates place `{{clock}}` and `{{session}}` last, after the
-instructions, so the volatile text sits at the end of the system message. The
+Agent templates place `{{clock}}` and `{{approval_info}}` last, after the
+instructions, so the volatile text sits at the end of the system message. They
+do not declare `{{session}}`, which stays supported for operator templates. The
 built-in Review, compaction, and resource description templates declare only
 `{{env}}`. `{{model_info}}` is a `<model>` block with the provider and model.
 No built-in template declares it and a custom mode never gets it appended, so
@@ -2437,7 +2439,7 @@ or `.txt`. Empty files are treated as missing. The host never writes
 prompt files. The host appends a non-overlayable `<env>` block between
 the Work or Plan body and those instructions. When Skills is enabled,
 available-skill guidance is appended after the env block. The `<clock>`
-and `<session>` blocks follow the instructions.
+and `<approval>` blocks follow the instructions.
 
 Skills are OpenCode-compatible `SKILL.md` folders. They are loaded
 on demand through the `skill` tool. Available-skill guidance lists

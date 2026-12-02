@@ -124,6 +124,9 @@ public static partial class PromptBinder
             case PromptPlaceholder.SessionBlock:
                 value = context.SessionBlock;
                 return true;
+            case PromptPlaceholder.ApprovalInfo:
+                value = context.ApprovalBlock;
+                return true;
             case PromptPlaceholder.ModelInfo:
                 value = context.ModelBlock;
                 return true;

@@ -63,6 +63,7 @@ public static class PromptTemplateExport
         - {{env}}
         - {{clock}}
         - {{session}}
+        - {{approval_info}}
         - {{model_info}}
         - {{skills}}
         - {{instructions}}

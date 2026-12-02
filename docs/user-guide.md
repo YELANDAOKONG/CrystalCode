@@ -1537,7 +1537,7 @@ built-in tool names; an unknown name skips the mode with a note. `prompt.md`
 is the system text and accepts the same `{{name}}` placeholders as Work and
 Plan, plus `{{mode}}`. When the body does not name `{{env}}`, `{{skills}}`,
 `{{instructions_section}}`, `{{disabled_tools}}`, `{{clock}}`, or
-`{{session}}`, the host appends that
+`{{approval_info}}`, the host appends that
 slot for you. A child Agent started from a custom mode is limited to Plan's
 tools, even when the mode lists write tools. A workspace directory replaces the Home
 directory of the same name, even when disabled or invalid. `plan`, `work`, and
@@ -2352,7 +2352,7 @@ ordinary plugin prompt hook appends its own text.
 
 The built-in Work and Plan assistant name is Crystal Code. Work, Plan,
 Review, compaction, and resource description templates use host-owned placeholders (`{{name}}`).
-Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`,
+Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`, `{{approval_info}}`,
 `{{model_info}}`, `{{skills}}`, `{{directories}}`, and
 `{{instructions_section}}` or raw `{{instructions}}`. Atomic session slots
 include `{{workspace}}`, `{{is_git_repo}}`, `{{git_root}}`, `{{platform}}`,
@@ -2372,9 +2372,11 @@ system text, and `image`, `audio`, `video`, or `document` for the corresponding
 description system text. The `{{env}}` block holds only stable workspace
 facts: workspace, git, platform, operating system, and architecture, plus the
 git root when one is found. It carries no provider or model. `{{clock}}`
-holds the date and local time, and `{{session}}` holds the session id and
-approval mode; each is empty when the host has no value. Built-in Work, Plan,
-and child Agent templates place them last. Review, compaction, and
+holds the date and local time, `{{approval_info}}` holds the approval mode,
+and `{{session}}` holds the session id and approval mode; each is empty when
+the host has no value. Built-in Work, Plan, and child Agent templates place
+`{{clock}}` and `{{approval_info}}` last. They do not use `{{session}}`, which
+stays available for your own templates. Review, compaction, and
 resource description templates use `{{env}}` for workspace facts. `{{model_info}}` holds the
 provider and model. No built-in template uses it and a custom mode does not
 get it appended, so add it to a template yourself when the model should know
@@ -2480,7 +2482,7 @@ Project, walking from the workspace up to the git root:
 `/cd` and `/space` reload skills and external tool sets from the new
 workspace. Both, and a resume that enters another directory, reload prompts
 from that workspace. Resume refreshes the first system message from the current
-prompt files, the current `<env>`, `<clock>`, and `<session>` blocks, and current
+prompt files, the current `<env>`, `<clock>`, and `<approval>` blocks, and current
 skill guidance.
 
 ## Sessions

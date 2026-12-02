@@ -94,6 +94,8 @@ public sealed record PromptContext
 
     public string SessionBlock => PromptEnvironment.FormatSession(SessionId, Approval);
 
+    public string ApprovalBlock => PromptEnvironment.FormatApproval(Approval);
+
     public string ModelBlock => PromptEnvironment.FormatModel(Provider, Model);
 
     public string InstructionsSection =>

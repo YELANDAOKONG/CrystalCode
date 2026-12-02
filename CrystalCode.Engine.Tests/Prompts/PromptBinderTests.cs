@@ -155,6 +155,28 @@ public sealed class PromptBinderTests
     }
 
     [Fact]
+    public void Apply_ApprovalInfoRendersOnlyTheApprovalMode()
+    {
+        var context = PromptContext.Create(
+            "/tmp/demo",
+            "deepseek",
+            "deepseek-v4-flash",
+            "work",
+            string.Empty,
+            string.Empty,
+            new DateTimeOffset(2026, 8, 31, 15, 4, 5, TimeSpan.FromHours(8)),
+            "sess-1",
+            "audit");
+
+        var text = PromptBinder.Apply("{{approval_info}}", context);
+
+        Assert.Contains("<approval>", text, StringComparison.Ordinal);
+        Assert.Contains("Mode: audit", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("sess-1", text, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, PromptBinder.Apply("{{approval_info}}", PromptContext.InstructionsOnly(string.Empty)));
+    }
+
+    [Fact]
     public void Apply_ModelInfoRendersProviderAndModelOnlyWhenTheTemplateAsksForIt()
     {
         var context = PromptContext.Create(

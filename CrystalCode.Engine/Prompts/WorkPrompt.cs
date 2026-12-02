@@ -89,6 +89,6 @@ public static class WorkPrompt
 
         {{clock}}
 
-        {{session}}
+        {{approval_info}}
         """;
 }

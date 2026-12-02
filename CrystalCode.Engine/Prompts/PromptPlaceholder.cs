@@ -12,6 +12,8 @@ public static class PromptPlaceholder
 
     public const string SessionBlock = "session";
 
+    public const string ApprovalInfo = "approval_info";
+
     public const string ModelInfo = "model_info";
 
     public const string Skills = "skills";
@@ -97,6 +99,7 @@ public static class PromptPlaceholder
         Env,
         Clock,
         SessionBlock,
+        ApprovalInfo,
         ModelInfo,
         Skills,
         Instructions,
