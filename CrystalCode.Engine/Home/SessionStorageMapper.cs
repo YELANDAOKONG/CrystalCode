@@ -474,11 +474,14 @@ internal static class SessionStorageMapper
 
     private static string FirstUserText(SessionDocument document)
     {
-        var first = (document.Archive ?? document.Items).FirstOrDefault(static item =>
-            string.Equals(item.Kind, "message", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.Text;
+        var first = FirstUserMessage(document.Archive) ?? FirstUserMessage(document.Items);
         return string.IsNullOrWhiteSpace(first)
             ? "compacted conversation"
             : string.Join(' ', first.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
+
+    private static string? FirstUserMessage(IEnumerable<SessionItemDocument>? items) =>
+        items?.FirstOrDefault(static item =>
+            string.Equals(item.Kind, "message", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.Text;
 }

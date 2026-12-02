@@ -338,4 +338,22 @@ public sealed class SessionStoreTests
         Assert.True(search.TrySummarize("same-id", out var summary));
         Assert.Equal("JSON copy", summary.Preview);
     }
+
+    [Fact]
+    public void SqliteListPreview_FallsBackToLiveItemsWhenArchiveHasNoUserMessage()
+    {
+        using var home = new TemporaryHome();
+        var store = new SessionStore(home.Home);
+        store.Save(new SessionDocument
+        {
+            Id = "archive-without-user",
+            Workspace = "/tmp",
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "live request" }],
+            Archive = [new SessionItemDocument { Kind = "message", Role = "assistant", Text = "archived reply" }]
+        });
+
+        var summary = Assert.Single(store.List("/tmp"));
+
+        Assert.Equal("live request", summary.Preview);
+    }
 }
