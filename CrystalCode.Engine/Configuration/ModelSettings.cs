@@ -123,8 +123,8 @@ public sealed record ModelSettings
     public bool ThinkingCanDisable { get; }
 
     /// <summary>
-    /// Gets whether the operator declared audio input. The host stores the
-    /// declaration and does not accept or send audio.
+    /// Gets whether the operator declared audio input. The host sends audio only to
+    /// the audio description model; a session model never receives it.
     /// </summary>
     public bool AudioInput { get; }
 

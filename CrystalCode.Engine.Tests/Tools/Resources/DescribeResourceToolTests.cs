@@ -50,6 +50,49 @@ public sealed class DescribeResourceToolTests
     }
 
     [Fact]
+    public async Task InvokeAsync_SendsAudioAsAudioContent()
+    {
+        using var root = new TemporaryWorkspace();
+        byte[] wav = [.. "RIFF"u8, 0x24, 0, 0, 0, .. "WAVEfmt "u8];
+        File.WriteAllBytes(Path.Combine(root.Path, "call.wav"), wav);
+        var client = new ScriptedVideoClient("a person says hello");
+        var tool = new DescribeResourceTool(
+            new Workspace(root.Path),
+            ResourceKind.Audio,
+            new ResourceDescriber(() => client, "You describe one audio file.", reasoning: null, question => question ?? "Describe this audio."));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeResourceTool.AudioToolName, """{"path":"call.wav"}"""));
+
+        Assert.Equal(ToolResultStatus.Success, output.Status);
+        Assert.Equal("a person says hello", output.Text);
+        var user = Assert.IsType<MultimodalMessage>(Assert.IsType<MultimodalChatRequest>(client.Request).Items[1]);
+        var audio = Assert.IsType<AudioContent>(user.Contents[1]);
+        Assert.Equal("audio/wav", audio.Audio.MimeType.Value);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_RejectsAVideoPassedToTheAudioTool()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
+        var tool = new DescribeResourceTool(
+            new Workspace(root.Path),
+            ResourceKind.Audio,
+            new ResourceDescriber(
+                () => throw new InvalidOperationException("must not be called"),
+                "system",
+                reasoning: null,
+                question => question ?? string.Empty));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeResourceTool.AudioToolName, """{"path":"clip.mp4"}"""));
+
+        Assert.Equal(ToolResultStatus.Failure, output.Status);
+        Assert.Equal("The file is not a supported WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio.", output.Text);
+    }
+
+    [Fact]
     public async Task InvokeAsync_RejectsAFileThatIsNotAVideoWithoutCallingTheModel()
     {
         using var root = new TemporaryWorkspace();

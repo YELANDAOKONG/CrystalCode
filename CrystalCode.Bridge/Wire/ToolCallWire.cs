@@ -25,7 +25,8 @@ internal static class ToolCallWire
         return call.Name switch
         {
             ReadTool.ToolName or "multi_read" or ListTool.ToolName or TreeTool.ToolName or SkillTool.ToolName
-                or ViewImageTool.ToolName or DescribeImageTool.ToolName or DescribeResourceTool.VideoToolName
+                or ViewImageTool.ToolName or DescribeImageTool.ToolName or DescribeResourceTool.AudioToolName
+                or DescribeResourceTool.VideoToolName
                 or "read_mcp_resource" or "list_mcp_resources" => "read",
             GlobTool.ToolName or GrepTool.ToolName or SearchTool.ToolName => "search",
             EditTool.ToolName or MultiEditTool.ToolName or WriteTool.ToolName => "edit",

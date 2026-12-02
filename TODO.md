@@ -76,7 +76,7 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   `audioInput` or `videoInput` declaration is not that path. The Gemini
   adapter already writes audio, video, and file parts, and the Responses and
   Anthropic adapters write file and document parts; the engine produces video
-  only for `describe_video` and never sends audio, video, or files to the
+  only for `describe_audio` and `describe_video` and never sends audio, video, or files to the
   session model. Image model
   output is under High priority (Image generation).
 - Provider features the adapters do not use yet: Gemini continuation tokens
@@ -84,14 +84,10 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   `between_tools` thinking, `display: updates`, and the `fast-mode` beta
   header (an operator can send that header through `httpHeaders`); Anthropic
   `anthropic-version` stays at `2023-06-01`, which the API still accepts.
-- Audio description. `audioModel` (the audio resource description model) can
-  already be configured through `config.json`, `/describe`, launch flags, and
-  session options, and is validated against `audioInput`. Its description
-  templates support overrides, prompt attachments, and export. The description
-  tool and model calls depend on the audio input item above. Video description
-  (`describe_video`) is connected; see BUSINESS.md.
-- Video description beyond Gemini and 20 MiB. Larger clips need the Gemini Files
-  API or frame sampling, and other adapters need their own video encoders.
+- Audio and video description beyond Gemini and 20 MiB. Longer recordings and
+  clips need the Gemini Files API or frame sampling, and other adapters need
+  their own audio and video encoders. `describe_audio` and `describe_video`
+  are connected; see BUSINESS.md.
 - Document description. `documentModel` can be configured through
   `config.json`, `/describe`, launch flags, and session options. It is
   validated against `fileInput`. Its description templates support overrides,

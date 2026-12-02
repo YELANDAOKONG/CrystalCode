@@ -796,19 +796,24 @@ and Work while `imageModel` is on. It sends that file to a side multimodal
 client with the image-description prompt and returns the reply as text. The
 side request has no tools, is not written into the session transcript, and
 uses `imageModel.thinkingEffort` through the same gear mapping as the host.
-`describe_video` follows the same shape on Plan and Work while `videoModel` is
-on. It reads one MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP file of at most
-20 MiB under the `read` path fence and sends it inline as `VideoContent` to a
-side multimodal client with the resolved `video.system` and `video.user`
-templates. The side request has no tools and is not written into the session
-transcript. The side client is created only when the video model declares
-`videoInput` and the adapter declares video input; the Gemini adapter does,
-and an adapter that does not fails the tool call with a plain message. The
-session model never receives video. A video-only model gets a side client
-without declaring `imageInput`. Audio and document description templates are
-resolved and exported by the prompt subsystem. Their model settings are stored,
-validated, and shown. `ResourceKinds.IsConnected` reports whether a tool uses
-the model. The engine holds no provider or console code for this path.
+`describe_audio` and `describe_video` follow the same shape on Plan and Work
+while `audioModel` or `videoModel` is on. Each reads one file of at most
+20 MiB under the `read` path fence, detects its format from the file header,
+and sends it inline as `AudioContent` or `VideoContent` to a side multimodal
+client with the resolved `<kind>.system` and `<kind>.user` templates. Audio
+accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
+AVI, FLV, MPEG, WMV, and 3GPP. `ResourceDescriber` and `DescribeResourceTool`
+serve every kind except image, and `ResourceFile` owns the per-kind format
+list. The side request has no tools and is not written into the session
+transcript. The side client is created only when the model declares that input
+(`ResourceKinds.Accepts`) and the adapter declares the matching modality; the
+Gemini adapter declares audio and video, and an adapter that does not fails the
+tool call with a plain message. The session model never receives audio or
+video. An audio-only or video-only model gets a side client without declaring
+`imageInput`. Document description templates are resolved and exported by the
+prompt subsystem. Its model settings are stored, validated, and shown.
+`ResourceKinds.IsConnected` reports whether a tool uses the model. The engine
+holds no provider or console code for this path.
 `view_image` is registered only for an image-capable turn. It returns the
 file as `ImageContent` so the current model sees it on the next round.
 Both follow the `read` path fence. A missing image-model credential fails
@@ -854,8 +859,9 @@ also published on both contracts; a custom protocol factory must apply a
 non-null slot or reject it when the client is created. Built-in adapters
 accept text and image input, and emit only text, reasoning, and tool
 calls. The Gemini adapter additionally accepts audio, video, and file input
-as described above. Engine support for audio and video input, and audio or
-video model output, remain TODO. Image generation is high-priority product work and is not in this build;
+as described above. The engine sends audio and video only to the description
+models and never to the session model. Session audio and video input, and audio
+or video model output, remain TODO. Image generation is high-priority product work and is not in this build;
 see BUSINESS.md. MCP
 media transport is TODO.
 
@@ -1191,7 +1197,7 @@ space`, and `crystal run`; an unqualified name applies to both modes, while
 `plan:<name>` or `work:<name>` targets one mode. Launch overrides are not
 saved, and enabling a Home name does not remove a process-only disablement.
 The active mode's merged list omits the tool from its Plan or Work catalog,
-including `describe_image`, `describe_video`, `skill`, `view_image`, and named background shell
+including `describe_image`, `describe_audio`, `describe_video`, `skill`, `view_image`, and named background shell
 tools. Work and Plan prompt templates expose that list through the host-owned
 `{{disabled_tools}}` placeholder; custom prompt text must include the token if
 it wants the guidance. The name stays reserved for plugins and external

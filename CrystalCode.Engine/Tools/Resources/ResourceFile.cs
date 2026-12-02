@@ -48,6 +48,7 @@ internal static class ResourceFile
         var mimeType = new MediaMimeType(resource.MimeType);
         return kind switch
         {
+            ResourceKind.Audio => new AudioContent(new AudioMedia(source, mimeType)),
             ResourceKind.Video => new VideoContent(new VideoMedia(source, mimeType)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
         };
@@ -56,12 +57,14 @@ internal static class ResourceFile
     /// <summary>The formats the tool description and the rejection message name.</summary>
     public static string Formats(ResourceKind kind) => kind switch
     {
+        ResourceKind.Audio => "WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio",
         ResourceKind.Video => "MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP video",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
     };
 
     private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
     {
+        ResourceKind.Audio => AudioFormat.DetectMimeType(data),
         ResourceKind.Video => VideoFormat.DetectMimeType(data),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
     };

@@ -68,7 +68,7 @@ public sealed class CodingSessionResourceModelTests
     }
 
     [Fact]
-    public async Task DescribeAudioAndDocument_SaveTheSettingAndSayItIsNotConnected()
+    public async Task DescribeDocument_SavesTheSettingAndSaysItIsNotConnected()
     {
         using var headless = new HeadlessSession(new ScriptedStreamingClient(), settings: Settings());
         await headless.Session.StartAsync(CancellationToken.None);
@@ -77,6 +77,9 @@ public sealed class CodingSessionResourceModelTests
         await headless.Session.SubmitAsync("/describe video model scripted reel", CancellationToken.None);
         await headless.Session.SubmitAsync("/describe video context", CancellationToken.None);
 
+        Assert.DoesNotContain(
+            headless.Observer.Events.OfType<NoteWritten>(),
+            static note => note.Text.Contains("not connected yet", StringComparison.Ordinal));
         await headless.Session.SubmitAsync("/describe document model scripted pages", CancellationToken.None);
 
         Assert.Empty(headless.Observer.Events.OfType<ErrorWritten>());
@@ -89,7 +92,7 @@ public sealed class CodingSessionResourceModelTests
         Assert.Equal("pages", document.DocumentModel.Model);
         Assert.Contains(
             headless.Observer.Events.OfType<NoteWritten>(),
-            static note => note.Text == "Audio description is not connected yet. The setting is saved for a later release.");
+            static note => note.Text == "Document description is not connected yet. The setting is saved for a later release.");
 
         headless.Observer.Clear();
         await headless.Session.SubmitAsync("/describe", CancellationToken.None);
@@ -97,11 +100,34 @@ public sealed class CodingSessionResourceModelTests
         Assert.Equal(
             [
                 "Image model  Off",
-                "Audio model  On  scripted  ears  ·  Not connected yet",
+                "Audio model  On  scripted  ears",
                 "Video model  On  scripted  reel  ·  Context 200K",
                 "Document model  On  scripted  pages  ·  Not connected yet"
             ],
             notes);
+    }
+
+    [Fact]
+    public async Task DescribeAudio_RegistersTheToolOnlyWhileOn()
+    {
+        var model = new ScriptedStreamingClient(Text("one"), Text("two"), Text("three"));
+        using var headless = new HeadlessSession(model, settings: Settings());
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        await headless.RunTurnAsync("first");
+        Assert.DoesNotContain(model.LastRequest!.Tools, static tool => tool.Name == "describe_audio");
+
+        await headless.Session.SubmitAsync("/describe audio model scripted ears", CancellationToken.None);
+        Assert.Equal("Audio model  On  scripted  ears", LastNote(headless));
+        Assert.Empty(headless.Observer.Events.OfType<ErrorWritten>());
+
+        await headless.RunTurnAsync("second");
+        Assert.Contains(model.LastRequest!.Tools, static tool => tool.Name == "describe_audio");
+        Assert.DoesNotContain(model.LastRequest!.Tools, static tool => tool.Name == "describe_video");
+
+        await headless.Session.SubmitAsync("/describe audio off", CancellationToken.None);
+        await headless.RunTurnAsync("third");
+        Assert.DoesNotContain(model.LastRequest!.Tools, static tool => tool.Name == "describe_audio");
     }
 
     [Fact]

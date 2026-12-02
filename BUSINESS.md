@@ -569,7 +569,8 @@ separate library with no terminal code. The product can:
 - configure an audio, a video, and a document description model (`audioModel`,
   `videoModel`, `documentModel`) alongside the image model. Audio, video, and
   document description templates can be replaced, extended, and exported.
-  Invoking their description models is deferred;
+  Audio and video description models are invoked by `describe_audio` and
+  `describe_video`; invoking the document model is deferred;
 - color pasted image markers and edit them as single composer units while
   identically spelled user text remains ordinary text; discard unsent images
   whose attached markers were deleted;
@@ -974,11 +975,11 @@ implemented in the current build.
 - provider protocols other than DeepSeek and OpenAI-compatible Chat
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat;
-- accepting, persisting, or sending audio or video input, and audio or video
-  model output. Declaring `audioInput` or `videoInput` does not implement that
-  path, and neither does configuring `audioModel` or `videoModel`: those
-  fields are reserved so the description path has its settings when it
-  arrives. Image model output is High priority (Image generation);
+- accepting, persisting, or sending audio or video input to the session model,
+  and audio or video model output. Declaring `audioInput` or `videoInput` does
+  not implement that path. Audio and video reach only the description models
+  through `describe_audio` and `describe_video`. Image model output is High
+  priority (Image generation);
 - editing provider definitions in the TUI;
 - workspace-level configuration, read from `<workspace>/.crystal/config.json`
   once its field scope, precedence, write policy, and trust semantics are
@@ -1241,13 +1242,14 @@ models (`imageModel`, `audioModel`, `videoModel`, `documentModel`). Each has its
 provider and model, thinking gear, service tier, speed, and context budget,
 like the approval and compaction models, and `/describe` configures them.
 `describe_image` is available on Plan and Work while `imageModel` is on, and
-returns a text description from that model. `describe_video` is available on
-Plan and Work while `videoModel` is on. It takes a video file of at most
-20 MiB and an optional question, and returns a text description from that
-model. Only an adapter that accepts video can serve it; today that is Gemini.
-Audio and document description are not connected: their models can be
-configured and are validated against `audioInput` and `fileInput`
-respectively, but no tool uses them. Each side model, and each child Agent with
+returns a text description from that model. `describe_audio` and
+`describe_video` are available on Plan and Work while `audioModel` or
+`videoModel` is on. Each takes a file of at most 20 MiB and an optional
+question, and returns a text description from that model. Audio accepts WAV,
+MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM, AVI, FLV,
+MPEG, WMV, and 3GPP. Only an adapter that accepts that input can serve it;
+today that is Gemini. Document description is not connected: `documentModel`
+can be configured and is validated against `fileInput`, but no tool uses it. Each side model, and each child Agent with
 its own model, is configured on its own: an unset tier or speed is not sent,
 an unset context is that model's first declared budget, and the session
 `/tier`, `/speed`, and `/context` choice never applies to it. Optional `compactionModel` writes

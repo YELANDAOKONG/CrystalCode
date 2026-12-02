@@ -29,6 +29,7 @@ public static class ExternalToolNames
         MultiReadTool.ToolName,
         DescribeImageTool.ToolName,
         ViewImageTool.ToolName,
+        DescribeResourceTool.AudioToolName,
         DescribeResourceTool.VideoToolName,
         ListTool.ToolName,
         TreeTool.ToolName,

@@ -93,6 +93,7 @@ public sealed class ToolClassifier
             ReadTool.ToolName => ClassifyRead(call.Arguments, "Read", pathRequired: true),
             MultiReadTool.ToolName => ClassifyReadBatch(call.Arguments),
             DescribeImageTool.ToolName => ClassifyRead(call.Arguments, "Describe image", pathRequired: true),
+            DescribeResourceTool.AudioToolName => ClassifyRead(call.Arguments, "Describe audio", pathRequired: true),
             DescribeResourceTool.VideoToolName => ClassifyRead(call.Arguments, "Describe video", pathRequired: true),
             ViewImageTool.ToolName => ClassifyRead(call.Arguments, "View image", pathRequired: true),
             ListTool.ToolName => ClassifyRead(call.Arguments, "List", pathRequired: false),

@@ -8,10 +8,10 @@ public static class ResourceKinds
     public static IReadOnlyList<ResourceKind> All { get; } = [ResourceKind.Image, ResourceKind.Audio, ResourceKind.Video, ResourceKind.Document];
 
     /// <summary>
-    /// Whether a tool uses that model. Audio and document description are not
-    /// connected yet; their settings are stored and validated only.
+    /// Whether a tool uses that model. Document description is not connected
+    /// yet; its settings are stored and validated only.
     /// </summary>
-    public static bool IsConnected(ResourceKind kind) => kind is ResourceKind.Image or ResourceKind.Video;
+    public static bool IsConnected(ResourceKind kind) => kind != ResourceKind.Document;
 
     /// <summary>The lowercase word used in commands, ids, and config fields.</summary>
     public static string Word(ResourceKind kind) => kind switch

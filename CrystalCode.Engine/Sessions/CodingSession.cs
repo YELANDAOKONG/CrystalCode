@@ -9380,8 +9380,9 @@ public sealed class CodingSession : ITurnObserver
 
     /// <summary>
     /// Shows or changes a resource description model. The image model backs
-    /// <c>describe_image</c> and the video model <c>describe_video</c>; audio and document
-    /// settings are stored and checked only, because no tool describes them yet.
+    /// <c>describe_image</c>, the audio model <c>describe_audio</c>, and the video model
+    /// <c>describe_video</c>; document settings are stored and checked only, because no tool
+    /// describes them yet.
     /// </summary>
     private void ChangeResourceModel(string? argument)
     {

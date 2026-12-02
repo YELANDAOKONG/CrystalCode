@@ -83,7 +83,7 @@ High priority, and not in this build: a NuGet package; MCP resources, prompts, e
 fetching model-list information from a provider, a full code review, child Agent configuration, and provider-specific
 custom-format tools such as OpenAI's `apply_patch`. Low priority, and not in
 this build: .NET CLI tool support and other packaging support. An operating-system
-sandbox, audio and video input, non-text model output, editing provider
+sandbox, audio and video input to the session model, non-text model output, editing provider
 definitions in the TUI,
 and switchable thinking-chain compression remain deferred. That last one
 would, after each thinking pass, ask a model to compress and summarize
@@ -797,7 +797,7 @@ Top-level fields:
 | `pursueLimits` | Per-run bounds for `/pursue`: `maximumContinuations` (1000), `maximumStalls` (10, never unlimited), `maximumModelCalls` (10000), `maximumToolCalls` (100000), `maximumDurationSeconds` (7 days), `maximumWaitSeconds` (3 hours). `null` is unlimited; `"unlimited"` unlimits all but stalls |
 | `topicModel` | Session topic naming. `enabled` (default off), and optional `provider` and `model`; without them the session model names the topic with its current tier, speed, and context. `thinkingEffort` is the gear either way. With its own model, optional `serviceTier`, `speed`, and `contextWindow` apply to that model only: unset tier or speed is not sent, and unset context is its first declared budget. `nameOnResume` (default `true`) names a resumed session that has no topic after its next completed turn; `false` leaves it unnamed until `/topic regenerate` |
 | `compactionModel` | Optional summarizer. `enabled`, `provider`, `model`, and optional `thinkingEffort` (`default`, `off`, or a gear that model lists), `serviceTier`, `speed`, and `contextWindow`. A tier or speed applies to the summarizer only and must be listed by that model; unset sends no tier or speed, and the session `/tier` and `/speed` choice does not apply. An unset context is that model's first declared budget; the session `/context` choice does not apply. Omitted means off, and summaries use the session model. `enabled: false` keeps a stored provider, model, gear, and slots unused. The model does not need `imageInput`. Opening it requires a catalog model; a missing credential or unknown model is refused and the saved value stays |
-| `imageModel`, `audioModel`, `videoModel`, `documentModel` | Resource description models. Each is `enabled`, `provider`, `model`, and optional `thinkingEffort`, `serviceTier`, `speed`, and `contextWindow`, like `approvalModel`. A model is on only with `enabled: true`; an entry without it keeps its selection unused, so an older `imageModel` with only `provider` and `model` is off until `/describe image on`. An enabled model must declare `imageInput`, `audioInput`, `videoInput`, or `fileInput` respectively in `providers.json`. A tier or speed applies to that model only and must be listed by it; unset sends none. An unset context is that model's first declared budget. The session `/tier`, `/speed`, and `/context` choice does not apply. `imageModel` is connected to `describe_image` and `videoModel` to `describe_video`. `audioModel` and `documentModel` are stored and checked but no tool uses them yet |
+| `imageModel`, `audioModel`, `videoModel`, `documentModel` | Resource description models. Each is `enabled`, `provider`, `model`, and optional `thinkingEffort`, `serviceTier`, `speed`, and `contextWindow`, like `approvalModel`. A model is on only with `enabled: true`; an entry without it keeps its selection unused, so an older `imageModel` with only `provider` and `model` is off until `/describe image on`. An enabled model must declare `imageInput`, `audioInput`, `videoInput`, or `fileInput` respectively in `providers.json`. A tier or speed applies to that model only and must be listed by it; unset sends none. An unset context is that model's first declared budget. The session `/tier`, `/speed`, and `/context` choice does not apply. `imageModel` is connected to `describe_image`, `audioModel` to `describe_audio`, and `videoModel` to `describe_video`. `documentModel` is stored and checked but no tool uses it yet |
 | `thinkingEffort` | Host thinking gear: `default`, `off` (`none` is the same), or an effort token the model lists. `max` and `maximum` are different tokens. Tokens are stored in lowercase and sent unchanged |
 | `contextSelections` | Saved local context budgets as a nested map, for example `{"openai": {"my-model": 272000}}`. `/context` writes this map; the older flat `{"openai/my-model": 272000}` form is still read and is rewritten nested on the next save. An absent or unsupported choice uses that model's lowest declared budget |
 | `tierSelections` | Saved service-tier tokens as a nested map, for example `{"openai": {"my-model": "flex"}}`. `/tier` writes this map. An absent choice, or a token the model no longer lists, omits the field |
@@ -1357,7 +1357,8 @@ so a model that cannot see images can still read it. The question it sends
 comes from `image.system.md` and `image.user.md`. A model that accepts
 images also gets `view_image`, which returns the file itself. While `videoModel`
 is on, Plan and Work include `describe_video`, which does the same for a video
-file through `video.system.md` and `video.user.md`. Screenshot
+file through `video.system.md` and `video.user.md`. `audioModel` adds
+`describe_audio` the same way through `audio.system.md` and `audio.user.md`. Screenshot
 capture, device/browser/VM control, and coordinate protocols belong to
 external plugins, not CrystalCode.
 
@@ -2212,6 +2213,7 @@ is the workspace root.
 | `read` | Plan, Work | Read a workspace text file (`path`, optional 1-based `offset` and `limit`) |
 | `multi_read` | Plan, Work | Read 1 to 20 text ranges in one call (`files`, an array of entries with `path`, optional 1-based `offset` and `limit`). Repeat a path to read disjoint ranges. Results or errors are returned in request order within the output budget |
 | `describe_image` | Plan, Work | Describe an image through `imageModel` (`path`, optional `question`). Omitted while `imageModel` is off |
+| `describe_audio` | Plan, Work | Describe an audio file through `audioModel` (`path`, optional `question`). WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A files up to 20 MiB. Omitted while `audioModel` is off. The audio model's provider must accept audio input; Gemini does |
 | `describe_video` | Plan, Work | Describe a video through `videoModel` (`path`, optional `question`). MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP files up to 20 MiB. Omitted while `videoModel` is off. The video model's provider must accept video input; Gemini does |
 | `view_image` | Plan, Work | Show an image to the current model (`path`). Present only while that model accepts images |
 | `list` | Plan, Work | List a directory's immediate entries (`path` optional, 1-based `offset` and `limit` paging) |
