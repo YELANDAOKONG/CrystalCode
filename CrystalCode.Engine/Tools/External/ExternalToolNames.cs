@@ -4,6 +4,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
+using CrystalCode.Engine.Tools.Videos;
 
 namespace CrystalCode.Engine.Tools.External;
 
@@ -28,6 +29,7 @@ public static class ExternalToolNames
         MultiReadTool.ToolName,
         DescribeImageTool.ToolName,
         ViewImageTool.ToolName,
+        DescribeVideoTool.ToolName,
         ListTool.ToolName,
         TreeTool.ToolName,
         GlobTool.ToolName,

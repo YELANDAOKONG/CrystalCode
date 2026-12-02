@@ -7,6 +7,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
+using CrystalCode.Engine.Tools.Videos;
 
 namespace CrystalCode.Engine.Tools;
 
@@ -25,7 +26,8 @@ public static class WorkspaceCatalog
         PluginCatalog? disk = null,
         ImageDescriber? imageDescriber = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
-        IReadOnlyList<ITool>? mcpTools = null)
+        IReadOnlyList<ITool>? mcpTools = null,
+        VideoDescriber? videoDescriber = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(todos);
@@ -42,7 +44,8 @@ public static class WorkspaceCatalog
                 disk: disk,
                 imageDescriber: imageDescriber,
                 disabledBuiltInTools: disabledBuiltInTools,
-                mcpTools: mcpTools));
+                mcpTools: mcpTools,
+                videoDescriber: videoDescriber));
     }
 
     public static ToolCatalog CreateWork(
@@ -57,7 +60,8 @@ public static class WorkspaceCatalog
         ImageDescriber? imageDescriber = null,
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
-        IReadOnlyList<ITool>? mcpTools = null)
+        IReadOnlyList<ITool>? mcpTools = null,
+        VideoDescriber? videoDescriber = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(todos);
@@ -84,7 +88,8 @@ public static class WorkspaceCatalog
                 imageDescriber,
                 backgroundTasks,
                 disabledBuiltInTools,
-                mcpTools));
+                mcpTools,
+                videoDescriber));
     }
 
     private static IReadOnlyList<ITool> CreateTools(
@@ -100,7 +105,8 @@ public static class WorkspaceCatalog
         ImageDescriber? imageDescriber = null,
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
-        IReadOnlyList<ITool>? mcpTools = null)
+        IReadOnlyList<ITool>? mcpTools = null,
+        VideoDescriber? videoDescriber = null)
     {
         var tools = new List<ITool>(
             (registry ?? PluginRegistry.CreateBuiltIn())
@@ -140,6 +146,11 @@ public static class WorkspaceCatalog
         if (imageDescriber is not null)
         {
             tools.Add(new DescribeImageTool(workspace, imageDescriber));
+        }
+
+        if (videoDescriber is not null)
+        {
+            tools.Add(new DescribeVideoTool(workspace, videoDescriber));
         }
 
         if (disk is not null && !disk.Replacements.IsEmpty)

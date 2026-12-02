@@ -15,20 +15,8 @@ internal static class ImageAccess
     {
         ArgumentNullException.ThrowIfNull(workspace);
         image = null;
-        if (Workspace.IsCredentialPath(path))
+        if (!ReadablePath.TryResolve(workspace, path, out var fullPath, out error))
         {
-            error = "Reading credential paths is not allowed.";
-            return false;
-        }
-
-        if (!workspace.TryResolveReadableFile(path, out var fullPath, out error))
-        {
-            return false;
-        }
-
-        if (Workspace.IsCredentialPath(fullPath))
-        {
-            error = "Reading credential paths is not allowed.";
             return false;
         }
 

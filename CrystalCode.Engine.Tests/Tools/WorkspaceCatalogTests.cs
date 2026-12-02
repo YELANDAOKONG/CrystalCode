@@ -6,6 +6,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
+using CrystalCode.Engine.Tools.Videos;
 
 using Xunit;
 
@@ -151,6 +152,28 @@ public sealed class WorkspaceCatalogTests
 
         Assert.NotNull(plan.Find(DescribeImageTool.ToolName));
         Assert.NotNull(work.Find(DescribeImageTool.ToolName));
+    }
+
+    [Fact]
+    public void CreatePlanAndWork_IncludeDescribeVideoOnlyWhenConfigured()
+    {
+        using var root = new TemporaryWorkspace();
+        var workspace = new Workspace(root.Path);
+        var todos = new TodoList();
+        var prompt = new FixedUserPrompt("ok");
+
+        Assert.Null(WorkspaceCatalog.CreatePlan(workspace, todos, prompt).Find(DescribeVideoTool.ToolName));
+        Assert.Null(WorkspaceCatalog.CreateWork(workspace, todos, prompt).Find(DescribeVideoTool.ToolName));
+
+        var describer = new VideoDescriber(
+            () => throw new InvalidOperationException("The video client is not used by catalog construction."),
+            "system",
+            reasoning: null,
+            question => question ?? "Describe this video.");
+        Assert.NotNull(WorkspaceCatalog.CreatePlan(workspace, todos, prompt, videoDescriber: describer)
+            .Find(DescribeVideoTool.ToolName));
+        Assert.NotNull(WorkspaceCatalog.CreateWork(workspace, todos, prompt, videoDescriber: describer)
+            .Find(DescribeVideoTool.ToolName));
     }
 
     [Fact]

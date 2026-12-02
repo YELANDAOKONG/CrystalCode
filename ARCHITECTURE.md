@@ -791,14 +791,24 @@ speed, and context options under `_crystal_describe`, and chrome carries
 `Image`, `Audio`, `Video`, and `Document` (`SideModelChrome`, null while off). Server
 classifies a bare `/describe`, a kind, or `<kind> model` as operate and every
 other form as admin.
-Only the image model is connected. `describe_image` is a text tool on Plan
+The image and video models are connected. `describe_image` is a text tool on Plan
 and Work while `imageModel` is on. It sends that file to a side multimodal
 client with the image-description prompt and returns the reply as text. The
 side request has no tools, is not written into the session transcript, and
 uses `imageModel.thinkingEffort` through the same gear mapping as the host.
-Audio, video, and document description templates are resolved and exported by
-the prompt subsystem. The corresponding model settings are stored, validated,
-and shown. `ResourceKinds.IsConnected` reports whether a tool uses the model.
+`describe_video` follows the same shape on Plan and Work while `videoModel` is
+on. It reads one MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP file of at most
+20 MiB under the `read` path fence and sends it inline as `VideoContent` to a
+side multimodal client with the resolved `video.system` and `video.user`
+templates. The side request has no tools and is not written into the session
+transcript. The side client is created only when the video model declares
+`videoInput` and the adapter declares video input; the Gemini adapter does,
+and an adapter that does not fails the tool call with a plain message. The
+session model never receives video. A video-only model gets a side client
+without declaring `imageInput`. Audio and document description templates are
+resolved and exported by the prompt subsystem. Their model settings are stored,
+validated, and shown. `ResourceKinds.IsConnected` reports whether a tool uses
+the model. The engine holds no provider or console code for this path.
 `view_image` is registered only for an image-capable turn. It returns the
 file as `ImageContent` so the current model sees it on the next round.
 Both follow the `read` path fence. A missing image-model credential fails
@@ -1181,7 +1191,7 @@ space`, and `crystal run`; an unqualified name applies to both modes, while
 `plan:<name>` or `work:<name>` targets one mode. Launch overrides are not
 saved, and enabling a Home name does not remove a process-only disablement.
 The active mode's merged list omits the tool from its Plan or Work catalog,
-including `describe_image`, `skill`, `view_image`, and named background shell
+including `describe_image`, `describe_video`, `skill`, `view_image`, and named background shell
 tools. Work and Plan prompt templates expose that list through the host-owned
 `{{disabled_tools}}` placeholder; custom prompt text must include the token if
 it wants the guidance. The name stays reserved for plugins and external

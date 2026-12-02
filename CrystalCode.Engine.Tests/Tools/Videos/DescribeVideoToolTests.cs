@@ -1,0 +1,173 @@
+using Crystal;
+using Crystal.Media;
+using Crystal.Multimodal;
+using Crystal.Multimodal.Chat;
+using Crystal.Reasoning;
+using Crystal.Tools;
+
+using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Videos;
+
+using Xunit;
+
+namespace CrystalCode.Engine.Tests.Tools.Videos;
+
+public sealed class DescribeVideoToolTests
+{
+    private static readonly byte[] Mp4 =
+    [
+        0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D, 0x00, 0x00, 0x02, 0x00
+    ];
+
+    [Fact]
+    public async Task InvokeAsync_SendsTheSystemTextQuestionAndVideo()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
+        var client = new ScriptedVideoClient("a button turns green");
+        var reasoning = new ReasoningOptions(ReasoningMode.Enabled, ReasoningEffort.Low);
+        var tool = new DescribeVideoTool(
+            new Workspace(root.Path),
+            new VideoDescriber(() => client, "You describe one video.", reasoning, question => "Question: " + question));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"clip.mp4","question":"what changes"}"""));
+
+        Assert.Equal(ToolResultStatus.Success, output.Status);
+        Assert.Equal("a button turns green", output.Text);
+        var request = Assert.IsType<MultimodalChatRequest>(client.Request);
+        Assert.Empty(request.Tools);
+        Assert.Equal(reasoning, request.Reasoning);
+        var system = Assert.IsType<MultimodalMessage>(request.Items[0]);
+        Assert.Equal(MultimodalChatRole.System, system.Role);
+        var user = Assert.IsType<MultimodalMessage>(request.Items[1]);
+        Assert.Equal("Question: what changes", Assert.IsType<TextContent>(user.Contents[0]).Text);
+        var video = Assert.IsType<VideoContent>(user.Contents[1]);
+        Assert.Equal("video/mp4", video.Video.MimeType.Value);
+        Assert.True(Assert.IsType<InlineMediaSource>(video.Video.Source).Data.Span.SequenceEqual(Mp4));
+    }
+
+    [Fact]
+    public async Task InvokeAsync_RejectsAFileThatIsNotAVideoWithoutCallingTheModel()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllText(Path.Combine(root.Path, "notes.txt"), "not a video");
+        var tool = new DescribeVideoTool(
+            new Workspace(root.Path),
+            new VideoDescriber(
+                () => throw new InvalidOperationException("must not be called"),
+                "system",
+                reasoning: null,
+                question => question ?? string.Empty));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"notes.txt"}"""));
+
+        Assert.Equal(ToolResultStatus.Failure, output.Status);
+        Assert.Contains("not a supported", output.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_RejectsAVideoOverTheHostLimit()
+    {
+        using var root = new TemporaryWorkspace();
+        var path = Path.Combine(root.Path, "big.mp4");
+        using (var stream = File.Create(path))
+        {
+            stream.Write(Mp4);
+            stream.SetLength(VideoFile.MaximumBytes + 1);
+        }
+
+        var tool = new DescribeVideoTool(
+            new Workspace(root.Path),
+            new VideoDescriber(
+                () => throw new InvalidOperationException("must not be called"),
+                "system",
+                reasoning: null,
+                question => question ?? string.Empty));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"big.mp4"}"""));
+
+        Assert.Equal(ToolResultStatus.Failure, output.Status);
+        Assert.Equal("The video file exceeds the 20 MiB host limit.", output.Text);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_FailsWhenTheVideoModelReturnsNoText()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
+        var tool = new DescribeVideoTool(
+            new Workspace(root.Path),
+            new VideoDescriber(
+                () => new ScriptedVideoClient(string.Empty),
+                "system",
+                reasoning: null,
+                question => question ?? string.Empty));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"clip.mp4"}"""));
+
+        Assert.Equal(ToolResultStatus.Failure, output.Status);
+        Assert.Equal("The video model returned no description.", output.Text);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_ReportsAProviderFailureWithoutThrowing()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
+        var tool = new DescribeVideoTool(
+            new Workspace(root.Path),
+            new VideoDescriber(
+                () => throw new InvalidOperationException("missing credential"),
+                "system",
+                reasoning: null,
+                question => question ?? string.Empty));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeVideoTool.ToolName, """{"path":"clip.mp4"}"""));
+
+        Assert.Equal(ToolResultStatus.Failure, output.Status);
+        Assert.Equal("The video model failed: missing credential", output.Text);
+    }
+
+    private sealed class ScriptedVideoClient : IStreamingMultimodalChatClient
+    {
+        private readonly string _reply;
+
+        public ScriptedVideoClient(string reply)
+        {
+            _reply = reply;
+        }
+
+        public MultimodalChatRequest? Request { get; private set; }
+
+        public MultimodalChatCapabilities Capabilities { get; } = new(
+            [new MultimodalContentCapability(ContentModality.Text)],
+            [new MultimodalContentCapability(ContentModality.Text)]);
+
+        public Task<MultimodalChatResponse> CompleteAsync(
+            MultimodalChatRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Request = request;
+            return Task.FromResult(new MultimodalChatResponse(
+            [
+                new MultimodalChatCandidate(
+                    [
+                        new MultimodalMessage(
+                            MultimodalChatRole.Assistant,
+                            [new TextContent(_reply)])
+                    ],
+                    FinishReason.Stop)
+            ]));
+        }
+
+        public IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(
+            MultimodalChatRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}

@@ -129,8 +129,8 @@ public sealed record ModelSettings
     public bool AudioInput { get; }
 
     /// <summary>
-    /// Gets whether the operator declared video input. The host stores the
-    /// declaration and does not accept or send video.
+    /// Gets whether the operator declared video input. The host sends video only to
+    /// the video description model; a session model never receives it.
     /// </summary>
     public bool VideoInput { get; }
 

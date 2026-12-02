@@ -1241,9 +1241,13 @@ models (`imageModel`, `audioModel`, `videoModel`, `documentModel`). Each has its
 provider and model, thinking gear, service tier, speed, and context budget,
 like the approval and compaction models, and `/describe` configures them.
 `describe_image` is available on Plan and Work while `imageModel` is on, and
-returns a text description from that model. Audio, video, and document description are
-not connected: their models can be configured and are validated against
-`audioInput`, `videoInput`, and `fileInput` respectively, but no tool uses them. Each side model, and each child Agent with
+returns a text description from that model. `describe_video` is available on
+Plan and Work while `videoModel` is on. It takes a video file of at most
+20 MiB and an optional question, and returns a text description from that
+model. Only an adapter that accepts video can serve it; today that is Gemini.
+Audio and document description are not connected: their models can be
+configured and are validated against `audioInput` and `fileInput`
+respectively, but no tool uses them. Each side model, and each child Agent with
 its own model, is configured on its own: an unset tier or speed is not sent,
 an unset context is that model's first declared budget, and the session
 `/tier`, `/speed`, and `/context` choice never applies to it. Optional `compactionModel` writes

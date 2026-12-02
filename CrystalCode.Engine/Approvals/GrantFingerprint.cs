@@ -4,6 +4,7 @@ using Crystal.Tools;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Shell;
+using CrystalCode.Engine.Tools.Videos;
 
 namespace CrystalCode.Engine.Approvals;
 
@@ -27,7 +28,7 @@ internal static class GrantFingerprint
                 MultiReadTool.PathsOf(call.Arguments).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
             ReadTool.ToolName when ToolArguments.TryReadRequiredString(call.Arguments, "path", out var readPath) =>
                 readPath.Replace('\\', '/'),
-            DescribeImageTool.ToolName or ViewImageTool.ToolName
+            DescribeImageTool.ToolName or ViewImageTool.ToolName or DescribeVideoTool.ToolName
                 when ToolArguments.TryReadRequiredString(call.Arguments, "path", out var imagePath) =>
                 imagePath.Replace('\\', '/'),
             ListTool.ToolName when ToolArguments.TryReadOptionalString(call.Arguments, "path", out var listPath)

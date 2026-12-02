@@ -68,7 +68,7 @@ public sealed class CodingSessionResourceModelTests
     }
 
     [Fact]
-    public async Task DescribeAudioVideoAndDocument_SaveTheSettingAndSayItIsNotConnected()
+    public async Task DescribeAudioAndDocument_SaveTheSettingAndSayItIsNotConnected()
     {
         using var headless = new HeadlessSession(new ScriptedStreamingClient(), settings: Settings());
         await headless.Session.StartAsync(CancellationToken.None);
@@ -98,10 +98,33 @@ public sealed class CodingSessionResourceModelTests
             [
                 "Image model  Off",
                 "Audio model  On  scripted  ears  ·  Not connected yet",
-                "Video model  On  scripted  reel  ·  Context 200K  ·  Not connected yet",
+                "Video model  On  scripted  reel  ·  Context 200K",
                 "Document model  On  scripted  pages  ·  Not connected yet"
             ],
             notes);
+    }
+
+    [Fact]
+    public async Task DescribeVideo_RegistersTheToolOnlyWhileOn()
+    {
+        var model = new ScriptedStreamingClient(Text("one"), Text("two"), Text("three"));
+        using var headless = new HeadlessSession(model, settings: Settings());
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        await headless.RunTurnAsync("first");
+        Assert.DoesNotContain(model.LastRequest!.Tools, static tool => tool.Name == "describe_video");
+
+        await headless.Session.SubmitAsync("/describe video model scripted reel", CancellationToken.None);
+        Assert.Equal("Video model  On  scripted  reel", LastNote(headless));
+        Assert.Empty(headless.Observer.Events.OfType<ErrorWritten>());
+
+        await headless.RunTurnAsync("second");
+        Assert.Contains(model.LastRequest!.Tools, static tool => tool.Name == "describe_video");
+        Assert.DoesNotContain(model.LastRequest!.Tools, static tool => tool.Name == "describe_image");
+
+        await headless.Session.SubmitAsync("/describe video off", CancellationToken.None);
+        await headless.RunTurnAsync("third");
+        Assert.DoesNotContain(model.LastRequest!.Tools, static tool => tool.Name == "describe_video");
     }
 
     [Fact]
