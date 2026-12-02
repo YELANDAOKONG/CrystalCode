@@ -816,8 +816,14 @@ Gemini does not list for that modality before the request is sent. A replayable
 stream source is not accepted. The engine does not yet produce audio, video,
 or file content, so this is adapter capability only. The native Ollama adapter sends them
 on the tool message `images` array. Transcripts keep markers either way.
-Chat Completions and Anthropic images
-are restricted to user and tool messages, matching their wire contracts. Clipboard
+Chat Completions, Responses, and Anthropic images
+are restricted to user and tool messages, matching their wire contracts, and
+their MIME types are checked against the provider's list before the request is
+sent (`MediaTypes`). The Responses adapter also writes `input_file` content from
+inline bytes or an HTTP(S) URL. The Anthropic adapter writes `document` blocks
+for PDF and plain text. Chat Completions reads a `refusal` field, in
+non-stream responses and stream deltas, as text with a content-filter finish,
+as Responses already does. Clipboard
 image input is read through Windows PowerShell on Windows, the macOS system
 `osascript` command on macOS, and `wl-paste` or `xclip` on Linux; it does not
 capture the screen. Windows reads clipboard PNG bytes before falling back to
@@ -2792,7 +2798,7 @@ List the spelling that endpoint accepts.
 
 | Protocol | Effort token |
 | :--- | :--- |
-| `anthropic` | unchanged. Adaptive or budgeted thinking also sets `display` to `summarized`, unless the endpoint sets `options.thinkingDisplay` to `omitted` |
+| `anthropic` | unchanged. A set gear writes adaptive thinking with `display` `summarized`, unless the endpoint sets `options.thinkingDisplay` to `omitted`. The default gear writes no `thinking` field, so the model's own default, and its own `display` default, apply |
 | `responses` | unchanged |
 | `openai` | unchanged |
 | `deepseek` | unchanged |

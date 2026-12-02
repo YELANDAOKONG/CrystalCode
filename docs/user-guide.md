@@ -962,7 +962,7 @@ Starter catalog (merged with `providers.json`):
 | Provider | Protocol | Default base URI | Starter models |
 | :--- | :--- | :--- | :--- |
 | `deepseek` | `deepseek` | `https://api.deepseek.com/` | `deepseek-flash`, `deepseek-v4-flash` (compatibility alias), `deepseek-v4-pro` |
-| `openai` | `openai` | `https://api.openai.com/v1/` | `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna` |
+| `openai` | `responses` | `https://api.openai.com/v1/` | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna` |
 | `gemini` | `gemini` | `https://generativelanguage.googleapis.com/v1beta/` | `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-hydrogen` |
 | `ollama` | `ollama` | `http://localhost:11434/` | `qwen3:8b` (pull this model before selecting it) |
 
@@ -1050,6 +1050,22 @@ client is created, before the choice is saved. Anthropic Messages writes
 `serviceTier` and rejects speed. DeepSeek and Ollama reject either slot.
 A rejected slot fails when the client is created. A saved combination the protocol
 cannot send fails at startup. The endpoint address is not used to decide.
+
+The built-in `openai` provider uses the Responses protocol, because OpenAI
+documents that tool calling on its GPT-6 models requires the Responses API.
+A `providers.json` or `providers/` entry named `openai` that uses the `openai`
+(Chat Completions) protocol and lists the same models now conflicts with it
+and fails at startup. Change its protocol to `responses`, or rename it.
+GPT-6.2 does not support Flex, so its models do not list it. `ultrafast` is a
+Responses tier, listed under `speeds` only for the models OpenAI names.
+
+Chat Completions and Responses accept PNG, JPEG, WebP, and GIF images and
+reject any other image type before the request is sent. Responses also accepts
+`input_file` content from inline bytes or an HTTP(S) URL. Anthropic Messages
+accepts JPEG, PNG, GIF, and WebP images, and `document` blocks for PDF (inline
+or HTTP(S) URL) and plain text. A model refusal on Chat Completions arrives as
+its own field and ends the turn as a content filter, with the refusal text
+kept. No command attaches files yet.
 
 Gemini and Ollama native adapters accept inline images in user messages.
 Tool images are sent on Gemini `functionResponse` parts and on the Ollama
@@ -1242,7 +1258,10 @@ editing `providers.json`, then select the model with
 `config.json`. The same entry reaches any Anthropic Messages gateway:
 change `baseUri` and the model id to match it. List the endpoint token
 in `thinkingEfforts`, such as `max` or `xhigh`. The adapter sends that
-token unchanged, and it asks for summarized thinking text whenever thinking is on. Set
+token unchanged. When a gear is set, thinking is sent as adaptive with
+summarized text. The default gear sends no `thinking` field, so the model
+applies its own default, and Claude 5 and later models then omit the thinking
+text. Set
 `options.thinkingDisplay` to `omitted` on this endpoint to leave the
 Anthropic `display` field off. `summarized` is the default and is not
 written back. The name is valid only for the `anthropic` protocol.

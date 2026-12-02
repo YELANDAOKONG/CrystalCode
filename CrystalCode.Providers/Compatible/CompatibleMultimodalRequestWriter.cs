@@ -8,6 +8,7 @@ using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
 using Crystal.Reasoning;
 using Crystal.Tools;
+using CrystalCode.Providers.Protocol;
 
 namespace CrystalCode.Providers.Compatible;
 
@@ -49,7 +50,7 @@ internal static class CompatibleMultimodalRequestWriter
                 continue;
             }
 
-            var parts = Expand(text, replacements);
+            var parts = Expand(profile, text, replacements);
             if (parts is not null)
             {
                 message["content"] = parts;
@@ -135,6 +136,7 @@ internal static class CompatibleMultimodalRequestWriter
     }
 
     private static JsonArray? Expand(
+        CompatibleProfile profile,
         string text,
         IReadOnlyDictionary<string, ImageContent> replacements)
     {
@@ -166,7 +168,7 @@ internal static class CompatibleMultimodalRequestWriter
                 ["type"] = "image_url",
                 ["image_url"] = new JsonObject
                 {
-                    ["url"] = ImageUrl(image.Image)
+                    ["url"] = ImageUrl(profile.VendorName, image.Image)
                 }
             });
             cursor = index + token.Length;
@@ -184,15 +186,19 @@ internal static class CompatibleMultimodalRequestWriter
         return parts;
     }
 
-    private static string ImageUrl(ImageMedia image) => image.Source switch
+    private static string ImageUrl(string vendorName, ImageMedia image)
     {
-        InlineMediaSource inline =>
-            $"data:{image.MimeType.Value};base64,{Convert.ToBase64String(inline.Data.Span)}",
-        UriMediaSource uri when uri.Uri.Scheme is "http" or "https"
-            && uri.Uri.AbsoluteUri.Length <= 8192 => uri.Uri.AbsoluteUri,
-        UriMediaSource => throw new NotSupportedException(
-            "Compatible Chat Completions image URIs must be HTTP(S) and at most 8192 characters."),
-        _ => throw new NotSupportedException(
-            $"Compatible Chat Completions does not support image source {image.Source.Kind.Value}.")
-    };
+        var type = MediaTypes.Require(vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
+        return image.Source switch
+        {
+            InlineMediaSource inline =>
+                $"data:{type};base64,{Convert.ToBase64String(inline.Data.Span)}",
+            UriMediaSource uri when uri.Uri.Scheme is "http" or "https"
+                && uri.Uri.AbsoluteUri.Length <= 8192 => uri.Uri.AbsoluteUri,
+            UriMediaSource => throw new NotSupportedException(
+                "Compatible Chat Completions image URIs must be HTTP(S) and at most 8192 characters."),
+            _ => throw new NotSupportedException(
+                $"Compatible Chat Completions does not support image source {image.Source.Kind.Value}.")
+        };
+    }
 }

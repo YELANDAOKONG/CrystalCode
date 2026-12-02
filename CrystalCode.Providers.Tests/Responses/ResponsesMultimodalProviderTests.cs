@@ -255,4 +255,55 @@ public sealed class ResponsesMultimodalProviderTests
         Assert.Contains("does not support a JSON output schema", exception.Message, StringComparison.Ordinal);
         Assert.Null(handler.Body);
     }
+
+    [Fact]
+    public async Task CompleteAsync_WritesInputFileForUserAndToolResult()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new ResponsesMultimodalProvider(
+            new ResponsesOptions("test-key", "gpt-test", new Uri("https://example.test/v1/")), http);
+
+        await provider.CompleteAsync(new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User,
+            [
+                new TextContent("read"),
+                new FileContent(new FileMedia(
+                    new InlineMediaSource(new byte[] { 1, 2, 3 }), new MediaMimeType("application/pdf"), "a.pdf")),
+                new FileContent(new FileMedia(
+                    new UriMediaSource(new Uri("https://example.test/b.pdf")), new MediaMimeType("application/pdf")))
+            ])
+        ]));
+
+        using var document = System.Text.Json.JsonDocument.Parse(handler.Body!);
+        var content = document.RootElement.GetProperty("input")[0].GetProperty("content");
+        Assert.Equal("input_file", content[1].GetProperty("type").GetString());
+        Assert.Equal("a.pdf", content[1].GetProperty("filename").GetString());
+        Assert.Equal("data:application/pdf;base64,AQID", content[1].GetProperty("file_data").GetString());
+        Assert.Equal("https://example.test/b.pdf", content[2].GetProperty("file_url").GetString());
+    }
+
+    [Fact]
+    public async Task CompleteAsync_RejectsAnImageTypeOpenAIDoesNotList()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create("{}"));
+        using var http = new HttpClient(handler);
+        using var provider = new ResponsesMultimodalProvider(
+            new ResponsesOptions("test-key", "gpt-test", new Uri("https://example.test/v1/")), http);
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(new MultimodalChatRequest(
+            [
+                new MultimodalMessage(MultimodalChatRole.User,
+                [
+                    new ImageContent(new ImageMedia(
+                        new InlineMediaSource(new byte[] { 1 }), new MediaMimeType("image/tiff")))
+                ])
+            ])));
+
+        Assert.Contains("image/tiff", exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Body);
+    }
 }

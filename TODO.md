@@ -74,9 +74,15 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   and Ollama Chat.
 - Audio and video input, and audio or video model output. A stored
   `audioInput` or `videoInput` declaration is not that path. The Gemini
-  adapter already writes audio, video, and file parts; the engine does not
+  adapter already writes audio, video, and file parts, and the Responses and
+  Anthropic adapters write file and document parts; the engine does not
   produce them. Image model
   output is under High priority (Image generation).
+- Provider features the adapters do not use yet: Gemini continuation tokens
+  for output past the per-request cap, and the Files API; Anthropic
+  `between_tools` thinking, `display: updates`, and the `fast-mode` beta
+  header (an operator can send that header through `httpHeaders`); Anthropic
+  `anthropic-version` stays at `2023-06-01`, which the API still accepts.
 - Audio and video description. `audioModel` and `videoModel` (the audio and
   video resource description models) can already be configured through
   `config.json`, `/describe`, launch flags, and session options, and are

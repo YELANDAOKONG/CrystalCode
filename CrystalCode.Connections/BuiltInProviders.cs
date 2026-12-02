@@ -38,10 +38,12 @@ public static class BuiltInProviders
             }),
         new ProviderDefinition(
             ProviderNames.OpenAI,
-            ProviderProtocol.OpenAI,
+            ProviderProtocol.Responses,
             new Uri("https://api.openai.com/v1/"),
             new Dictionary<string, ModelSettings>(StringComparer.Ordinal)
             {
+                ["gpt-6.2-astra"] = OpenAIModel(thinkingCanDisable: false, flex: false, ultrafast: true),
+                ["gpt-6.2-sol"] = OpenAIModel(thinkingCanDisable: false, flex: false, ultrafast: true),
                 ["gpt-6.1-sol"] = OpenAIModel(thinkingCanDisable: false, ultrafast: true),
                 ["gpt-6.1-terra"] = OpenAIModel(),
                 ["gpt-6-astra"] = OpenAIModel(thinkingCanDisable: false, ultrafast: true),
@@ -69,8 +71,11 @@ public static class BuiltInProviders
             requiresApiKey: false)
     ];
 
+    // Flex is unavailable on GPT-6.2 and will not be added to later models.
+    // Ultrafast is access-controlled and listed per model.
     private static ModelSettings OpenAIModel(
         bool thinkingCanDisable = true,
+        bool flex = true,
         bool ultrafast = false) => new(
         1_050_000,
         contextWindows: [272_000, 1_050_000],
@@ -79,7 +84,7 @@ public static class BuiltInProviders
         thinkingEfforts: ["low", "medium", "high", "xhigh", "max"],
         thinkingCanDisable: thinkingCanDisable,
         imageInput: true,
-        serviceTiers: ["auto", "default", "flex"],
+        serviceTiers: flex ? ["auto", "default", "flex"] : ["auto", "default"],
         speeds: ultrafast ? ["fast", "ultrafast"] : ["fast"]);
 
     private static ModelSettings Gemini4Model(IReadOnlyList<string> efforts) => new(

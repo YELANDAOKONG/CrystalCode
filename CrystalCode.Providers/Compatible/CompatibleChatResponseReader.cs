@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using Crystal;
 using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
@@ -47,14 +48,18 @@ internal static class CompatibleChatResponseReader
                 $"{profile.VendorName} chat choice is missing a finish reason.");
         }
 
+        var items = ReadItems(profile, message, out var refused);
+        // A refusal arrives as its own field and usually under finish_reason
+        // "stop". The session must treat it as a filtered answer, as Responses does.
         return new ChatCandidate(
-            ReadItems(profile, message),
-            CompatibleWire.ReadFinishReason(finishReason));
+            items,
+            refused ? FinishReason.ContentFilter : CompatibleWire.ReadFinishReason(finishReason));
     }
 
-    private static List<ChatItem> ReadItems(CompatibleProfile profile, JsonElement message)
+    private static List<ChatItem> ReadItems(CompatibleProfile profile, JsonElement message, out bool refused)
     {
         var items = new List<ChatItem>();
+        refused = false;
 
         if (CompatibleWire.TryReadString(message, "reasoning_content", out var reasoningContent)
             && !string.IsNullOrEmpty(reasoningContent))
@@ -78,6 +83,13 @@ internal static class CompatibleChatResponseReader
             && content is not null)
         {
             items.Add(new ChatMessage(ChatRole.Assistant, content));
+        }
+
+        if (CompatibleWire.TryReadString(message, "refusal", out var refusal)
+            && !string.IsNullOrEmpty(refusal))
+        {
+            refused = true;
+            items.Add(new ChatMessage(ChatRole.Assistant, refusal));
         }
 
         if (message.TryGetProperty("tool_calls", out var toolCalls)

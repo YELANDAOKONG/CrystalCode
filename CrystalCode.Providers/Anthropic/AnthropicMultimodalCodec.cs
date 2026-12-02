@@ -38,6 +38,9 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
             new MultimodalContentCapability(ContentModality.Text),
             new MultimodalContentCapability(
                 ContentModality.Image,
+                [MediaSourceKind.Inline, MediaSourceKind.Uri]),
+            new MultimodalContentCapability(
+                ContentModality.File,
                 [MediaSourceKind.Inline, MediaSourceKind.Uri])
         ],
         [new MultimodalContentCapability(ContentModality.Text)],
@@ -51,13 +54,13 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
     {
         ArgumentNullException.ThrowIfNull(request);
         JsonOutputGuard.Reject(request.JsonOutput, _vendorName);
-        var images = new Dictionary<string, ImageContent>(StringComparer.Ordinal);
-        var items = request.Items.Select(item => ConvertItem(item, images)).ToArray();
+        var media = new Dictionary<string, MultimodalContent>(StringComparer.Ordinal);
+        var items = request.Items.Select(item => ConvertItem(item, media)).ToArray();
         var bytes = _textCodec.WriteRequest(
             options,
             new ChatRequest(items, request.Tools, request.Reasoning),
             stream);
-        if (images.Count == 0)
+        if (media.Count == 0)
         {
             return bytes;
         }
@@ -74,7 +77,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
                 continue;
             }
 
-            ExpandBlocks(blocks, images);
+            ExpandBlocks(blocks, media);
         }
 
         return JsonSerializer.SerializeToUtf8Bytes(root);
@@ -102,11 +105,11 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
 
     private static ChatItem ConvertItem(
         MultimodalChatItem item,
-        IDictionary<string, ImageContent> images) => item switch
+        IDictionary<string, MultimodalContent> media) => item switch
     {
         MultimodalMessage message => new ChatMessage(
             new ChatRole(message.Role.Value),
-            FlattenContents(message.Role, message.Contents, images)),
+            FlattenContents(message.Role, message.Contents, media)),
         MultimodalReasoningItem reasoning => new ChatReasoningItem(
             new ReasoningContent(
                 reasoning.Content.Parts.Select(ConvertReasoningPart),
@@ -121,7 +124,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
             "Anthropic does not support multimodal tool-call content."),
         MultimodalToolResult result => new ToolResult(
             result.CallId,
-            FlattenContents(null, result.Contents, images),
+            FlattenContents(null, result.Contents, media),
             result.Status == MultimodalToolResultStatus.Success
                 ? ToolResultStatus.Success
                 : ToolResultStatus.Failure),
@@ -147,7 +150,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
     private static string FlattenContents(
         MultimodalChatRole? role,
         IReadOnlyList<MultimodalContent> contents,
-        IDictionary<string, ImageContent> images)
+        IDictionary<string, MultimodalContent> media)
     {
         var text = new System.Text.StringBuilder();
         foreach (var content in contents)
@@ -157,14 +160,14 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
                 case TextContent value:
                     text.Append(value.Text);
                     break;
-                case ImageContent image when role is null || role == MultimodalChatRole.User:
-                    var token = $"\u001fcrystal-image-{Guid.NewGuid():N}\u001f";
-                    images.Add(token, image);
+                case ImageContent or FileContent when role is null || role == MultimodalChatRole.User:
+                    var token = $"\u001fcrystal-media-{Guid.NewGuid():N}\u001f";
+                    media.Add(token, content);
                     text.Append(token);
                     break;
-                case ImageContent:
+                case ImageContent or FileContent:
                     throw new NotSupportedException(
-                        "Anthropic accepts images only in user and tool messages.");
+                        $"Anthropic accepts {content.Modality.Value} input only in user and tool messages.");
                 default:
                     throw new NotSupportedException(
                         $"Anthropic does not support {content.Modality.Value} input.");
@@ -176,7 +179,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
 
     private static void ExpandBlocks(
         JsonArray blocks,
-        IReadOnlyDictionary<string, ImageContent> images)
+        IReadOnlyDictionary<string, MultimodalContent> media)
     {
         for (var index = blocks.Count - 1; index >= 0; index--)
         {
@@ -185,12 +188,12 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
             if (type == "text" && block?["text"] is JsonValue textValue
                 && textValue.TryGetValue<string>(out var text))
             {
-                ReplaceBlock(blocks, index, Expand(text, images));
+                ReplaceBlock(blocks, index, Expand(text, media));
             }
             else if (type == "tool_result" && block?["content"] is JsonValue contentValue
                 && contentValue.TryGetValue<string>(out var content))
             {
-                var expanded = Expand(content, images);
+                var expanded = Expand(content, media);
                 if (expanded.Count > 0)
                 {
                     block["content"] = expanded;
@@ -232,9 +235,9 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
 
     private static JsonArray Expand(
         string text,
-        IReadOnlyDictionary<string, ImageContent> images)
+        IReadOnlyDictionary<string, MultimodalContent> media)
     {
-        var matches = images
+        var matches = media
             .Where(pair => text.Contains(pair.Key, StringComparison.Ordinal))
             .OrderBy(pair => text.IndexOf(pair.Key, StringComparison.Ordinal))
             .ToArray();
@@ -245,7 +248,7 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
         }
 
         var cursor = 0;
-        foreach (var (token, image) in matches)
+        foreach (var (token, item) in matches)
         {
             var index = text.IndexOf(token, cursor, StringComparison.Ordinal);
             if (index > cursor)
@@ -253,7 +256,13 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
                 blocks.Add(TextBlock(text[cursor..index]));
             }
 
-            blocks.Add(ImageBlock(image.Image));
+            blocks.Add(item switch
+            {
+                ImageContent image => ImageBlock(image.Image),
+                FileContent file => DocumentBlock(file.File),
+                _ => throw new NotSupportedException(
+                    $"Anthropic does not support {item.Modality.Value} input.")
+            });
             cursor = index + token.Length;
         }
 
@@ -271,32 +280,87 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
         ["text"] = text
     };
 
-    private static JsonObject ImageBlock(ImageMedia image) => image.Source switch
+    private static readonly string[] ImageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+    private static JsonObject ImageBlock(ImageMedia image)
     {
-        InlineMediaSource inline => new JsonObject
+        var type = RequireType("image", image.MimeType.Value, ImageTypes);
+        return image.Source switch
         {
-            ["type"] = "image",
-            ["source"] = new JsonObject
+            InlineMediaSource inline => new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject
+                {
+                    ["type"] = "base64",
+                    ["media_type"] = type,
+                    ["data"] = Convert.ToBase64String(inline.Data.Span)
+                }
+            },
+            UriMediaSource uri when uri.Uri.Scheme is "http" or "https" => new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject
+                {
+                    ["type"] = "url",
+                    ["url"] = uri.Uri.AbsoluteUri
+                }
+            },
+            UriMediaSource => throw new NotSupportedException(
+                "Anthropic image URIs must be HTTP(S)."),
+            _ => throw new NotSupportedException(
+                $"Anthropic does not support image source {image.Source.Kind.Value}.")
+    
+        };
+    }
+
+    private static string RequireType(string kind, string mimeType, string[] supported)
+    {
+        var bare = mimeType.Split(';')[0].Trim().ToLowerInvariant();
+        if (!supported.Contains(bare, StringComparer.Ordinal))
+        {
+            throw new NotSupportedException($"Anthropic does not accept {kind} type '{mimeType}'.");
+        }
+
+        return bare;
+    }
+
+    // Documents are PDF, sent as base64 or by URL, or plain text, sent as text.
+    private static JsonObject DocumentBlock(FileMedia file)
+    {
+        var type = RequireType("document", file.MimeType.Value, ["application/pdf", "text/plain"]);
+        JsonObject source = (file.Source, type) switch
+        {
+            (InlineMediaSource inline, "application/pdf") => new JsonObject
             {
                 ["type"] = "base64",
-                ["media_type"] = image.MimeType.Value,
+                ["media_type"] = type,
                 ["data"] = Convert.ToBase64String(inline.Data.Span)
-            }
-        },
-        UriMediaSource uri when uri.Uri.Scheme is "http" or "https" => new JsonObject
-        {
-            ["type"] = "image",
-            ["source"] = new JsonObject
+            },
+            (InlineMediaSource inline, _) => new JsonObject
+            {
+                ["type"] = "text",
+                ["media_type"] = type,
+                ["data"] = new System.Text.UTF8Encoding(false, true).GetString(inline.Data.Span)
+            },
+            (UriMediaSource uri, "application/pdf") when uri.Uri.Scheme is "http" or "https" => new JsonObject
             {
                 ["type"] = "url",
                 ["url"] = uri.Uri.AbsoluteUri
-            }
-        },
-        UriMediaSource => throw new NotSupportedException(
-            "Anthropic image URIs must be HTTP(S)."),
-        _ => throw new NotSupportedException(
-            $"Anthropic does not support image source {image.Source.Kind.Value}.")
-    };
+            },
+            (UriMediaSource, _) => throw new NotSupportedException(
+                "Anthropic document URIs must be HTTP(S) and point to a PDF."),
+            _ => throw new NotSupportedException(
+                $"Anthropic does not support document source {file.Source.Kind.Value}.")
+        };
+        var block = new JsonObject { ["type"] = "document", ["source"] = source };
+        if (file.FileName is { } name)
+        {
+            block["title"] = name;
+        }
+
+        return block;
+    }
 
     private sealed class StreamParser : IMultimodalProtocolStreamParser
     {

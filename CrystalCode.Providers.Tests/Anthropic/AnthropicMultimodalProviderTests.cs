@@ -154,4 +154,59 @@ public sealed class AnthropicMultimodalProviderTests
         new(new ImageMedia(
             new InlineMediaSource(data),
             new MediaMimeType("image/png")));
+
+    [Fact]
+    public async Task CompleteAsync_WritesPdfAndTextDocumentBlocks()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new AnthropicMultimodalProvider(
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://example.test/v1/")), http);
+
+        await provider.CompleteAsync(new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User,
+            [
+                new TextContent("read "),
+                new FileContent(new FileMedia(
+                    new InlineMediaSource(new byte[] { 1, 2, 3 }), new MediaMimeType("application/pdf"), "a.pdf")),
+                new FileContent(new FileMedia(
+                    new UriMediaSource(new Uri("https://example.test/b.pdf")), new MediaMimeType("application/pdf"))),
+                new FileContent(new FileMedia(
+                    new InlineMediaSource("hello"u8.ToArray()), new MediaMimeType("text/plain")))
+            ])
+        ]));
+
+        using var document = System.Text.Json.JsonDocument.Parse(handler.Body!);
+        var content = document.RootElement.GetProperty("messages")[0].GetProperty("content");
+        Assert.Equal("document", content[1].GetProperty("type").GetString());
+        Assert.Equal("base64", content[1].GetProperty("source").GetProperty("type").GetString());
+        Assert.Equal("AQID", content[1].GetProperty("source").GetProperty("data").GetString());
+        Assert.Equal("a.pdf", content[1].GetProperty("title").GetString());
+        Assert.Equal("url", content[2].GetProperty("source").GetProperty("type").GetString());
+        Assert.Equal("text", content[3].GetProperty("source").GetProperty("type").GetString());
+        Assert.Equal("hello", content[3].GetProperty("source").GetProperty("data").GetString());
+    }
+
+    [Theory]
+    [InlineData("image", "image/bmp")]
+    [InlineData("file", "application/zip")]
+    public async Task CompleteAsync_RejectsATypeAnthropicDoesNotList(string kind, string mimeType)
+    {
+        var handler = new RecordingHandler(JsonResponse.Create("{}"));
+        using var http = new HttpClient(handler);
+        using var provider = new AnthropicMultimodalProvider(
+            new AnthropicOptions("test-key", "claude-test", new Uri("https://example.test/v1/")), http);
+        MultimodalContent content = kind == "image"
+            ? new ImageContent(new ImageMedia(new InlineMediaSource(new byte[] { 1 }), new MediaMimeType(mimeType)))
+            : new FileContent(new FileMedia(new InlineMediaSource(new byte[] { 1 }), new MediaMimeType(mimeType)));
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(new MultimodalChatRequest(
+                [new MultimodalMessage(MultimodalChatRole.User, [content])])));
+
+        Assert.Contains(mimeType, exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Body);
+    }
 }

@@ -87,4 +87,25 @@ public sealed class OpenAIMultimodalProviderTests
         var usage = Assert.Single(events.OfType<MultimodalChatUsageReceived>());
         Assert.Equal(new TokenUsage(5, 2), usage.Usage);
     }
+
+    [Fact]
+    public async Task CompleteAsync_RejectsAnImageTypeOpenAIDoesNotList()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create("""{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new OpenAIMultimodalProvider(new OpenAIOptions("test-key", "gpt-test"), http);
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(new MultimodalChatRequest(
+            [
+                new MultimodalMessage(MultimodalChatRole.User,
+                [
+                    new ImageContent(new ImageMedia(
+                        new InlineMediaSource(new byte[] { 1 }), new MediaMimeType("image/bmp")))
+                ])
+            ])));
+
+        Assert.Contains("image/bmp", exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Body);
+    }
 }

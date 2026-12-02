@@ -42,6 +42,9 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
             new MultimodalContentCapability(ContentModality.Text),
             new MultimodalContentCapability(
                 ContentModality.Image,
+                [MediaSourceKind.Inline, MediaSourceKind.Uri]),
+            new MultimodalContentCapability(
+                ContentModality.File,
                 [MediaSourceKind.Inline, MediaSourceKind.Uri])
         ],
         [new MultimodalContentCapability(ContentModality.Text)],
@@ -224,7 +227,7 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         writer.WriteEndObject();
     }
 
-    private static void WriteMessageContent(
+    private void WriteMessageContent(
         Utf8JsonWriter writer,
         MultimodalChatRole role,
         MultimodalContent content)
@@ -245,6 +248,12 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
             case ImageContent:
                 throw new NotSupportedException(
                     "Responses image output replay is not supported.");
+            case FileContent file when role != MultimodalChatRole.Assistant:
+                WriteInputFile(writer, file.File);
+                break;
+            case FileContent:
+                throw new NotSupportedException(
+                    "Responses file output replay is not supported.");
             default:
                 throw new NotSupportedException(
                     $"Responses does not support {content.Modality.Value} message input.");
@@ -304,7 +313,7 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         writer.WriteEndObject();
     }
 
-    private static void WriteToolResult(
+    private void WriteToolResult(
         Utf8JsonWriter writer,
         MultimodalToolResult result)
     {
@@ -326,6 +335,9 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
                     writer.WriteString("type", "input_image");
                     writer.WriteString("image_url", ImageUrl(image.Image));
                     break;
+                case FileContent file:
+                    WriteInputFile(writer, file.File);
+                    break;
                 default:
                     throw new NotSupportedException(
                         $"Responses does not support {content.Modality.Value} tool output.");
@@ -338,17 +350,48 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         writer.WriteEndObject();
     }
 
-    private static string ImageUrl(ImageMedia image) => image.Source switch
+    // The caller has already opened the content object.
+    private static void WriteInputFile(Utf8JsonWriter writer, FileMedia file)
     {
-        InlineMediaSource inline =>
-            $"data:{image.MimeType.Value};base64,{System.Convert.ToBase64String(inline.Data.Span)}",
-        UriMediaSource uri when uri.Uri.Scheme is "http" or "https" =>
-            uri.Uri.AbsoluteUri,
-        UriMediaSource => throw new NotSupportedException(
-            "Responses image URIs must use HTTP or HTTPS."),
-        _ => throw new NotSupportedException(
-            $"Responses does not support image source {image.Source.Kind.Value}.")
-    };
+        writer.WriteString("type", "input_file");
+        switch (file.Source)
+        {
+            case InlineMediaSource inline:
+                if (file.FileName is { } name)
+                {
+                    writer.WriteString("filename", name);
+                }
+
+                writer.WriteString(
+                    "file_data",
+                    $"data:{file.MimeType.Value};base64,{System.Convert.ToBase64String(inline.Data.Span)}");
+                break;
+            case UriMediaSource uri when uri.Uri.Scheme is "http" or "https":
+                writer.WriteString("file_url", uri.Uri.AbsoluteUri);
+                break;
+            case UriMediaSource:
+                throw new NotSupportedException("Responses file URIs must use HTTP or HTTPS.");
+            default:
+                throw new NotSupportedException(
+                    $"Responses does not support file source {file.Source.Kind.Value}.");
+        }
+    }
+
+    private string ImageUrl(ImageMedia image)
+    {
+        var type = MediaTypes.Require(_vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
+        return image.Source switch
+        {
+            InlineMediaSource inline =>
+                $"data:{type};base64,{System.Convert.ToBase64String(inline.Data.Span)}",
+            UriMediaSource uri when uri.Uri.Scheme is "http" or "https" =>
+                uri.Uri.AbsoluteUri,
+            UriMediaSource => throw new NotSupportedException(
+                "Responses image URIs must use HTTP or HTTPS."),
+            _ => throw new NotSupportedException(
+                $"Responses does not support image source {image.Source.Kind.Value}.")
+        };
+    }
 
     private void WriteTools(
         Utf8JsonWriter writer,

@@ -103,7 +103,9 @@ internal sealed class CompatibleChatStreamParser
         if (CompatibleWire.TryReadString(choice, "finish_reason", out var finishReason)
             && !string.IsNullOrWhiteSpace(finishReason))
         {
-            var reason = CompatibleWire.ReadFinishReason(finishReason);
+            var reason = assembly.Refused
+                ? FinishReason.ContentFilter
+                : CompatibleWire.ReadFinishReason(finishReason);
             if (assembly.Completed)
             {
                 // OpenRouter and some upstreams repeat the same finish reason on a
@@ -176,6 +178,19 @@ internal sealed class CompatibleChatStreamParser
                         ChatRole.Assistant,
                         content));
             }
+        }
+
+        if (CompatibleWire.TryReadString(delta, "refusal", out var refusal)
+            && !string.IsNullOrEmpty(refusal))
+        {
+            assembly.Refused = true;
+            assembly.ContentItemIndex ??= assembly.NextItemIndex++;
+            events.Add(
+                new ChatTextDelta(
+                    assembly.CandidateIndex,
+                    assembly.ContentItemIndex.Value,
+                    ChatRole.Assistant,
+                    refusal));
         }
 
         if (delta.TryGetProperty("tool_calls", out var toolCalls)
@@ -267,6 +282,8 @@ internal sealed class CompatibleChatStreamParser
         public Dictionary<int, int> ToolCallItemIndexes { get; } = [];
 
         public bool Completed { get; set; }
+
+        public bool Refused { get; set; }
 
         public FinishReason? Finish { get; set; }
     }

@@ -408,4 +408,38 @@ public sealed class OpenAIProviderTests
 
         Assert.Contains("completed a candidate more than once", exception.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task CompleteAsync_ReadsARefusalAsAFilteredAnswer()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":"I cannot help with that."},"finish_reason":"stop"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new OpenAIProvider(new OpenAIOptions("test-key", "gpt-test"), http);
+
+        var response = await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "x")]));
+
+        var candidate = Assert.Single(response.Candidates);
+        Assert.Equal(FinishReason.ContentFilter, candidate.FinishReason);
+        Assert.Equal("I cannot help with that.", Assert.IsType<ChatMessage>(Assert.Single(candidate.Items)).Text);
+    }
+
+    [Fact]
+    public async Task StreamAsync_ReadsARefusalDeltaAsAFilteredAnswer()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"refusal\":\"No.\"},\"finish_reason\":null}]}\n\n"
+            + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"));
+        using var http = new HttpClient(handler);
+        using var provider = new OpenAIProvider(new OpenAIOptions("test-key", "gpt-test"), http);
+        var events = new List<ChatStreamEvent>();
+
+        await foreach (var item in provider.StreamAsync(new ChatRequest([new ChatMessage(ChatRole.User, "x")])))
+        {
+            events.Add(item);
+        }
+
+        Assert.Equal("No.", string.Concat(events.OfType<ChatTextDelta>().Select(static delta => delta.Text)));
+        Assert.Equal(FinishReason.ContentFilter, Assert.Single(events.OfType<ChatCandidateCompleted>()).FinishReason);
+    }
 }
