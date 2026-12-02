@@ -101,6 +101,14 @@ public sealed class ProviderCatalog
         }
 
         var variants = existing.ToList();
+        if (overlay)
+        {
+            // The operator's list is usually newer than the built-in one, so a
+            // model they list replaces the built-in model of the same id, even
+            // under another protocol.
+            variants = DropShadowedModels(variants, provider);
+        }
+
         var sameProtocol = variants.FindIndex(variant => variant.Protocol == provider.Protocol);
         if (sameProtocol >= 0 && overlay)
         {
@@ -126,6 +134,33 @@ public sealed class ProviderCatalog
         }
 
         _providers[name] = variants.AsReadOnly();
+    }
+
+    private static List<ProviderDefinition> DropShadowedModels(
+        List<ProviderDefinition> variants,
+        ProviderDefinition replacement)
+    {
+        var kept = new List<ProviderDefinition>(variants.Count);
+        foreach (var variant in variants)
+        {
+            // Same protocol merges by model id below, so only other protocols conflict.
+            if (variant.Protocol == replacement.Protocol
+                || !variant.Models.Keys.Any(replacement.Models.ContainsKey))
+            {
+                kept.Add(variant);
+                continue;
+            }
+
+            var remaining = variant.Models
+                .Where(pair => !replacement.Models.ContainsKey(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            if (remaining.Count > 0)
+            {
+                kept.Add(variant.WithModels(remaining));
+            }
+        }
+
+        return kept;
     }
 
     private static ProviderDefinition Merge(

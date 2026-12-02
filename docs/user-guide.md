@@ -1054,9 +1054,9 @@ cannot send fails at startup. The endpoint address is not used to decide.
 
 The built-in `openai` provider uses the Responses protocol, because OpenAI
 documents that tool calling on its GPT-6 models requires the Responses API.
-A `providers.json` or `providers/` entry named `openai` that uses the `openai`
-(Chat Completions) protocol and lists the same models now conflicts with it
-and fails at startup. Change its protocol to `responses`, or rename it.
+A `providers.json` or `providers/` entry named `openai` that lists a built-in
+model replaces that built-in model, even under another protocol, because the
+operator's list is usually newer. The built-in models you do not list stay.
 GPT-6.2 does not support Flex, so its models do not list it. `ultrafast` is a
 Responses tier, listed under `speeds` only for the models OpenAI names.
 
@@ -1334,7 +1334,8 @@ endpoints belongs in `credentials.json` under `opencode-zen`.
 ```
 
 Add a `protocol: "openai"` object to the same array for Chat Completions
-models. Each model id must be unique within a provider. Listed efforts
+models. Each model id must be unique within the operator's own files for a
+provider, and an id that is also built in replaces the built-in model. Listed efforts
 are sent as written. `maximum` is not rewritten to `xhigh` or `max`.
 
 ## Interactive session

@@ -164,6 +164,30 @@ public sealed record ProviderDefinition
     /// </summary>
     public System.Text.Json.JsonElement? Body { get; }
 
+    /// <summary>
+    /// Returns this endpoint with a different model table and every other
+    /// setting unchanged.
+    /// </summary>
+    public ProviderDefinition WithModels(IReadOnlyDictionary<string, ModelSettings> models) => new(
+        Name,
+        Protocol,
+        BaseUri,
+        models,
+        Organization,
+        Project,
+        ReplayReasoningContent,
+        TokenLimit,
+        ApiKeyEnvironment,
+        ApiKey,
+        RequiresApiKey,
+        ThinkingDisplay,
+        ResourceTrim,
+        RequireAssistantContent,
+        HttpHeaders,
+        Type,
+        Integration,
+        Body);
+
     public bool TryGetModel(string model, out ModelSettings settings)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
