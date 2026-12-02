@@ -63,6 +63,15 @@ internal static class ProcessingSlots
         }
     }
 
+    public static void RejectSpeed(string? speed, string vendorName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);
+        if (speed is not null)
+        {
+            throw new NotSupportedException($"{vendorName} does not support speed.");
+        }
+    }
+
     public static void Reject(string? serviceTier, string? speed, string vendorName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(vendorName);

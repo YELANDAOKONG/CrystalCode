@@ -76,6 +76,13 @@ internal sealed class GeminiStreamParser : IProtocolStreamParser
             }
         }
 
+        // A blocked prompt streams no candidate, only the reason.
+        if (_candidates.Count == 0 && GeminiCodec.IsPromptBlocked(root))
+        {
+            _candidates.Add(0, new CandidateState { Completed = true });
+            events.Add(new ChatCandidateCompleted(0, FinishReason.ContentFilter));
+        }
+
         // Each chunk repeats the cumulative usage. Keep the latest totals and
         // report them once, when every candidate has completed.
         if (GeminiCodec.ReadUsage(root) is { } usage)

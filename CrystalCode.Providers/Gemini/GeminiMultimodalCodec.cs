@@ -14,6 +14,8 @@ namespace CrystalCode.Providers.Gemini;
 
 internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
 {
+    private static readonly MediaSourceKind[] MediaKinds = [MediaSourceKind.Inline, MediaSourceKind.Uri];
+
     private readonly GeminiCodec _text;
 
     public ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) =>
@@ -28,7 +30,10 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
     public MultimodalChatCapabilities Capabilities { get; } = new(
         [
             new MultimodalContentCapability(ContentModality.Text),
-            new MultimodalContentCapability(ContentModality.Image, [MediaSourceKind.Inline])
+            new MultimodalContentCapability(ContentModality.Image, MediaKinds),
+            new MultimodalContentCapability(ContentModality.Audio, MediaKinds),
+            new MultimodalContentCapability(ContentModality.Video, MediaKinds),
+            new MultimodalContentCapability(ContentModality.File, MediaKinds)
         ],
         [new MultimodalContentCapability(ContentModality.Text)],
         supportsTools: true,
@@ -45,9 +50,10 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         bool stream)
     {
         JsonOutputGuard.Reject(request.JsonOutput, "Gemini");
-        var bridge = new NativeMultimodalRequest();
+        var bridge = new NativeMultimodalRequest(
+            ContentModality.Audio, ContentModality.Video, ContentModality.File);
         var body = _text.WriteRequest(options, bridge.Convert(request), stream);
-        if (bridge.Images.Count == 0)
+        if (bridge.Media.Count == 0)
         {
             return body;
         }
@@ -63,7 +69,7 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
                 var part = parts[index]!.AsObject();
                 if (part["functionResponse"] is JsonObject functionResponse)
                 {
-                    AttachFunctionImages(functionResponse, bridge.Images);
+                    AttachFunctionMedia(functionResponse, bridge.Media);
                     continue;
                 }
 
@@ -73,7 +79,7 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
                     continue;
                 }
 
-                var expanded = Expand(text, bridge.Images);
+                var expanded = Expand(text, bridge.Media);
                 if (expanded.Count == 0)
                 {
                     continue;
@@ -107,9 +113,9 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         string? providerMessage = null) =>
         _text.CreateException(message, statusCode, innerException, errorCode, retryAfter, providerMessage);
 
-    private static void AttachFunctionImages(
+    private static void AttachFunctionMedia(
         JsonObject functionResponse,
-        IReadOnlyDictionary<string, ImageContent> images)
+        IReadOnlyDictionary<string, MultimodalContent> media)
     {
         if (functionResponse["response"] is not JsonObject response)
         {
@@ -124,17 +130,17 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
             return;
         }
 
-        var taken = TakeImages(text, images);
-        if (taken.Images.Count == 0)
+        var taken = TakeMedia(text, media);
+        if (taken.Media.Count == 0)
         {
             return;
         }
 
         response[key] = taken.Text;
         var parts = new JsonArray();
-        foreach (var image in taken.Images)
+        foreach (var item in taken.Media)
         {
-            parts.Add(InlineData(image));
+            parts.Add(MediaPart(item));
         }
 
         functionResponse["parts"] = parts;
@@ -155,60 +161,103 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         return null;
     }
 
-    private readonly record struct TakenImages(string Text, IReadOnlyList<ImageContent> Images);
+    private readonly record struct TakenMedia(string Text, IReadOnlyList<MultimodalContent> Media);
 
-    private static TakenImages TakeImages(
+    private static TakenMedia TakeMedia(
         string text,
-        IReadOnlyDictionary<string, ImageContent> images)
+        IReadOnlyDictionary<string, MultimodalContent> media)
     {
-        var matches = images
+        var matches = media
             .Where(pair => text.Contains(pair.Key, StringComparison.Ordinal))
             .OrderBy(pair => text.IndexOf(pair.Key, StringComparison.Ordinal))
             .ToArray();
         if (matches.Length == 0)
         {
-            return new TakenImages(text, []);
+            return new TakenMedia(text, []);
         }
 
         var kept = text;
-        var found = new List<ImageContent>(matches.Length);
-        foreach (var (token, image) in matches)
+        var found = new List<MultimodalContent>(matches.Length);
+        foreach (var (token, item) in matches)
         {
-            found.Add(image);
+            found.Add(item);
             kept = kept.Replace(token, string.Empty, StringComparison.Ordinal);
         }
 
-        return new TakenImages(kept, found);
+        return new TakenMedia(kept, found);
     }
 
-    private static JsonObject InlineData(ImageContent image)
+    private static readonly Dictionary<string, string[]> SupportedTypes = new(StringComparer.Ordinal)
     {
-        if (image.Image.Source is not InlineMediaSource inline)
+        ["image"] = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"],
+        ["audio"] =
+        [
+            "audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac",
+            "audio/mpeg", "audio/m4a", "audio/l16", "audio/opus", "audio/alaw", "audio/mulaw",
+            "audio/webm"
+        ],
+        ["video"] =
+        [
+            "video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg",
+            "video/webm", "video/wmv", "video/3gpp"
+        ]
+    };
+
+    private static JsonObject MediaPart(MultimodalContent content)
+    {
+        var (source, mimeType) = content switch
         {
-            throw new NotSupportedException("Gemini images must use inline bytes.");
+            ImageContent image => (image.Image.Source, image.Image.MimeType.Value),
+            AudioContent audio => (audio.Audio.Source, audio.Audio.MimeType.Value),
+            VideoContent video => (video.Video.Source, video.Video.MimeType.Value),
+            FileContent file => (file.File.Source, file.File.MimeType.Value),
+            _ => throw new NotSupportedException(
+                $"Gemini does not accept {content.Modality.Value} input.")
+        };
+
+        var modality = content.Modality.Value;
+        var bare = mimeType.Split(';')[0].Trim().ToLowerInvariant();
+        if (SupportedTypes.TryGetValue(modality, out var supported)
+            && !supported.Contains(bare, StringComparer.Ordinal))
+        {
+            throw new NotSupportedException(
+                $"Gemini does not accept {modality} type '{mimeType}'.");
         }
 
-        return new JsonObject
+        return source switch
         {
-            ["inlineData"] = new JsonObject
+            InlineMediaSource inline => new JsonObject
             {
-                ["mimeType"] = image.Image.MimeType.Value,
-                ["data"] = Convert.ToBase64String(inline.Data.Span)
-            }
+                ["inlineData"] = new JsonObject
+                {
+                    ["mimeType"] = mimeType,
+                    ["data"] = Convert.ToBase64String(inline.Data.Span)
+                }
+            },
+            UriMediaSource uri => new JsonObject
+            {
+                ["fileData"] = new JsonObject
+                {
+                    ["mimeType"] = mimeType,
+                    ["fileUri"] = uri.Uri.AbsoluteUri
+                }
+            },
+            _ => throw new NotSupportedException(
+                $"Gemini {modality} input must use inline bytes or a URI.")
         };
     }
 
     private static JsonArray Expand(
         string text,
-        IReadOnlyDictionary<string, ImageContent> images)
+        IReadOnlyDictionary<string, MultimodalContent> media)
     {
-        var matches = images
+        var matches = media
             .Where(pair => text.Contains(pair.Key, StringComparison.Ordinal))
             .OrderBy(pair => text.IndexOf(pair.Key, StringComparison.Ordinal))
             .ToArray();
         var parts = new JsonArray();
         var cursor = 0;
-        foreach (var (token, image) in matches)
+        foreach (var (token, item) in matches)
         {
             var index = text.IndexOf(token, cursor, StringComparison.Ordinal);
             if (index > cursor)
@@ -216,19 +265,7 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
                 parts.Add(new JsonObject { ["text"] = text[cursor..index] });
             }
 
-            if (image.Image.Source is not InlineMediaSource inline)
-            {
-                throw new NotSupportedException("Gemini images must use inline bytes.");
-            }
-
-            parts.Add(new JsonObject
-            {
-                ["inlineData"] = new JsonObject
-                {
-                    ["mimeType"] = image.Image.MimeType.Value,
-                    ["data"] = Convert.ToBase64String(inline.Data.Span)
-                }
-            });
+            parts.Add(MediaPart(item));
             cursor = index + token.Length;
         }
 

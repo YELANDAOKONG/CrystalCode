@@ -85,7 +85,7 @@ public sealed class ProcessingSlotTests
     {
         var rejected = Assert.Throws<NotSupportedException>(
             () => new GeminiOptions("test-key", "gemini-test", speed: "fast"));
-        Assert.Contains("does not support service tier or speed", rejected.Message, StringComparison.Ordinal);
+        Assert.Contains("does not support speed", rejected.Message, StringComparison.Ordinal);
     }
 
     private static async Task<string> SendOpenAI(string? serviceTier = null, string? speed = null)

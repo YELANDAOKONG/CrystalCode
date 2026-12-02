@@ -101,4 +101,100 @@ public sealed class GeminiMultimodalProviderTests
         Assert.Contains("does not support a JSON output schema", exception.Message, StringComparison.Ordinal);
         Assert.Null(handler.Body);
     }
+
+    [Fact]
+    public async Task CompleteAsync_WritesAudioVideoAndFileParts()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiMultimodalProvider(
+            new GeminiOptions("test-key", "gemini-4-hydrogen"), http);
+
+        await provider.CompleteAsync(new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User,
+            [
+                new TextContent("listen"),
+                new AudioContent(new AudioMedia(
+                    new InlineMediaSource(new byte[] { 1, 2, 3 }), new MediaMimeType("audio/mp3"))),
+                new VideoContent(new VideoMedia(
+                    new UriMediaSource(new Uri("https://example.com/v.mp4")), new MediaMimeType("video/mp4"))),
+                new FileContent(new FileMedia(
+                    new InlineMediaSource(new byte[] { 4, 5, 6 }), new MediaMimeType("application/pdf"), "a.pdf"))
+            ])
+        ]));
+
+        using var document = JsonDocument.Parse(handler.Body!);
+        var parts = document.RootElement.GetProperty("contents")[0].GetProperty("parts");
+        Assert.Equal("audio/mp3", parts[1].GetProperty("inlineData").GetProperty("mimeType").GetString());
+        Assert.Equal("AQID", parts[1].GetProperty("inlineData").GetProperty("data").GetString());
+        Assert.Equal("https://example.com/v.mp4", parts[2].GetProperty("fileData").GetProperty("fileUri").GetString());
+        Assert.Equal("video/mp4", parts[2].GetProperty("fileData").GetProperty("mimeType").GetString());
+        Assert.Equal("application/pdf", parts[3].GetProperty("inlineData").GetProperty("mimeType").GetString());
+        Assert.DoesNotContain("crystal-media", handler.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WritesFunctionResponseAudioParts()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiMultimodalProvider(
+            new GeminiOptions("test-key", "gemini-4-hydrogen"), http);
+
+        await provider.CompleteAsync(new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User, [new TextContent("record")]),
+            JsonMultimodalToolCall("call_1", "record", "{}"),
+            new MultimodalToolResult("call_1",
+            [
+                new TextContent("recorded"),
+                new AudioContent(new AudioMedia(
+                    new InlineMediaSource(new byte[] { 1, 2, 3 }), new MediaMimeType("audio/wav")))
+            ])
+        ]));
+
+        using var document = JsonDocument.Parse(handler.Body!);
+        var response = document.RootElement.GetProperty("contents")[2].GetProperty("parts")[0]
+            .GetProperty("functionResponse");
+        Assert.Equal("recorded", response.GetProperty("response").GetProperty("result").GetString());
+        Assert.Equal("audio/wav", response.GetProperty("parts")[0].GetProperty("inlineData").GetProperty("mimeType").GetString());
+    }
+
+    [Fact]
+    public async Task CompleteAsync_RejectsAnUnsupportedMediaType()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create("{}"));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiMultimodalProvider(
+            new GeminiOptions("test-key", "gemini-4-hydrogen"), http);
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(new MultimodalChatRequest(
+            [
+                new MultimodalMessage(MultimodalChatRole.User,
+                [
+                    new AudioContent(new AudioMedia(
+                        new InlineMediaSource(new byte[] { 1 }), new MediaMimeType("audio/midi")))
+                ])
+            ])));
+
+        Assert.Contains("audio/midi", exception.Message, StringComparison.Ordinal);
+        Assert.Null(handler.Body);
+    }
+
+    [Fact]
+    public void Capabilities_DeclareImageAudioVideoAndFileInput()
+    {
+        using var http = new HttpClient(new RecordingHandler(JsonResponse.Create("{}")));
+        using var provider = new GeminiMultimodalProvider(
+            new GeminiOptions("test-key", "gemini-4-hydrogen"), http);
+
+        var modalities = provider.Capabilities.Inputs.Select(static input => input.Modality).ToArray();
+        Assert.Contains(ContentModality.Audio, modalities);
+        Assert.Contains(ContentModality.Video, modalities);
+        Assert.Contains(ContentModality.File, modalities);
+    }
 }

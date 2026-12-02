@@ -73,7 +73,9 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat.
 - Audio and video input, and audio or video model output. A stored
-  `audioInput` or `videoInput` declaration is not that path. Image model
+  `audioInput` or `videoInput` declaration is not that path. The Gemini
+  adapter already writes audio, video, and file parts; the engine does not
+  produce them. Image model
   output is under High priority (Image generation).
 - Audio and video description. `audioModel` and `videoModel` (the audio and
   video resource description models) can already be configured through

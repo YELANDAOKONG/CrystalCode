@@ -807,9 +807,14 @@ the tool call and does not block session start.
 The Responses, OpenAI-compatible Chat Completions, DeepSeek Chat Completions,
 Anthropic Messages, Gemini GenerateContent, and Ollama Chat adapters accept
 text and image input and emit only text, reasoning, and tool-call events.
-The native Gemini adapter sends tool-result images as `inlineData` parts on
-`functionResponse`. That is the Gemini 3 multimodal function-response field;
-an older model may reject the request. The native Ollama adapter sends them
+The native Gemini adapter sends tool-result media as `inlineData` or
+`fileData` parts nested in `functionResponse`. That is the Gemini 3 and later
+multimodal function-response field; an older model may reject the request.
+It also writes image, audio, video, and file content from inline bytes or an
+absolute URI as `inlineData` or `fileData` parts, and rejects a MIME type
+Gemini does not list for that modality before the request is sent. A replayable
+stream source is not accepted. The engine does not yet produce audio, video,
+or file content, so this is adapter capability only. The native Ollama adapter sends them
 on the tool message `images` array. Transcripts keep markers either way.
 Chat Completions and Anthropic images
 are restricted to user and tool messages, matching their wire contracts. Clipboard
@@ -831,9 +836,10 @@ The engine uses `imageInput` and adapter support to enable native attachments
 and multimodal tools. Selected service tiers and speeds are
 also published on both contracts; a custom protocol factory must apply a
 non-null slot or reject it when the client is created. Built-in adapters
-still accept only text and image input and emit only text, reasoning, and
-tool calls. Accepting audio or video, and audio or video model output, remain
-TODO. Image generation is high-priority product work and is not in this build;
+accept text and image input, and emit only text, reasoning, and tool
+calls. The Gemini adapter additionally accepts audio, video, and file input
+as described above. Engine support for audio and video input, and audio or
+video model output, remain TODO. Image generation is high-priority product work and is not in this build;
 see BUSINESS.md. MCP
 media transport is TODO.
 
@@ -2709,7 +2715,7 @@ The host stores every token in lowercase and does not interpret it.
 cannot be spelled here. An empty `thinkingEfforts` list is on/off only. Built-in
 DeepSeek V4 models enable thinking with `low`, `high`, and `max`. `thinkingCanDisable` defaults to true. Set it to
 false when the model rejects a request to turn thinking off. Built-in
-Gemini 3 models do. `/thinking` then omits Off. A stored Off gear falls
+Gemini 3 and Gemini 4 models do. `/thinking` then omits Off. A stored Off gear falls
 back to the provider default and the status bar shows `Think Default`.
 An explicit `/thinking off` is refused.
 
@@ -2732,8 +2738,9 @@ Chat Completions writes whichever one slot is set to `service_tier` and
 rejects both when the client is created, because that protocol has one
 field. The choice is not saved. OpenAI Responses does the same. Anthropic
 Messages writes the service tier to `service_tier` and the speed to
-`speed`. DeepSeek, Gemini, and Ollama reject either slot when the client
-is created. A saved combination the protocol cannot send fails at startup.
+`speed`. Gemini writes the service tier to the request's `serviceTier` and
+rejects speed. DeepSeek and Ollama reject either slot. A rejected slot fails
+when the client is created. A saved combination the protocol cannot send fails at startup.
 The host does not read the
 response back to see which value was applied, and it does not infer a
 vendor from the endpoint address.
@@ -2790,7 +2797,7 @@ List the spelling that endpoint accepts.
 | `openai` | unchanged |
 | `deepseek` | unchanged |
 | `ollama` | unchanged |
-| Gemini 3 | uppercased `thinkingLevel` |
+| Gemini 3 and Gemini 4 | uppercased `thinkingLevel`. Thought summaries are requested with `includeThoughts` |
 | Gemini 2.5 | `minimal`, `low`, `medium`, and `high` map to fixed budgets. Any other token, including `maximum`, is rejected because the field is an integer |
 
 `skills` enables the `skill` tool and available-skill guidance

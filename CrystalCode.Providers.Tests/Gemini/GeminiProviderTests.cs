@@ -413,15 +413,15 @@ public sealed class GeminiProviderTests
                 [new ChatMessage(ChatRole.User, "hi")],
                 reasoning: new ReasoningOptions(ReasoningMode.Disabled))));
 
-        Assert.Equal("Gemini 3 thinking cannot be disabled.", exception.Message);
+        Assert.Equal("Gemini 3 and later thinking cannot be disabled.", exception.Message);
         Assert.Null(handler.Request);
     }
 
     [Fact]
     public async Task CompleteAsync_ForwardsGemini3EffortAsThinkingLevel()
     {
-        var maximum = await SendEffort(ReasoningEffort.Maximum);
-        Assert.Contains("\"thinkingLevel\":\"MAXIMUM\"", maximum, StringComparison.Ordinal);
+        var high = await SendEffort(ReasoningEffort.High);
+        Assert.Contains("\"thinkingLevel\":\"HIGH\"", high, StringComparison.Ordinal);
 
         var custom = await SendEffort(new ReasoningEffort("xhigh"));
         Assert.Contains("\"thinkingLevel\":\"XHIGH\"", custom, StringComparison.Ordinal);
@@ -752,5 +752,117 @@ public sealed class GeminiProviderTests
                 _ = item;
             }
         });
+    }
+
+    [Theory]
+    [InlineData("gemini-4-hydrogen", "xhigh", "XHIGH")]
+    [InlineData("gemini-4-carbon", "low", "LOW")]
+    public async Task CompleteAsync_SendsGemini4EffortAsThinkingLevelWithSummaries(
+        string model, string effort, string level)
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("key", model), http);
+
+        await provider.CompleteAsync(new ChatRequest(
+            [new ChatMessage(ChatRole.User, "hi")],
+            reasoning: new ReasoningOptions(ReasoningMode.Enabled, new ReasoningEffort(effort))));
+
+        using var document = JsonDocument.Parse(handler.Body!);
+        var thinking = document.RootElement.GetProperty("generationConfig").GetProperty("thinkingConfig");
+        Assert.Equal(level, thinking.GetProperty("thinkingLevel").GetString());
+        Assert.True(thinking.GetProperty("includeThoughts").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CompleteAsync_RejectsDisablingGemini4Thinking()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create("{}"));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("key", "gemini-4-hydrogen"), http);
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => provider.CompleteAsync(new ChatRequest(
+                [new ChatMessage(ChatRole.User, "hi")],
+                reasoning: new ReasoningOptions(ReasoningMode.Disabled))));
+        Assert.Null(handler.Request);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WritesServiceTierAtTheRequestRoot()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(
+            new GeminiOptions("key", "gemini-4-hydrogen", serviceTier: "flex"), http);
+
+        await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")]));
+
+        using var document = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("flex", document.RootElement.GetProperty("serviceTier").GetString());
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ReportsABlockedPromptAsContentFilter()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":4}}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("key", "gemini-4-hydrogen"), http);
+
+        var response = await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")]));
+
+        Assert.Equal(FinishReason.ContentFilter, response.Candidates[0].FinishReason);
+        Assert.Equal(4, response.Usage!.InputTokenCount);
+    }
+
+    [Fact]
+    public async Task StreamAsync_ReportsABlockedPromptAsContentFilter()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            "data: {\"promptFeedback\":{\"blockReason\":\"PROHIBITED_CONTENT\"}}\n\n"));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("key", "gemini-4-hydrogen"), http);
+        var events = new List<ChatStreamEvent>();
+
+        await foreach (var item in provider.StreamAsync(
+            new ChatRequest([new ChatMessage(ChatRole.User, "hi")])))
+        {
+            events.Add(item);
+        }
+
+        Assert.Equal(FinishReason.ContentFilter, Assert.Single(events.OfType<ChatCandidateCompleted>()).FinishReason);
+    }
+
+    [Theory]
+    [InlineData("CONTINUATION", "length")]
+    [InlineData("LANGUAGE", "content_filter")]
+    [InlineData("IMAGE_RECITATION", "content_filter")]
+    [InlineData("MALFORMED_FUNCTION_CALL", "MALFORMED_FUNCTION_CALL")]
+    public async Task CompleteAsync_MapsFinishReasons(string wire, string expected)
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"}]},\"finishReason\":\"" + wire + "\"}]}"));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("key", "gemini-4-hydrogen"), http);
+
+        var response = await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")]));
+
+        Assert.Equal(expected, response.Candidates[0].FinishReason.Value);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ToleratesMalformedUsageCounts()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":"n/a","candidatesTokenCount":2}}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("key", "gemini-4-hydrogen"), http);
+
+        var response = await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")]));
+
+        Assert.Equal(2, response.Usage!.OutputTokenCount);
     }
 }

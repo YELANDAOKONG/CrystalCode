@@ -1025,7 +1025,7 @@ are not supported by the current adapter.
 | `maxTokens` | Optional positive output-token cap. The host lowers the cap a request asks for so the prompt and the reply fit the selected context budget; it never raises it. Anthropic Messages requires a cap on every request, so an `anthropic` model without `maxTokens` is sent 8192 and long replies stop at `max_tokens`. Declare `maxTokens` for every Claude model |
 | `thinking` | Whether the model accepts reasoning hints |
 | `thinkingEfforts` | Effort tokens this endpoint accepts. A token starts with a letter and then uses only letters, digits, underscores, and hyphens. `max` and `maximum` are different tokens. The host stores each token in lowercase and sends it unchanged |
-| `thinkingCanDisable` | Whether `/thinking off` is accepted (default `true`). Built-in Gemini 3 models set this to `false` |
+| `thinkingCanDisable` | Whether `/thinking off` is accepted (default `true`). Built-in Gemini 4 models set this to `false` |
 | `serviceTiers` | Service-tier tokens this model accepts. A token starts with a letter and then uses only letters, digits, underscores, and hyphens. The host stores each token in lowercase and does not interpret it. `default` is sent when it is listed; it does not mean unset. `unset` is reserved for clearing a slot and cannot be listed. An empty or omitted list means this model has no service tier |
 | `speeds` | Speed tokens this model accepts, using the same token rules. `fast` and `ultrafast` belong here when the endpoint accepts them. An empty or omitted list means this model has no speed |
 | `imageInput` | Whether this model may receive images (default `false`; supported by all built-in protocols) |
@@ -1046,14 +1046,16 @@ selected token. The host does not choose the JSON field and does not
 compare the response with the request. Chat Completions and OpenAI
 Responses write one set slot to `service_tier` and reject both when the
 client is created, before the choice is saved. Anthropic Messages writes
-`service_tier` and `speed` separately. DeepSeek, Gemini, and Ollama reject
-either slot when the client is created. A saved combination the protocol
+`service_tier` and `speed` separately. Gemini writes the service tier to
+`serviceTier` and rejects speed. DeepSeek and Ollama reject either slot.
+A rejected slot fails when the client is created. A saved combination the protocol
 cannot send fails at startup. The endpoint address is not used to decide.
 
 Gemini and Ollama native adapters accept inline images in user messages.
 Tool images are sent on Gemini `functionResponse` parts and on the Ollama
-tool message `images` array. Gemini tool images require a model that accepts
-multimodal function responses.
+tool message `images` array. Gemini tool media require a model that accepts
+multimodal function responses. The Gemini adapter can also carry audio,
+video, and file content, but no command attaches them yet.
 
 `thinkingEffort` is a host setting, not a model field. Changing
 models never fails: if the model does not support thinking, requests
@@ -1064,7 +1066,7 @@ that text. Adapters send the token unchanged. `max` and `maximum` are
 different tokens. `openai` and `responses` are also used for
 third-party gateways such as OpenRouter, so a catalog value is not
 renamed to `xhigh`. List `xhigh`, `max`, or `maximum` only when that
-endpoint accepts that spelling. Gemini 3 uppercases the token as
+endpoint accepts that spelling. Gemini 3 and Gemini 4 uppercase the token as
 `thinkingLevel`. Gemini 2.5 maps `minimal`, `low`, `medium`, and
 `high` to thinking budgets and rejects any other token.
 Anthropic requests summarized thinking text when thinking is on, unless

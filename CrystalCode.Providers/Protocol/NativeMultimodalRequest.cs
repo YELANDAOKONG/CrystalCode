@@ -1,5 +1,6 @@
 using System.Text;
 
+using Crystal;
 using Crystal.Chat;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
@@ -11,9 +12,28 @@ namespace CrystalCode.Providers.Protocol;
 
 internal sealed class NativeMultimodalRequest
 {
-    private readonly Dictionary<string, ImageContent> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MultimodalContent> _media = new(StringComparer.Ordinal);
+    private readonly HashSet<ContentModality> _accepted = [ContentModality.Image];
 
-    public IReadOnlyDictionary<string, ImageContent> Images => _images;
+    /// <param name="additionalModalities">
+    /// Media beyond images that the native protocol can carry. Any other
+    /// modality is rejected.
+    /// </param>
+    public NativeMultimodalRequest(params ContentModality[] additionalModalities)
+    {
+        ArgumentNullException.ThrowIfNull(additionalModalities);
+        _accepted.UnionWith(additionalModalities);
+    }
+
+    /// <summary>
+    /// Gets every media item by the placeholder token left in the flattened text.
+    /// </summary>
+    public IReadOnlyDictionary<string, MultimodalContent> Media => _media;
+
+    public IReadOnlyDictionary<string, ImageContent> Images =>
+        _media
+            .Where(static pair => pair.Value is ImageContent)
+            .ToDictionary(static pair => pair.Key, static pair => (ImageContent)pair.Value, StringComparer.Ordinal);
 
     public ChatRequest Convert(MultimodalChatRequest request)
     {
@@ -48,7 +68,7 @@ internal sealed class NativeMultimodalRequest
             "Multimodal tool-call content is unsupported."),
         MultimodalToolResult result => new ToolResult(
             result.CallId,
-            Flatten(result.Contents, allowImages: true),
+            Flatten(result.Contents, allowMedia: true),
             result.Status == MultimodalToolResultStatus.Success
                 ? ToolResultStatus.Success
                 : ToolResultStatus.Failure),
@@ -56,7 +76,7 @@ internal sealed class NativeMultimodalRequest
             $"Multimodal chat item {item.GetType().Name} is unsupported.")
     };
 
-    private string Flatten(IReadOnlyList<MultimodalContent> contents, bool allowImages)
+    private string Flatten(IReadOnlyList<MultimodalContent> contents, bool allowMedia)
     {
         var text = new StringBuilder();
         foreach (var content in contents)
@@ -66,14 +86,16 @@ internal sealed class NativeMultimodalRequest
                 case TextContent value:
                     text.Append(value.Text);
                     break;
-                case ImageContent image when allowImages:
-                    var token = $"\u001fcrystal-image-{Guid.NewGuid():N}\u001f";
-                    _images.Add(token, image);
+                case ImageContent or AudioContent or VideoContent or FileContent
+                    when allowMedia && _accepted.Contains(content.Modality):
+                    var token = $"\u001fcrystal-media-{Guid.NewGuid():N}\u001f";
+                    _media.Add(token, content);
                     text.Append(token);
                     break;
-                case ImageContent:
+                case ImageContent or AudioContent or VideoContent or FileContent
+                    when _accepted.Contains(content.Modality):
                     throw new NotSupportedException(
-                        "Native provider images are supported only in user messages and tool results.");
+                        $"Native provider {content.Modality.Value} input is supported only in user messages and tool results.");
                 default:
                     throw new NotSupportedException(
                         $"Multimodal input {content.Modality.Value} is unsupported.");

@@ -41,7 +41,7 @@ internal sealed class GeminiCodec : IProtocolCodec
 
     public byte[] WriteRequest(ProtocolOptions options, ChatRequest request, bool stream)
     {
-        ProcessingSlots.Reject(options.ServiceTier, options.Speed, options.VendorName);
+        ProcessingSlots.RejectSpeed(options.Speed, options.VendorName);
         JsonOutputGuard.Reject(request.JsonOutput, "Gemini");
         if (request.Items.Count == 0)
         {
@@ -149,6 +149,11 @@ internal sealed class GeminiCodec : IProtocolCodec
             });
         }
 
+        if (options.ServiceTier is { } serviceTier)
+        {
+            root["serviceTier"] = serviceTier;
+        }
+
         var generation = new JsonObject();
         if (options.MaxTokens is { } maxTokens)
         {
@@ -180,6 +185,14 @@ internal sealed class GeminiCodec : IProtocolCodec
             || candidates.ValueKind != JsonValueKind.Array
             || candidates.GetArrayLength() == 0)
         {
+            // A blocked prompt returns no candidate, only the reason.
+            if (IsPromptBlocked(root))
+            {
+                return new ChatResponse(
+                    [new ChatCandidate([], FinishReason.ContentFilter)],
+                    ReadUsage(root));
+            }
+
             throw CreateException("Gemini response contained no candidates.");
         }
 
@@ -374,7 +387,10 @@ internal sealed class GeminiCodec : IProtocolCodec
             return FinishReason.ContentFilter;
         }
 
-        if (reason == "MAX_TOKENS")
+        // CONTINUATION means the per-request output cap was reached with more
+        // to generate. The host does not run continuation hops, so it is a
+        // truncated answer.
+        if (reason is "MAX_TOKENS" or "CONTINUATION")
         {
             return FinishReason.Length;
         }
@@ -412,13 +428,26 @@ internal sealed class GeminiCodec : IProtocolCodec
         return false;
     }
 
+    internal static bool IsPromptBlocked(JsonElement root) =>
+        root.TryGetProperty("promptFeedback", out var feedback)
+        && feedback.ValueKind == JsonValueKind.Object
+        && feedback.TryGetProperty("blockReason", out var reason)
+        && reason.ValueKind == JsonValueKind.String
+        && reason.GetString() is { Length: > 0 } text
+        && text != "BLOCK_REASON_UNSPECIFIED";
+
     private static bool IsContentFilter(string? reason) =>
         reason is "SAFETY"
             or "RECITATION"
+            or "LANGUAGE"
             or "BLOCKLIST"
             or "PROHIBITED_CONTENT"
             or "SPII"
-            or "IMAGE_SAFETY";
+            or "IMAGE_SAFETY"
+            or "IMAGE_PROHIBITED_CONTENT"
+            or "IMAGE_RECITATION"
+            or "ESCALATION"
+            or "PUP_LIMITED_DISABLED";
 
     ProviderRequestUsage? IProtocolCodec.ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) =>
         ReadRequestUsage(root, previous);
@@ -466,21 +495,16 @@ internal sealed class GeminiCodec : IProtocolCodec
 
     internal static TokenUsage? ReadUsage(JsonElement root)
     {
-        if (!root.TryGetProperty("usageMetadata", out var usage))
+        var usage = RequestUsageFields.Object(root, "usageMetadata");
+        if (usage.ValueKind != JsonValueKind.Object)
         {
             return null;
         }
 
-        var input = usage.TryGetProperty("promptTokenCount", out var prompt)
-            ? prompt.GetInt64()
-            : 0;
-        var output = usage.TryGetProperty("candidatesTokenCount", out var candidates)
-            ? candidates.GetInt64()
-            : 0;
-        var thoughts = usage.TryGetProperty("thoughtsTokenCount", out var reasoning)
-            ? reasoning.GetInt64()
-            : 0;
-        return new TokenUsage(input, output + thoughts, thoughts);
+        var input = RequestUsageFields.Count(usage, "promptTokenCount") ?? 0;
+        var output = RequestUsageFields.Count(usage, "candidatesTokenCount") ?? 0;
+        var thoughts = RequestUsageFields.Count(usage, "thoughtsTokenCount") ?? 0;
+        return new TokenUsage(input, checked(output + thoughts), thoughts);
     }
 
     private static void FlushPending(Dictionary<string, string> pending)
@@ -517,9 +541,9 @@ internal sealed class GeminiCodec : IProtocolCodec
                     "Gemini does not apply reasoning effort or a token budget when thinking is disabled.");
             }
 
-            if (IsGemini3)
+            if (UsesThinkingLevel)
             {
-                throw new NotSupportedException("Gemini 3 thinking cannot be disabled.");
+                throw new NotSupportedException("Gemini 3 and later thinking cannot be disabled.");
             }
 
             generation["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = 0 };
@@ -532,50 +556,50 @@ internal sealed class GeminiCodec : IProtocolCodec
                 "Gemini does not accept a reasoning effort and a token budget together.");
         }
 
+        // Thought summaries are returned only when asked for.
+        var thinking = new JsonObject { ["includeThoughts"] = true };
         if (reasoning.Effort is { } effort)
         {
-            // The catalog token is the wire token. Gemini 3 only changes case.
-            if (IsGemini3)
+            // The catalog token is the wire token. Gemini 3 and later only change case.
+            if (UsesThinkingLevel)
             {
-                generation["thinkingConfig"] = new JsonObject
-                {
-                    ["thinkingLevel"] = effort.Value.ToUpperInvariant()
-                };
-                return;
+                thinking["thinkingLevel"] = effort.Value.ToUpperInvariant();
             }
-
-            if (!IsGemini25)
+            else if (IsGemini25)
+            {
+                // Gemini 2.5 has no effort string. Unmapped tokens cannot be forwarded.
+                thinking["thinkingBudget"] = effort.Value switch
+                {
+                    "minimal" or "low" => Gemini25LowThinkingBudget,
+                    "medium" => Gemini25MediumThinkingBudget,
+                    "high" => Gemini25HighThinkingBudget,
+                    _ => throw new NotSupportedException(
+                        $"Gemini does not support reasoning effort '{effort.Value}'.")
+                };
+            }
+            else
             {
                 throw new NotSupportedException(
                     "This Gemini model does not accept a reasoning effort. Set a reasoning token budget instead.");
             }
-
-            // Gemini 2.5 has no effort string. Unmapped tokens cannot be forwarded.
-            var thinkingBudget = effort.Value switch
-            {
-                "minimal" or "low" => Gemini25LowThinkingBudget,
-                "medium" => Gemini25MediumThinkingBudget,
-                "high" => Gemini25HighThinkingBudget,
-                _ => throw new NotSupportedException(
-                    $"Gemini does not support reasoning effort '{effort.Value}'.")
-            };
-            generation["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = thinkingBudget };
-            return;
         }
-
-        if (reasoning.TokenBudget is { } budget)
+        else if (reasoning.TokenBudget is { } budget)
         {
-            if (IsGemini3)
+            if (UsesThinkingLevel)
             {
                 throw new NotSupportedException(
-                    "Gemini 3 does not accept a reasoning token budget.");
+                    "Gemini 3 and later do not accept a reasoning token budget.");
             }
 
-            generation["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = budget };
+            thinking["thinkingBudget"] = budget;
         }
+
+        generation["thinkingConfig"] = thinking;
     }
 
-    private bool IsGemini3 => _model.StartsWith("gemini-3", StringComparison.Ordinal);
+    private bool UsesThinkingLevel =>
+        _model.StartsWith("gemini-3", StringComparison.Ordinal)
+        || _model.StartsWith("gemini-4", StringComparison.Ordinal);
 
     private bool IsGemini25 => _model.StartsWith("gemini-2.5", StringComparison.Ordinal);
 }

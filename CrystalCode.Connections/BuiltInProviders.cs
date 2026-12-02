@@ -91,5 +91,6 @@ public static class BuiltInProviders
         imageInput: true,
         audioInput: true,
         videoInput: true,
+        fileInput: true,
         serviceTiers: ["standard", "flex", "priority"]);
 }
