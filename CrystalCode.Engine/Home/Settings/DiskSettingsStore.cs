@@ -694,8 +694,8 @@ public sealed class DiskSettingsStore : ISettingsStore
     }
 
     /// <summary>
-    /// An object with a command but no <c>enabled</c> field is on, so the
-    /// smallest useful entry is just the command. <c>enabled: false</c> keeps
+    /// An object with a command or plugin but no <c>enabled</c> field is on, so
+    /// the smallest useful entry is just the command or plugin name. <c>enabled: false</c> keeps
     /// the command unused.
     /// </summary>
     private static OperatorNotifySettings ReadOperatorNotify(OperatorNotifyDocument? document)
@@ -711,10 +711,22 @@ public sealed class DiskSettingsStore : ISettingsStore
             throw new InvalidOperationException("operatorNotify.command entries cannot be empty.");
         }
 
-        var enabled = document.Enabled ?? command.Count > 0;
-        if (enabled && command.Count == 0)
+        var plugin = document.Plugin?.Trim();
+        if (document.Plugin is not null && !OperatorNotifySettings.IsPluginName(plugin))
         {
-            throw new InvalidOperationException("operatorNotify.enabled requires a command array.");
+            throw new InvalidOperationException(
+                $"operatorNotify.plugin must be 1 to {OperatorNotifySettings.MaximumPluginNameLength} letters, digits, hyphens, underscores, or dots.");
+        }
+
+        if (plugin is not null && command.Count > 0)
+        {
+            throw new InvalidOperationException("operatorNotify takes a command or a plugin, not both.");
+        }
+
+        var enabled = document.Enabled ?? (command.Count > 0 || plugin is not null);
+        if (enabled && command.Count == 0 && plugin is null)
+        {
+            throw new InvalidOperationException("operatorNotify.enabled requires a command array or a plugin.");
         }
 
         List<OperatorNotifyEvent>? events = null;
@@ -747,7 +759,7 @@ public sealed class DiskSettingsStore : ISettingsStore
                 $"operatorNotify.timeoutSeconds must be between 1 and {OperatorNotifySettings.MaximumTimeoutSeconds}.");
         }
 
-        return new OperatorNotifySettings(enabled, command, events, delay, timeout);
+        return new OperatorNotifySettings(enabled, command, events, delay, timeout, plugin);
     }
 
     /// <summary>
@@ -975,6 +987,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             // Written explicitly, so a hand-edited file keeps its meaning after a save.
             Enabled = settings.Enabled,
             Command = settings.HasCommand ? [.. settings.Command] : null,
+            Plugin = settings.Plugin,
             Events = settings.HasDefaultEvents ? null : [.. settings.Events.Select(static value => value.Value)],
             DelaySeconds = settings.DelaySeconds == OperatorNotifySettings.DefaultDelaySeconds
                 ? null

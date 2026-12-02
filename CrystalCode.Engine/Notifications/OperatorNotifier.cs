@@ -4,13 +4,15 @@ using System.Text.Json;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Plugins.Notifications;
 
 namespace CrystalCode.Engine.Notifications;
 
 /// <summary>
-/// Runs the operator's notification command when the session waits for the
-/// operator. The command never blocks the prompt that triggered it. Output
-/// is drained and discarded. The first failure in a session is reported once.
+/// Runs the operator's notification command, or the plugin notifier the
+/// operator named, when the session waits for the operator. Delivery never
+/// blocks the prompt that triggered it. Command output is drained and
+/// discarded. The first failure in a session is reported once.
 /// </summary>
 internal sealed class OperatorNotifier
 {
@@ -27,6 +29,7 @@ internal sealed class OperatorNotifier
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private readonly HashSet<Task> _running = [];
+    private PluginNotifierSet _plugins = PluginNotifierSet.Empty;
     private int _failureReported;
 
     public OperatorNotifier(
@@ -45,8 +48,18 @@ internal sealed class OperatorNotifier
         _note = note;
     }
 
+    /// <summary>Replaces the plugin notifiers after plugins load or reload.</summary>
+    public void UsePlugins(PluginNotifierSet plugins)
+    {
+        ArgumentNullException.ThrowIfNull(plugins);
+        lock (_gate)
+        {
+            _plugins = plugins;
+        }
+    }
+
     /// <summary>
-    /// Schedules the command for <paramref name="notice"/> when its event is
+    /// Schedules the delivery for <paramref name="notice"/> when its event is
     /// subscribed. Disposing the result before the configured delay passes
     /// cancels the notification. A command that already started keeps running
     /// until it exits or times out.
@@ -68,15 +81,16 @@ internal sealed class OperatorNotifier
     }
 
     /// <summary>
-    /// Runs the configured command now, whether or not notification is
-    /// enabled, and returns the failure text or null when it exited with code 0.
+    /// Delivers a test notice now, whether or not notification is enabled, and
+    /// returns the failure text or null when the command exited with code 0 or
+    /// the plugin notifier returned.
     /// </summary>
     public async Task<string?> TestAsync(CancellationToken cancellationToken)
     {
         var settings = _settings();
-        if (!settings.HasCommand)
+        if (!settings.HasTarget)
         {
-            return "No operator notification command is configured.";
+            return "No operator notification command or plugin is configured.";
         }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellationToken);
@@ -191,6 +205,11 @@ internal sealed class OperatorNotifier
         OperatorNotice notice,
         CancellationToken cancellationToken)
     {
+        if (settings.HasPlugin)
+        {
+            return await RunPluginAsync(settings, notice, cancellationToken);
+        }
+
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo
         {
@@ -262,6 +281,66 @@ internal sealed class OperatorNotifier
                 exception is OperationCanceledException or IOException or ObjectDisposedException)
             {
             }
+        }
+    }
+
+    private async Task<string?> RunPluginAsync(
+        OperatorNotifySettings settings,
+        OperatorNotice notice,
+        CancellationToken cancellationToken)
+    {
+        PluginNotifierSet plugins;
+        lock (_gate)
+        {
+            plugins = _plugins;
+        }
+
+        var registration = plugins.Find(settings.Plugin!);
+        if (registration is null)
+        {
+            return $"The plugin notifier '{settings.Plugin}' is missing or was disabled.";
+        }
+
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in notice.Fields)
+        {
+            fields[name] = Clean(value);
+        }
+
+        var request = new PluginNotice(notice.Event.Value, Clean(notice.Text), fields, _workspace(), _session());
+        using var invocation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // The call may block or throw before it returns a task, so it runs on a worker.
+        var work = Task.Run(() => registration.Notifier.NotifyAsync(request, invocation.Token));
+        try
+        {
+            await work.WaitAsync(TimeSpan.FromSeconds(settings.TimeoutSeconds), cancellationToken);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            invocation.Cancel();
+            return "The notifier was stopped.";
+        }
+        catch (TimeoutException)
+        {
+            invocation.Cancel();
+            plugins.Disable(registration);
+            return $"The plugin notifier '{registration.Name}' in plugin '{registration.DirectoryName}' timed out after {settings.TimeoutSeconds} seconds and is disabled until reload.";
+        }
+        catch (Exception)
+        {
+            // Plugin exception text is never diagnostic output.
+            plugins.Disable(registration);
+            return $"The plugin notifier '{registration.Name}' in plugin '{registration.DirectoryName}' failed and is disabled until reload.";
+        }
+        finally
+        {
+            // A late fault from a timed-out call must not go unobserved.
+            _ = work.ContinueWith(
+                static completed => _ = completed.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
     }
 

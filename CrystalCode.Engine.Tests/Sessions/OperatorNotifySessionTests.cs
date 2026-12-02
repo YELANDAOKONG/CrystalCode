@@ -188,7 +188,9 @@ public sealed class OperatorNotifySessionTests
     }
 
     [Theory]
-    [InlineData("""{ "enabled": true }""", "operatorNotify.enabled requires a command array.")]
+    [InlineData("""{ "enabled": true }""", "operatorNotify.enabled requires a command array or a plugin.")]
+    [InlineData("""{ "plugin": "bad name" }""", "operatorNotify.plugin must be 1 to 64 letters, digits, hyphens, underscores, or dots.")]
+    [InlineData("""{ "command": ["x"], "plugin": "p" }""", "operatorNotify takes a command or a plugin, not both.")]
     [InlineData("""{ "command": ["x"], "events": ["test"] }""", "operatorNotify.events entries must be approval, question, or turn.")]
     [InlineData("""{ "command": ["x", ""] }""", "operatorNotify.command entries cannot be empty.")]
     [InlineData("""{ "command": ["x"], "timeoutSeconds": 0 }""", "operatorNotify.timeoutSeconds must be between 1 and 600.")]

@@ -42,19 +42,21 @@ public static class OperatorNotifyArguments
     }
 
     /// <summary>
-    /// One line per field. The command is shown by executable name only,
+    /// One line per field. A command is shown by executable name only,
     /// because its arguments are operator text that may hold a webhook URL.
     /// </summary>
     public static string Format(OperatorNotifySettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var command = settings.HasCommand
+        var command = settings.HasPlugin
+            ? settings.Plugin
+            : settings.HasCommand
             ? Path.GetFileName(settings.Command[0]) + (settings.Command.Count > 1
                 ? $" ({settings.Command.Count - 1} arguments)"
                 : string.Empty)
             : "not set";
         return "Operator notification  " + (settings.Enabled ? "on" : "off")
-            + "\nCommand  " + command
+            + "\n" + (settings.HasPlugin ? "Plugin  " : "Command  ") + command
             + "\nEvents  " + string.Join(", ", settings.Events.Select(static value => value.Value))
             + "\nDelay  " + settings.DelaySeconds + "s, timeout " + settings.TimeoutSeconds + "s";
     }

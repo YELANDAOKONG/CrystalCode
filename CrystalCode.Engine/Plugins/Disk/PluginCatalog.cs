@@ -10,6 +10,7 @@ using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Formatting;
+using CrystalCode.Engine.Notifications;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Sessions;
@@ -61,6 +62,8 @@ public sealed class PluginCatalog
     internal IReadOnlyList<PluginTokenizerRegistration> Tokenizers { get; private init; } = [];
 
     internal IReadOnlyList<PluginFormatterRegistration> Formatters { get; private init; } = [];
+
+    internal IReadOnlyList<PluginNotifierRegistration> Notifiers { get; private init; } = [];
 
     /// <summary>Gets the account logins that plugins contributed.</summary>
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; private init; } = [];
@@ -234,6 +237,7 @@ public sealed class PluginCatalog
         var statusFields = new List<PluginStatusFieldRegistration>();
         var tokenizers = new List<PluginTokenizerRegistration>();
         var formatters = new List<PluginFormatterRegistration>();
+        var notifiers = new List<PluginNotifierRegistration>();
         var integrations = new List<IAuthenticationIntegration>();
         var integrationIds = new HashSet<string>(StringComparer.Ordinal);
         var failures = new List<PluginActivationFailure>();
@@ -292,6 +296,7 @@ public sealed class PluginCatalog
             AddAuthentications(item.DirectoryName, contribution, integrationIds, notes, integrations);
             PluginTokenizerAdmission.Add(item.DirectoryName, contribution.Tokenizers, tokenizers, notes);
             PluginFormatterAdmission.Add(item.DirectoryName, contribution.Formatters, formatters, notes);
+            PluginNotifierAdmission.Add(item.DirectoryName, contribution.Notifiers, notifiers, notes);
             AddPlaceholders(
                 item.DirectoryName,
                 contribution,
@@ -346,6 +351,7 @@ public sealed class PluginCatalog
         {
             Tokenizers = tokenizers.ToArray(),
             Formatters = formatters.ToArray(),
+            Notifiers = notifiers.ToArray(),
             Integrations = integrations
         };
 

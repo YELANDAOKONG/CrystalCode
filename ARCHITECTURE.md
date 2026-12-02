@@ -468,7 +468,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Tools/External` | Operator tool sets (`tools.json`), exec and isolated `ITool` / `IMultimodalTool` loaders, and host-context dispatch |
 | `Prompts` | Caller-owned system text. Built-in Work and Plan identify the assistant as Crystal Code |
 | `Modes` | Operator-defined custom modes: `modes/<name>` discovery, tool selection, prompt composition, and launch-name validation |
-| `Notifications` | Operator notification: `OperatorNotifier` runs the `operatorNotify` command, and `NotifyingApprovalPrompt` and `NotifyingUserPrompt` wrap the front-end prompts so every operator wait reaches it |
+| `Notifications` | Operator notification: `OperatorNotifier` runs the `operatorNotify` command or plugin notifier, `PluginNotifierAdmission` and `PluginNotifierSet` hold plugin notifiers, and `NotifyingApprovalPrompt` and `NotifyingUserPrompt` wrap the front-end prompts so every operator wait reaches it |
 | `Formatting` | Operator-configured file formatting: `FormatterSettings` and `FormatterEntry`, `FileFormatter` (matching, the command runner, the plugin runner, line endings), and plugin formatter admission |
 | `Skills` | OpenCode-compatible `SKILL.md` discovery and catalog |
 | `Plugins` | In-process registry and built-in contributions |
@@ -3701,6 +3701,31 @@ run on a worker. Two plugin formatter calls may run at once per session; a
 permit returns only when plugin work exits, including after a timeout, so
 reloads cannot accumulate running calls. Timeout cancels the call's token and
 stops waiting but cannot stop plugin code, so these bounds are not a sandbox.
+
+### Plugin notifiers
+
+`CrystalCode.Plugins.Notifications.Interfaces` owns `IPluginNotifier` (`Name`
+and `NotifyAsync`), and `CrystalCode.Plugins.Notifications` owns
+`PluginNotice`: the event name, the one-line text, the fields keyed by the
+suffix after `CRYSTAL_NOTIFY_`, the workspace, and the session id. Text and
+fields are cleaned by `OperatorNotifier.Clean`, so a plugin receives the same
+values a command does. `PluginContribution.WithNotifiers` adds notifiers
+without changing the original constructor. `PluginNotifierAdmission` admits
+them in plugin load order: the name follows the `OperatorNotifySettings`
+plugin-name rule and the first registration of a name wins, compared without
+case. There is no built-in notifier.
+
+`OperatorNotifySettings` holds a `Command` or a `Plugin`, never both. A
+registered notifier runs only when `operatorNotify.plugin` names it.
+`CodingSession.ApplyPlugins` gives `OperatorNotifier` a new
+`PluginNotifierSet`, so reload replaces the set and a disabled notifier
+returns with its plugin. Delivery shares the delay, event, and timeout rules
+of the command. The call runs on a worker and waits at most `timeoutSeconds`.
+A notifier that throws or times out is disabled until reload and the first
+failure in a session prints one note naming the plugin directory, never
+exception text. Timeout cancels the call's token and stops waiting but cannot
+stop plugin code, so it is not a sandbox. `/notify test` delivers a `test`
+notice to whichever target is set.
 
 ### Plugin syntax highlighting
 

@@ -803,7 +803,7 @@ Top-level fields:
 | `server` | Defaults for `crystal server`. `auth` (`token`, the default, or `none`; `--auth` overrides it for one process), `allowOrigins` (origins such as `https://app.example.test`, no path, or `*` for any origin), `allowHosts` (extra `Host` values), `exposeHeaders` (extra `Access-Control-Expose-Headers` names), `allowPrivateNetwork` (default `false`), and `apiBase` (default `/`; the path prefix every route is served under, such as `/api`). `crystal web` uses the same lists but ignores `apiBase`, which it fixes to `/api`. The matching command-line options add to these, except `--api-base`, which replaces `apiBase`. Invalid entries stop startup |
 | `web` | Defaults for `crystal web` beyond `server`. `auth` (`none`, the default, or `token`; `--auth` overrides it for one process, and a token source such as `--token-file` implies `token`), `spaFallback` (default `true`; omitted when on) answers a path that has no file and no extension with `index.html`; `crystal web --spa-fallback on\|off` overrides it for one process and never writes it. An invalid value stops startup |
 | `bridge` | Which session options `crystal bridge` shows an editor as config options. `customConfigOptions` (default `false`) turns the list on; while it is off the built-in default `mode`, `model`, `thinking`, `approval`, `agents` applies and a saved list is kept but unused. `configOptions` accepts [the option ids in the Bridge catalog](bridge.md#configuration) or `["all"]` for every option. `workspaceTrust` (default `false`) turns on the trust question for editor-opened directories; `crystal bridge --workspace-trust on|off` overrides it for one process, and the top-level `workspaceTrust` does not apply to Bridge. Hidden options stay available as slash commands. `crystal bridge --config-options`, `--default-config-options`, and `--all-config-options` override it for one process. `crystal bridge --debug [FILE]` logs redacted protocol traffic to stderr or a file. An unknown id or an empty list stops startup. See [bridge.md](bridge.md) |
-| `operatorNotify` | Optional command run when the session waits for you. Omitted means off. `command` (executable and arguments, no shell), `enabled` (default `true` when `command` is set), `events` (`approval`, `question`, `turn`; default `["approval", "question"]`), `delaySeconds` (0-3600, default 0), and `timeoutSeconds` (1-600, default 10). Invalid values stop startup. See [Operator notification](#operator-notification) |
+| `operatorNotify` | Optional command run when the session waits for you. Omitted means off. `command` (executable and arguments, no shell) or `plugin` (a plugin notifier name), never both, `enabled` (default `true` when either is set), `events` (`approval`, `question`, `turn`; default `["approval", "question"]`), `delaySeconds` (0-3600, default 0), and `timeoutSeconds` (1-600, default 10). Invalid values stop startup. See [Operator notification](#operator-notification) |
 | `formatter` | Optional formatters run on a file after a file tool writes it. Omitted means off. `enabled` (default `false`), `scope` (`all`, the default, or `workspace`), `lineEndings` (`preserve`, the default, or `formatter`), `reportFailures` (default `false`), and `entries`, an object whose order is the order formatters are tried. Invalid values stop startup. See [Formatters](#formatters) |
 
 Add named endpoints and model tables in `providers.json`, not in new
@@ -865,8 +865,9 @@ write `config.json`. Add or change entries in the file itself.
 
 ### Operator notification
 
-`operatorNotify` runs a command you choose when the session needs you. There
-is no built-in command. For example, on macOS:
+`operatorNotify` runs a command you choose, or a notifier a plugin registers,
+when the session needs you. There is no built-in command or notifier. For
+example, on macOS:
 
 ```json
 "operatorNotify": {
@@ -877,8 +878,12 @@ is no built-in command. For example, on macOS:
 ```
 
 On Linux, `["sh", "-c", "notify-send \"$CRYSTAL_NOTIFY_TITLE\" \"$CRYSTAL_NOTIFY_TEXT\""]`
-does the same. Set `"enabled": false` to keep the command and stop
-notifications, or use `/notify off`.
+does the same. To use a plugin notifier, write `"plugin": "<name>"` instead of
+`command`; the two cannot both be set, and the plugin's own page says what
+the name is (see [plugins.md](plugins.md#operator-notifiers)). A plugin
+notifier receives the same text and fields as the variables below. Set
+`"enabled": false` to keep the setting and stop notifications, or use
+`/notify off`.
 
 | Event | When |
 | :--- | :--- |
@@ -907,7 +912,8 @@ sends it to, such as the system notification center or a webhook. Output is
 discarded. A command that cannot start, exits non-zero, or exceeds
 `timeoutSeconds` is stopped, and the first such failure in a session prints
 one note. `crystal run` never runs the command. Under `crystal server` it
-runs on the server host.
+runs on the server host. A plugin notifier that throws or exceeds
+`timeoutSeconds` is disabled until plugin reload.
 
 There is no global context window. Models that are not listed cannot
 be selected.

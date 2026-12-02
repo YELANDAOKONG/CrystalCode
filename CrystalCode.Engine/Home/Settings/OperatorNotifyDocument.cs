@@ -6,6 +6,8 @@ internal sealed class OperatorNotifyDocument
 
     public List<string>? Command { get; set; }
 
+    public string? Plugin { get; set; }
+
     public List<string>? Events { get; set; }
 
     public int? DelaySeconds { get; set; }

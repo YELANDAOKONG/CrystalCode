@@ -10,6 +10,7 @@ using CrystalCode.Plugins.Commands.Interfaces;
 using CrystalCode.Plugins.Formatting.Interfaces;
 using CrystalCode.Plugins.Hooks;
 using CrystalCode.Plugins.Hooks.Interfaces;
+using CrystalCode.Plugins.Notifications.Interfaces;
 using CrystalCode.Plugins.Placeholders;
 using CrystalCode.Plugins.Placeholders.Interfaces;
 using CrystalCode.Plugins.Status;
@@ -24,7 +25,7 @@ namespace CrystalCode.Plugins;
 /// <summary>
 /// Tools, protocol factories, classifiers, slash commands, hooks, raw hooks,
 /// prompt placeholders, custom status fields, process commands, syntax
-/// tokenizers, file formatters, and account logins from one plugin.
+/// tokenizers, file formatters, operator notifiers, and account logins from one plugin.
 /// </summary>
 public sealed record PluginContribution
 {
@@ -83,6 +84,12 @@ public sealed record PluginContribution
     public IReadOnlyList<IPluginFormatter> Formatters { get; init; } = [];
 
     /// <summary>
+    /// Notifiers added with <see cref="WithNotifiers"/>. A notifier runs only
+    /// when the operator names it in <c>operatorNotify.plugin</c>.
+    /// </summary>
+    public IReadOnlyList<IPluginNotifier> Notifiers { get; init; } = [];
+
+    /// <summary>
     /// Account logins added with <see cref="WithAuthentications"/>. Like
     /// <see cref="Tokenizers"/>, the original constructor leaves this empty.
     /// </summary>
@@ -104,6 +111,12 @@ public sealed record PluginContribution
     {
         ArgumentNullException.ThrowIfNull(formatters);
         return this with { Formatters = formatters.ToArray() };
+    }
+
+    public PluginContribution WithNotifiers(IEnumerable<IPluginNotifier> notifiers)
+    {
+        ArgumentNullException.ThrowIfNull(notifiers);
+        return this with { Notifiers = notifiers.ToArray() };
     }
 
     public PluginContribution WithCliCommands(IEnumerable<IPluginCliCommand> cliCommands)

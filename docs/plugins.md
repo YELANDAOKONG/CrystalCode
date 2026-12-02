@@ -4,7 +4,8 @@ Operators add in-process extensions as **plugins**. A plugin is one
 directory, one `plugin.json`, and one assembly in its own load context.
 It can contribute tools, a protocol client, approval classifiers, slash
 commands, process commands (admitted, not yet run), hooks, raw hooks, prompt
-placeholders, syntax tokenizers, file formatters, and account logins. A
+placeholders, syntax tokenizers, file formatters, operator notifiers, and
+account logins. A
 plugin is executable code the operator chose to install, so the contract does
 not fence what it replaces: it may take over built-in tools, slash verbs,
 and protocols. After the host has
@@ -523,6 +524,67 @@ per session, and a timeout does not kill plugin code or free its slot before it
 exits. Honor the cancellation token and allow concurrent calls. These limits
 are not a security sandbox for executable plugin code. See
 [Formatters](user-guide.md#formatters) for the operator's side.
+
+### Operator notifiers
+
+A plugin may deliver operator notifications in process instead of the operator
+running an external command. Register
+`CrystalCode.Plugins.Notifications.Interfaces.IPluginNotifier` instances with
+`PluginContribution.WithNotifiers`. The original constructor is unchanged and
+leaves `Notifiers` empty. No notifier ships with CrystalCode.
+
+A registered notifier does nothing by itself. The operator turns it on by
+naming it in `operatorNotify.plugin` in `config.json`, instead of `command`:
+
+```json
+"operatorNotify": {
+  "plugin": "sample-notify",
+  "events": ["approval", "question", "turn"],
+  "timeoutSeconds": 10
+}
+```
+
+`Name` is the value `plugin` writes: 1 to 64 ASCII letters, digits, hyphens,
+underscores, or dots, compared without case. The first loaded registration of a
+name wins and later duplicates are omitted with a note. `NotifyAsync` gets a
+`PluginNotice`:
+
+| Member | Value |
+| :--- | :--- |
+| `EventName` | `approval`, `question`, `turn`, or `test` |
+| `Text` | One plain line, such as `Approval needed: Run bash: git push` |
+| `Fields` | The extra values keyed by the suffix a command would see after `CRYSTAL_NOTIFY_`, such as `TOOL`, `SUMMARY`, or `STOP` |
+| `Workspace`, `Session` | Workspace root and session id |
+
+Each text and field value is one line of at most 500 characters. An approval
+summary can quote the command or path being approved, so it reaches whatever
+the plugin sends it to.
+
+```csharp
+using CrystalCode.Plugins;
+using CrystalCode.Plugins.Notifications;
+using CrystalCode.Plugins.Notifications.Interfaces;
+
+public sealed class SampleNotifier : IPluginNotifier
+{
+    public string Name => "sample-notify";
+
+    public Task NotifyAsync(PluginNotice notice, CancellationToken cancellationToken)
+    {
+        Console.Error.WriteLine(notice.Text);
+        return Task.CompletedTask;
+    }
+}
+```
+
+Return `new PluginContribution().WithNotifiers([new SampleNotifier()])` from
+`Contribute`. The call waits at most `timeoutSeconds` (default 10, at most 600).
+A timeout or an exception disables that notifier until plugin reload, and the
+host writes one note naming the plugin directory without plugin exception text.
+A timeout does not kill plugin code, so honor the cancellation token. These
+limits are not a security sandbox for executable plugin code. See
+[Operator notification](user-guide.md#operator-notification) for the
+operator's side.
 
 ### Catalog snapshot
 

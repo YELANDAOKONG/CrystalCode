@@ -6797,11 +6797,15 @@ public sealed class CodingSession : ITurnObserver
                 Note(OperatorNotifyArguments.Format(current));
                 return;
             case OperatorNotifyArguments.Action.Test:
-                Note("Running the operator notification command.");
+                Note(current.HasPlugin
+                    ? "Running the operator notification plugin."
+                    : "Running the operator notification command.");
                 var failure = await _notifier.TestAsync(cancellationToken);
                 if (failure is null)
                 {
-                    Note("Operator notification command exited with code 0.");
+                    Note(current.HasPlugin
+                        ? "Operator notification plugin returned."
+                        : "Operator notification command exited with code 0.");
                 }
                 else
                 {
@@ -6811,9 +6815,9 @@ public sealed class CodingSession : ITurnObserver
                 return;
             case OperatorNotifyArguments.Action.On or OperatorNotifyArguments.Action.Off:
                 var enabled = action == OperatorNotifyArguments.Action.On;
-                if (enabled && !current.HasCommand)
+                if (enabled && !current.HasTarget)
                 {
-                    Error("Set operatorNotify.command in config.json before turning notification on.");
+                    Error("Set operatorNotify.command or operatorNotify.plugin in config.json before turning notification on.");
                     return;
                 }
 
@@ -8537,6 +8541,7 @@ public sealed class CodingSession : ITurnObserver
         _syntaxService?.Retire();
         _syntaxService = new SyntaxService(loaded.Tokenizers, _syntaxLimiter, Note);
         _formatter.UsePlugins(new PluginFormatterSet(loaded.Formatters));
+        _notifier.UsePlugins(new PluginNotifierSet(loaded.Notifiers));
         _syntaxReady = false;
         _statusBoard.Retire();
         _loadedPlugins = loaded;

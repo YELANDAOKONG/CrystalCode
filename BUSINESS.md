@@ -119,11 +119,14 @@ separate library with no terminal code. The product can:
   Home-only so a repository cannot change the interface. `crystal run` rich
   text uses built-in semantic styles rather than this theme; plain text output
   and other front ends do not use it;
-- run an operator-authored command when the session waits for the operator,
-  such as a desktop notification or a webhook. `operatorNotify` in
-  `config.json` holds the command, an `enabled` switch, the events
+- run an operator-authored command, or a named plugin notifier, when the
+  session waits for the operator, such as a desktop notification or a
+  webhook. `operatorNotify` in `config.json` holds the `command` or the
+  `plugin` name, never both, an `enabled` switch, the events
   (`approval`, `question`, and `turn`), a delay, and a timeout. There is no
-  built-in command and it is off until a command is set. An approval notifies
+  built-in command or notifier and it is off until a command or plugin is
+  set. A plugin that registers a notifier does nothing until
+  `operatorNotify.plugin` names it. An approval notifies
   only when the operator is asked, after any review; auto-pass and grants do
   not. `turn` notifies when a turn ends without a queued follow-up, and not
   after an interrupt. The command never blocks the prompt. `/notify` shows

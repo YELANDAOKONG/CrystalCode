@@ -1,8 +1,9 @@
 namespace CrystalCode.Engine.Configuration;
 
 /// <summary>
-/// An operator-authored command the host runs when the session waits for the
-/// operator. There is no built-in command. Omitted means off.
+/// An operator-authored command, or a named plugin notifier, that the host
+/// runs when the session waits for the operator. Never both. There is no
+/// built-in notifier. Omitted means off.
 /// </summary>
 public sealed record OperatorNotifySettings
 {
@@ -14,6 +15,8 @@ public sealed record OperatorNotifySettings
 
     public const int MaximumTimeoutSeconds = 600;
 
+    public const int MaximumPluginNameLength = 64;
+
     public static IReadOnlyList<OperatorNotifyEvent> DefaultEvents { get; } =
         Array.AsReadOnly(new[] { OperatorNotifyEvent.Approval, OperatorNotifyEvent.Question });
 
@@ -24,7 +27,8 @@ public sealed record OperatorNotifySettings
         IReadOnlyList<string> command,
         IReadOnlyList<OperatorNotifyEvent>? events,
         int delaySeconds,
-        int timeoutSeconds)
+        int timeoutSeconds,
+        string? plugin = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (command.Any(string.IsNullOrWhiteSpace))
@@ -32,9 +36,23 @@ public sealed record OperatorNotifySettings
             throw new ArgumentException("Operator notification command entries cannot be empty.", nameof(command));
         }
 
-        if (enabled && command.Count == 0)
+        if (plugin is not null && !IsPluginName(plugin))
         {
-            throw new ArgumentException("Operator notification requires a command when enabled.", nameof(command));
+            throw new ArgumentException(
+                $"Operator notification plugin name must be 1 to {MaximumPluginNameLength} letters, digits, hyphens, underscores, or dots.",
+                nameof(plugin));
+        }
+
+        if (plugin is not null && command.Count > 0)
+        {
+            throw new ArgumentException("Operator notification takes a command or a plugin, not both.", nameof(plugin));
+        }
+
+        if (enabled && command.Count == 0 && plugin is null)
+        {
+            throw new ArgumentException(
+                "Operator notification requires a command or a plugin when enabled.",
+                nameof(command));
         }
 
         if (delaySeconds is < 0 or > MaximumDelaySeconds)
@@ -60,6 +78,7 @@ public sealed record OperatorNotifySettings
 
         Enabled = enabled;
         Command = Array.AsReadOnly(command.ToArray());
+        Plugin = plugin;
         Events = events is null
             ? DefaultEvents
             : Array.AsReadOnly(events.Distinct().ToArray());
@@ -72,6 +91,9 @@ public sealed record OperatorNotifySettings
     /// <summary>Executable followed by its arguments. No shell is involved.</summary>
     public IReadOnlyList<string> Command { get; }
 
+    /// <summary>The name of a plugin notifier, or null when a command or nothing is set.</summary>
+    public string? Plugin { get; }
+
     public IReadOnlyList<OperatorNotifyEvent> Events { get; }
 
     /// <summary>Seconds the operator may take to respond before the command runs.</summary>
@@ -81,11 +103,20 @@ public sealed record OperatorNotifySettings
 
     public bool HasCommand => Command.Count > 0;
 
+    public bool HasPlugin => Plugin is not null;
+
+    /// <summary>True when a command or a plugin notifier is chosen.</summary>
+    public bool HasTarget => HasCommand || HasPlugin;
+
+    public static bool IsPluginName(string? value) =>
+        value is { Length: > 0 and <= MaximumPluginNameLength }
+        && value.All(static character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+
     public bool HasDefaultEvents => Events.SequenceEqual(DefaultEvents);
 
     public bool IsDefault =>
         !Enabled
-        && !HasCommand
+        && !HasTarget
         && HasDefaultEvents
         && DelaySeconds == DefaultDelaySeconds
         && TimeoutSeconds == DefaultTimeoutSeconds;
@@ -93,5 +124,5 @@ public sealed record OperatorNotifySettings
     public bool Sends(OperatorNotifyEvent value) => Enabled && Events.Contains(value);
 
     public OperatorNotifySettings WithEnabled(bool enabled) =>
-        new(enabled, Command, Events, DelaySeconds, TimeoutSeconds);
+        new(enabled, Command, Events, DelaySeconds, TimeoutSeconds, Plugin);
 }
