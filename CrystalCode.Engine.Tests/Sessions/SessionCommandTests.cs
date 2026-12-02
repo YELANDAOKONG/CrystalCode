@@ -48,6 +48,8 @@ public sealed class SessionCommandTests
     [InlineData("/theme night", SessionVerb.Theme)]
     [InlineData("/notify", SessionVerb.Notify)]
     [InlineData("/notify test", SessionVerb.Notify)]
+    [InlineData("/formatters", SessionVerb.Formatters)]
+    [InlineData("/formatters disable prettier", SessionVerb.Formatters)]
     public void TryParse_RecognizesSlashVerbs(string input, SessionVerb verb)
     {
         var parsed = SessionCommand.TryParse(input, out var command);

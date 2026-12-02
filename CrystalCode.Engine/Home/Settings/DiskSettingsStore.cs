@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Home.Providers;
 using CrystalCode.Engine.Home.Settings.Interfaces;
 using CrystalCode.Engine.Plugins;
@@ -134,6 +136,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             mcpToolApproval: mcpToolApproval,
             extendedApproval: ReadExtendedApproval(document.ExtendedApproval),
             operatorNotify: ReadOperatorNotify(document.OperatorNotify),
+            formatter: ReadFormatter(document.Formatter),
             server: ReadServer(document.Server),
             bridge: ReadBridge(document.Bridge),
             web: ReadWeb(document.Web),
@@ -219,6 +222,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             ApprovalModel = WriteApprovalModel(settings.ApprovalModel),
             ExtendedApproval = WriteExtendedApproval(settings.ExtendedApproval),
             OperatorNotify = WriteOperatorNotify(settings.OperatorNotify),
+            Formatter = WriteFormatter(settings.Formatter),
             Server = WriteServer(settings.Server),
             Bridge = WriteBridge(settings.Bridge),
             Web = WriteWeb(settings.Web),
@@ -746,6 +750,82 @@ public sealed class DiskSettingsStore : ISettingsStore
         return new OperatorNotifySettings(enabled, command, events, delay, timeout);
     }
 
+    /// <summary>
+    /// Formatters are off unless <c>enabled</c> is true, even when entries are
+    /// written, because an entry runs a command on this machine.
+    /// </summary>
+    private static FormatterSettings ReadFormatter(FormatterDocument? document)
+    {
+        if (document is null)
+        {
+            return FormatterSettings.Off;
+        }
+
+        var scope = FormatterScope.All;
+        if (document.Scope is not null
+            && !Enum.TryParse(document.Scope.Trim(), ignoreCase: true, out scope))
+        {
+            throw new InvalidOperationException("formatter.scope must be workspace or all.");
+        }
+
+        var lineEndings = FormatterLineEndings.Preserve;
+        if (document.LineEndings is not null
+            && !Enum.TryParse(document.LineEndings.Trim(), ignoreCase: true, out lineEndings))
+        {
+            throw new InvalidOperationException("formatter.lineEndings must be preserve or formatter.");
+        }
+
+        var entries = new List<FormatterEntry>();
+        if (document.Entries is { } element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidOperationException("formatter.entries must be an object.");
+            }
+
+            // Property order is the order formatters are tried.
+            foreach (var property in element.EnumerateObject())
+            {
+                var entry = property.Value.ValueKind == JsonValueKind.Object
+                    ? property.Value.Deserialize<FormatterEntryDocument>(HomeJson.Options)!
+                    : throw new InvalidOperationException($"formatter.entries.{property.Name} must be an object.");
+                var problem = FormatterEntry.Validate(
+                    property.Name,
+                    entry.Command,
+                    entry.Plugin,
+                    entry.Extensions,
+                    entry.Environment,
+                    entry.TimeoutSeconds);
+                if (problem is not null)
+                {
+                    throw new InvalidOperationException("formatter.entries: " + problem);
+                }
+
+                entries.Add(new FormatterEntry(
+                    property.Name,
+                    entry.Command,
+                    entry.Plugin,
+                    entry.Extensions,
+                    entry.Environment,
+                    entry.TimeoutSeconds,
+                    entry.Enabled ?? true));
+            }
+
+            var duplicate = FormatterSettings.DuplicateName(entries.Select(static entry => entry.Name));
+            if (duplicate is not null)
+            {
+                throw new InvalidOperationException($"formatter.entries: Formatter '{duplicate}' is listed more than once.");
+            }
+        }
+
+        return new FormatterSettings(
+            document.Enabled ?? false,
+            scope,
+            lineEndings,
+            document.ReportFailures ?? false,
+            entries);
+    }
+
     private static ServerHostSettings ReadServer(ServerHostDocument? document)
     {
         if (document is null)
@@ -847,6 +927,39 @@ public sealed class DiskSettingsStore : ISettingsStore
             AllowPrivateNetwork = settings.AllowPrivateNetwork ? true : null,
             ApiBase = settings.ApiBase.Length == 0 ? null : settings.ApiBase,
             Auth = settings.Auth == ServerHostSettings.AuthToken ? null : settings.Auth
+        };
+    }
+
+    private static FormatterDocument? WriteFormatter(FormatterSettings settings)
+    {
+        if (settings.IsDefault)
+        {
+            return null;
+        }
+
+        var entries = new JsonObject();
+        foreach (var entry in settings.Entries)
+        {
+            var document = new FormatterEntryDocument
+            {
+                Enabled = entry.Enabled ? null : false,
+                Command = entry.IsCommand ? [.. entry.Command] : null,
+                Plugin = entry.Plugin,
+                Extensions = entry.IsCommand ? [.. entry.Extensions] : null,
+                Environment = entry.Environment.Count == 0 ? null : new Dictionary<string, string>(entry.Environment),
+                TimeoutSeconds = entry.HasDefaultTimeout ? null : entry.TimeoutSeconds
+            };
+            entries[entry.Name] = JsonSerializer.SerializeToNode(document, HomeJson.Options);
+        }
+
+        return new FormatterDocument
+        {
+            // Written explicitly, so a hand-edited file keeps its meaning after a save.
+            Enabled = settings.Enabled,
+            Scope = settings.Scope == FormatterScope.All ? null : "workspace",
+            LineEndings = settings.LineEndings == FormatterLineEndings.Preserve ? null : "formatter",
+            ReportFailures = settings.ReportFailures ? true : null,
+            Entries = entries.Count == 0 ? null : JsonSerializer.SerializeToElement(entries, HomeJson.Options)
         };
     }
 

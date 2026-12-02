@@ -2,6 +2,7 @@ using System.Text;
 
 using Crystal.Tools;
 
+using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Tools.Patches;
 
 namespace CrystalCode.Engine.Tools;
@@ -362,7 +363,15 @@ public sealed class ApplyPatchTool : ITool
             done.Add(file);
         }
 
-        return new ToolOutput(Summarize(done));
+        // Formatting waits until the whole patch is written, so a formatter
+        // never sees a half-applied change.
+        var formatted = new Dictionary<PreparedPatchFile, FormatOutcome>(ReferenceEqualityComparer.Instance);
+        foreach (var file in done.Where(static file => file.Action != PatchAction.Delete))
+        {
+            formatted[file] = await _workspace.FormatAsync(file.ResultPath, cancellationToken);
+        }
+
+        return new ToolOutput(Summarize(done, formatted));
     }
 
     private static string PartialFailure(
@@ -481,7 +490,9 @@ public sealed class ApplyPatchTool : ITool
         return null;
     }
 
-    private static string Summarize(IReadOnlyList<PreparedPatchFile> files)
+    private static string Summarize(
+        IReadOnlyList<PreparedPatchFile> files,
+        IReadOnlyDictionary<PreparedPatchFile, FormatOutcome> formatted)
     {
         var builder = new StringBuilder("Applied patch:");
         foreach (var file in files)
@@ -497,8 +508,11 @@ public sealed class ApplyPatchTool : ITool
                 continue;
             }
 
-            var snippet = SnippetText.Around(file.NewText, file.Regions);
-            if (snippet.Length == 0)
+            var outcome = formatted[file];
+            var notes = outcome.Notes();
+            // A formatted file has different line numbers than the excerpt would show.
+            var snippet = outcome.Changed ? string.Empty : SnippetText.Around(file.NewText, file.Regions);
+            if (snippet.Length == 0 && notes.Length == 0)
             {
                 continue;
             }
@@ -507,8 +521,17 @@ public sealed class ApplyPatchTool : ITool
             builder.Append(ToolOutputText.LineSeparator);
             builder.Append(file.ShownPath);
             builder.Append(':');
-            builder.Append(ToolOutputText.LineSeparator);
-            builder.Append(snippet);
+            if (snippet.Length > 0)
+            {
+                builder.Append(ToolOutputText.LineSeparator);
+                builder.Append(snippet);
+            }
+
+            if (notes.Length > 0)
+            {
+                builder.Append(ToolOutputText.LineSeparator);
+                builder.Append(notes);
+            }
         }
 
         return ToolOutputText.Truncate(builder.ToString());

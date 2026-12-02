@@ -804,9 +804,64 @@ Top-level fields:
 | `web` | Defaults for `crystal web` beyond `server`. `auth` (`none`, the default, or `token`; `--auth` overrides it for one process, and a token source such as `--token-file` implies `token`), `spaFallback` (default `true`; omitted when on) answers a path that has no file and no extension with `index.html`; `crystal web --spa-fallback on\|off` overrides it for one process and never writes it. An invalid value stops startup |
 | `bridge` | Which session options `crystal bridge` shows an editor as config options. `customConfigOptions` (default `false`) turns the list on; while it is off the built-in default `mode`, `model`, `thinking`, `approval`, `agents` applies and a saved list is kept but unused. `configOptions` accepts [the option ids in the Bridge catalog](bridge.md#configuration) or `["all"]` for every option. `workspaceTrust` (default `false`) turns on the trust question for editor-opened directories; `crystal bridge --workspace-trust on|off` overrides it for one process, and the top-level `workspaceTrust` does not apply to Bridge. Hidden options stay available as slash commands. `crystal bridge --config-options`, `--default-config-options`, and `--all-config-options` override it for one process. `crystal bridge --debug [FILE]` logs redacted protocol traffic to stderr or a file. An unknown id or an empty list stops startup. See [bridge.md](bridge.md) |
 | `operatorNotify` | Optional command run when the session waits for you. Omitted means off. `command` (executable and arguments, no shell), `enabled` (default `true` when `command` is set), `events` (`approval`, `question`, `turn`; default `["approval", "question"]`), `delaySeconds` (0-3600, default 0), and `timeoutSeconds` (1-600, default 10). Invalid values stop startup. See [Operator notification](#operator-notification) |
+| `formatter` | Optional formatters run on a file after a file tool writes it. Omitted means off. `enabled` (default `false`), `scope` (`all`, the default, or `workspace`), `lineEndings` (`preserve`, the default, or `formatter`), `reportFailures` (default `false`), and `entries`, an object whose order is the order formatters are tried. Invalid values stop startup. See [Formatters](#formatters) |
 
 Add named endpoints and model tables in `providers.json`, not in new
 `config.json` configurations.
+
+### Formatters
+
+CrystalCode runs the formatters you configure on each file that `edit`,
+`multi_edit`, `write`, and `apply_patch` write. None ship with it, and a
+repository cannot add one: only the `formatter` object in your home
+`config.json` counts, because an entry runs a command on your machine.
+
+```json
+"formatter": {
+  "enabled": true,
+  "entries": {
+    "prettier": { "command": ["prettier", "--write", "$FILE"], "extensions": [".ts", ".json", ".md"] },
+    "csharpier": { "command": ["dotnet", "csharpier", "$FILE"], "extensions": [".cs"], "timeoutSeconds": 60 },
+    "roslyn": { "plugin": "sample-format" }
+  }
+}
+```
+
+Each entry sets exactly one of `command` and `plugin`.
+
+| Field | Meaning |
+| :--- | :--- |
+| `command` | The executable and its arguments. No shell runs, so quotes and pipes mean nothing. `$FILE` is replaced by the file's absolute path, inside any argument, and at least one argument must contain it. The command runs in the workspace root with no input |
+| `extensions` | Required with `command`: the extensions it handles, each with a dot, compared without case. Not allowed with `plugin` |
+| `plugin` | The name of a formatter a [plugin](plugins.md#file-formatters) registers. The plugin does nothing until an entry names it. The plugin supplies the extensions |
+| `environment` | Extra environment variables for a `command` |
+| `timeoutSeconds` | 1-600, default 30, for a `command`. 1-120, default 10, for a `plugin` |
+| `enabled` | `false` keeps the entry and skips it. Default `true` |
+
+The first enabled entry that matches the file's extension and succeeds formats
+it, and each file is formatted at most once. If an entry fails (a nonzero exit,
+a timeout, a command that is not found, or an error from a plugin), the file
+is left as the tool wrote it and the next matching entry is tried. A binary
+file, a file that is not valid UTF-8, or one over 2 MiB is skipped. Files
+written through `bash` are not formatted.
+
+`scope` `all` formats whatever the tool wrote, including a directory you
+authorized outside the workspace. `workspace` formats only files inside the
+workspace root. `lineEndings` `preserve` puts the file's original line endings
+and byte order mark back after a formatter changed them. `formatter` keeps
+what the formatter wrote.
+
+When a formatter changed a file, the tool result tells the model to read it
+again, because its line numbers moved, in place of the usual excerpt. A failed
+formatter never fails the tool. With `reportFailures` on, the result adds one
+line such as `Formatter prettier exited with code 2.`. The approval card and
+editor previews show the change as the tool wrote it, before formatting.
+
+`/formatters` shows the settings and each entry's kind, extensions, and last
+result (`ok`, `failed`, `timed out`, `unavailable`, `not run`, or `disabled`).
+It never prints a command. `/formatters on|off`, `enable|disable <name>`,
+`scope workspace|all`, `endings preserve|formatter`, and `failures on|off`
+write `config.json`. Add or change entries in the file itself.
 
 ### Operator notification
 

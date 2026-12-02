@@ -99,6 +99,8 @@ public static class ServerScopes
             SessionVerb.Theme => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             // on and off write config.json; test runs the operator's command on the server host.
             SessionVerb.Notify => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
+            // A bare command shows entries; every other form writes config.json.
+            SessionVerb.Formatters => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Access => ServerScope.Admin,
             SessionVerb.Resume => ServerScope.Admin,
             SessionVerb.Agents => ServerScope.Admin,

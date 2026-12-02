@@ -38,6 +38,18 @@ public sealed class Workspace
 
     internal bool BypassAccessRestrictions { get; set; }
 
+    /// <summary>
+    /// Set by the session. Null in a bare workspace, so a tool built without a
+    /// session never formats.
+    /// </summary>
+    internal Formatting.FileFormatter? Formatter { get; set; }
+
+    /// <summary>Formats a file a tool just wrote. Does nothing without a formatter.</summary>
+    internal ValueTask<Formatting.FormatOutcome> FormatAsync(string fullPath, CancellationToken cancellationToken) =>
+        Formatter is null
+            ? ValueTask.FromResult(Formatting.FormatOutcome.None)
+            : Formatter.FormatAsync(fullPath, cancellationToken);
+
     internal bool IsAccessible(string fullPath) => Access.ModeFor(fullPath, Root) is not null;
 
     internal bool IsReadOnly(string fullPath) =>

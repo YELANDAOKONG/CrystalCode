@@ -23,6 +23,7 @@ using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Events.Interfaces;
+using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Home.Settings.Interfaces;
 using CrystalCode.Engine.Mcp;
@@ -1224,6 +1225,7 @@ public sealed class CodingSession : ITurnObserver
     private readonly SkillDiscovery _skillDiscovery;
     private readonly bool _replayOnStart;
     private Workspace _workspace;
+    private readonly FileFormatter _formatter;
     private PromptSet _prompts;
     private PromptResolution _promptResolution;
     private SkillCatalog? _skills;
@@ -1354,6 +1356,8 @@ public sealed class CodingSession : ITurnObserver
         _sessionStore = new SessionStore(home);
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
         _workspace = workspace;
+        _formatter = new FileFormatter(workspace, () => _settings.Formatter, Note);
+        workspace.Formatter = _formatter;
         _plugins = plugins;
         _frontEnd = frontEnd;
         _notifier = new OperatorNotifier(
@@ -2764,6 +2768,7 @@ public sealed class CodingSession : ITurnObserver
     public async Task<SessionClosure> CloseAsync(CancellationToken cancellationToken = default)
     {
         _syntaxService?.Retire();
+        _formatter.Retire();
         await _notifier.StopAsync();
         await ClosePluginSessionAsync(cancellationToken);
         await _backgroundTasks.StopAllAsync();
@@ -2776,6 +2781,7 @@ public sealed class CodingSession : ITurnObserver
     public SessionClosure Close()
     {
         _syntaxService?.Retire();
+        _formatter.Retire();
         _notifier.Cancel();
         CancelAndClearSide(announce: false);
         CancelTopic();
@@ -3132,6 +3138,9 @@ public sealed class CodingSession : ITurnObserver
                 return (true, false);
             case SessionVerb.Notify:
                 await ChangeNotifyAsync(command.Argument, cancellationToken);
+                return (true, false);
+            case SessionVerb.Formatters:
+                ChangeFormatters(command.Argument);
                 return (true, false);
             case SessionVerb.Login:
                 await SignInAsync(command.Argument, cancellationToken);
@@ -6817,6 +6826,102 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
+    private void ChangeFormatters(string argument)
+    {
+        if (!FormatterArguments.TryParse(argument, out var action, out var value, out var error))
+        {
+            Error(error);
+            return;
+        }
+
+        var current = _settings.Formatter;
+        FormatterSettings? next;
+        switch (action)
+        {
+            case FormatterArguments.Action.Show:
+                Note(FormatterArguments.Format(current, _formatter.Status()));
+                return;
+            case FormatterArguments.Action.On:
+                if (current.Entries.Count == 0)
+                {
+                    Error("Set formatter.entries in config.json before turning formatters on.");
+                    return;
+                }
+
+                next = current.WithEnabled(true);
+                break;
+            case FormatterArguments.Action.Off:
+                next = current.WithEnabled(false);
+                break;
+            case FormatterArguments.Action.EnableEntry or FormatterArguments.Action.DisableEntry:
+                next = current.WithEntryEnabled(value, action == FormatterArguments.Action.EnableEntry);
+                if (next is null)
+                {
+                    Error($"No formatter entry is named '{value}'. Entries are written in config.json.");
+                    return;
+                }
+
+                break;
+            case FormatterArguments.Action.Scope:
+                next = current.WithScope(Enum.Parse<FormatterScope>(value, ignoreCase: true));
+                break;
+            case FormatterArguments.Action.LineEndings:
+                next = current.WithLineEndings(Enum.Parse<FormatterLineEndings>(value, ignoreCase: true));
+                break;
+            case FormatterArguments.Action.Failures:
+                next = current.WithReportFailures(value.Equals("on", StringComparison.OrdinalIgnoreCase));
+                break;
+            default:
+                Error(FormatterArguments.Usage);
+                return;
+        }
+
+        SaveSettings(settings => settings.WithFormatter(MergeFormatter(settings.Formatter, current, next)));
+        Note(FormatterArguments.Format(_settings.Formatter, _formatter.Status()));
+    }
+
+    /// <summary>
+    /// Applies the one change the operator made to a stored copy of the
+    /// settings, which may differ from the session copy in other fields.
+    /// </summary>
+    private static FormatterSettings MergeFormatter(
+        FormatterSettings stored,
+        FormatterSettings before,
+        FormatterSettings after)
+    {
+        var merged = stored;
+        if (before.Enabled != after.Enabled)
+        {
+            merged = merged.WithEnabled(after.Enabled);
+        }
+
+        if (before.Scope != after.Scope)
+        {
+            merged = merged.WithScope(after.Scope);
+        }
+
+        if (before.LineEndings != after.LineEndings)
+        {
+            merged = merged.WithLineEndings(after.LineEndings);
+        }
+
+        if (before.ReportFailures != after.ReportFailures)
+        {
+            merged = merged.WithReportFailures(after.ReportFailures);
+        }
+
+        foreach (var entry in after.Entries)
+        {
+            var old = before.Entries.FirstOrDefault(item => item.Name == entry.Name);
+            if (old is not null && old.Enabled != entry.Enabled)
+            {
+                merged = merged.WithEntryEnabled(entry.Name, entry.Enabled) ?? merged;
+            }
+        }
+
+        return merged;
+    }
+
     private void ChangeRules(string argument)
     {
         if (!RuleFileArguments.TryParse(argument, out var change, out var error))
@@ -8431,6 +8536,7 @@ public sealed class CodingSession : ITurnObserver
     {
         _syntaxService?.Retire();
         _syntaxService = new SyntaxService(loaded.Tokenizers, _syntaxLimiter, Note);
+        _formatter.UsePlugins(new PluginFormatterSet(loaded.Formatters));
         _syntaxReady = false;
         _statusBoard.Retire();
         _loadedPlugins = loaded;
@@ -11264,7 +11370,7 @@ public sealed class CodingSession : ITurnObserver
     private static bool RunsWhileBusy(SessionCommand command) =>
         RunsWhileBusy(command.Verb) || (command.Verb switch
         {
-            SessionVerb.Cd or SessionVerb.Trust or SessionVerb.Notify or SessionVerb.Topic
+            SessionVerb.Cd or SessionVerb.Trust or SessionVerb.Notify or SessionVerb.Formatters or SessionVerb.Topic
                 or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
                 or SessionVerb.PromptSet or SessionVerb.PromptAttachment => string.IsNullOrWhiteSpace(command.Argument),
             SessionVerb.Access => string.IsNullOrWhiteSpace(command.Argument) || command.Argument.Trim() == "default",
@@ -11335,6 +11441,9 @@ public sealed class CodingSession : ITurnObserver
                 return true;
             case SessionVerb.Notify:
                 Note(OperatorNotifyArguments.Format(_settings.OperatorNotify));
+                return true;
+            case SessionVerb.Formatters:
+                Note(FormatterArguments.Format(_settings.Formatter, _formatter.Status()));
                 return true;
             case SessionVerb.Topic:
                 ChangeTopic(command.Argument);

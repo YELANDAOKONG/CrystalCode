@@ -2,6 +2,8 @@ using System.Text;
 
 using Crystal.Tools;
 
+using CrystalCode.Engine.Formatting;
+
 namespace CrystalCode.Engine.Tools;
 
 /// <summary>
@@ -59,7 +61,7 @@ public sealed class EditTool : ITool
 
     public ToolDefinition Definition { get; }
 
-    public ValueTask<ToolOutput> InvokeAsync(
+    public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,
         CancellationToken cancellationToken = default)
     {
@@ -68,62 +70,55 @@ public sealed class EditTool : ITool
 
         if (!TryRead(call.Arguments, out var path, out var oldText, out var newText))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Arguments must include path, old_string, and new_string.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Arguments must include path, old_string, and new_string.",
+                ToolResultStatus.Failure);
         }
 
         if (!ToolArguments.TryReadOptionalBoolean(call.Arguments, "replace_all", out var replaceAllValue))
         {
-            return ValueTask.FromResult(
-                new ToolOutput("replace_all must be a boolean.", ToolResultStatus.Failure));
+            return new ToolOutput("replace_all must be a boolean.", ToolResultStatus.Failure);
         }
 
         var replaceAll = replaceAllValue == true;
         if (oldText.Length == 0)
         {
-            return ValueTask.FromResult(
-                new ToolOutput("old_string cannot be empty.", ToolResultStatus.Failure));
+            return new ToolOutput("old_string cannot be empty.", ToolResultStatus.Failure);
         }
 
         if (oldText == newText)
         {
-            return ValueTask.FromResult(
-                new ToolOutput("old_string and new_string are identical.", ToolResultStatus.Failure));
+            return new ToolOutput("old_string and new_string are identical.", ToolResultStatus.Failure);
         }
 
         if (Workspace.IsCredentialPath(path))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Editing credential paths is not allowed.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Editing credential paths is not allowed.",
+                ToolResultStatus.Failure);
         }
 
         if (!_workspace.TryResolveEditableFile(path, out var fullPath, out var error))
         {
-            return ValueTask.FromResult(new ToolOutput(error, ToolResultStatus.Failure));
+            return new ToolOutput(error, ToolResultStatus.Failure);
         }
 
         if (Workspace.IsCredentialPath(fullPath))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Editing credential paths is not allowed.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Editing credential paths is not allowed.",
+                ToolResultStatus.Failure);
         }
 
         if (Workspace.LooksBinary(fullPath))
         {
-            return ValueTask.FromResult(
-                new ToolOutput("File looks binary and will not be edited.", ToolResultStatus.Failure));
+            return new ToolOutput("File looks binary and will not be edited.", ToolResultStatus.Failure);
         }
 
         var contents = File.ReadAllText(fullPath);
         if (!TryReplace(contents, oldText, newText, replaceAll, out var updated, out var count, out error))
         {
-            return ValueTask.FromResult(new ToolOutput(error, ToolResultStatus.Failure));
+            return new ToolOutput(error, ToolResultStatus.Failure);
         }
 
         File.WriteAllText(
@@ -131,6 +126,13 @@ public sealed class EditTool : ITool
             updated,
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         var shown = _workspace.Contains(fullPath) ? _workspace.ToRelative(fullPath) : fullPath;
+        var summary = replaceAll ? $"Edited {shown}, replaced {count} occurrences." : $"Edited {shown}.";
+        var formatted = await _workspace.FormatAsync(fullPath, cancellationToken);
+        if (formatted.Changed)
+        {
+            // Formatting moved lines, so an excerpt of the unformatted text would mislead.
+            return new ToolOutput(summary + ToolOutputText.LineSeparator + formatted.Notes());
+        }
 
         // The text before the first match is unchanged, so its line number is
         // the same in the original and the updated file.
@@ -138,16 +140,12 @@ public sealed class EditTool : ITool
             contents,
             contents.IndexOf(oldText, StringComparison.Ordinal));
         var snippet = SnippetText.Around(updated, firstLine, SnippetText.CountLines(newText));
-        var summary = replaceAll ? $"Edited {shown}, replaced {count} occurrences." : $"Edited {shown}.";
-        if (snippet.Length == 0)
-        {
-            return ValueTask.FromResult(new ToolOutput(summary));
-        }
-
         var heading = replaceAll ? "First change:" : "Changed lines:";
-        return ValueTask.FromResult(
-            new ToolOutput(
-                summary + ToolOutputText.LineSeparator + heading + ToolOutputText.LineSeparator + snippet));
+        var text = snippet.Length == 0
+            ? summary
+            : summary + ToolOutputText.LineSeparator + heading + ToolOutputText.LineSeparator + snippet;
+        return new ToolOutput(
+            formatted.Failures.Count == 0 ? text : text + ToolOutputText.LineSeparator + formatted.FailureNotes);
     }
 
     internal static bool TryRead(

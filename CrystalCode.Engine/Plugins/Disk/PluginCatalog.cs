@@ -9,6 +9,7 @@ using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
+using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Sessions;
@@ -58,6 +59,8 @@ public sealed class PluginCatalog
     private readonly IReadOnlyList<LoadedPlugin> _instances;
 
     internal IReadOnlyList<PluginTokenizerRegistration> Tokenizers { get; private init; } = [];
+
+    internal IReadOnlyList<PluginFormatterRegistration> Formatters { get; private init; } = [];
 
     /// <summary>Gets the account logins that plugins contributed.</summary>
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; private init; } = [];
@@ -230,6 +233,7 @@ public sealed class PluginCatalog
         var placeholders = new List<PluginPlaceholderRegistration>();
         var statusFields = new List<PluginStatusFieldRegistration>();
         var tokenizers = new List<PluginTokenizerRegistration>();
+        var formatters = new List<PluginFormatterRegistration>();
         var integrations = new List<IAuthenticationIntegration>();
         var integrationIds = new HashSet<string>(StringComparer.Ordinal);
         var failures = new List<PluginActivationFailure>();
@@ -287,6 +291,7 @@ public sealed class PluginCatalog
             AddCliCommands(item.DirectoryName, contribution, notes, cliCommands);
             AddAuthentications(item.DirectoryName, contribution, integrationIds, notes, integrations);
             PluginTokenizerAdmission.Add(item.DirectoryName, contribution.Tokenizers, tokenizers, notes);
+            PluginFormatterAdmission.Add(item.DirectoryName, contribution.Formatters, formatters, notes);
             AddPlaceholders(
                 item.DirectoryName,
                 contribution,
@@ -340,6 +345,7 @@ public sealed class PluginCatalog
             readOnlyNetworkTools)
         {
             Tokenizers = tokenizers.ToArray(),
+            Formatters = formatters.ToArray(),
             Integrations = integrations
         };
 

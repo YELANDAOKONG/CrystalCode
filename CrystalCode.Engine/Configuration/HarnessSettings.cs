@@ -4,6 +4,7 @@ using Crystal.Reasoning;
 
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Compaction;
+using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Exports;
@@ -123,7 +124,8 @@ public sealed record HarnessSettings
         bool approvalColors = DefaultApprovalColors,
         PursueModelSettings? pursueModel = null,
         PursueLimits? pursueLimits = null,
-        IReadOnlyDictionary<string, string?>? httpHeaders = null)
+        IReadOnlyDictionary<string, string?>? httpHeaders = null,
+        FormatterSettings? formatter = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -226,6 +228,7 @@ public sealed record HarnessSettings
         ApprovalModel = approvalModel ?? ApprovalModelSettings.Off;
         ExtendedApproval = extendedApproval ?? ExtendedApprovalSettings.Off;
         OperatorNotify = operatorNotify ?? OperatorNotifySettings.Off;
+        Formatter = formatter ?? FormatterSettings.Off;
         Server = server ?? ServerHostSettings.Default;
         Bridge = bridge ?? BridgeHostSettings.Default;
         Web = web ?? WebHostSettings.Default;
@@ -531,6 +534,8 @@ public sealed record HarnessSettings
 
     public OperatorNotifySettings OperatorNotify { get; }
 
+    public FormatterSettings Formatter { get; }
+
     /// <summary>Defaults for <c>crystal server</c>. The terminal ignores them.</summary>
     public ServerHostSettings Server { get; }
 
@@ -816,6 +821,12 @@ public sealed record HarnessSettings
         return Copy(operatorNotify: operatorNotify);
     }
 
+    public HarnessSettings WithFormatter(FormatterSettings formatter)
+    {
+        ArgumentNullException.ThrowIfNull(formatter);
+        return Copy(formatter: formatter);
+    }
+
     /// <summary>
     /// Selects a reviewer's provider and model with its own service tier and
     /// speed. An unset reviewer slot sends no tier or speed.
@@ -1033,7 +1044,8 @@ public sealed record HarnessSettings
         string? theme = null,
         bool? approvalColors = null,
         PursueModelSettings? pursueModel = null,
-        PursueLimits? pursueLimits = null) =>
+        PursueLimits? pursueLimits = null,
+        FormatterSettings? formatter = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1096,7 +1108,8 @@ public sealed record HarnessSettings
             approvalColors ?? ApprovalColors,
             pursueModel ?? PursueModel,
             pursueLimits ?? PursueLimits,
-            HttpHeaders);
+            HttpHeaders,
+            formatter ?? Formatter);
 
     public override string ToString() => nameof(HarnessSettings);
 

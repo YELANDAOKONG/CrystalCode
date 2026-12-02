@@ -2,6 +2,8 @@ using System.Text;
 
 using Crystal.Tools;
 
+using CrystalCode.Engine.Formatting;
+
 namespace CrystalCode.Engine.Tools;
 
 /// <summary>
@@ -49,7 +51,7 @@ public sealed class WriteTool : ITool
 
     public ToolDefinition Definition { get; }
 
-    public ValueTask<ToolOutput> InvokeAsync(
+    public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,
         CancellationToken cancellationToken = default)
     {
@@ -58,39 +60,37 @@ public sealed class WriteTool : ITool
 
         if (!TryRead(call.Arguments, out var path, out var contents))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Arguments must include path and contents strings.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Arguments must include path and contents strings.",
+                ToolResultStatus.Failure);
         }
 
         if (Encoding.UTF8.GetByteCount(contents) > WorkspaceLimits.MaximumWriteBytes)
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    $"Contents exceed {WorkspaceLimits.MaximumWriteBytes} bytes.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                $"Contents exceed {WorkspaceLimits.MaximumWriteBytes} bytes.",
+                ToolResultStatus.Failure);
         }
 
         if (Workspace.IsCredentialPath(path))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Writing credential paths is not allowed.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Writing credential paths is not allowed.",
+                ToolResultStatus.Failure);
         }
 
         if (!_workspace.TryResolveOutputPath(path, out var fullPath, out var error))
         {
-            return ValueTask.FromResult(new ToolOutput(error, ToolResultStatus.Failure));
+            return new ToolOutput(
+                error,
+                ToolResultStatus.Failure);
         }
 
         if (Workspace.IsCredentialPath(fullPath))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Writing credential paths is not allowed.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Writing credential paths is not allowed.",
+                ToolResultStatus.Failure);
         }
 
         var directory = Path.GetDirectoryName(fullPath);
@@ -105,13 +105,20 @@ public sealed class WriteTool : ITool
         var action = existed ? "Wrote" : "Created";
         var summary = $"{action} {shown} ({contents.Length} characters).";
 
+        var formatted = await _workspace.FormatAsync(fullPath, cancellationToken);
+        var shownContents = formatted.Changed ? File.ReadAllText(fullPath) : contents;
+        if (formatted.Changed)
+        {
+            summary += ToolOutputText.LineSeparator + formatted.ChangedNote;
+        }
+
         // The whole file is the change, so show where it starts.
-        var head = SnippetText.Around(contents, firstLine: 1, changedLines: 1);
-        return ValueTask.FromResult(
-            new ToolOutput(
-                head.Length == 0
-                    ? summary
-                    : summary + ToolOutputText.LineSeparator + "First lines:" + ToolOutputText.LineSeparator + head));
+        var head = SnippetText.Around(shownContents, firstLine: 1, changedLines: 1);
+        var text = head.Length == 0
+            ? summary
+            : summary + ToolOutputText.LineSeparator + "First lines:" + ToolOutputText.LineSeparator + head;
+        return new ToolOutput(
+            formatted.Failures.Count == 0 ? text : text + ToolOutputText.LineSeparator + formatted.FailureNotes);
     }
 
     internal static bool TryRead(string arguments, out string path, out string contents)

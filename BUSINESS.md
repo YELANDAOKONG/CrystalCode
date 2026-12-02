@@ -129,6 +129,29 @@ separate library with no terminal code. The product can:
   after an interrupt. The command never blocks the prompt. `/notify` shows
   the setting, `/notify on|off` writes `config.json`, and `/notify test`
   runs the command once. `crystal run` never runs it;
+- format a file after a built-in file tool writes it, with formatters the
+  operator configures. `formatter` in `config.json` holds the master
+  `enabled` switch (off by default), `scope` (`all`, the default, or
+  `workspace`), `lineEndings` (`preserve`, the default, or `formatter`),
+  `reportFailures` (default `false`), and `entries`. An entry is either an
+  external `command` with the file extensions it handles, or a `plugin`
+  formatter by name, never both. A plugin that registers a formatter does
+  nothing until an entry names it. There are no built-in formatters, and
+  only the home `config.json` defines entries, so a repository cannot make
+  the session run a command. `edit`, `multi_edit`, `write`, and
+  `apply_patch` format each file they wrote, after the whole call has
+  written; `bash` does not. The first enabled entry that matches the
+  extension and succeeds formats the file, and a failing entry leaves the
+  file as the tool wrote it and passes to the next match. A file that is
+  binary or not valid UTF-8 is skipped. When a formatter changed a file, the
+  tool result replaces its line excerpt with a note to read the file again,
+  because the lines moved; an unchanged file keeps the excerpt. A failed
+  formatter never fails the tool, and its one-line cause appears in the
+  result only when `reportFailures` is on. Approval and previews show the
+  change as the tool wrote it, before formatting. `/formatters` shows the
+  setting and entries, and `/formatters on|off`, `enable|disable <name>`,
+  `scope`, `endings`, and `failures` write `config.json`. Entries themselves
+  are edited in `config.json`. `crystal run` formats like any session;
 - compact the context sent to the model when usage approaches the model
   window, or when the operator runs `/compact`. Manual compaction summarizes
   earlier turns without waiting for that threshold, prints the summary unless

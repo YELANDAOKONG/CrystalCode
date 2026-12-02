@@ -72,14 +72,14 @@ public sealed class MultiEditTool : ITool
 
     public ToolDefinition Definition { get; }
 
-    public ValueTask<ToolOutput> InvokeAsync(ToolCall call, CancellationToken cancellationToken = default)
+    public async ValueTask<ToolOutput> InvokeAsync(ToolCall call, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(call);
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!TryPrepare(_workspace, call.Arguments, cancellationToken, out var preparation, out var error))
         {
-            return ValueTask.FromResult(new ToolOutput(error, ToolResultStatus.Failure));
+            return new ToolOutput(error, ToolResultStatus.Failure);
         }
 
         var failures = new List<string>(preparation.Failures);
@@ -94,14 +94,24 @@ public sealed class MultiEditTool : ITool
             {
                 if (!preparation.ContinueOnError)
                 {
-                    return ValueTask.FromResult(PartialFailure(shown, writeError, results));
+                    return PartialFailure(shown, writeError, results);
                 }
 
                 failures.Add($"{shown}: {writeError}");
                 continue;
             }
 
-            results.Add($"Edited {shown}. Replacements: {file.ReplacementCount}.");
+            var line = $"Edited {shown}. Replacements: {file.ReplacementCount}.";
+            if (file.Change.OldText != file.Change.NewText)
+            {
+                var formatted = await _workspace.FormatAsync(path, cancellationToken);
+                if (formatted.Changed || formatted.Failures.Count > 0)
+                {
+                    line += ToolOutputText.LineSeparator + formatted.Notes();
+                }
+            }
+
+            results.Add(line);
         }
 
         if (failures.Count > 0)
@@ -109,11 +119,10 @@ public sealed class MultiEditTool : ITool
             var summary = $"Edited files: {results.Count}. Failed files: {failures.Count}.";
             var report = summary + ToolOutputText.LineSeparator
                 + string.Join(ToolOutputText.LineSeparator, failures.Concat(results));
-            return ValueTask.FromResult(new ToolOutput(ToolOutputText.Truncate(report), ToolResultStatus.Failure));
+            return new ToolOutput(ToolOutputText.Truncate(report), ToolResultStatus.Failure);
         }
 
-        return ValueTask.FromResult(new ToolOutput(
-            ToolOutputText.Truncate(string.Join(ToolOutputText.LineSeparator, results))));
+        return new ToolOutput(ToolOutputText.Truncate(string.Join(ToolOutputText.LineSeparator, results)));
     }
 
     internal static IReadOnlyList<string> PathsOf(string arguments) =>

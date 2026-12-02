@@ -7,6 +7,7 @@ using CrystalCode.Plugins.Clients;
 using CrystalCode.Plugins.Clients.Interfaces;
 using CrystalCode.Plugins.Commands;
 using CrystalCode.Plugins.Commands.Interfaces;
+using CrystalCode.Plugins.Formatting.Interfaces;
 using CrystalCode.Plugins.Hooks;
 using CrystalCode.Plugins.Hooks.Interfaces;
 using CrystalCode.Plugins.Placeholders;
@@ -22,8 +23,8 @@ namespace CrystalCode.Plugins;
 
 /// <summary>
 /// Tools, protocol factories, classifiers, slash commands, hooks, raw hooks,
-/// prompt placeholders, custom status fields, process commands, and account
-/// logins from one plugin.
+/// prompt placeholders, custom status fields, process commands, syntax
+/// tokenizers, file formatters, and account logins from one plugin.
 /// </summary>
 public sealed record PluginContribution
 {
@@ -76,6 +77,12 @@ public sealed record PluginContribution
     public IReadOnlyList<IPluginTokenizer> Tokenizers { get; init; } = [];
 
     /// <summary>
+    /// Formatters added with <see cref="WithFormatters"/>. A formatter runs
+    /// only when the operator names it in <c>formatter.entries</c>.
+    /// </summary>
+    public IReadOnlyList<IPluginFormatter> Formatters { get; init; } = [];
+
+    /// <summary>
     /// Account logins added with <see cref="WithAuthentications"/>. Like
     /// <see cref="Tokenizers"/>, the original constructor leaves this empty.
     /// </summary>
@@ -91,6 +98,12 @@ public sealed record PluginContribution
     {
         ArgumentNullException.ThrowIfNull(tokenizers);
         return this with { Tokenizers = tokenizers.ToArray() };
+    }
+
+    public PluginContribution WithFormatters(IEnumerable<IPluginFormatter> formatters)
+    {
+        ArgumentNullException.ThrowIfNull(formatters);
+        return this with { Formatters = formatters.ToArray() };
     }
 
     public PluginContribution WithCliCommands(IEnumerable<IPluginCliCommand> cliCommands)

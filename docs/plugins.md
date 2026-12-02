@@ -4,7 +4,7 @@ Operators add in-process extensions as **plugins**. A plugin is one
 directory, one `plugin.json`, and one assembly in its own load context.
 It can contribute tools, a protocol client, approval classifiers, slash
 commands, process commands (admitted, not yet run), hooks, raw hooks, prompt
-placeholders, syntax tokenizers, and account logins. A
+placeholders, syntax tokenizers, file formatters, and account logins. A
 plugin is executable code the operator chose to install, so the contract does
 not fence what it replaces: it may take over built-in tools, slash verbs,
 and protocols. After the host has
@@ -448,6 +448,81 @@ may override the dotted names directly or use a `syntax` object, including
 inside `fallback256`; see [Syntax highlighting](user-guide.md#syntax-highlighting)
 for a theme example. Theme changes reuse ranges without calling the plugin
 again.
+
+### File formatters
+
+A plugin may format files in process instead of the operator running an
+external command. Register `CrystalCode.Plugins.Formatting.Interfaces.IPluginFormatter`
+instances with `PluginContribution.WithFormatters`. The original constructor
+is unchanged and leaves `Formatters` empty. No formatter ships with
+CrystalCode.
+
+A registered formatter does nothing by itself. The operator turns it on by
+naming it in `formatter.entries` in `config.json`, in the order formatters
+should be tried:
+
+```json
+"formatter": {
+  "enabled": true,
+  "entries": {
+    "roslyn": { "plugin": "sample-format", "timeoutSeconds": 20 }
+  }
+}
+```
+
+`Name` is the value an entry writes as `plugin`: 1 to 64 ASCII letters, digits,
+hyphens, underscores, or dots, compared without case. The first loaded
+registration of a name wins and later duplicates are omitted with a note.
+`Extensions` lists the file extensions the formatter handles, each starting
+with a dot and holding no path separator, compared without case. An invalid
+name or extension list omits that formatter. An entry that names a formatter
+that is missing or was disabled shows as unavailable in `/formatters`.
+
+`FormatAsync` gets a `PluginFormatRequest` and returns the formatted text, or
+null to leave the file alone:
+
+| Member | Value |
+| :--- | :--- |
+| `Path` | The workspace-relative path with forward slashes, or the absolute path when the file is outside the workspace |
+| `InWorkspace` | `false` for a file in a session-authorized directory outside the workspace. Decide whether to format it |
+| `Text` | The file text without its UTF-8 byte order mark |
+
+The plugin never touches the file. The host reads it, skips a file that is
+binary, over 2 MiB, or not valid UTF-8, and applies the result: it restores or
+normalizes line endings according to the entry's `formatter.lineEndings`,
+keeps the byte order mark, refuses a result over the write limit or that is not
+valid text, and writes only if the file still holds the bytes it sent. A
+failure leaves the file as the tool wrote it, and the next matching entry is
+tried.
+
+```csharp
+using CrystalCode.Plugins;
+using CrystalCode.Plugins.Formatting;
+using CrystalCode.Plugins.Formatting.Interfaces;
+
+public sealed class SampleFormatter : IPluginFormatter
+{
+    public string Name => "sample-format";
+
+    public IReadOnlyList<string> Extensions { get; } = [".sample"];
+
+    public Task<string?> FormatAsync(PluginFormatRequest request, CancellationToken cancellationToken)
+    {
+        var trimmed = string.Join('\n', request.Text.Split('\n').Select(static line => line.TrimEnd()));
+        return Task.FromResult<string?>(trimmed);
+    }
+}
+```
+
+Return `new PluginContribution().WithFormatters([new SampleFormatter()])` from
+`Contribute`. The call waits at most the entry's `timeoutSeconds` (default 10,
+at most 120). A timeout, an exception, or unusable text disables that formatter
+until plugin reload, and the host writes one note naming the plugin directory
+without plugin exception text or file text. Two formatter calls may run at once
+per session, and a timeout does not kill plugin code or free its slot before it
+exits. Honor the cancellation token and allow concurrent calls. These limits
+are not a security sandbox for executable plugin code. See
+[Formatters](user-guide.md#formatters) for the operator's side.
 
 ### Catalog snapshot
 

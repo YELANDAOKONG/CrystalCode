@@ -665,7 +665,7 @@ Options a process flag locks (for example `--prompt-set`) are still listed
 with their value while they are offered; setting them returns the engine
 refusal. The legacy
 `modes` field mirrors `mode`. Everything else (`/rules`, `/access`, `/mcp`,
-`/tools`, `/plugins`, `/notify`, `/statusline`, `/verbose`, `/todos`) stays
+`/tools`, `/plugins`, `/notify`, `/formatters`, `/statusline`, `/verbose`, `/todos`) stays
 a slash command.
 
 ## Slash commands

@@ -242,7 +242,7 @@ and the `server.state` event.
     `/status`, `/stats`, `/btw`, `/clear`, `/fork`, `/child`, `/sessions`,
     `/compact` and `/compact full`, `/todos`, `/pursue` with no argument or `status`, `start`, `pause`, `resume`, or `clear`, `/attach`, `/quick` (alias
     `/shortcuts`, including `list` and `send <name>`), `/export`, `/tools`,
-    `/plugins`, `/skills`, `/notify`, and `/mcp` without arguments, `/mcp list|show`,
+    `/plugins`, `/skills`, `/notify`, `/formatters`, and `/mcp` without arguments, `/mcp list|show`,
     `/cd` without a path, `/plan`, `/mode`, and plugin or MCP prompt commands.
   - `admin`: shutdown, token management, answering a `trust` or `login` interaction,
     and slash commands that change trust, directory access, approval, the
@@ -251,7 +251,7 @@ and the `server.state` event.
     `/tier`, `/speed`, `/tokens`, `/model`, `/promptset`, `/promptattach`,
     `/statusline`, `/title <text>`, `/cd <path>`, `/space`, `/trust`, `/rules`, `/access`,
     `/resume`, `/agents`, `/verbose`, `/login`, `/logout`, `/quit`, and the argument forms of
-    `/compact`, `/todos`, `/tools`, `/skills`, `/plugins`, `/notify`, and `/mcp`, and `/pursue model|thinking|tier|speed|context|limit`, which write `config.json`).
+    `/compact`, `/todos`, `/tools`, `/skills`, `/plugins`, `/notify`, `/formatters`, and `/mcp`, and `/pursue model|thinking|tier|speed|context|limit`, which write `config.json`).
     `/notify test` runs the operator's `operatorNotify` command on the server
     host, so it needs `admin`.
     `ServerScopes.ForVerb` throws for a verb it does not classify, and a test

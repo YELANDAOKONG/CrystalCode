@@ -95,6 +95,8 @@ internal sealed class SettingsDocument
 
     public OperatorNotifyDocument? OperatorNotify { get; set; }
 
+    public FormatterDocument? Formatter { get; set; }
+
     public ServerHostDocument? Server { get; set; }
 
     public BridgeHostDocument? Bridge { get; set; }

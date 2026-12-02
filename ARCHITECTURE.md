@@ -469,6 +469,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Prompts` | Caller-owned system text. Built-in Work and Plan identify the assistant as Crystal Code |
 | `Modes` | Operator-defined custom modes: `modes/<name>` discovery, tool selection, prompt composition, and launch-name validation |
 | `Notifications` | Operator notification: `OperatorNotifier` runs the `operatorNotify` command, and `NotifyingApprovalPrompt` and `NotifyingUserPrompt` wrap the front-end prompts so every operator wait reaches it |
+| `Formatting` | Operator-configured file formatting: `FormatterSettings` and `FormatterEntry`, `FileFormatter` (matching, the command runner, the plugin runner, line endings), and plugin formatter admission |
 | `Skills` | OpenCode-compatible `SKILL.md` discovery and catalog |
 | `Plugins` | In-process registry and built-in contributions |
 | `Plugins/Interfaces` | Contribution contracts |
@@ -3612,6 +3613,94 @@ that contains Backspace or Delete. Escape sequences that are not a
 bracketed-paste wrap are not treated as paste. The host does not parse VT. The frame polls terminal
 size and repaints when the window is resized. Redirected output stays
 sequential.
+
+### Formatting
+
+`CrystalCode.Engine.Formatting` owns `FormatterSettings` (master `Enabled`,
+`FormatterScope`, `FormatterLineEndings`, `ReportFailures`, and an ordered
+list of `FormatterEntry`). `DiskSettingsStore` reads and writes the
+`formatter` object; the entry order in the file is the order entries are
+tried, so it is read from raw JSON, and the object is omitted while every
+field is its default. `FormatterEntry.Validate` is the one place that
+rejects an entry, for the file reader and the constructor alike: exactly
+one of `command` and `plugin`; a command must contain `$FILE` in some
+argument and name its extensions; a plugin entry takes its extensions from
+the plugin and cannot set `environment`; names are 1 to 64 ASCII letters,
+digits, hyphens, underscores, or dots and unique without case; the timeout
+is 1 to 600 seconds for a command (default 30) and 1 to 120 for a plugin
+(default 10). Only the home `config.json` carries entries.
+
+`CodingSession` owns one `FileFormatter` and sets it on its `Workspace`
+(`Workspace.Formatter`), so every tool built from that workspace, including
+child Agent tools, shares it. A `Workspace` built without a session has no
+formatter and its tools never format. `EditTool`, `MultiEditTool`,
+`WriteTool`, and `ApplyPatchTool` call `Workspace.FormatAsync` for each file
+after it is written. The call has already passed credential, read-only
+directory, and approval checks, so the formatter adds no path check of its
+own; `scope: workspace` only skips a path outside `Workspace.Root`. A patch
+formats after every section is written and formats a move's destination.
+`bash` and `bash_start` do not call it.
+
+`FileFormatter.FormatAsync` returns a `FormatOutcome` and never throws for a
+formatter's own failure; only caller cancellation propagates. It reads the
+file, skips one over the write limit, binary, or not strict UTF-8, then
+walks the entries in order. A disabled entry is skipped. A command entry
+matches by lowercase extension. A plugin entry matches through its
+registered formatter's extensions, and one whose formatter is missing,
+disabled, or failed is `unavailable` for this plugin load. The first success
+ends the walk. A failure restores the original bytes for a command and goes
+on to the next match.
+
+A command entry runs without a shell in the workspace root with stdin
+closed and stdout and stderr read and discarded within the common bounds.
+`$FILE` is replaced by the absolute path inside every argument, the entry's
+`environment` is added, and a timeout, cancellation, or session retirement
+kills the process tree. A command that cannot start marks the entry
+`unavailable` until the settings value is replaced. After a success, the byte
+order mark and line endings are put back to what the file had when
+`lineEndings` is `preserve`, and a result that is not valid UTF-8 is a
+failure. Plugin entries are covered under Plugins below.
+
+`FormatOutcome.Changed` is true when the bytes differ from what the tool
+wrote. A tool then drops its line excerpt and appends
+`Formatted with <name>. Read the file again before editing it further.`
+`write` shows its first lines from the formatted text. Failure lines are
+collected only when `reportFailures` is on, and each is a host-authored
+sentence with an exit code or a timeout, never process output or exception
+text. `FileFormatter.Status` backs `/formatters`, which `CodingSession`
+handles in `ChangeFormatters`: a bare command shows and may run while busy,
+and every other form writes `config.json` through `SaveSettings`.
+`SessionVerb.Formatters` is `Operate` for the bare command and `Admin`
+otherwise in `ServerScopes`. No `SessionEvent` or wire field is added.
+
+### Plugin formatters
+
+`CrystalCode.Plugins.Formatting.Interfaces` owns `IPluginFormatter` (`Name`,
+`Extensions`, and `FormatAsync` from a `PluginFormatRequest` to the new text
+or null for no change). `CrystalCode.Plugins.Formatting` owns the request:
+`Path` (workspace-relative with forward slashes, or absolute outside the
+workspace), `InWorkspace`, and the file text without its byte order mark.
+`PluginContribution.WithFormatters` adds formatters without changing the
+original constructor. `PluginFormatterAdmission` admits them in plugin load
+order: the name must satisfy the entry-name rule, every extension starts with
+a dot and holds no separator, and the first registration of a name wins,
+compared without case. A rejected formatter produces a note with the plugin
+directory and a fixed reason. There is no built-in formatter.
+
+A registered formatter runs only for an enabled `plugin` entry of that name.
+`CodingSession.ApplyPlugins` gives `FileFormatter` a new
+`PluginFormatterSet`, so reload replaces the set and a disabled formatter
+returns with its plugin. The host reads and decodes the file, passes the
+text, and owns the result: it applies the line ending policy, encodes with
+the original byte order mark, refuses text that is not valid UTF-16 or whose
+bytes exceed the write limit, and writes only if the file still holds the
+bytes it was read from. A formatter that throws, times out, or returns
+unusable text is disabled until reload and the host writes one note with the
+plugin directory, never exception or file text. Entry and the returned task
+run on a worker. Two plugin formatter calls may run at once per session; a
+permit returns only when plugin work exits, including after a timeout, so
+reloads cannot accumulate running calls. Timeout cancels the call's token and
+stops waiting but cannot stop plugin code, so these bounds are not a sandbox.
 
 ### Plugin syntax highlighting
 

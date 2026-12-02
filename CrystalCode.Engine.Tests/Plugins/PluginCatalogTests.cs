@@ -179,6 +179,9 @@ public sealed class PluginCatalogTests
         var tokens = await syntax.TokenizeAsync("cs", "var", CancellationToken.None);
         Assert.NotNull(tokens);
         Assert.Equal(new SyntaxToken(0, 3, "keyword"), Assert.Single(tokens));
+        var registered = Assert.Single(catalog.Formatters);
+        Assert.Equal("sample-format", registered.Name);
+        Assert.Equal([".cs"], registered.Extensions);
         var published = new List<IReadOnlyList<StatusFieldValue>>();
         var board = new PluginStatusBoard(
             fields => published.Add(fields),
@@ -434,6 +437,7 @@ public sealed class PluginCatalogTests
                     placeholders: [new SamplePlaceholder()])
                     .WithStatusFields([new SampleStatus()])
                     .WithTokenizers([new SampleTokenizer()])
+                    .WithFormatters([new SampleFormatter()])
                     .WithCliCommands([new HelloCli()]);
 
                 public void AttachStatus(IPluginStatusUpdates updates) =>
@@ -499,6 +503,18 @@ public sealed class PluginCatalogTests
                         CancellationToken cancellationToken = default) =>
                         ValueTask.FromResult(new ToolOutput("grep-replaced"));
                 }
+            }
+
+            public sealed class SampleFormatter : CrystalCode.Plugins.Formatting.Interfaces.IPluginFormatter
+            {
+                public string Name => "sample-format";
+
+                public IReadOnlyList<string> Extensions => [".CS"];
+
+                public Task<string?> FormatAsync(
+                    CrystalCode.Plugins.Formatting.PluginFormatRequest request,
+                    CancellationToken cancellationToken) =>
+                    Task.FromResult<string?>(request.Text.ToUpperInvariant());
             }
 
             public sealed class SampleTokenizer : CrystalCode.Plugins.Syntax.Interfaces.IPluginTokenizer
