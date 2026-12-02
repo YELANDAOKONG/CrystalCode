@@ -258,7 +258,8 @@ and never reads or writes the disk is not constrained.
 Do not claim coverage a test project does not actually exercise. Session,
 approval, compaction, storage, tool, launch, and session runner behavior is
 tested in CrystalCode.Engine.Tests, including a headless session driven by a scripted
-model through `ISessionObserver`. Terminal projection, renderer, and prompt
+model through `ISessionObserver`, exact-request retry after model-stream failure,
+and refusal when there is no eligible failed request. Terminal projection, renderer, and prompt
 surfaces are tested in CrystalCode.Tests. `crystal run` is tested there
 with a scripted model for a completed reply, a review allow that executes
 a tool, an operator prompt that is denied with a non-zero exit, and a

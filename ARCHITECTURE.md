@@ -985,7 +985,15 @@ One user message is one turn:
    the transcript prints `retrying model request` plus the operator
    message. Live stream text from the failed attempt is
    discarded. HTTP 401, 403, quota, `invalid_prompt`, and context
-   overflow are not retried. A connection that closes while the request
+   overflow are not retried. After a failed streaming request exhausts this
+   automatic policy, `/retry` in the live session resends that exact
+   `ChatRequest` with its saved pre-request transcript and client. It is
+   offered only when the last turn failed in the model stream; it is not
+   available for a tool failure, a returned finish reason, after another turn,
+   or after the session context is replaced. It is transient and not persisted.
+   Retrying does not add another user message or rerun completed tools: a
+   successful response proceeds through the normal candidate and tool handling.
+   A connection that closes while the request
    body is still being written is retried once, so a stale connection can
    be replaced, and then reported with the transport cause instead of
    using the rest of the budget. User cancel still interrupts immediately.
@@ -3622,8 +3630,10 @@ transcript while `verboseThinking` is on. Built-in slash verbs live in `SlashCat
 aliases (`/new` is `/clear`, `/continue` is `/resume`,
 `/q` and `/exit` are `/quit`, `/think` is `/thinking`, `/summarize` is
 `/compact`, `/todo` is `/todos`, `/prompts` is `/promptset`,
-`/verbose` toggles tool, command, result, call, approval, review, or thinking detail). `/export`
-writes markdown or json for the current conversation; `/prompts export`
+`/verbose` toggles tool, command, result, call, approval, review, or thinking
+detail). `/retry` is not an alias for `/continue`: it replays only the most
+recent eligible failed model request, in memory. `/export` writes markdown or
+json for the current conversation; `/prompts export`
 writes built-in prompt templates. Export roots default to
 `~/.crystal/exports/` (`exportDirectory` omitted or `home`) and are
 configurable through `exportDirectory` in

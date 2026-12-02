@@ -1290,6 +1290,9 @@ public sealed class CodingSession : ITurnObserver
     private IMultimodalToolExecutor _workMultimodalExecutor = null!;
     private IMultimodalToolExecutor _planMultimodalExecutor = null!;
     private Task<TurnResult>? _turnTask;
+    private Func<CancellationToken, Task<TurnResult>>? _retryFailedRequest;
+    private IReadOnlyList<ChatItem>? _retryTranscript;
+    private string? _lastFailedUserText;
     private CancellationTokenSource? _turnSource;
     private CancellationTokenSource? _compactSource;
     private CancellationTokenSource? _loadSource;
@@ -2781,6 +2784,7 @@ public sealed class CodingSession : ITurnObserver
 
     public SessionClosure Close()
     {
+        ClearFailedRequestRetry();
         _syntaxService?.Retire();
         _formatter.Retire();
         _notifier.Cancel();
@@ -3136,6 +3140,9 @@ public sealed class CodingSession : ITurnObserver
                 return (true, false);
             case SessionVerb.Theme:
                 await ChangeThemeAsync(command.Argument, cancellationToken);
+                return (true, false);
+            case SessionVerb.Retry:
+                await RetryFailedRequestAsync(command.Argument, cancellationToken);
                 return (true, false);
             case SessionVerb.Notify:
                 await ChangeNotifyAsync(command.Argument, cancellationToken);
@@ -6593,6 +6600,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void DisposeClient()
     {
+        ClearFailedRequestRetry();
         _clientView.ReleaseSession();
         _clientView.ReleaseReview();
         ReleaseExtendedClient();
@@ -7406,6 +7414,7 @@ public sealed class CodingSession : ITurnObserver
 
             if (ReferenceEquals(transcript, _transcript))
             {
+                ClearFailedRequestRetry();
                 _transcript = [.. outcome.Transcript];
                 BindReviewConversation();
                 RememberCompactedUsage();
@@ -7539,6 +7548,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void BeginNewSession()
     {
+        ClearFailedRequestRetry();
         var nextSessionId = ClaimFreshSession();
         _workspace.Access.Clear();
         var hadSessionDisablement = _settings.SessionDisabledBuiltInTools.All().Count > 0;
@@ -7987,6 +7997,7 @@ public sealed class CodingSession : ITurnObserver
     private void ApplyDocument(SessionDocument document, bool preserveLiveCache = false)
     {
         ArgumentNullException.ThrowIfNull(document);
+        ClearFailedRequestRetry();
         var access = (document.Access ?? []).ToArray();
         if (!DirectoryAccessPolicy.TryValidateSaved(access, out var accessError))
         {
@@ -8144,6 +8155,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void RebuildExecutors()
     {
+        ClearFailedRequestRetry();
         var approvalPrompt = new ChildApprovalPrompt(_approvals, () => _childOrigin.Value,
             PublishToolEvent, _operatorGate);
         var question = _questions;
@@ -11397,6 +11409,7 @@ public sealed class CodingSession : ITurnObserver
             or SessionVerb.Sessions
             or SessionVerb.Agents
             or SessionVerb.Child
+            or SessionVerb.Retry
             or SessionVerb.Tokens
             or SessionVerb.Verbose
             or SessionVerb.StatusLine
@@ -11429,6 +11442,9 @@ public sealed class CodingSession : ITurnObserver
         CloseRecallWindow();
         switch (command.Verb)
         {
+            case SessionVerb.Retry:
+                Error("A model request cannot be retried while a turn or compaction is running.");
+                return true;
             case SessionVerb.Help:
                 Publish(new HelpRequested(PluginHelp()));
                 return true;
@@ -11593,12 +11609,24 @@ public sealed class CodingSession : ITurnObserver
         string input,
         CancellationToken cancellationToken,
         bool attachPendingImages = true,
-        bool resumePursuit = false)
+        bool resumePursuit = false,
+        Func<CancellationToken, Task<TurnResult>>? retryFailedRequest = null,
+        IReadOnlyList<ChatItem>? retryTranscript = null)
     {
         var message = input;
+        if (retryFailedRequest is null)
+        {
+            ClearFailedRequestRetry();
+        }
+        else
+        {
+            _transcript = [.. retryTranscript ?? throw new ArgumentNullException(nameof(retryTranscript))];
+            _retryFailedRequest = retryFailedRequest;
+        }
+
         // A resumed pursuit sends no new user message; its first segment starts
         // from the continuation message the run adds.
-        if (!resumePursuit)
+        if (!resumePursuit && retryFailedRequest is null)
         {
             message = attachPendingImages ? AttachPendingImages(input) : input;
             message = await _hooks.OnUserMessageAsync(message, cancellationToken);
@@ -11675,6 +11703,41 @@ public sealed class CodingSession : ITurnObserver
                 _inputCapture.Value = capture;
             }
         }
+    }
+
+    private async Task RetryFailedRequestAsync(string argument, CancellationToken cancellationToken)
+    {
+        if (argument.Length > 0)
+        {
+            Error("Usage: /retry");
+            return;
+        }
+
+        if (_lastStop != TurnStopReason.Failed
+            || _retryFailedRequest is not { } retry
+            || _lastFailedUserText is not { } userText
+            || _retryTranscript is not { } transcript)
+        {
+            Error("There is no failed model request to retry.");
+            return;
+        }
+
+        _retryFailedRequest = null;
+        _lastFailedUserText = null;
+        _retryTranscript = null;
+        await StartTurnAsync(
+            userText,
+            cancellationToken,
+            attachPendingImages: false,
+            retryFailedRequest: retry,
+            retryTranscript: transcript);
+    }
+
+    private void ClearFailedRequestRetry()
+    {
+        _retryFailedRequest = null;
+        _retryTranscript = null;
+        _lastFailedUserText = null;
     }
 
     public PursueState? GetPursue() => _pursue;
@@ -12497,6 +12560,12 @@ public sealed class CodingSession : ITurnObserver
 
     private Task<TurnResult> ExecuteTurnAsync(CancellationToken cancellationToken)
     {
+        if (_retryFailedRequest is { } retry)
+        {
+            _retryFailedRequest = null;
+            return retry(cancellationToken);
+        }
+
         if (_pursue is { Status: PursueStatus.Active } pursuit)
         {
             var run = new PursueRun(new PursueHostAdapter(this), _settings.PursueLimits, pursuit);
@@ -12513,39 +12582,88 @@ public sealed class CodingSession : ITurnObserver
     {
         if (_multimodalClient is not null)
         {
-            var multimodalTurn = new MultimodalStreamingTurn(
-                _multimodalClient,
-                CurrentMultimodalExecutor(),
-                limits,
-                ImageSnapshot(),
-                this,
-                CurrentReasoning(),
-                CompactRoundAsync,
-                _settings.Retry.ToOptions(),
-                ReserveImageNumber,
-                AddImage,
-                ImageSnapshot,
-                CommitTurnItems,
-                PrepareOutboundAsync,
-                (response, token) => ReportModelResponseAsync(CurrentModelPurpose(), response, token),
-                _sharedBudget,
-                (context, held) => _resourceTrimmer.Apply(context, held, _settings.EffectiveResourceTrim));
-            return multimodalTurn.RunAsync(input, cancellationToken);
+            var client = _multimodalClient;
+            var executor = CurrentMultimodalExecutor();
+            var reasoning = CurrentReasoning();
+            var retry = _settings.Retry.ToOptions();
+            var resourceTrim = _settings.EffectiveResourceTrim;
+
+            Task<TurnResult> Run(
+                IReadOnlyList<ChatItem> transcript,
+                CancellationToken token,
+                MultimodalChatRequest? initialRequest = null)
+            {
+                var turn = new MultimodalStreamingTurn(
+                    client,
+                    executor,
+                    limits,
+                    ImageSnapshot(),
+                    this,
+                    reasoning,
+                    CompactRoundAsync,
+                    retry,
+                    ReserveImageNumber,
+                    AddImage,
+                    ImageSnapshot,
+                    CommitTurnItems,
+                    PrepareOutboundAsync,
+                    (response, responseToken) => ReportModelResponseAsync(CurrentModelPurpose(), response, responseToken),
+                    _sharedBudget,
+                    (context, held) => _resourceTrimmer.Apply(context, held, resourceTrim),
+                    (request, failedTranscript) =>
+                    {
+                        if (_pursue is { Status: PursueStatus.Active })
+                        {
+                            return;
+                        }
+
+                        var savedTranscript = failedTranscript.ToArray();
+                        _retryTranscript = savedTranscript;
+                        _retryFailedRequest = retryToken => Run(savedTranscript, retryToken, request);
+                    });
+                return turn.RunAsync(transcript, token, initialRequest);
+            }
+
+            return Run(input, cancellationToken);
         }
 
-        var turn = new StreamingTurn(
-            _client,
-            CurrentTextExecutor(),
-            limits,
-            this,
-            CurrentReasoning(),
-            CompactRoundAsync,
-            _settings.Retry.ToOptions(),
-            CommitTurnItems,
-            PrepareOutboundAsync,
-            (response, token) => ReportModelResponseAsync(CurrentModelPurpose(), response, token),
-            _sharedBudget);
-        return turn.RunAsync(input, cancellationToken);
+        var textClient = _client;
+        var textExecutor = CurrentTextExecutor();
+        var textReasoning = CurrentReasoning();
+        var textRetry = _settings.Retry.ToOptions();
+
+        Task<TurnResult> RunText(
+            IReadOnlyList<ChatItem> transcript,
+            CancellationToken token,
+            ChatRequest? initialRequest = null)
+        {
+            var turn = new StreamingTurn(
+                textClient,
+                textExecutor,
+                limits,
+                this,
+                textReasoning,
+                CompactRoundAsync,
+                textRetry,
+                CommitTurnItems,
+                PrepareOutboundAsync,
+                (response, responseToken) => ReportModelResponseAsync(CurrentModelPurpose(), response, responseToken),
+                _sharedBudget,
+                (request, failedTranscript) =>
+                {
+                    if (_pursue is { Status: PursueStatus.Active })
+                    {
+                        return;
+                    }
+
+                    var savedTranscript = failedTranscript.ToArray();
+                    _retryTranscript = savedTranscript;
+                    _retryFailedRequest = retryToken => RunText(savedTranscript, retryToken, request);
+                });
+            return turn.RunAsync(transcript, token, initialRequest);
+        }
+
+        return RunText(input, cancellationToken);
     }
 
     private string AttachPendingImages(string input)
@@ -12907,6 +13025,15 @@ public sealed class CodingSession : ITurnObserver
 
         if (stop == TurnStopReason.Failed && _turnFailureSummary is { } summary)
         {
+            if (_retryFailedRequest is not null && _turnUserText is not null)
+            {
+                _lastFailedUserText = _turnUserText;
+            }
+            else
+            {
+                ClearFailedRequestRetry();
+            }
+
             PublishRecallIfStripped();
             var recorded = new ErrorWritten(summary)
             {

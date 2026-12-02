@@ -471,6 +471,7 @@ public sealed class CodingSessionHeadlessTests
             SessionVerb.Todos,
             SessionVerb.Sessions,
             SessionVerb.Child,
+            SessionVerb.Retry,
             SessionVerb.Agents,
             SessionVerb.Tokens,
             SessionVerb.Verbose,
@@ -514,6 +515,37 @@ public sealed class CodingSessionHeadlessTests
                 && message.Role == ChatRole.User
                 && message.Text == "hello");
         Assert.False(headless.Session.TurnActive);
+    }
+
+    [Fact]
+    public async Task Retry_ReplaysTheFailedModelRequestOnlyWhenTheLastTurnFailed()
+    {
+        var client = new FailOnceStreamingClient();
+        using var headless = new HeadlessSession(client);
+        await File.WriteAllTextAsync(Path.Combine(headless.WorkspacePath, "notes.txt"), "alpha");
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        await headless.RunTurnAsync("read the notes");
+        Assert.Single(headless.Observer.Events.OfType<ToolCallsIssued>());
+        headless.Observer.Clear();
+        await headless.Session.SubmitAsync("/retry", CancellationToken.None);
+        await headless.Session.TurnTask!;
+        await headless.Session.CompleteTurnAsync(CancellationToken.None);
+
+        Assert.Equal(3, client.Requests.Count);
+        Assert.Same(client.Requests[1], client.Requests[2]);
+        Assert.Contains(client.Requests[1].Items, static item => item is ToolResult);
+        Assert.Empty(headless.Observer.Events.OfType<UserMessageSent>());
+        Assert.Empty(headless.Observer.Events.OfType<ToolCallsIssued>());
+        Assert.Equal(TurnStopReason.Completed, Assert.Single(headless.Observer.Events.OfType<TurnFinished>()).Result.StopReason);
+        Assert.DoesNotContain(headless.Observer.Events.OfType<ErrorWritten>(), error => error.Text.Contains("no failed", StringComparison.OrdinalIgnoreCase));
+
+        headless.Observer.Clear();
+        await headless.Session.SubmitAsync("/retry", CancellationToken.None);
+        Assert.Contains(
+            headless.Observer.Events.OfType<ErrorWritten>(),
+            error => error.Text == "There is no failed model request to retry.");
+        Assert.Equal(3, client.Requests.Count);
     }
 
     [Theory]
@@ -600,6 +632,37 @@ public sealed class CodingSessionHeadlessTests
                 errorCode: "invalid_api_key",
                 message: "OpenAI request failed (HTTP 401, code: invalid_api_key). Invalid API key api_key=sk-test-secret",
                 providerMessage: "Invalid API key api_key=sk-test-secret and {\"api_key\":\"sk-json-secret\"}");
+
+        public Task<ChatResponse> CompleteAsync(
+            ChatRequest request,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("StreamingTurn uses StreamAsync.");
+    }
+
+    private sealed class FailOnceStreamingClient : IStreamingChatClient
+    {
+        public List<ChatRequest> Requests { get; } = [];
+
+        public async IAsyncEnumerable<ChatStreamEvent> StreamAsync(
+            ChatRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            if (Requests.Count == 1)
+            {
+                yield return JsonChatToolCallDelta(0, 0, "c1", "read", """{"path":"notes.txt"}""");
+                yield return new ChatCandidateCompleted(0, FinishReason.ToolCalls);
+                yield break;
+            }
+
+            if (Requests.Count == 2)
+            {
+                throw new ScriptedProviderException(401, "invalid_api_key", "Access denied.", "Access denied.");
+            }
+
+            yield return new ChatTextDelta(0, 0, ChatRole.Assistant, "recovered");
+            yield return new ChatCandidateCompleted(0, FinishReason.Stop);
+        }
 
         public Task<ChatResponse> CompleteAsync(
             ChatRequest request,

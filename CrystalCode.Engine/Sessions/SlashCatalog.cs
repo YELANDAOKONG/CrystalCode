@@ -47,6 +47,7 @@ public static class SlashCatalog
             "Show formatters, turn them on or off, switch one, or set scope, line endings, and failure reports",
             ["on", "off", "enable", "disable", "scope", "endings", "failures"]),
         new(SessionVerb.Theme, "theme", [], "Show or select the color theme"),
+        new(SessionVerb.Retry, "retry", [], "Retry the most recent failed model request"),
         new(SessionVerb.Resume, "resume", ["continue"], "Choose a session, workspace, or all", ["all"]),
         new(SessionVerb.Fork, "fork", [], "Branch current conversation or ID"),
         new(SessionVerb.Agents, "agents", [], "List or configure child Agents", ["on", "off", "concurrency", "limit", "model", "thinking", "context", "tier", "speed", "compaction"]),

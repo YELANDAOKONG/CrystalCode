@@ -33,6 +33,7 @@ public sealed class MultimodalStreamingTurn
     private readonly Func<ChatResponse, CancellationToken, Task>? _onModelResponse;
     private readonly Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, IDictionary<int, ImageAttachment>>?
         _selectImages;
+    private readonly Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? _onRequestFailed;
 
     public MultimodalStreamingTurn(
         IStreamingMultimodalChatClient client,
@@ -99,7 +100,8 @@ public sealed class MultimodalStreamingTurn
         Func<ChatResponse, CancellationToken, Task>? onModelResponse = null,
         SharedTurnBudget? budget = null,
         Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, IDictionary<int, ImageAttachment>>?
-            selectImages = null)
+            selectImages = null,
+        Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null)
         : this(client, executor, limits, images, observer, reasoning, compactBeforeRound, retry)
     {
         _reserveImageNumber = reserveImageNumber;
@@ -110,11 +112,13 @@ public sealed class MultimodalStreamingTurn
         _budget = budget;
         _onModelResponse = onModelResponse;
         _selectImages = selectImages;
+        _onRequestFailed = onRequestFailed;
     }
 
     public async Task<TurnResult> RunAsync(
         IReadOnlyList<ChatItem> items,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        MultimodalChatRequest? initialRequest = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         var transcript = new List<ChatItem>(items);
@@ -146,7 +150,7 @@ public sealed class MultimodalStreamingTurn
         {
             while (true)
             {
-                if (_compactBeforeRound is not null)
+                if (initialRequest is null && _compactBeforeRound is not null)
                 {
                     var compacted = await _compactBeforeRound(transcript, linked.Token);
                     if (compacted.Kind == CompactionKind.Exhausted)
@@ -183,19 +187,33 @@ public sealed class MultimodalStreamingTurn
 
                 modelCallCount++;
                 _observer?.OnCallCountsUpdated(modelCallCount, toolCallCount);
-                var outbound = await PrepareOutboundAsync(transcript, linked.Token);
-                var held = _imageSnapshot();
-                var request = new MultimodalChatRequest(
-                    MultimodalTranscript.Convert(
-                        outbound,
-                        _selectImages is null ? held : _selectImages(outbound, held)),
-                    _executor.Definitions,
-                    _reasoning);
+                var request = initialRequest;
+                if (request is null)
+                {
+                    var outbound = await PrepareOutboundAsync(transcript, linked.Token);
+                    var held = _imageSnapshot();
+                    request = new MultimodalChatRequest(
+                        MultimodalTranscript.Convert(
+                            outbound,
+                            _selectImages is null ? held : _selectImages(outbound, held)),
+                        _executor.Definitions,
+                        _reasoning);
+                }
+                initialRequest = null;
                 linked.Token.ThrowIfCancellationRequested();
                 roundUsage = null;
                 roundActive = true;
                 _observer?.OnModelRoundStarted();
-                var response = await StreamModelAsync(request, usage, linked.Token);
+                ChatResponse response;
+                try
+                {
+                    response = await StreamModelAsync(request, usage, linked.Token);
+                }
+                catch (Exception) when (!linked.Token.IsCancellationRequested)
+                {
+                    _onRequestFailed?.Invoke(request, transcript.ToArray());
+                    throw;
+                }
                 roundUsage = response.Usage;
                 usage.Add(response.Usage);
                 _observer?.OnUsageUpdated(response.Usage ?? usage.Last, usage.Build());

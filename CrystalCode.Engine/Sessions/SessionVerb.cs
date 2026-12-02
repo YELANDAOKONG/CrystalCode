@@ -55,5 +55,6 @@ public enum SessionVerb
     Login,
     Logout,
     Quit,
-    Unknown
+    Unknown,
+    Retry
 }

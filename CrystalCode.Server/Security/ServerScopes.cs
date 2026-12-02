@@ -65,6 +65,7 @@ public static class ServerScopes
             SessionVerb.Clear => ServerScope.Operate,
             SessionVerb.Fork => ServerScope.Operate,
             SessionVerb.Child => ServerScope.Operate,
+            SessionVerb.Retry => ServerScope.Operate,
             SessionVerb.Sessions => ServerScope.Operate,
             SessionVerb.Compact => IsDisplayOnly(argument) ? ServerScope.Operate : ServerScope.Admin,
             // on and off write config.json; the other forms change only this session.

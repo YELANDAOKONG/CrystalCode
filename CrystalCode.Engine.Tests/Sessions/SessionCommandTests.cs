@@ -16,6 +16,7 @@ public sealed class SessionCommandTests
     [InlineData("/think off", SessionVerb.Thinking)]
     [InlineData("/effort low", SessionVerb.Thinking)]
     [InlineData("/resume", SessionVerb.Resume)]
+    [InlineData("/retry", SessionVerb.Retry)]
     [InlineData("/quit", SessionVerb.Quit)]
     [InlineData("/new", SessionVerb.Clear)]
     [InlineData("/continue", SessionVerb.Resume)]

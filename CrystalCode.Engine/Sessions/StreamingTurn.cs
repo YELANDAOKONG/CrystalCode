@@ -24,6 +24,7 @@ public sealed class StreamingTurn
     private readonly Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>?
         _prepareModel;
     private readonly Func<ChatResponse, CancellationToken, Task>? _onModelResponse;
+    private readonly Action<ChatRequest, IReadOnlyList<ChatItem>>? _onRequestFailed;
 
     public StreamingTurn(
         IStreamingChatClient client,
@@ -36,7 +37,8 @@ public sealed class StreamingTurn
         Action<IReadOnlyList<ChatItem>>? commit = null,
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>? prepareModel = null,
         Func<ChatResponse, CancellationToken, Task>? onModelResponse = null,
-        SharedTurnBudget? budget = null)
+        SharedTurnBudget? budget = null,
+        Action<ChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(executor);
@@ -52,11 +54,13 @@ public sealed class StreamingTurn
         _prepareModel = prepareModel;
         _budget = budget;
         _onModelResponse = onModelResponse;
+        _onRequestFailed = onRequestFailed;
     }
 
     public async Task<TurnResult> RunAsync(
         IReadOnlyList<ChatItem> items,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ChatRequest? initialRequest = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         var transcript = new List<ChatItem>(items);
@@ -88,7 +92,7 @@ public sealed class StreamingTurn
         {
             while (true)
             {
-                if (_compactBeforeRound is not null)
+                if (initialRequest is null && _compactBeforeRound is not null)
                 {
                     var compacted = await _compactBeforeRound(transcript, linked.Token);
                     if (compacted.Kind == CompactionKind.Exhausted)
@@ -125,16 +129,30 @@ public sealed class StreamingTurn
 
                 modelCallCount++;
                 _observer?.OnCallCountsUpdated(modelCallCount, toolCallCount);
-                var outbound = await PrepareOutboundAsync(transcript, linked.Token);
-                var request = new ChatRequest(
-                    ImageMarkerText.ForTextModel(outbound),
-                    _executor.Definitions,
-                    _reasoning);
+                var request = initialRequest;
+                if (request is null)
+                {
+                    var outbound = await PrepareOutboundAsync(transcript, linked.Token);
+                    request = new ChatRequest(
+                        ImageMarkerText.ForTextModel(outbound),
+                        _executor.Definitions,
+                        _reasoning);
+                }
+                initialRequest = null;
                 linked.Token.ThrowIfCancellationRequested();
                 roundUsage = null;
                 roundActive = true;
                 _observer?.OnModelRoundStarted();
-                var response = await StreamModelAsync(request, usage, linked.Token);
+                ChatResponse response;
+                try
+                {
+                    response = await StreamModelAsync(request, usage, linked.Token);
+                }
+                catch (Exception) when (!linked.Token.IsCancellationRequested)
+                {
+                    _onRequestFailed?.Invoke(request, transcript.ToArray());
+                    throw;
+                }
                 roundUsage = response.Usage;
                 usage.Add(response.Usage);
                 _observer?.OnUsageUpdated(response.Usage ?? usage.Last, usage.Build());

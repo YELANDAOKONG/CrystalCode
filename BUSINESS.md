@@ -45,6 +45,10 @@ separate library with no terminal code. The product can:
 - retry a failed model round on rate limits, server errors, timeouts,
   network faults, and incomplete streams, waiting with backoff, a
   countdown on the progress row, and a transcript note;
+- manually replay the exact last model request after its stream fails, without
+  resending the user message or repeating earlier completed tool calls. The
+  retry is available only in the live session and only while that request
+  remains the latest failed turn;
 - report failed model requests with both a human-readable summary and
   structured HTTP status, provider error code, and bounded provider message
   on every operator surface, including replayed session history;
