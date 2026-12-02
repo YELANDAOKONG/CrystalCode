@@ -1,0 +1,15 @@
+using CrystalCode.Storage.Sessions.Entities;
+
+namespace CrystalCode.Storage.Sessions;
+
+/// <summary>
+/// What the statistics read from one session: its header, cache usage, and how
+/// often each tool was called in the archive, children included. No transcript
+/// text is loaded.
+/// </summary>
+public sealed record StoredSessionStats(
+    SessionEntity Header,
+    CacheTotalsEntity? CacheTotals,
+    IReadOnlyList<CacheWriteEntity> CacheWrites,
+    IReadOnlyList<CacheSampleEntity> CacheSamples,
+    IReadOnlyDictionary<string, int> ToolCounts);
