@@ -88,11 +88,9 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   clips need the Gemini Files API or frame sampling, and other adapters need
   their own audio and video encoders. `describe_audio` and `describe_video`
   are connected; see BUSINESS.md.
-- Document description. `documentModel` can be configured through
-  `config.json`, `/describe`, launch flags, and session options. It is
-  validated against `fileInput`. Its description templates support overrides,
-  prompt attachments, and export. Document input and the description tool
-  remain deferred.
+- Document description beyond PDF, UTF-8 text, and 20 MiB. Office formats, HTML,
+  and larger files need conversion or the provider file APIs. `describe_document`
+  is connected; see BUSINESS.md.
 - Editing provider definitions in the TUI.
 - Workspace-level configuration at `<workspace>/.crystal/config.json`. Field
   scope, precedence, write policy, and trust semantics are not defined. A

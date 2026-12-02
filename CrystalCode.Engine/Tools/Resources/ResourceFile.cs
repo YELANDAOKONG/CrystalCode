@@ -50,6 +50,7 @@ internal static class ResourceFile
         {
             ResourceKind.Audio => new AudioContent(new AudioMedia(source, mimeType)),
             ResourceKind.Video => new VideoContent(new VideoMedia(source, mimeType)),
+            ResourceKind.Document => new FileContent(new FileMedia(source, mimeType, resource.FileName)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
         };
     }
@@ -59,6 +60,7 @@ internal static class ResourceFile
     {
         ResourceKind.Audio => "WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio",
         ResourceKind.Video => "MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP video",
+        ResourceKind.Document => "PDF or UTF-8 plain text document",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
     };
 
@@ -66,6 +68,7 @@ internal static class ResourceFile
     {
         ResourceKind.Audio => AudioFormat.DetectMimeType(data),
         ResourceKind.Video => VideoFormat.DetectMimeType(data),
+        ResourceKind.Document => DocumentFormat.DetectMimeType(data),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
     };
 }

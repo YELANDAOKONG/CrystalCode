@@ -72,6 +72,51 @@ public sealed class DescribeResourceToolTests
     }
 
     [Fact]
+    public async Task InvokeAsync_SendsAPdfAsAFileWithItsName()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllBytes(Path.Combine(root.Path, "spec.pdf"), [.. "%PDF-1.7\n"u8, 0x25, 0xe2, 0xe3]);
+        var client = new ScriptedVideoClient("a two page specification");
+        var tool = new DescribeResourceTool(
+            new Workspace(root.Path),
+            ResourceKind.Document,
+            new ResourceDescriber(() => client, "You describe one document.", reasoning: null, question => question ?? "Describe this document."));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeResourceTool.DocumentToolName, """{"path":"spec.pdf"}"""));
+
+        Assert.Equal(ToolResultStatus.Success, output.Status);
+        var user = Assert.IsType<MultimodalMessage>(Assert.IsType<MultimodalChatRequest>(client.Request).Items[1]);
+        var file = Assert.IsType<FileContent>(user.Contents[1]);
+        Assert.Equal("application/pdf", file.File.MimeType.Value);
+        Assert.Equal("spec.pdf", file.File.FileName);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_SendsPlainTextAsATextFileAndRejectsBinary()
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllText(Path.Combine(root.Path, "notes.md"), "# Notes\nbody\n");
+        File.WriteAllBytes(Path.Combine(root.Path, "blob.bin"), [0x00, 0x01, 0x02, 0xff]);
+        var client = new ScriptedVideoClient("notes");
+        var tool = new DescribeResourceTool(
+            new Workspace(root.Path),
+            ResourceKind.Document,
+            new ResourceDescriber(() => client, "system", reasoning: null, question => question ?? string.Empty));
+
+        var ok = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeResourceTool.DocumentToolName, """{"path":"notes.md"}"""));
+        var rejected = await tool.InvokeAsync(
+            JsonToolCall("2", DescribeResourceTool.DocumentToolName, """{"path":"blob.bin"}"""));
+
+        Assert.Equal(ToolResultStatus.Success, ok.Status);
+        var user = Assert.IsType<MultimodalMessage>(Assert.IsType<MultimodalChatRequest>(client.Request).Items[1]);
+        Assert.Equal("text/plain", Assert.IsType<FileContent>(user.Contents[1]).File.MimeType.Value);
+        Assert.Equal(ToolResultStatus.Failure, rejected.Status);
+        Assert.Equal("The file is not a supported PDF or UTF-8 plain text document.", rejected.Text);
+    }
+
+    [Fact]
     public async Task InvokeAsync_RejectsAVideoPassedToTheAudioTool()
     {
         using var root = new TemporaryWorkspace();

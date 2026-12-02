@@ -7,7 +7,7 @@ namespace CrystalCode.Engine.Configuration;
 /// disabled, a stored provider, model, gear, and slots are kept unused. An
 /// unset tier or speed is not sent, and an unset context budget is the
 /// model's first declared budget; the session's per-model selection does not
-/// apply. Only the image model is connected to a tool.
+/// apply. Each model backs one describe tool.
 /// </summary>
 public sealed record ResourceModelSettings
 {
@@ -138,11 +138,6 @@ public sealed record ResourceModelSettings
         if (ContextWindow is int window)
         {
             description += "  ·  Context " + ContextWindowSelection.Format(window);
-        }
-
-        if (!ResourceKinds.IsConnected(kind))
-        {
-            description += "  ·  Not connected yet";
         }
 
         return description;

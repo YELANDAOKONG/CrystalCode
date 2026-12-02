@@ -30,6 +30,7 @@ internal static class GrantFingerprint
                 readPath.Replace('\\', '/'),
             DescribeImageTool.ToolName or ViewImageTool.ToolName
                 or DescribeResourceTool.AudioToolName or DescribeResourceTool.VideoToolName
+                or DescribeResourceTool.DocumentToolName
                 when ToolArguments.TryReadRequiredString(call.Arguments, "path", out var imagePath) =>
                 imagePath.Replace('\\', '/'),
             ListTool.ToolName when ToolArguments.TryReadOptionalString(call.Arguments, "path", out var listPath)

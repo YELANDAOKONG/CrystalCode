@@ -20,6 +20,7 @@ public static class BuiltInToolSelection
         ViewImageTool.ToolName,
         DescribeResourceTool.AudioToolName,
         DescribeResourceTool.VideoToolName,
+        DescribeResourceTool.DocumentToolName,
         ListTool.ToolName,
         TreeTool.ToolName,
         GlobTool.ToolName,

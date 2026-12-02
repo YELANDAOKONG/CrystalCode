@@ -569,8 +569,8 @@ separate library with no terminal code. The product can:
 - configure an audio, a video, and a document description model (`audioModel`,
   `videoModel`, `documentModel`) alongside the image model. Audio, video, and
   document description templates can be replaced, extended, and exported.
-  Audio and video description models are invoked by `describe_audio` and
-  `describe_video`; invoking the document model is deferred;
+  Each is invoked by its own tool: `describe_audio`, `describe_video`, and
+  `describe_document`;
 - color pasted image markers and edit them as single composer units while
   identically spelled user text remains ordinary text; discard unsent images
   whose attached markers were deleted;
@@ -1242,14 +1242,15 @@ models (`imageModel`, `audioModel`, `videoModel`, `documentModel`). Each has its
 provider and model, thinking gear, service tier, speed, and context budget,
 like the approval and compaction models, and `/describe` configures them.
 `describe_image` is available on Plan and Work while `imageModel` is on, and
-returns a text description from that model. `describe_audio` and
-`describe_video` are available on Plan and Work while `audioModel` or
-`videoModel` is on. Each takes a file of at most 20 MiB and an optional
-question, and returns a text description from that model. Audio accepts WAV,
-MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM, AVI, FLV,
-MPEG, WMV, and 3GPP. Only an adapter that accepts that input can serve it;
-today that is Gemini. Document description is not connected: `documentModel`
-can be configured and is validated against `fileInput`, but no tool uses it. Each side model, and each child Agent with
+returns a text description from that model. `describe_audio`,
+`describe_video`, and `describe_document` are available on Plan and Work while
+`audioModel`, `videoModel`, or `documentModel` is on. Each takes a file of at
+most 20 MiB and an optional question, and returns a text description from that
+model. Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
+MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8
+plain text. Only an adapter that accepts that input can serve it: Gemini
+serves audio, video, and documents, and Anthropic and OpenAI Responses serve
+documents. Each side model, and each child Agent with
 its own model, is configured on its own: an unset tier or speed is not sent,
 an unset context is that model's first declared budget, and the session
 `/tier`, `/speed`, and `/context` choice never applies to it. Optional `compactionModel` writes

@@ -11,8 +11,7 @@ namespace CrystalCode.Engine.Events;
 /// <see cref="ExtendedApproval"/> are null while that reviewer is off.
 /// <see cref="Compaction"/> is null while the compaction model is off, and
 /// <see cref="Image"/>, <see cref="Audio"/>, <see cref="Video"/>, and <see cref="Document"/> while
-/// that resource description model is off. Documents are not connected
-/// to a tool yet. <see cref="Topic"/> is the session topic, or empty.
+/// that resource description model is off. <see cref="Topic"/> is the session topic, or empty.
 /// </summary>
 public sealed record SessionChrome(
     string Model,

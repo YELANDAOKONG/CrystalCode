@@ -796,24 +796,26 @@ and Work while `imageModel` is on. It sends that file to a side multimodal
 client with the image-description prompt and returns the reply as text. The
 side request has no tools, is not written into the session transcript, and
 uses `imageModel.thinkingEffort` through the same gear mapping as the host.
-`describe_audio` and `describe_video` follow the same shape on Plan and Work
-while `audioModel` or `videoModel` is on. Each reads one file of at most
-20 MiB under the `read` path fence, detects its format from the file header,
-and sends it inline as `AudioContent` or `VideoContent` to a side multimodal
+`describe_audio`, `describe_video`, and `describe_document` follow the same
+shape on Plan and Work while `audioModel`, `videoModel`, or `documentModel` is
+on. Each reads one file of at most 20 MiB under the `read` path fence, detects
+its format from the file content, and sends it inline as `AudioContent`,
+`VideoContent`, or `FileContent` (with the file name) to a side multimodal
 client with the resolved `<kind>.system` and `<kind>.user` templates. Audio
 accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
-AVI, FLV, MPEG, WMV, and 3GPP. `ResourceDescriber` and `DescribeResourceTool`
+AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8 plain text, the
+two formats every file-capable adapter accepts; text has no signature, so it
+must be valid UTF-8 without control bytes other than whitespace. `ResourceDescriber` and `DescribeResourceTool`
 serve every kind except image, and `ResourceFile` owns the per-kind format
 list. The side request has no tools and is not written into the session
 transcript. The side client is created only when the model declares that input
-(`ResourceKinds.Accepts`) and the adapter declares the matching modality; the
-Gemini adapter declares audio and video, and an adapter that does not fails the
-tool call with a plain message. The session model never receives audio or
-video. An audio-only or video-only model gets a side client without declaring
-`imageInput`. Document description templates are resolved and exported by the
-prompt subsystem. Its model settings are stored, validated, and shown.
-`ResourceKinds.IsConnected` reports whether a tool uses the model. The engine
-holds no provider or console code for this path.
+(`ResourceKinds.Accepts`) and the adapter declares the matching modality
+(`ResourceKinds.Modality`). Gemini declares audio, video, and file, Anthropic
+and Responses declare file, and an adapter that does not fails the tool call
+with a plain message. The session model never receives audio,
+video, or files. A model that declares only the matching input gets a side
+client without declaring `imageInput`. The engine holds no provider or console
+code for this path.
 `view_image` is registered only for an image-capable turn. It returns the
 file as `ImageContent` so the current model sees it on the next round.
 Both follow the `read` path fence. A missing image-model credential fails
@@ -854,7 +856,8 @@ opt in with `imageInput: true`; unsupported combinations are rejected before
 sending a request. `audioInput`, `videoInput`, and `fileInput` are stored
 declarations published on plugin model facts and on `PluginClientRequest`.
 The engine uses `imageInput` and adapter support to enable native attachments
-and multimodal tools. Selected service tiers and speeds are
+and multimodal tools, and uses each declaration to let that model back its
+description tool. Selected service tiers and speeds are
 also published on both contracts; a custom protocol factory must apply a
 non-null slot or reject it when the client is created. Built-in adapters
 accept text and image input, and emit only text, reasoning, and tool

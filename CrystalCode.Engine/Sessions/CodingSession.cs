@@ -6447,7 +6447,7 @@ public sealed class CodingSession : ITurnObserver
         foreach (var kind in ResourceKinds.All)
         {
             var resource = _settings.ResourceModels.For(kind);
-            if (kind == ResourceKind.Image || !resource.Enabled || !ResourceKinds.IsConnected(kind))
+            if (kind == ResourceKind.Image || !resource.Enabled)
             {
                 continue;
             }
@@ -9380,9 +9380,8 @@ public sealed class CodingSession : ITurnObserver
 
     /// <summary>
     /// Shows or changes a resource description model. The image model backs
-    /// <c>describe_image</c>, the audio model <c>describe_audio</c>, and the video model
-    /// <c>describe_video</c>; document settings are stored and checked only, because no tool
-    /// describes them yet.
+    /// <c>describe_image</c>, the audio model <c>describe_audio</c>, the video model
+    /// <c>describe_video</c>, and the document model <c>describe_document</c>.
     /// </summary>
     private void ChangeResourceModel(string? argument)
     {
@@ -9508,20 +9507,13 @@ public sealed class CodingSession : ITurnObserver
             _settingsStore.Save(_persisted);
         }
 
-        if (ResourceKinds.IsConnected(request.Kind))
-        {
-            // The describer and its client were built for the previous model.
-            ReleaseDescriptionClient(request.Kind);
-            RebuildExecutors();
-        }
+        // The describer and its client were built for the previous model.
+        ReleaseDescriptionClient(request.Kind);
+        RebuildExecutors();
 
         RefreshSlashCommands();
         RefreshChrome();
         Note(next.Describe(request.Kind));
-        if (!ResourceKinds.IsConnected(request.Kind))
-        {
-            Note(ResourceKinds.Title(request.Kind) + " description is not connected yet. The setting is saved for a later release.");
-        }
     }
 
     private bool TrySelectResourceModel(
@@ -10869,9 +10861,7 @@ public sealed class CodingSession : ITurnObserver
                     model.ContextWindows.Count > 1 ? ContextWindowSelection.Completions(model) : []);
             }
 
-            var help = ResourceKinds.IsConnected(kind)
-                ? "Show or set the " + word + " description model"
-                : "Show or set the " + word + " description model (not connected yet)";
+            var help = "Show or set the " + word + " description model";
             options.Add(new SlashCompletion(word, help, [word], nested, ArgumentsOptional: true));
         }
 
