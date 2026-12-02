@@ -225,32 +225,12 @@ behavior stands until a specific change defines otherwise.
   configuration field, command, public type, or backend name, and do not
   store a search key in source, logs, or on a command line. Approval, trust,
   the workspace fence, and `ToolInvocationPolicy` stay as they are.
-- Feedback and speed for slow session commands. `/resume`, `/sessions`,
-  `/stats`, and `/stats all` can take a noticeable moment before anything
-  shows, and nothing on screen says the command was accepted. The wait grows
-  with the number of saved sessions, and the all-workspaces forms scan the
-  most. Workspace path resolution is now reused per scan, and statistics
-  aggregate as documents are read. A large session store still requires
-  parsing session files on the calling path before the first draw. What is
-  wanted is an immediate sign that the command is running, such as a progress
-  row caption like the existing `Loading Tools`, and then a shorter wait.
-  Whether the second part is a cache, an index, reading only the fields a
-  command needs, or doing the work off the calling thread is not decided.
-  Server and Bridge need to be considered with the terminal, since they run
-  the same commands. Do not reserve a configuration field, command, or
-  public type.
-- Pursue checkpoint write volume. Each completed check serializes and
-  atomically replaces the full session JSON. Measure representative long
-  sessions before changing that storage path. Preserve recovery of every
-  completed check and its exact evidence.
 - Native text-input questions: support a free-form question input directly,
   without making the operator select “Type your own answer” first. The question
   shape, multiline and empty-answer behavior, and how Terminal, Server, and
   Bridge carry the input are not defined. Preserve existing choice and
   custom-answer questions. Do not reserve public types or wire fields before
   defining the behavior and ownership.
-- Define the first new data to store in SQLite through `CrystalCode.Storage`,
-  including its database location and lifetime.
 
 ## Medium priority
 

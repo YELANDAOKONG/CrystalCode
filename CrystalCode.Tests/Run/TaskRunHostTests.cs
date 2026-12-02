@@ -747,18 +747,35 @@ public sealed class TaskRunHostTests
     {
         using var fixture = new RunFixture();
         var home = new CrystalHome(fixture.Home);
-        var client = new ScriptedRunClient(AllowReview, TextRound("Done."))
-        {
-            OnRequest = () =>
-            {
-                var path = Assert.Single(Directory.GetFiles(home.SessionsDirectory, "*.json"));
-                File.Move(path, path + ".before");
-                Directory.CreateDirectory(path);
-            }
-        };
+        var client = new ScriptedRunClient(AllowReview, TextRound("Done."));
         var settings = Copy(fixture.Settings("Say hello"), format: "json");
+        var databasePath = Path.Combine(home.Root, "sessions.db");
+        var originalMode = OperatingSystem.IsWindows() ? (UnixFileMode?)null : File.GetUnixFileMode(home.Root);
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(databasePath);
+        }
+        else
+        {
+            File.SetUnixFileMode(home.Root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
 
-        var result = await fixture.RunAsync(client, settings);
+        (int Code, string Output, string Error) result;
+        try
+        {
+            result = await fixture.RunAsync(client, settings);
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows() && originalMode is { } mode)
+            {
+                File.SetUnixFileMode(home.Root, mode);
+            }
+            else if (OperatingSystem.IsWindows() && Directory.Exists(databasePath))
+            {
+                Directory.Delete(databasePath);
+            }
+        }
 
         Assert.Equal(RunExit.Failed, result.Code);
         var final = ReadEvents(result.Output)[^1];

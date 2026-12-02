@@ -883,15 +883,6 @@ implemented in the current build.
   reserve a configuration field, command, public type, or backend name, and
   do not store a search key in source, logs, or on a command line. Approval,
   trust, the workspace fence, and `ToolInvocationPolicy` stay as they are.
-- feedback and speed for slow session commands. `/resume`, `/sessions`,
-  `/stats`, and `/stats all` can take a noticeable moment before anything
-  shows, with no sign that the command was accepted. The wait grows with the
-  number and size of saved sessions. The wanted result is
-  an immediate sign that the command is running, then a shorter wait. Whether
-  that is a cache, an index, reading only the needed fields, or work off the
-  calling thread is not defined, and `crystal server` and `crystal bridge`
-  run the same commands. Do not reserve a configuration field, command, or
-  public type.
 - Live Bash output in the terminal. Foreground `bash` output should stream as
   it arrives, and operators should be able to inspect `bash_start` output while
   a background task runs. The operator interaction and how live output
@@ -1193,6 +1184,18 @@ coding product built on Crystal. Its Chinese name is "晶码".
 
 User data lives in `~/.crystal`. Operator preferences load from
 `~/.crystal/config.json` only; a workspace-level `config.json` is not read.
+Sessions use SQLite by default (`~/.crystal/sessions.db`); set
+`sessionStorage` to `json` to use one `sessions/<id>.json` file per session.
+`searchAllSessionStorages` is off by default; when enabled, session reads
+search both stores and resolve duplicate ids to the newest `UpdatedUtc`, while
+writes still go only to the selected store. Process-only
+`--session-storage sqlite|json` and `--search-all-session-storages` flags are
+available on the terminal, `crystal run`, `crystal server`, `crystal web`, and
+`crystal bridge`. `crystal sessions convert --from json|sqlite --to json|sqlite`
+copies sessions without deleting the source; existing ids are skipped unless
+`--overwrite` is supplied. The JSON session shape is documented in
+[`docs/session-storage.md`](docs/session-storage.md). Images remain shared
+content-addressed files under `~/.crystal/media` for both backends.
 Prompts may be replaced in
 `~/.crystal/prompts` and the project's `.crystal/prompts`. Provider and model
 definitions live in `~/.crystal/providers.json` and in `.json` files under

@@ -39,6 +39,7 @@ public sealed class EngineAssemblyTests
         Assert.Contains("Crystal", referenced);
         Assert.Contains("CrystalCode.Tools", referenced);
         Assert.Contains("CrystalCode.Plugins", referenced);
+        Assert.Contains("CrystalCode.Storage", referenced);
     }
 
     [Fact]

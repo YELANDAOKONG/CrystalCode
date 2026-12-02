@@ -42,6 +42,16 @@ public sealed class SessionLaunchCommandTests
         Assert.Contains("--show-thinking", run, StringComparison.Ordinal);
         Assert.Contains("--workspace-trust", run, StringComparison.Ordinal);
         Assert.Contains("--disable-tool", run, StringComparison.Ordinal);
+        Assert.Contains("--session-storage", run, StringComparison.Ordinal);
+        Assert.Contains("--search-all-session-storages", run, StringComparison.Ordinal);
+
+        var server = Help(["server", "--help"]);
+        Assert.Contains("--session-storage", server, StringComparison.Ordinal);
+        Assert.Contains("--search-all-session-storages", server, StringComparison.Ordinal);
+
+        var bridge = Help(["bridge", "--help"]);
+        Assert.Contains("--session-storage", bridge, StringComparison.Ordinal);
+        Assert.Contains("--search-all-session-storages", bridge, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -154,6 +164,9 @@ public sealed class SessionLaunchCommandTests
             config.ConfigureConsole(console);
             config.AddCommand<TaskRunCommand>("run");
             config.AddCommand<SpaceCommand>("space");
+            config.AddCommand<ServerCommand>("server");
+            config.AddCommand<WebCommand>("web");
+            config.AddCommand<BridgeCommand>("bridge");
         });
         var code = app.Run(args);
         Assert.Equal(0, code);

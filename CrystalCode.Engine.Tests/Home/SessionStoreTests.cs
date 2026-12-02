@@ -14,7 +14,7 @@ public sealed class SessionStoreTests
     public void Save_ThenLoadLatestForWorkspace()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         var first = new SessionDocument
         {
             Id = "aaaa",
@@ -41,10 +41,10 @@ public sealed class SessionStoreTests
     public void TryLock_RefusesASecondHolderUntilTheFirstDisposes()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
 
         Assert.True(store.TryLock("aaaa", out var first));
-        Assert.False(new SessionStore(home.Home).TryLock("aaaa", out _));
+        Assert.False(new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json)).TryLock("aaaa", out _));
         Assert.True(store.TryLock("bbbb", out var other));
         other.Dispose();
 
@@ -63,7 +63,7 @@ public sealed class SessionStoreTests
         var ancestor = Path.Combine(root.Path, "var");
         Directory.CreateSymbolicLink(ancestor, Path.Combine(root.Path, "private"));
         var viaLink = Path.Combine(ancestor, "project");
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(new SessionDocument
         {
             Id = "linkws01",
@@ -85,7 +85,7 @@ public sealed class SessionStoreTests
         home.Home.EnsureCreated();
         var alias = Path.Combine(home.Home.Root, "workspace-alias");
         Directory.CreateSymbolicLink(alias, first.Path);
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(new SessionDocument
         {
             Id = "alias-session",
@@ -105,7 +105,7 @@ public sealed class SessionStoreTests
     public void TryLoad_IsFalseWhenMissing()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
 
         Assert.False(store.TryLoad("missing", out _));
     }
@@ -114,7 +114,7 @@ public sealed class SessionStoreTests
     public void Save_ThenLoad_RoundTripsUsageAndCounts()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(
             new SessionDocument
             {
@@ -156,7 +156,7 @@ public sealed class SessionStoreTests
     public void TryLoad_MissingUsageRemainsNull()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(
             new SessionDocument
             {
@@ -174,7 +174,7 @@ public sealed class SessionStoreTests
     public void List_FiltersWorkspaceAndSortsNewestFirst()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(
             new SessionDocument
             {
@@ -220,7 +220,7 @@ public sealed class SessionStoreTests
     public void List_SkipsEmptyAndMalformedDocuments()
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(new SessionDocument { Id = "empty", Workspace = "/tmp/one" });
         home.Home.EnsureCreated();
         File.WriteAllText(Path.Combine(home.Home.SessionsDirectory, "bad.json"), "{");
@@ -243,7 +243,7 @@ public sealed class SessionStoreTests
             """{"id":"encoded","workspace":"/tmp/one","items":[{"kind":"message","role":"user","text":"café"}]}""",
             Encoding.GetEncoding(codePage));
 
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
         Assert.True(store.TryLoad("encoded", out var document));
         Assert.Equal("café", Assert.Single(document.Items).Text);
     }
@@ -254,8 +254,88 @@ public sealed class SessionStoreTests
     public void TryLoad_RejectsPathTraversal(string id)
     {
         using var home = new TemporaryHome();
-        var store = new SessionStore(home.Home);
+        var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
 
         Assert.False(store.TryLoad(id, out _));
+    }
+
+    [Fact]
+    public void SessionConverter_CopiesJsonToSqliteAndBackWithoutChangingTimestamps()
+    {
+        using var home = new TemporaryHome();
+        var json = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
+        json.Save(new SessionDocument
+        {
+            Id = "convert-me",
+            Workspace = "/tmp/session-converter",
+            Items =
+            [
+                new SessionItemDocument { Kind = "message", Role = "user", Text = "hello" },
+                new SessionItemDocument { Kind = "tool_call", CallId = "call-1", Name = "read", Arguments = "{}", InputKind = "json" }
+            ],
+            Archive =
+            [
+                new SessionItemDocument { Kind = "message", Role = "user", Text = "hello" },
+                new SessionItemDocument { Kind = "tool_call", CallId = "call-1", Name = "read", Arguments = "{}", InputKind = "json" }
+            ]
+        });
+        Assert.True(json.TryLoad("convert-me", out var original));
+
+        var toSqlite = SessionConverter.Convert(home.Home, SessionStorageKind.Json, SessionStorageKind.Sqlite);
+
+        Assert.Equal(1, toSqlite.Converted);
+        Assert.Empty(toSqlite.Errors);
+        var sqlite = new SessionStore(home.Home);
+        Assert.True(sqlite.TryLoad("convert-me", out var relational));
+        Assert.Equal(original.CreatedUtc, relational.CreatedUtc);
+        Assert.Equal(original.UpdatedUtc, relational.UpdatedUtc);
+        Assert.Equal("hello", relational.Items[0].Text);
+        Assert.Equal("read", relational.Archive![1].Name);
+
+        var toJson = SessionConverter.Convert(home.Home, SessionStorageKind.Sqlite, SessionStorageKind.Json);
+
+        Assert.Equal(0, toJson.Converted);
+        Assert.Equal(1, toJson.Skipped);
+        Assert.True(json.TryLoad("convert-me", out var unchanged));
+        Assert.Equal(original.UpdatedUtc, unchanged.UpdatedUtc);
+    }
+
+    [Fact]
+    public void SearchAllBackends_UsesNewestDuplicateAndMergesLists()
+    {
+        using var home = new TemporaryHome();
+        var older = new SessionDocument
+        {
+            Id = "same-id",
+            Workspace = "/tmp",
+            CreatedUtc = DateTimeOffset.Parse("2025-01-01T00:00:00Z"),
+            UpdatedUtc = DateTimeOffset.Parse("2025-01-02T00:00:00Z"),
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "SQLite copy" }]
+        };
+        var newer = new SessionDocument
+        {
+            Id = "same-id",
+            Workspace = older.Workspace,
+            CreatedUtc = older.CreatedUtc,
+            UpdatedUtc = DateTimeOffset.Parse("2025-01-03T00:00:00Z"),
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "JSON copy" }]
+        };
+        new SessionStore(home.Home).SavePreservingTimestamps(older);
+        new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json)).SavePreservingTimestamps(newer);
+        var jsonOnly = new SessionDocument
+        {
+            Id = "json-only",
+            Workspace = "/tmp",
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "Other backend" }]
+        };
+        new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json)).Save(jsonOnly);
+
+        var search = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Sqlite, true));
+
+        Assert.True(search.TryLoad("same-id", out var selected));
+        Assert.Equal("JSON copy", selected.Items[0].Text);
+        Assert.Contains(search.List("/tmp"), summary => summary.Id == "json-only");
+        Assert.True(search.TrySummarize("same-id", out var summary));
+        Assert.Equal("JSON copy", summary.Preview);
     }
 }

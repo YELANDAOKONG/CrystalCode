@@ -1721,6 +1721,30 @@ public sealed class DiskSettingsStoreTests
     }
 
     [Fact]
+    public void LoadAndSave_SessionStorageSettingsRoundTripAndOmitDefaults()
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        var defaults = store.LoadOrCreate();
+        Assert.Equal(SessionStorageKind.Sqlite, defaults.SessionStorage.Storage);
+        Assert.False(defaults.SessionStorage.SearchAllBackends);
+
+        store.Save(defaults.WithSessionStorage(new SessionStorageOptions(SessionStorageKind.Json, true)));
+        var loaded = store.Load();
+        Assert.Equal(SessionStorageKind.Json, loaded.SessionStorage.Storage);
+        Assert.True(loaded.SessionStorage.SearchAllBackends);
+        var json = File.ReadAllText(root.Home.ConfigPath);
+        Assert.Contains("\"sessionStorage\": \"json\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"searchAllSessionStorages\": true", json, StringComparison.Ordinal);
+
+        store.Save(loaded.WithSessionStorage(new SessionStorageOptions()));
+        json = File.ReadAllText(root.Home.ConfigPath);
+        Assert.DoesNotContain("sessionStorage", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("searchAllSessionStorages", json, StringComparison.Ordinal);
+        Assert.Equal(new SessionStorageOptions(), store.Load().SessionStorage);
+    }
+
+    [Fact]
     public void Load_ReadsMicroCompactionAndOmitsTheDefault()
     {
         using var root = new TemporaryHome();

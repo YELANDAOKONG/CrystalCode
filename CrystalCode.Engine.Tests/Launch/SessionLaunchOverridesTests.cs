@@ -1,6 +1,7 @@
 using CrystalCode.Connections;
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
@@ -11,6 +12,37 @@ namespace CrystalCode.Engine.Tests.Launch;
 
 public sealed class SessionLaunchOverridesTests
 {
+    [Fact]
+    public void SessionStorageOverrides_AreProcessLocalAndSupportBothSearchValues()
+    {
+        var current = HarnessSettings.CreateDefault();
+        var selected = AssertApplied(current, new SessionLaunchOptions
+        {
+            SessionStorage = "json",
+            SearchAllSessionStorages = "on"
+        });
+
+        Assert.Equal(SessionStorageKind.Sqlite, current.SessionStorage.Storage);
+        Assert.False(current.SessionStorage.SearchAllBackends);
+        Assert.Equal(SessionStorageKind.Json, selected.SessionStorage.Storage);
+        Assert.True(selected.SessionStorage.SearchAllBackends);
+
+        var defaultSearch = AssertApplied(selected, new SessionLaunchOptions
+        {
+            SearchAllSessionStorages = "off"
+        });
+        Assert.Equal(SessionStorageKind.Json, defaultSearch.SessionStorage.Storage);
+        Assert.False(defaultSearch.SessionStorage.SearchAllBackends);
+
+        Assert.False(SessionLaunchOverrides.TryApply(
+            current,
+            new SessionLaunchOptions { SessionStorage = "both" },
+            out _,
+            out _,
+            out var error));
+        Assert.Contains("--session-storage", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Overrides_ApplyOnlyInMemory()
     {

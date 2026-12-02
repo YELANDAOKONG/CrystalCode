@@ -8,7 +8,7 @@ public sealed class SessionEntity
 {
     public string Id { get; set; } = string.Empty;
 
-    public string Workspace { get; set; } = string.Empty;
+    public string? Workspace { get; set; }
 
     public bool PlanMode { get; set; }
 

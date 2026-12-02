@@ -34,6 +34,12 @@ public static class Program
                 .WithDescription("Serve one session over HTTP together with the web front end in the Crystal home.");
             config.AddCommand<BridgeCommand>("bridge")
                 .WithDescription("Serve one session to an ACP editor over stdin and stdout.");
+            config.AddBranch<SessionConvertSettings>("sessions", sessions =>
+            {
+                sessions.SetDescription("Convert saved sessions between JSON and SQLite.");
+                sessions.AddCommand<SessionConvertCommand>("convert")
+                    .WithDescription("Copy sessions between JSON and SQLite without deleting the source.");
+            });
             config.AddBranch<ExtensionSettings>("plugins", plugins =>
             {
                 plugins.SetDescription("List, show, enable, or disable one plugin directory.");

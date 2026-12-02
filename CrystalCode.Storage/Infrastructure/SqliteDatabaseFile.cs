@@ -17,6 +17,12 @@ public static class SqliteDatabaseFile
         var directory = Path.GetDirectoryName(Path.GetFullPath(path))
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
         Directory.CreateDirectory(directory);
+        var fullPath = Path.GetFullPath(path);
+        if (new FileInfo(fullPath).LinkTarget is not null)
+        {
+            throw new IOException("The SQLite database path cannot be a symbolic link.");
+        }
+
         var options = new FileStreamOptions
         {
             Mode = FileMode.OpenOrCreate,
@@ -28,7 +34,12 @@ public static class SqliteDatabaseFile
             options.UnixCreateMode = OwnerReadWrite;
         }
 
-        using var stream = new FileStream(path, options);
+        using var stream = new FileStream(fullPath, options);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(fullPath, OwnerReadWrite);
+        }
     }
 
     /// <summary>

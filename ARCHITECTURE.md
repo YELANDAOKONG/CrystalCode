@@ -159,8 +159,8 @@ CrystalCode.Engine.Tests.
 ### CrystalCode.Engine
 
 The front-end-neutral class library. Owns session and turn execution,
-Plan, Work, and custom-mode catalogs, approval policy, context compaction, `~/.crystal`
-storage, built-in coding tools, operator tool sets, operator plugins,
+Plan, Work, and custom-mode catalogs, approval policy, context compaction,
+built-in coding tools, operator tool sets, operator plugins,
 prompts, in-process plugin contracts, slash commands, and the event stream a front end observes.
 It never reads a key, writes to the console, or paints. See
 [Engine contract](#engine-contract).
@@ -175,18 +175,35 @@ guard. Does not reference the host executable.
 
 ### CrystalCode.Storage
 
-The standalone .NET class library for new data stored in SQLite. It owns the
-EF Core SQLite provider and the explicit native SQLite package reference.
-The library is built with the solution. Runtime integration starts with the
-first feature that uses it, which defines its data model, database location,
-and lifetime. Existing session files, configuration, and image blobs stay in
-their current stores.
+The relational persistence library. It owns SQLite infrastructure and the
+session schema; it references no Crystal or Engine types. `Infrastructure`
+owns owner-only database-file creation, per-connection pragmas, the UTC-tick
+converter, and `PRAGMA user_version` validation. `Sessions` owns the session
+DbContext, PascalCase tables and columns, entities, and `SessionDatabase`.
+Tables are normalized by concern: `Sessions` contains list and stats metadata;
+`TranscriptItems` contains typed live and archive rows keyed by session, child,
+stream, and position; reasoning segments, access rules, disabled tools, todos,
+image references, child state, cache data, and Pursue history use separate
+tables with cascading ownership. No model-bound content is stored in a JSON
+column. Ordered transcript, cache-sample, and Pursue-check rows carry stable
+content hashes so an unchanged prefix is not rewritten.
 
-The native SQLite package is pinned because its Linux x64 and ARM64 builds
-require glibc 2.28, while the provider's default native package requires
-glibc 2.34. Before referencing this library from the application, verify
-database operations on the released targets and resolve the native SQLite
-requirement against the supported Linux baseline.
+The active database is `~/.crystal/sessions.db`; JSON sessions remain in
+`~/.crystal/sessions/<id>.json`. `config.json` selects `sessionStorage`
+(`sqlite` by default or `json`) and `searchAllSessionStorages` (false by
+default). Reads search the selected backend only unless the latter is on; a
+duplicate id resolves to the copy with the newest `UpdatedUtc`. Writes always
+go to the selected backend. `crystal sessions convert` copies in either
+direction and never removes the source. The JSON file format is described in
+[docs/session-storage.md](docs/session-storage.md).
+
+SQLite uses WAL, a 30-second busy timeout, and `synchronous=FULL`. Session
+locks remain per-id OS file locks under `sessions/`. Schema creation is
+serialized by SQLite's immediate write transaction; a nonzero schema version
+other than the version this build supports is refused. The native SQLite
+package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
+the provider's default native package requires glibc 2.34. Before release,
+database operations must be exercised on every supported Linux target.
 
 ### CrystalCode.Server
 

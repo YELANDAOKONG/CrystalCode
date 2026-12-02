@@ -93,11 +93,11 @@ public sealed class SessionCheckpointTests
             TextRound("done")));
         await headless.Session.StartAsync(CancellationToken.None);
         headless.Home.EnsureCreated();
-        var sessions = headless.Home.SessionsDirectory;
-        File.SetUnixFileMode(sessions, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var storageRoot = headless.Home.Root;
+        File.SetUnixFileMode(storageRoot, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            if (CanWrite(sessions))
+            if (CanWrite(storageRoot))
             {
                 // Running as root ignores directory modes.
                 return;
@@ -110,7 +110,7 @@ public sealed class SessionCheckpointTests
         finally
         {
             File.SetUnixFileMode(
-                sessions,
+                storageRoot,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 

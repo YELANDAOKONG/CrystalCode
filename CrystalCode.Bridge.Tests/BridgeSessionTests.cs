@@ -488,8 +488,8 @@ public sealed class BridgeSessionTests
         var inWorkspace = await fixture.RequestAsync("session/new", new { cwd = fixture.Workspace, mcpServers = Array.Empty<object>(), additionalDirectories = new[] { inside } });
         var listed = await fixture.RequestAsync("session/list", new { cwd = fixture.Workspace });
 
-        var document = JsonNode.Parse(File.ReadAllText(Path.Combine(fixture.Home, "sessions", id + ".json")))!;
-        var access = document["access"]!.AsArray().Select(static rule => (Path: rule!["path"]!.GetValue<string>(), Mode: rule["mode"]!.GetValue<string>())).ToArray();
+        Assert.True(new SessionStore(new CrystalHome(fixture.Home)).TryLoad(id, out var document));
+        var access = document.Access.Select(static rule => (Path: rule.Path, Mode: rule.Mode)).ToArray();
         Assert.Contains(access, rule => rule.Mode == "write" && rule.Path.EndsWith("outside", StringComparison.Ordinal));
         Assert.Contains(access, rule => rule.Mode == "read" && rule.Path.EndsWith("docs", StringComparison.Ordinal));
         Assert.DoesNotContain(access, rule => rule.Path.EndsWith("other", StringComparison.Ordinal));

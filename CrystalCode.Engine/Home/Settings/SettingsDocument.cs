@@ -31,6 +31,10 @@ internal sealed class SettingsDocument
 
     public bool? WorkspaceTrust { get; set; }
 
+    public string? SessionStorage { get; set; }
+
+    public bool? SearchAllSessionStorages { get; set; }
+
     public System.Text.Json.JsonElement? Theme { get; set; }
 
     public RuleFilesDocument? RuleFiles { get; set; }

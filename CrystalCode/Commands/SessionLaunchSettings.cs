@@ -305,6 +305,12 @@ public class SessionLaunchSettings : CommandSettings
     [CommandOption("--theme <NAME>")]
     public string? Theme { get; init; }
 
+    [CommandOption("--session-storage <sqlite|json>")]
+    public string? SessionStorage { get; init; }
+
+    [CommandOption("--search-all-session-storages <on|off>")]
+    public string? SearchAllSessionStorages { get; init; }
+
     [CommandOption("--model-calls <COUNT>")]
     public string? ModelCalls { get; init; }
 
@@ -421,6 +427,8 @@ public class SessionLaunchSettings : CommandSettings
             Plugins = Plugins,
             Rules = Rules,
             Theme = Theme,
+            SessionStorage = SessionStorage,
+            SearchAllSessionStorages = SearchAllSessionStorages,
             ModelCalls = ModelCalls,
             ToolCalls = ToolCalls,
             Duration = Duration,

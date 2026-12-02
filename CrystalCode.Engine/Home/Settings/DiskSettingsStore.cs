@@ -110,6 +110,9 @@ public sealed class DiskSettingsStore : ISettingsStore
             document.Plugins ?? defaults.Plugins,
             document.WorkspaceTrust ?? defaults.WorkspaceTrust,
             document.ShowCompactionSummary ?? defaults.ShowCompactionSummary,
+            sessionStorage: new SessionStorageOptions(
+                ParseSessionStorage(document.SessionStorage ?? defaults.SessionStorage.Storage.ToString()),
+                document.SearchAllSessionStorages ?? defaults.SessionStorage.SearchAllBackends),
             showAutomaticCompactionSummary: document.ShowAutomaticCompactionSummary
                 ?? defaults.ShowAutomaticCompactionSummary,
             resourceModels: new ResourceModels(
@@ -183,6 +186,8 @@ public sealed class DiskSettingsStore : ISettingsStore
             Mcp = settings.Mcp ? null : false,
             Plugins = settings.Plugins ? null : false,
             WorkspaceTrust = settings.WorkspaceTrust ? null : false,
+            SessionStorage = settings.SessionStorage.Storage == SessionStorageKind.Sqlite ? null : "json",
+            SearchAllSessionStorages = settings.SessionStorage.SearchAllBackends ? true : null,
             Theme = WriteTheme(settings),
             ExternalToolApproval = WriteExternalToolApproval(settings.ExternalToolApproval),
             McpToolApproval = WriteMcpToolApproval(settings.McpToolApproval),
@@ -761,6 +766,13 @@ public sealed class DiskSettingsStore : ISettingsStore
 
         return new OperatorNotifySettings(enabled, command, events, delay, timeout, plugin);
     }
+
+    private static SessionStorageKind ParseSessionStorage(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "sqlite" => SessionStorageKind.Sqlite,
+        "json" => SessionStorageKind.Json,
+        _ => throw new InvalidOperationException("sessionStorage must be sqlite or json.")
+    };
 
     /// <summary>
     /// Formatters are off unless <c>enabled</c> is true, even when entries are

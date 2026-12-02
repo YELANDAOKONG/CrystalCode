@@ -215,6 +215,12 @@ public sealed record SessionLaunchOptions
     /// </summary>
     public string? WorkspaceTrust { get; init; }
 
+    /// <summary><c>sqlite</c> or <c>json</c> for this process only.</summary>
+    public string? SessionStorage { get; init; }
+
+    /// <summary>Whether session reads search both storage backends.</summary>
+    public string? SearchAllSessionStorages { get; init; }
+
     public string? ModelCalls { get; init; }
 
     public string? ToolCalls { get; init; }

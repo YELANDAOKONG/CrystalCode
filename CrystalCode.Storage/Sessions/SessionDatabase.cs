@@ -41,6 +41,8 @@ public sealed class SessionDatabase
     public void Save(StoredSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(session.Header);
+        ArgumentException.ThrowIfNullOrWhiteSpace(session.Header.Id);
         using var db = Open();
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -74,7 +76,7 @@ public sealed class SessionDatabase
     public IReadOnlyList<string> ListWorkspaces()
     {
         using var db = Open();
-        return db.Sessions.AsNoTracking().Where(row => row.Workspace != "").Select(row => row.Workspace).Distinct().ToList();
+        return db.Sessions.AsNoTracking().Where(row => row.Workspace != "").Select(row => row.Workspace!).Distinct().ToList();
     }
 
     /// <summary>
@@ -137,7 +139,7 @@ public sealed class SessionDatabase
     private static readonly System.Linq.Expressions.Expression<Func<SessionEntity, StoredSessionSummary>> Summary =
         row => new StoredSessionSummary(
             row.Id,
-            row.Workspace,
+            row.Workspace!,
             row.PlanMode,
             row.CreatedUtc,
             row.UpdatedUtc,

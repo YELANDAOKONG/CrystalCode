@@ -1354,7 +1354,7 @@ public sealed class CodingSession : ITurnObserver
         _settingsStore = settingsStore;
         _credentials = credentials;
         _promptStore = new PromptStore(home);
-        _sessionStore = new SessionStore(home);
+        _sessionStore = new SessionStore(home, settings.SessionStorage);
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
         _workspace = workspace;
         _formatter = new FileFormatter(workspace, () => _settings.Formatter, Note);
@@ -7963,7 +7963,7 @@ public sealed class CodingSession : ITurnObserver
         IEnumerable<SessionDocument> ReadStatsSessions()
         {
             var currentListed = false;
-            foreach (var (id, document) in _sessionStore.ReadForStats(workspaceRoot))
+            foreach (var (id, document) in _sessionStore.ReadForStats(workspaceRoot, options.WindowDays))
             {
                 if (id == currentUsage.SessionId)
                 {

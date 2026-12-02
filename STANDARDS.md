@@ -43,6 +43,12 @@
 - Do not widen `InternalsVisibleTo` to give a front end engine internals.
   Make the member public when a second front end could need it, otherwise
   keep it out of the front end.
+- Session persistence uses `CrystalCode.Storage` for SQLite and Engine for
+  JSON. Storage must not reference Crystal or Engine. SQLite table and column
+  names are PascalCase; represent persisted session data with typed columns
+  and related tables, never serialized JSON blobs. Keep indexes aligned with
+  list, latest-session, and statistics queries, and exercise schema behavior
+  against an actual SQLite database.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.

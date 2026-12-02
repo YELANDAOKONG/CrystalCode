@@ -455,11 +455,11 @@ public sealed class CodingSessionTopicTests
         await headless.RunTurnAsync("Fix the build.");
         await model.TopicStarted.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var sessions = headless.Home.SessionsDirectory;
-        File.SetUnixFileMode(sessions, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var storageRoot = headless.Home.Root;
+        File.SetUnixFileMode(storageRoot, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            if (CanWrite(sessions))
+            if (CanWrite(storageRoot))
             {
                 // Running as root ignores directory modes.
                 model.Release();
@@ -472,7 +472,7 @@ public sealed class CodingSessionTopicTests
         }
         finally
         {
-            File.SetUnixFileMode(sessions, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(storageRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
         var notes = headless.Observer.Events.OfType<NoteWritten>().Select(static note => note.Text).ToArray();

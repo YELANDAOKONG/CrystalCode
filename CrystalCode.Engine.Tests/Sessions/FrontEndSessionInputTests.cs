@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Crystal;
 using Crystal.Chat;
 
@@ -69,7 +71,8 @@ public sealed class FrontEndSessionInputTests
         var all = string.Join("\n", headless.Observer.Events.Select(static e => e.ToString()));
         Assert.DoesNotContain("sk-session-secret", text + all, StringComparison.Ordinal);
         Assert.DoesNotContain("sk-env-secret", text + all, StringComparison.Ordinal);
-        var saved = File.ReadAllText(Path.Combine(headless.Home.SessionsDirectory, headless.Session.SessionId + ".json"));
+        Assert.True(new SessionStore(headless.Home).TryLoad(headless.Session.SessionId, out var savedDocument));
+        var saved = JsonSerializer.Serialize(savedDocument);
         Assert.DoesNotContain("editor", saved, StringComparison.Ordinal);
         Assert.DoesNotContain("sk-session-secret", saved, StringComparison.Ordinal);
     }

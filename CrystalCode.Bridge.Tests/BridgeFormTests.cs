@@ -176,7 +176,8 @@ public sealed class BridgeFormTests
             }
         }
 
-        var saved = File.ReadAllText(Path.Combine(fixture.Home, "sessions", id + ".json"));
+        Assert.True(new SessionStore(new CrystalHome(fixture.Home)).TryLoad(id, out var savedDocument));
+        var saved = JsonSerializer.Serialize(savedDocument);
         Assert.DoesNotContain("sk-hidden-value", saved, StringComparison.Ordinal);
         Assert.DoesNotContain("editor", saved, StringComparison.Ordinal);
     }

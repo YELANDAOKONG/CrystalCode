@@ -103,7 +103,7 @@ public static class SessionLauncher
         SessionDocument? resumed = null;
         if (request.Resume)
         {
-            var sessions = new SessionStore(home);
+            var sessions = new SessionStore(home, applied.SessionStorage);
             if (!ResumeRequest.TryParse(
                     request.ResumeTarget,
                     request.WorkingDirectory,

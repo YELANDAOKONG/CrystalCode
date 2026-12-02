@@ -16,7 +16,7 @@ public sealed class SessionStoreImageTests
     public void Save_StoresImageOutsideSessionJsonAndRestoresIt()
     {
         using var root = new TemporaryHome();
-        var store = new SessionStore(root.Home);
+        var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(CreateSession());
 
         using var saved = JsonDocument.Parse(File.ReadAllText(
@@ -42,7 +42,7 @@ public sealed class SessionStoreImageTests
     public void MissingImage_DoesNotPreventSessionLoadOrEraseReferenceOnSave()
     {
         using var root = new TemporaryHome();
-        var store = new SessionStore(root.Home);
+        var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(CreateSession());
         Assert.True(store.TryLoad("image-session", out var original));
         var hash = original.Images[0].ContentHash;
@@ -67,7 +67,7 @@ public sealed class SessionStoreImageTests
     public void TruncatedImage_DoesNotPreventSessionLoad()
     {
         using var root = new TemporaryHome();
-        var store = new SessionStore(root.Home);
+        var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(CreateSession());
         Assert.True(store.TryLoad("image-session", out var original));
         var hash = original.Images[0].ContentHash;
@@ -86,7 +86,7 @@ public sealed class SessionStoreImageTests
     public void InlineDataImage_IsReadableAndMovesToBinaryStoreOnSave()
     {
         using var root = new TemporaryHome();
-        var store = new SessionStore(root.Home);
+        var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         root.Home.EnsureCreated();
         var inlineSession = CreateSession();
         File.WriteAllText(

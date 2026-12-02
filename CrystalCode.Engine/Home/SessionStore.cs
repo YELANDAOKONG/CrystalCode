@@ -1,26 +1,69 @@
+using System.Collections.Immutable;
+using System.Data.Common;
 using System.Text.Json;
 
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Storage.Sessions;
 
 namespace CrystalCode.Engine.Home;
 
 /// <summary>
-/// Reads and writes session files under <c>~/.crystal/sessions</c>.
+/// Persists sessions in the selected backend, with optional read-through to
+/// the other backend. Per-session operating-system locks remain in the JSON
+/// session directory regardless of the selected backend.
 /// </summary>
 public sealed class SessionStore
 {
     private readonly CrystalHome _home;
+    private readonly SessionStorageOptions _options;
 
-    public SessionStore(CrystalHome home)
+    public SessionStore(CrystalHome home, SessionStorageOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(home);
         _home = home;
+        _options = options ?? new SessionStorageOptions();
     }
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
     public void Save(SessionDocument document)
+    {
+        Save(document, updateTimestamp: true);
+    }
+
+    internal void SavePreservingTimestamps(SessionDocument document) => Save(document, updateTimestamp: false);
+
+    public IReadOnlyList<string> ListIds()
+    {
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            return Database.ListIds();
+        }
+
+        return EnumerateFiles()
+            .Select(Path.GetFileNameWithoutExtension)
+            .Where(static id => !string.IsNullOrWhiteSpace(id))
+            .Select(static id => id!)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public bool Exists(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        var normalized = id.Trim();
+        if (!IsValidId(normalized))
+        {
+            return false;
+        }
+
+        return _options.Storage == SessionStorageKind.Sqlite
+            ? Database.Exists(normalized)
+            : File.Exists(PathFor(normalized));
+    }
+
+    private void Save(SessionDocument document, bool updateTimestamp)
     {
         ArgumentNullException.ThrowIfNull(document);
         var id = document.Id?.Trim();
@@ -31,8 +74,26 @@ public sealed class SessionStore
 
         _home.EnsureCreated();
         document.Id = id;
-        document.UpdatedUtc = DateTimeOffset.UtcNow;
-        document.CreatedUtc ??= document.UpdatedUtc;
+        if (updateTimestamp)
+        {
+            document.UpdatedUtc = DateTimeOffset.UtcNow;
+            document.CreatedUtc ??= document.UpdatedUtc;
+        }
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            var sqliteDocument = CopyWithImages(document, PersistImages(document.Images));
+            try
+            {
+                Database.Save(SessionStorageMapper.Write(sqliteDocument));
+            }
+            catch (DbException exception)
+            {
+                throw new IOException("Session database could not be saved.", exception);
+            }
+
+            return;
+        }
+
         var path = PathFor(id);
         var stored = CopyWithImages(document, PersistImages(document.Images));
         AtomicFile.WriteText(path, JsonSerializer.Serialize(stored, HomeJson.Options), ownerOnly: true);
@@ -72,13 +133,50 @@ public sealed class SessionStore
             return false;
         }
 
-        var path = PathFor(normalized);
-        if (!File.Exists(path))
+        var fromSqlite = _options.Storage == SessionStorageKind.Sqlite;
+        SessionDocument? primary = null;
+        if (fromSqlite)
         {
-            return false;
+            if (Database.TryLoad(normalized, out var stored))
+            {
+                primary = SessionStorageMapper.Read(stored);
+            }
+        }
+        else if (TryRead(PathFor(normalized), out var json))
+        {
+            primary = json;
         }
 
-        return TryRead(path, out document);
+        if (!_options.SearchAllBackends)
+        {
+            if (primary is null)
+            {
+                return false;
+            }
+
+            document = primary;
+            return true;
+        }
+
+        var otherKind = fromSqlite ? SessionStorageKind.Json : SessionStorageKind.Sqlite;
+        var other = new SessionStore(_home, new SessionStorageOptions(otherKind));
+        if (!other.TryLoad(normalized, out var secondary))
+        {
+            if (primary is null)
+            {
+                return false;
+            }
+
+            document = primary;
+            return true;
+        }
+
+        document = primary is null
+            || (secondary.UpdatedUtc ?? DateTimeOffset.MinValue)
+                > (primary.UpdatedUtc ?? DateTimeOffset.MinValue)
+            ? secondary
+            : primary;
+        return true;
     }
 
     public bool TryLoadLatest(string workspaceRoot, out SessionDocument document)
@@ -87,6 +185,29 @@ public sealed class SessionStore
         document = null!;
         var workspace = Path.GetFullPath(workspaceRoot);
         var matchesWorkspace = WorkspaceFilter(workspace);
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            var workspaces = Database.ListWorkspaces().Where(matchesWorkspace).ToArray();
+            SessionDocument? sqliteLatestCandidate = workspaces.Length > 0 && Database.TryLatestId(workspaces, out var latestId)
+                && TryLoad(latestId, out var loaded) ? loaded : null;
+            if (_options.SearchAllBackends
+                && new SessionStore(_home, new SessionStorageOptions(SessionStorageKind.Json))
+                    .TryLoadLatest(workspaceRoot, out var jsonLatest)
+                && (sqliteLatestCandidate is null || (jsonLatest.UpdatedUtc ?? DateTimeOffset.MinValue)
+                    > (sqliteLatestCandidate.UpdatedUtc ?? DateTimeOffset.MinValue)))
+            {
+                sqliteLatestCandidate = jsonLatest;
+            }
+
+            if (sqliteLatestCandidate is null)
+            {
+                return false;
+            }
+
+            document = sqliteLatestCandidate;
+            return true;
+        }
+
         SessionDocument? latest = null;
         foreach (var path in EnumerateFiles())
         {
@@ -109,6 +230,19 @@ public sealed class SessionStore
             }
         }
 
+        if (_options.SearchAllBackends)
+        {
+            var sqlite = new SessionStore(_home, new SessionStorageOptions(SessionStorageKind.Sqlite));
+            var workspaces = sqlite.Database.ListWorkspaces().Where(matchesWorkspace).ToArray();
+            if (workspaces.Length > 0 && sqlite.Database.TryLatestId(workspaces, out var sqliteId)
+                && sqlite.TryLoad(sqliteId, out var sqliteLatest)
+                && (latest is null || (sqliteLatest.UpdatedUtc ?? DateTimeOffset.MinValue)
+                    > (latest.UpdatedUtc ?? DateTimeOffset.MinValue)))
+            {
+                latest = sqliteLatest;
+            }
+        }
+
         if (latest is null)
         {
             return false;
@@ -119,14 +253,97 @@ public sealed class SessionStore
     }
 
     public IReadOnlyList<SessionSummary> List(string? workspaceRoot = null)
-        => ReadListed(workspaceRoot)
-            .Select(static entry => Summarize(entry.Document))
-            .OrderByDescending(session => session.UpdatedUtc ?? DateTimeOffset.MinValue)
+    {
+        var primary = _options.Storage == SessionStorageKind.Sqlite
+            ? Database.List(MatchingWorkspaces(workspaceRoot))
+                .Select(static row => new SessionSummary(
+                    row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
+                    Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic)))
+                .ToArray()
+            : ReadListed(workspaceRoot)
+                .Select(static entry => Summarize(entry.Document))
+                .ToArray();
+        if (!_options.SearchAllBackends)
+        {
+            return OrderSummaries(primary);
+        }
+
+        var otherKind = _options.Storage == SessionStorageKind.Sqlite
+            ? SessionStorageKind.Json
+            : SessionStorageKind.Sqlite;
+        var other = new SessionStore(_home, new SessionStorageOptions(otherKind));
+        return OrderSummaries(primary.Concat(other.List(workspaceRoot))
+            .GroupBy(static summary => summary.Id, StringComparer.Ordinal)
+            .Select(static group => group.OrderByDescending(summary => summary.UpdatedUtc ?? DateTimeOffset.MinValue).First()));
+    }
+
+    private static IReadOnlyList<SessionSummary> OrderSummaries(IEnumerable<SessionSummary> summaries) =>
+        summaries.OrderByDescending(session => session.UpdatedUtc ?? DateTimeOffset.MinValue)
             .ThenBy(session => session.Id, StringComparer.Ordinal)
             .ToArray();
 
-    internal IEnumerable<(string Id, SessionDocument Document)> ReadForStats(string? workspaceRoot)
+    internal IEnumerable<(string Id, SessionDocument Document)> ReadForStats(
+        string? workspaceRoot,
+        int? windowDays = null)
     {
+        if (_options.SearchAllBackends)
+        {
+            var selected = new SessionStore(_home, new SessionStorageOptions(_options.Storage));
+            var otherKind = _options.Storage == SessionStorageKind.Sqlite
+                ? SessionStorageKind.Json
+                : SessionStorageKind.Sqlite;
+            var other = new SessionStore(_home, new SessionStorageOptions(otherKind));
+            foreach (var entry in selected.ReadForStats(workspaceRoot, windowDays)
+                .Concat(other.ReadForStats(workspaceRoot, windowDays))
+                .GroupBy(static entry => entry.Id, StringComparer.Ordinal)
+                .Select(static group => group.OrderByDescending(entry => entry.Document.UpdatedUtc ?? DateTimeOffset.MinValue).First()))
+            {
+                yield return entry;
+            }
+
+            yield break;
+        }
+
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            var cutoff = windowDays is { } days ? DateTimeOffset.UtcNow.AddDays(-days) : (DateTimeOffset?)null;
+            foreach (var stats in Database.ReadStats(MatchingWorkspaces(workspaceRoot), cutoff))
+            {
+                var header = stats.Header;
+                var cache = ReadStatsCache(stats);
+                yield return (header.Id, new SessionDocument
+                {
+                    Id = header.Id,
+                    Workspace = header.Workspace,
+                    PlanMode = header.PlanMode,
+                    Mode = header.Mode,
+                    CreatedUtc = header.CreatedUtc,
+                    UpdatedUtc = header.UpdatedUtc,
+                    UserTurns = header.UserTurns,
+                    ModelCalls = header.ModelCalls,
+                    ToolCalls = header.ToolCalls,
+                    Items = [],
+                    Archive = stats.ToolCounts.SelectMany(pair => Enumerable.Repeat(
+                        new SessionItemDocument { Kind = "tool_call", Name = pair.Key }, pair.Value)).ToList(),
+                    Usage = StatsUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
+                    CumulativeUsage = StatsUsage(header.CumulativeInputTokens, header.CumulativeOutputTokens, header.CumulativeReasoningTokens),
+                    CacheUsage = cache,
+                    CacheUsageSamples = stats.CacheSamples.Select(sample => new SessionCacheUsageSample(
+                        sample.StartedUtc,
+                        sample.InputTokens,
+                        sample.ReadTokens,
+                        sample.WriteTokens,
+                        sample.Writes.Select(write => new ProviderCacheWriteUsage(write.LifetimeSeconds, write.Tokens, write.Reports)).ToArray(),
+                        sample.UncachedInputTokens,
+                        sample.Scope,
+                        sample.Provider,
+                        sample.Model)).ToImmutableList()
+                });
+            }
+
+            yield break;
+        }
+
         foreach (var (path, document) in ReadListed(workspaceRoot))
         {
             var id = document.Id!;
@@ -165,6 +382,32 @@ public sealed class SessionStore
     public bool TrySummarize(string id, out SessionSummary summary)
     {
         summary = null!;
+        if (_options.SearchAllBackends)
+        {
+            if (!TryLoad(id, out var selected)
+                || string.IsNullOrWhiteSpace(selected.Workspace)
+                || selected.Items.Count == 0)
+            {
+                return false;
+            }
+
+            summary = Summarize(selected);
+            return true;
+        }
+
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            if (!Database.TrySummarize(id, out var row))
+            {
+                return false;
+            }
+
+            summary = new SessionSummary(
+                row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
+                Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic));
+            return true;
+        }
+
         if (!TryLoad(id, out var document)
             || string.IsNullOrWhiteSpace(document.Workspace)
             || document.Items.Count == 0)
@@ -196,6 +439,56 @@ public sealed class SessionStore
         }
 
         return Directory.EnumerateFiles(_home.SessionsDirectory, "*.json");
+    }
+
+    private SessionDatabase Database => new(Path.Combine(_home.Root, "sessions.db"));
+
+    private IReadOnlyCollection<string>? MatchingWorkspaces(string? workspaceRoot)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceRoot))
+        {
+            return null;
+        }
+
+        var matches = WorkspaceFilter(Path.GetFullPath(workspaceRoot));
+        return Database.ListWorkspaces().Where(matches).ToArray();
+    }
+
+    private static SessionUsageDocument? StatsUsage(long? input, long? output, long? reasoning) =>
+        input is null && output is null && reasoning is null
+            ? null
+            : new SessionUsageDocument
+            {
+                InputTokenCount = input ?? 0,
+                OutputTokenCount = output ?? 0,
+                ReasoningTokenCount = reasoning
+            };
+
+    private static SessionCacheUsage? ReadStatsCache(StoredSessionStats stats)
+    {
+        var totals = stats.CacheTotals;
+        if (totals is null)
+        {
+            return null;
+        }
+
+        return new SessionCacheUsage
+        {
+            RequestCount = totals.RequestCount,
+            InputTokens = totals.InputTokens,
+            ReadTokens = totals.ReadTokens,
+            WriteTokens = totals.WriteTokens,
+            MissTokens = totals.MissTokens,
+            ReadReports = totals.ReadReports,
+            WriteReports = totals.WriteReports,
+            InputReports = totals.InputReports,
+            MissReports = totals.MissReports,
+            ComparableRequests = totals.ComparableRequests,
+            ComparableInputTokens = totals.ComparableInputTokens,
+            ComparableReadTokens = totals.ComparableReadTokens,
+            WritesByLifetime = stats.CacheWrites
+                .Select(write => new ProviderCacheWriteUsage(write.LifetimeSeconds, write.Tokens, write.Reports)).ToArray()
+        };
     }
 
     private bool TryRead(string path, out SessionDocument document)

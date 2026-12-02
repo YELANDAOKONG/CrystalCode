@@ -5,6 +5,7 @@ using Crystal.Reasoning;
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Formatting;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Exports;
@@ -33,6 +34,8 @@ public sealed record HarnessSettings
     public const bool DefaultPlugins = true;
 
     public const bool DefaultWorkspaceTrust = true;
+
+    public static SessionStorageOptions DefaultSessionStorage { get; } = new();
 
     public const bool DefaultEstimatedTokens = false;
 
@@ -125,7 +128,8 @@ public sealed record HarnessSettings
         PursueModelSettings? pursueModel = null,
         PursueLimits? pursueLimits = null,
         IReadOnlyDictionary<string, string?>? httpHeaders = null,
-        FormatterSettings? formatter = null)
+        FormatterSettings? formatter = null,
+        SessionStorageOptions? sessionStorage = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -229,6 +233,7 @@ public sealed record HarnessSettings
         ExtendedApproval = extendedApproval ?? ExtendedApprovalSettings.Off;
         OperatorNotify = operatorNotify ?? OperatorNotifySettings.Off;
         Formatter = formatter ?? FormatterSettings.Off;
+        SessionStorage = sessionStorage ?? DefaultSessionStorage;
         Server = server ?? ServerHostSettings.Default;
         Bridge = bridge ?? BridgeHostSettings.Default;
         Web = web ?? WebHostSettings.Default;
@@ -535,6 +540,14 @@ public sealed record HarnessSettings
     public OperatorNotifySettings OperatorNotify { get; }
 
     public FormatterSettings Formatter { get; }
+
+    public SessionStorageOptions SessionStorage { get; }
+
+    public HarnessSettings WithSessionStorage(SessionStorageOptions sessionStorage)
+    {
+        ArgumentNullException.ThrowIfNull(sessionStorage);
+        return Copy(sessionStorage: sessionStorage);
+    }
 
     /// <summary>Defaults for <c>crystal server</c>. The terminal ignores them.</summary>
     public ServerHostSettings Server { get; }
@@ -1052,7 +1065,8 @@ public sealed record HarnessSettings
         bool? approvalColors = null,
         PursueModelSettings? pursueModel = null,
         PursueLimits? pursueLimits = null,
-        FormatterSettings? formatter = null) =>
+        FormatterSettings? formatter = null,
+        SessionStorageOptions? sessionStorage = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1116,7 +1130,8 @@ public sealed record HarnessSettings
             pursueModel ?? PursueModel,
             pursueLimits ?? PursueLimits,
             HttpHeaders,
-            formatter ?? Formatter);
+            formatter ?? Formatter,
+            sessionStorage ?? SessionStorage);
 
     public override string ToString() => nameof(HarnessSettings);
 

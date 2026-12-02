@@ -6,7 +6,8 @@ using CrystalCode.Engine.Tools;
 namespace CrystalCode.Engine.Home;
 
 /// <summary>
-/// JSON shape for <c>~/.crystal/sessions/&lt;id&gt;.json</c>.
+/// Session interchange model used by the JSON backend and by the session
+/// converter. SQLite stores the same values in typed relational rows.
 /// </summary>
 public sealed class SessionDocument
 {

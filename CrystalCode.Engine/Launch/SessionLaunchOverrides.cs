@@ -193,6 +193,23 @@ public static class SessionLaunchOverrides
                 next = next.WithWorkspaceTrust(ParseSwitch(request.WorkspaceTrust, "--workspace-trust"));
             }
 
+            if (request.SessionStorage is not null || request.SearchAllSessionStorages is not null)
+            {
+                var storage = request.SessionStorage is null
+                    ? next.SessionStorage.Storage
+                    : request.SessionStorage.Trim().ToLowerInvariant() switch
+                    {
+                        "sqlite" => SessionStorageKind.Sqlite,
+                        "json" => SessionStorageKind.Json,
+                        _ => throw new ArgumentException("--session-storage must be sqlite or json.")
+                    };
+                next = next.WithSessionStorage(new SessionStorageOptions(
+                    storage,
+                    request.SearchAllSessionStorages is null
+                        ? next.SessionStorage.SearchAllBackends
+                        : ParseSwitch(request.SearchAllSessionStorages, "--search-all-session-storages")));
+            }
+
             if (request.Rules is not null)
             {
                 next = next.WithRuleFiles(
