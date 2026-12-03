@@ -66,10 +66,32 @@ public sealed class SessionDatabase
         return db.Sessions.Any(row => row.Id == id);
     }
 
-    public IReadOnlyList<string> ListIds()
+    public IReadOnlyList<string> ListIds() => ListIds(readOnly: false);
+
+    public IReadOnlyList<string> ListIds(bool readOnly)
     {
-        using var db = Open();
+        if (readOnly && (!File.Exists(_path) || new FileInfo(_path).LinkTarget is not null))
+        {
+            return [];
+        }
+
+        using var db = readOnly ? OpenReadOnly() : Open();
         return db.Sessions.AsNoTracking().OrderBy(row => row.Id).Select(row => row.Id).ToList();
+    }
+
+    private SessionDbContext OpenReadOnly()
+    {
+        // Readline may request candidates repeatedly. Skip database preparation
+        // and use a short timeout in case another process holds the file.
+        var connection = new SqliteConnectionStringBuilder
+        {
+            DataSource = _path,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false,
+            DefaultTimeout = 1
+        };
+        var options = new DbContextOptionsBuilder<SessionDbContext>().UseSqlite(connection.ToString()).Options;
+        return new SessionDbContext(options);
     }
 
     /// <summary>The distinct workspace paths as saved, for the caller to match against.</summary>

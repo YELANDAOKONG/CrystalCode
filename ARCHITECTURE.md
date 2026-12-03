@@ -88,12 +88,11 @@ CrystalCode.Authentication.Tests references CrystalCode.Authentication.
 
 ### CrystalCode
 
-The terminal host and the only executable. Owns CLI commands, including the
-hidden `__complete` Bash completion entry point and its read-only projection
-of command metadata and local catalog values, the terminal
-host loop (alternate screen, key loop, Ctrl+C, termination signals), the headless `crystal run`
-entry, and the projection of engine events onto CrystalCode.Display. It also
-owns the terminal surfaces for the engine's prompts: approval cards and keys,
+The terminal host and the only executable. Owns CLI commands, the terminal
+host loop (alternate screen, key loop, Ctrl+C, termination signals), the
+headless `crystal run` entry, and the projection of engine events onto
+CrystalCode.Display. It also owns the terminal surfaces for the engine's
+prompts: approval cards and keys,
 the question overlay, and the saved-session picker. `crystal run` supplies
 its own observer, approval prompt, question prompt, and session chooser. It
 does not own session logic, approval policy, prompts, storage, or tools, and
@@ -116,6 +115,14 @@ for projects in this repository. `Configuration` is
 `OSArchitecture`. The description is kept whole and the architecture is
 appended in lower case. The report does not start a process. The outbound
 `User-Agent` stays `Crystal Code`.
+
+The hidden `__complete` entry point runs before normal CLI dispatch and
+session initialization. It uses Bash's line and cursor to select candidates
+from CLI option metadata and read-only Engine inventories. The Bash version
+passed by the registration determines how the cursor offset is interpreted. It writes
+candidates for the portion of the word that Readline replaces. Mode names
+follow the same workspace precedence as launch. Session ID completion uses
+the selected backend and opens existing SQLite databases in read-only mode.
 
 ### CrystalCode.Tools
 

@@ -34,11 +34,13 @@ public sealed class SessionStore
 
     internal void SavePreservingTimestamps(SessionDocument document) => Save(document, updateTimestamp: false);
 
-    public IReadOnlyList<string> ListIds()
+    public IReadOnlyList<string> ListIds() => ListIds(readOnly: false);
+
+    public IReadOnlyList<string> ListIds(bool readOnly)
     {
         if (_options.Storage == SessionStorageKind.Sqlite)
         {
-            return Database.ListIds();
+            return Database.ListIds(readOnly);
         }
 
         return EnumerateFiles()

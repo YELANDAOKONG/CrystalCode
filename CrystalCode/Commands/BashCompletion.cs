@@ -1,4 +1,7 @@
+using System.Data.Common;
+using System.Globalization;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 
 using Spectre.Console.Cli;
@@ -8,6 +11,7 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Mcp;
+using CrystalCode.Engine.Modes;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Skills;
@@ -26,13 +30,12 @@ internal static class BashCompletion
             ["server"] = typeof(ServerSettings),
             ["web"] = typeof(WebSettings),
             ["bridge"] = typeof(BridgeSettings),
+            ["sessions"] = typeof(SessionConvertSettings),
             ["sessions convert"] = typeof(SessionConvertSettings),
             ["plugins"] = typeof(ExtensionSettings),
             ["plugins list"] = typeof(ExtensionSettings),
             ["tools"] = typeof(ExtensionSettings),
-            ["tools list"] = typeof(ExtensionSettings),
             ["mcp"] = typeof(ExtensionSettings),
-            ["mcp list"] = typeof(ExtensionSettings),
             ["skills"] = typeof(SkillsSettings),
             ["promptsets"] = typeof(PromptSetCommandSettings),
             ["prompt-attachments"] = typeof(PromptAttachmentCommandSettings),
@@ -77,7 +80,6 @@ internal static class BashCompletion
 
     public static int Run(string[] args)
     {
-        ArgumentNullException.ThrowIfNull(args);
         var line = Environment.GetEnvironmentVariable("COMP_LINE");
         var pointText = Environment.GetEnvironmentVariable("COMP_POINT");
         if (string.IsNullOrEmpty(line) || !int.TryParse(pointText, out var point))
@@ -85,8 +87,25 @@ internal static class BashCompletion
             return 0;
         }
 
-        var candidates = CompleteLine(line, point);
-        foreach (var candidate in candidates)
+        var version = args.Length == 5 ? args[1] : null;
+        var fragment = args.Length >= 4 ? args[^2] : null;
+        var locale = Environment.GetEnvironmentVariable("LC_ALL");
+        if (string.IsNullOrEmpty(locale))
+        {
+            locale = Environment.GetEnvironmentVariable("LC_CTYPE");
+        }
+
+        if (string.IsNullOrEmpty(locale))
+        {
+            locale = Environment.GetEnvironmentVariable("LANG");
+        }
+
+        if (string.IsNullOrEmpty(locale) || locale is "C" or "POSIX")
+        {
+            version = null;
+        }
+
+        foreach (var candidate in CompleteBashLine(line, point, version, fragment))
         {
             Console.Out.WriteLine(candidate);
         }
@@ -94,250 +113,230 @@ internal static class BashCompletion
         return 0;
     }
 
-    internal static IReadOnlyList<string> CompleteLine(string line, int point)
+    internal static IReadOnlyList<string> CompleteBashLine(string line, int point, string? version, string? fragment)
     {
-        ArgumentNullException.ThrowIfNull(line);
-        point = Math.Clamp(point, 0, line.Length);
-        var tokens = Tokenize(line[..point]);
-        if (tokens.Count == 0)
+        var cursor = BashCursor(line, point, version);
+        var words = Tokenize(line[..cursor]);
+        if (words.Count < 2)
         {
             return [];
         }
 
-        var current = tokens[^1];
-        var preceding = tokens.Take(tokens.Count - 1).Skip(1).ToArray();
-        return Complete(preceding, current);
+        // Readline replaces only the fragment Bash passes as the second completion argument.
+        var current = words[^1];
+        fragment ??= current;
+        if (!current.EndsWith(fragment, StringComparison.Ordinal))
+        {
+            fragment = Tokenize(fragment).LastOrDefault() ?? string.Empty;
+        }
+
+        var kept = current.EndsWith(fragment, StringComparison.Ordinal) ? current[..^fragment.Length] : string.Empty;
+        return Complete(words.Skip(1).SkipLast(1).ToArray(), current)
+            .Where(candidate => candidate.StartsWith(kept, StringComparison.Ordinal) && !candidate.Any(char.IsControl))
+            .Select(candidate => candidate[kept.Length..]).ToArray();
+    }
+
+    private static int BashCursor(string line, int point, string? version)
+    {
+        // Bash through 4.2 reports bytes. Later versions count characters in a multibyte locale.
+        if (Version.TryParse(version?.Split('(', 2)[0], out var bash) && (bash.Major > 4 || bash.Major == 4 && bash.Minor >= 3))
+        {
+            var cursor = 0;
+            foreach (var rune in line.EnumerateRunes())
+            {
+                if (point-- <= 0)
+                {
+                    break;
+                }
+
+                cursor += rune.Utf16SequenceLength;
+            }
+
+            return cursor;
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(line);
+        return Encoding.UTF8.GetCharCount(bytes.AsSpan(0, Math.Clamp(point, 0, bytes.Length)));
+    }
+
+    internal static IReadOnlyList<string> CompleteLine(string line, int point)
+    {
+        var words = Tokenize(line[..Math.Clamp(point, 0, line.Length)]);
+        return words.Count < 2 ? [] : Complete(words.Skip(1).SkipLast(1).ToArray(), words[^1]);
     }
 
     private static IReadOnlyList<string> Complete(IReadOnlyList<string> preceding, string current)
     {
-        var commandPath = CommandPath(preceding);
-        var home = ResolveHome(preceding);
-        var workspace = ResolveWorkspace(preceding);
-
-        var equalsIndex = current.IndexOf('=');
-        if (equalsIndex > 0)
+        var commandPath = string.Empty;
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var positionals = 0;
+        var endOfOptions = false;
+        for (var index = 0; index < preceding.Count; index++)
         {
-            var option = current[..equalsIndex];
-            var valuePrefix = current[(equalsIndex + 1)..];
-            if (HasValue(commandPath, option))
+            var word = preceding[index];
+            if (!endOfOptions && word == "--")
             {
-                return ValueCandidates(commandPath, option, preceding, valuePrefix, home, workspace)
-                    .Select(value => option + "=" + value)
-                    .ToArray();
+                endOfOptions = true;
+            }
+            else if (!endOfOptions && word.StartsWith('-'))
+            {
+                var parts = word.Split('=', 2);
+                var option = FindOption(commandPath, parts[0]);
+                if (option is { ValueName: not null })
+                {
+                    var name = option.LongNames.First();
+                    if (parts.Length == 2)
+                    {
+                        values[name] = parts[1];
+                    }
+                    else if (index + 1 == preceding.Count)
+                    {
+                        if (!option.ValueIsOptional || !current.StartsWith('-'))
+                        {
+                            return ValueCandidates(commandPath, option, values, current);
+                        }
+
+                        values[name] = string.Empty;
+                    }
+                    else if (!option.ValueIsOptional || !preceding[index + 1].StartsWith('-'))
+                    {
+                        values[name] = preceding[++index];
+                    }
+                    else
+                    {
+                        values[name] = string.Empty;
+                    }
+                }
+                else if (option is not null)
+                {
+                    values[option.LongNames.First()] = string.Empty;
+                }
+            }
+            else if (!endOfOptions && positionals == 0
+                && Commands.TryGetValue(commandPath, out var subcommands)
+                && subcommands.Contains(word, StringComparer.Ordinal))
+            {
+                commandPath = commandPath.Length == 0 ? word : $"{commandPath} {word}";
+            }
+            else
+            {
+                positionals++;
             }
         }
 
-        if (preceding.Count > 0 && TryGetValueOption(commandPath, preceding, out var valueOption))
+        if (!endOfOptions && current.StartsWith('-'))
         {
-            return ValueCandidates(commandPath, valueOption, preceding, current, home, workspace);
+            var parts = current.Split('=', 2);
+            if (parts.Length == 2)
+            {
+                var option = FindOption(commandPath, parts[0]);
+                return option is { ValueName: not null }
+                    ? ValueCandidates(commandPath, option, values, parts[1])
+                        .Select(value => $"{parts[0]}={value}").ToArray()
+                    : [];
+            }
+
+            var options = OptionAttributes(commandPath).SelectMany(OptionSpellings).Append("--help").Append("-h");
+            return Filter(commandPath.Length == 0 ? options.Append("--version") : options, current, StringComparison.Ordinal);
         }
 
-        if (current.StartsWith('-', StringComparison.Ordinal))
+        if (positionals > 0)
         {
-            return OptionNames(commandPath)
-                .Where(option => option.StartsWith(current, StringComparison.Ordinal))
-                .Order(StringComparer.Ordinal)
-                .ToArray();
+            return [];
         }
 
-        if (Commands.TryGetValue(commandPath, out var commands))
+        if (!endOfOptions && Commands.TryGetValue(commandPath, out var commands))
         {
-            return commands.Where(command => command.StartsWith(current, StringComparison.Ordinal))
-                .Order(StringComparer.Ordinal)
-                .ToArray();
+            return Filter(commands, current, StringComparison.Ordinal);
         }
 
-        return ArgumentCandidates(commandPath, home, workspace)
-            .Where(value => value.StartsWith(current, StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
+        return TryReadCandidates(() =>
+        {
+            var home = CrystalHome.Resolve(values.GetValueOrDefault("home"));
+            var workspace = ResolveWorkspace(commandPath, values, home);
+            return Filter(ArgumentCandidates(commandPath, home, workspace, values.GetValueOrDefault("source")), current);
+        });
     }
 
     private static IReadOnlyList<string> ValueCandidates(
         string commandPath,
-        string option,
-        IReadOnlyList<string> words,
-        string current,
-        CrystalHome home,
-        string workspace)
+        CommandOptionAttribute option,
+        Dictionary<string, string> values,
+        string current)
     {
-        var name = option.TrimStart('-');
-        var options = EnumCandidates(commandPath, option);
-        if (options.Count > 0)
+        var name = option.LongNames.First();
+        var valueName = option.ValueName!;
+        if (valueName.Contains('|'))
         {
-            return Filter(options, current);
+            return Filter(valueName.Split('|', StringSplitOptions.TrimEntries), current);
         }
 
-        if (name is "provider" or "p" or "approval-provider" or "extended-approval-provider"
-            or "compaction-provider" or "topic-provider" or "pursue-provider"
-            or "pursue-compaction-provider" or "image-provider" or "audio-provider"
-            or "video-provider" or "document-provider")
+        if (name is "approval" or "format")
         {
-            var catalog = LoadCatalog(home);
-            return Filter(catalog.Providers.Keys, current);
+            return Filter(name == "approval" ? ["plan", "default", "edit", "review", "audit", "full"] : ["text"], current);
         }
 
-        if (name is "model" or "m" or "approval-model-id" or "extended-approval-model-id"
-            or "compaction-model-id" or "topic-model-id" or "pursue-model-id"
-            or "pursue-compaction-model-id" or "image-model-id" or "audio-model-id"
-            or "video-model-id" or "document-model-id")
+        if (name != "api-base" && (valueName is "PATH" or "FILE"))
         {
-            var providerOption = ProviderOptionFor(name);
-            var provider = FindOptionValue(words, providerOption) ?? DefaultProvider(home);
-            var catalog = LoadCatalog(home);
-            try
+            var directoriesOnly = name is "home" or "workspace" or "allow-read" or "allow-write";
+            return Filter(PathCandidates(current, directoriesOnly), current, StringComparison.Ordinal);
+        }
+
+        return TryReadCandidates(() =>
+        {
+            var home = CrystalHome.Resolve(values.GetValueOrDefault("home"));
+            var workspace = ResolveWorkspace(commandPath, values, home);
+            return Filter(name switch
             {
-                return Filter(catalog.GetModelNames(new ProviderName(provider)), current);
-            }
-            catch (ArgumentException)
-            {
-                return [];
-            }
-            catch (KeyNotFoundException)
-            {
-                return [];
-            }
-        }
-
-        if (name == "mode")
-        {
-            return Filter(["plan", "work", .. ModeNames(home, workspace)], current);
-        }
-
-        if (name == "prompt-set")
-        {
-            return Filter(PromptSetInventory.List(home).Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName), current);
-        }
-
-        if (name == "prompt-attachment")
-        {
-            return Filter(PromptAttachmentInventory.List(home, workspace).Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName), current);
-        }
-
-        if (name == "approval")
-        {
-            return Filter(["plan", "default", "edit", "review", "audit", "full"], current);
-        }
-
-        var modelValues = ModelValueCandidates(name, words, home);
-        if (modelValues is not null)
-        {
-            return Filter(modelValues, current);
-        }
-
-        if (name is "format")
-        {
-            string[] formats = commandPath is "run" or "" ? ["default", "rich", "json"] : ["text"];
-            return Filter(formats, current);
-        }
-
-        if (name is "source")
-        {
-            return Filter(["home", "project"], current);
-        }
-
-        if (name is "theme")
-        {
-            return Filter(["default", "dark", "light", .. SafeFiles(home.ThemesDirectory, "*.json").Select(Path.GetFileNameWithoutExtension).OfType<string>()], current);
-        }
-
-        if (name == "resume")
-        {
-            return Filter(SessionIds(home), current);
-        }
-
-        if (name is "home" or "workspace" or "allow-read" or "allow-write" or "path" or "tls-cert" or "tls-key" or "socket" or "token-file" or "debug")
-        {
-            return Filter(PathCandidates(current, directoriesOnly: false), current);
-        }
-
-        return [];
+                "mode" => ModeSelection.Names(home, workspace),
+                "prompt-set" => PromptSetInventory.List(home)
+                    .Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName),
+                "prompt-attachment" => PromptAttachmentInventory.List(home, workspace)
+                    .Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName),
+                "theme" => ThemeCatalog.Names(home),
+                "resume" => ResumeCandidates(commandPath, home, values, current),
+                _ when valueName is "PROVIDER" or "MODEL" || ModelSlot(name) is not null =>
+                    ModelCandidates(name, valueName, values, LoadSettings(home)),
+                _ => []
+            }, current);
+        });
     }
 
-    private static IReadOnlyList<string> ArgumentCandidates(string commandPath, CrystalHome home, string workspace)
+    private static IEnumerable<string> ArgumentCandidates(string commandPath, CrystalHome home, string workspace, string? source)
     {
         return commandPath switch
         {
             "login" or "logout" => ProviderNames(home),
-            "plugins show" or "plugins enable" or "plugins disable" => PluginInventory.List(home, workspace).Where(static item => item.Error.Length == 0).Select(static item => item.DirectoryName).ToArray(),
-            "tools show" or "tools enable" or "tools disable" => ToolSetInventory.List(home, workspace).Where(static item => item.Error.Length == 0).Select(static item => item.DirectoryName).ToArray(),
-            "mcp show" or "mcp enable" or "mcp disable" => McpNames(home, workspace),
+            "plugins show" or "plugins enable" or "plugins disable" => PluginInventory.List(home, workspace)
+                .Where(item => item.Error.Length == 0 && MatchesSource(source, item.Source.ToString()))
+                .Select(static item => item.DirectoryName),
+            "tools show" or "tools enable" or "tools disable" => ToolSetInventory.List(home, workspace)
+                .Where(item => item.Error.Length == 0 && MatchesSource(source, item.Source.Value))
+                .Select(static item => item.DirectoryName),
+            "mcp show" or "mcp enable" or "mcp disable" => McpInventory.List(home, workspace)
+                .Where(item => item.Error.Length == 0 && MatchesSource(source, item.Source.ToString()))
+                .Select(static item => item.Name),
             "skills show" => SkillNames(home, workspace),
             "promptsets show" or "promptsets enable" or "promptsets disable" => PromptSetInventory.List(home).Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName).ToArray(),
-            "prompt-attachments show" or "prompt-attachments enable" or "prompt-attachments disable" => PromptAttachmentInventory.List(home, workspace).Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName).ToArray(),
-            "run" or "space" or "server" or "web" or "bridge" => PathCandidates(string.Empty, directoriesOnly: true),
+            "prompt-attachments show" or "prompt-attachments enable" or "prompt-attachments disable" => PromptAttachmentInventory.List(home, workspace)
+                .Where(entry => entry.Error.Length == 0 && MatchesSource(source, entry.Source))
+                .Select(static entry => entry.DirectoryName),
             _ => []
         };
     }
 
-    private static IReadOnlyList<string> OptionNames(string commandPath)
-    {
-        var type = SettingsByCommand.TryGetValue(commandPath, out var exact)
-            ? exact
-            : commandPath.Split(' ').Length == 1
-                ? SettingsByCommand.GetValueOrDefault(commandPath)
-                : null;
-        if (type is null)
-        {
-            return [];
-        }
+    private static bool MatchesSource(string? source, string candidate) =>
+        source is null || source.Equals(candidate, StringComparison.OrdinalIgnoreCase);
 
-        return type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .SelectMany(static property => property.GetCustomAttributes<CommandOptionAttribute>())
-            .Where(static attribute => !attribute.IsHidden)
-            .SelectMany(OptionSpellings)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-    }
+    private static CommandOptionAttribute? FindOption(string commandPath, string spelling) =>
+        OptionAttributes(commandPath).FirstOrDefault(option => OptionSpellings(option).Contains(spelling, StringComparer.Ordinal));
 
-    private static IReadOnlyList<string> EnumCandidates(string commandPath, string option)
-    {
-        var optionName = option.TrimStart('-');
-        var attribute = OptionAttributes(commandPath)
-            .FirstOrDefault(candidate => candidate.LongNames.Contains(optionName, StringComparer.Ordinal)
-                || candidate.ShortNames.Contains(optionName, StringComparer.Ordinal));
-        if (attribute?.ValueName is not { } valueName || !valueName.Contains('|', StringComparison.Ordinal))
-        {
-            return [];
-        }
-
-        return valueName.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    }
-
-    private static bool TryGetValueOption(string commandPath, IReadOnlyList<string> words, out string option)
-    {
-        option = string.Empty;
-        if (words.Count == 0)
-        {
-            return false;
-        }
-
-        var last = words[^1];
-        if (!last.StartsWith('-', StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        option = last;
-        return HasValue(commandPath, option);
-    }
-
-    private static bool HasValue(string commandPath, string option)
-    {
-        return OptionAttributes(commandPath)
-            .Any(attribute => OptionSpellings(attribute).Contains(option, StringComparer.Ordinal)
-                && attribute.ValueName is not null);
-    }
-
-    private static IEnumerable<CommandOptionAttribute> OptionAttributes(string commandPath)
-    {
-        var type = SettingsByCommand.GetValueOrDefault(commandPath);
-        return type is null
-            ? []
-            : type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .SelectMany(static property => property.GetCustomAttributes<CommandOptionAttribute>());
-    }
+    private static IEnumerable<CommandOptionAttribute> OptionAttributes(string commandPath) =>
+        SettingsByCommand.TryGetValue(commandPath, out var type)
+            ? type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                .SelectMany(static property => property.GetCustomAttributes<CommandOptionAttribute>())
+                .Where(static option => !option.IsHidden)
+            : [];
 
     private static IEnumerable<string> OptionSpellings(CommandOptionAttribute attribute)
     {
@@ -352,339 +351,192 @@ internal static class BashCompletion
         }
     }
 
-    private static string? FindOptionValue(IReadOnlyList<string> words, string option)
+    private static string? ModelSlot(string name)
     {
-        for (var index = words.Count - 1; index >= 0; index--)
-        {
-            if (words[index] == option && index + 1 < words.Count)
-            {
-                return words[index + 1];
-            }
-        }
-
-        return null;
+        var suffix = name[(name.LastIndexOf('-') + 1)..];
+        return suffix is "thinking" or "context" or "tier" or "speed" ? suffix : null;
     }
 
-    private static string ProviderOptionFor(string option) => option switch
+    private static IEnumerable<string> ModelCandidates(
+        string name, string valueName, Dictionary<string, string> values, HarnessSettings settings)
     {
-        "model" or "m" => "--provider",
-        "approval-model-id" => "--approval-provider",
-        "extended-approval-model-id" => "--extended-approval-provider",
-        "compaction-model-id" => "--compaction-provider",
-        "topic-model-id" => "--topic-provider",
-        "pursue-model-id" => "--pursue-provider",
-        "pursue-compaction-model-id" => "--pursue-compaction-provider",
-        "image-model-id" => "--image-provider",
-        "audio-model-id" => "--audio-provider",
-        "video-model-id" => "--video-provider",
-        "document-model-id" => "--document-provider",
-        _ => "--provider"
-    };
-
-    private static ProviderCatalog LoadCatalog(CrystalHome home)
-    {
-        try
+        var catalog = settings.Catalog;
+        if (valueName == "PROVIDER")
         {
-            if (File.Exists(home.ConfigPath))
-            {
-                return new DiskSettingsStore(home).Load().Catalog;
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
-        {
-            return HostDefaults.CreateCatalog();
+            return catalog.Providers.Keys;
         }
 
-        return HostDefaults.CreateCatalog();
-    }
-
-    private static string DefaultProvider(CrystalHome home)
-    {
-        try
+        var suffix = ModelSlot(name) ?? (name == "model" ? "model" : "model-id");
+        var stem = name[..^suffix.Length].TrimEnd('-');
+        var (savedProvider, savedModel) = stem switch
         {
-            return File.Exists(home.ConfigPath)
-                ? new DiskSettingsStore(home).Load().Provider.Value
-                : HostDefaults.GetDefaultSelection().Provider.Value;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException)
-        {
-            return string.Empty;
-        }
-    }
-
-    private static IEnumerable<string>? ModelValueCandidates(string option, IReadOnlyList<string> words, CrystalHome home)
-    {
-        var suffix = option switch
-        {
-            "thinking" or "approval-thinking" or "extended-approval-thinking" or "compaction-thinking"
-                or "topic-thinking" or "pursue-thinking" or "pursue-compaction-thinking"
-                or "image-thinking" or "audio-thinking" or "video-thinking" or "document-thinking" => "thinking",
-            "context" or "approval-context" or "extended-approval-context" or "compaction-context"
-                or "topic-context" or "pursue-context" or "pursue-compaction-context"
-                or "image-context" or "audio-context" or "video-context" or "document-context" => "context",
-            "tier" or "approval-tier" or "extended-approval-tier" or "compaction-tier"
-                or "topic-tier" or "pursue-tier" or "pursue-compaction-tier"
-                or "image-tier" or "audio-tier" or "video-tier" or "document-tier" => "tier",
-            "speed" or "approval-speed" or "extended-approval-speed" or "compaction-speed"
-                or "topic-speed" or "pursue-speed" or "pursue-compaction-speed"
-                or "image-speed" or "audio-speed" or "video-speed" or "document-speed" => "speed",
-            _ => null
+            "approval" => (settings.ApprovalModel.Provider, settings.ApprovalModel.Model),
+            "extended-approval" => (settings.ExtendedApproval.Reviewer.Provider, settings.ExtendedApproval.Reviewer.Model),
+            "compaction" => (settings.CompactionModel.Provider, settings.CompactionModel.Model),
+            "topic" => (settings.TopicModel.Provider, settings.TopicModel.Model),
+            "pursue" => (settings.PursueModel.Provider, settings.PursueModel.Model),
+            "pursue-compaction" => (settings.PursueModel.Compaction.Provider, settings.PursueModel.Compaction.Model),
+            "image" => (settings.ResourceModels.Image.Provider, settings.ResourceModels.Image.Model),
+            "audio" => (settings.ResourceModels.Audio.Provider, settings.ResourceModels.Audio.Model),
+            "video" => (settings.ResourceModels.Video.Provider, settings.ResourceModels.Video.Model),
+            "document" => (settings.ResourceModels.Document.Provider, settings.ResourceModels.Document.Model),
+            _ => (settings.Provider.Value, settings.Model)
         };
-        if (suffix is null)
+        var providerOption = stem.Length == 0 ? "provider" : $"{stem}-provider";
+        var modelOption = stem.Length == 0 ? "model" : $"{stem}-model-id";
+        var provider = new ProviderName(values.GetValueOrDefault(providerOption) ?? savedProvider
+            ?? values.GetValueOrDefault("provider") ?? settings.Provider.Value);
+        var names = catalog.GetModelNames(provider);
+        if (valueName == "MODEL")
         {
-            return null;
+            return names;
         }
 
-        var stem = option[..^suffix.Length].TrimEnd('-');
-        var providerOption = stem.Length == 0 ? "--provider" : "--" + stem + "-provider";
-        var modelOption = stem switch
-        {
-            "" => "--model",
-            "approval" => "--approval-model-id",
-            "extended-approval" => "--extended-approval-model-id",
-            "compaction" => "--compaction-model-id",
-            "topic" => "--topic-model-id",
-            "pursue" => "--pursue-model-id",
-            "pursue-compaction" => "--pursue-compaction-model-id",
-            "image" => "--image-model-id",
-            "audio" => "--audio-model-id",
-            "video" => "--video-model-id",
-            "document" => "--document-model-id",
-            _ => "--model"
-        };
-        var configured = TryLoadSettings(home);
-        var explicitProvider = FindOptionValue(words, providerOption);
-        var provider = explicitProvider ?? configured?.Provider.Value ?? DefaultProvider(home);
-        var modelName = FindOptionValue(words, modelOption);
-        if (modelName is null && (explicitProvider is null || explicitProvider == configured?.Provider.Value))
-        {
-            modelName = configured?.Model;
-        }
-
-        var catalog = LoadCatalog(home);
-        if (modelName is null)
-        {
-            try
-            {
-                modelName = catalog.GetModelNames(new ProviderName(provider)).FirstOrDefault();
-            }
-            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-            {
-                return [];
-            }
-        }
-
+        var modelName = values.GetValueOrDefault(modelOption)
+            ?? (savedModel is null && stem == "pursue" ? values.GetValueOrDefault("model") ?? settings.Model : null)
+            ?? (names.Contains(savedModel, StringComparer.Ordinal) ? savedModel : names.FirstOrDefault());
         if (modelName is null)
         {
             return [];
         }
 
-        try
+        var model = catalog.GetModel(provider, modelName);
+        return suffix switch
         {
-            var model = catalog.GetModel(new ProviderName(provider), modelName);
-            return suffix switch
-            {
-                "thinking" => model.Thinking
-                    ? ["default", "off", .. model.ThinkingEfforts]
-                    : ["default", "off"],
-                "context" => model.ContextWindows.Select(ContextLabel),
-                "tier" => model.ServiceTiers,
-                "speed" => model.Speeds,
-                _ => []
-            };
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            return [];
-        }
+            "thinking" => model.Thinking ? ["default", "off", .. model.ThinkingEfforts] : ["default", "off"],
+            "context" => model.ContextWindows.SelectMany(static window =>
+                new[] { ContextLabel(window), window.ToString(CultureInfo.InvariantCulture) }),
+            "tier" => model.ServiceTiers,
+            "speed" => model.Speeds,
+            _ => []
+        };
     }
 
-    private static string ContextLabel(int window) => window switch
+    private static string ContextLabel(int window)
     {
-        _ when window % 1_000_000 == 0 => (window / 1_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture) + "m",
-        _ when window % 1_000 == 0 => (window / 1_000).ToString(System.Globalization.CultureInfo.InvariantCulture) + "k",
-        _ => window.ToString(System.Globalization.CultureInfo.InvariantCulture)
-    };
+        const int tokensPerMillion = 1_000_000;
+        const int tokensPerThousand = 1_000;
+        return window switch
+        {
+            _ when window % tokensPerMillion == 0 => $"{(window / tokensPerMillion).ToString(CultureInfo.InvariantCulture)}m",
+            _ when window % tokensPerThousand == 0 => $"{(window / tokensPerThousand).ToString(CultureInfo.InvariantCulture)}k",
+            _ => window.ToString(CultureInfo.InvariantCulture)
+        };
+    }
 
-    private static HarnessSettings? TryLoadSettings(CrystalHome home)
+    private static HarnessSettings LoadSettings(CrystalHome home)
     {
         try
         {
-            return File.Exists(home.ConfigPath) ? new DiskSettingsStore(home).Load() : null;
+            return new DiskSettingsStore(home).LoadExistingOrDefaults();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (IsUnavailable(exception))
         {
-            return null;
+            return HarnessSettings.CreateDefault();
         }
-    }
-
-    private static string? FindOptionValue(IReadOnlyList<string> words, string option, string? fallback)
-    {
-        for (var index = words.Count - 1; index >= 0; index--)
-        {
-            if (words[index] == option && index + 1 < words.Count)
-            {
-                return words[index + 1];
-            }
-        }
-
-        return fallback;
     }
 
     private static IReadOnlyList<string> ProviderNames(CrystalHome home) =>
-        AccountSignIn.List(LoadCatalog(home)).Select(static provider => provider.Name.Value).ToArray();
+        AccountSignIn.List(LoadSettings(home).Catalog).Select(static provider => provider.Name.Value).ToArray();
 
-    private static string[] ModeNames(CrystalHome home, string workspace)
+    private static IEnumerable<string> ResumeCandidates(
+        string commandPath, CrystalHome home, Dictionary<string, string> values, string current)
     {
-        var paths = new[] { Path.Combine(home.Root, "modes"), Path.Combine(workspace, ".crystal", "modes") };
-        return paths.SelectMany(SafeDirectories)
-            .Select(EnabledModeName)
-            .OfType<string>()
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
-    private static string? EnabledModeName(string directory)
-    {
-        var name = Path.GetFileName(directory);
-        if (name.Equals("plan", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("work", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("default", StringComparison.OrdinalIgnoreCase)
-            || !ExternalToolNames.IsDirectoryName(name)
-            || new DirectoryInfo(directory).LinkTarget is not null)
+        var configured = LoadSettings(home).SessionStorage;
+        var kind = values.GetValueOrDefault("session-storage")?.ToLowerInvariant() switch
         {
-            return null;
-        }
-
-        try
+            "json" => SessionStorageKind.Json,
+            "sqlite" => SessionStorageKind.Sqlite,
+            _ => configured.Storage
+        };
+        var searchAll = values.GetValueOrDefault("search-all-session-storages")?.ToLowerInvariant() switch
         {
-            var manifestPath = Path.Combine(directory, "mode.json");
-            if (!File.Exists(manifestPath))
+            "on" => true,
+            "off" => false,
+            _ => configured.SearchAllBackends
+        };
+        if (searchAll || kind == SessionStorageKind.Json)
+        {
+            foreach (var id in ReadSessionIds(home, SessionStorageKind.Json))
             {
-                return null;
+                yield return id;
             }
-
-            using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
-            return document.RootElement.TryGetProperty("enabled", out var enabled)
-                && enabled.ValueKind == JsonValueKind.True
-                ? name
-                : null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+
+        if (searchAll || kind == SessionStorageKind.Sqlite)
         {
-            return null;
+            foreach (var id in ReadSessionIds(home, SessionStorageKind.Sqlite))
+            {
+                yield return id;
+            }
+        }
+
+        if (commandPath != "space")
+        {
+            yield return "all";
+            foreach (var path in PathCandidates(current, directoriesOnly: true))
+            {
+                yield return path;
+            }
         }
     }
 
-    private static string[] SessionIds(CrystalHome home) =>
-        SafeFiles(home.SessionsDirectory, "*.json").Select(Path.GetFileNameWithoutExtension)
-            .Where(static id => id is not null).Select(static id => id!).ToArray();
-
-    private static string[] McpNames(CrystalHome home, string workspace) =>
-        McpInventory.List(home, workspace)
-            .Where(static entry => entry.Error.Length == 0)
-            .Select(static entry => entry.Name)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+    private static IReadOnlyList<string> ReadSessionIds(CrystalHome home, SessionStorageKind kind) =>
+        TryReadCandidates(() => new SessionStore(home, new SessionStorageOptions(kind)).ListIds(readOnly: true));
 
     private static string[] SkillNames(CrystalHome home, string workspace) =>
         SkillDiscovery.Create(home).Collect(workspace).Items.Select(static item => item.Name).ToArray();
 
-    private static IReadOnlyList<string> PathCandidates(string input, bool directoriesOnly)
-    {
-        try
+    private static IReadOnlyList<string> PathCandidates(string input, bool directoriesOnly) =>
+        TryReadCandidates(() =>
         {
-            var expanded = input.StartsWith("~/", StringComparison.Ordinal)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), input[2..])
-                : input;
-            var directory = Path.GetDirectoryName(expanded);
-            var namePrefix = Path.GetFileName(expanded);
-            var root = string.IsNullOrEmpty(directory) ? Environment.CurrentDirectory : Path.GetFullPath(directory);
-            var entries = Directory.EnumerateFileSystemEntries(root)
-                .Where(path => Path.GetFileName(path).StartsWith(namePrefix, StringComparison.OrdinalIgnoreCase))
+            var separator = input.LastIndexOf('/');
+            var displayDirectory = separator >= 0 ? input[..(separator + 1)] : string.Empty;
+            var namePrefix = input[displayDirectory.Length..];
+            var directory = displayDirectory.StartsWith("~/", StringComparison.Ordinal)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), displayDirectory[2..])
+                : displayDirectory;
+            var root = directory.Length == 0 ? Environment.CurrentDirectory : directory;
+            return Directory.EnumerateFileSystemEntries(root)
                 .Where(path => !directoriesOnly || Directory.Exists(path))
-                .Select(path => string.IsNullOrEmpty(directory)
-                    ? Path.GetFileName(path)
-                    : Path.Combine(directory, Path.GetFileName(path)))
-                .ToArray();
-            return entries;
+                .Select(Path.GetFileName)
+                .OfType<string>()
+                .Where(name => name.StartsWith(namePrefix, StringComparison.Ordinal)
+                    && (!name.StartsWith('.') || namePrefix.StartsWith('.')))
+                .Select(name => $"{displayDirectory}{name}").ToArray();
+        });
+
+    private static string ResolveWorkspace(string commandPath, Dictionary<string, string> values, CrystalHome home) =>
+        commandPath == "space" || values.ContainsKey("space")
+            ? home.SpaceDirectory
+            : Path.GetFullPath(values.GetValueOrDefault("workspace") ?? Environment.CurrentDirectory);
+
+    private static IReadOnlyList<string> Filter(
+        IEnumerable<string> values, string prefix, StringComparison comparison = StringComparison.OrdinalIgnoreCase) =>
+        values.Where(value => value.StartsWith(prefix, comparison))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+    private static IReadOnlyList<string> TryReadCandidates(Func<IReadOnlyList<string>> read)
+    {
+        try
+        {
+            return read();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception exception) when (IsUnavailable(exception))
         {
             return [];
         }
     }
 
-    private static string CommandPath(IReadOnlyList<string> words)
-    {
-        var path = new List<string>();
-        foreach (var word in words)
-        {
-            if (word.StartsWith('-', StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var candidate = string.Join(' ', path.Append(word));
-            if (!Commands.ContainsKey(candidate) && !SettingsByCommand.ContainsKey(candidate))
-            {
-                break;
-            }
-
-            path.Add(word);
-        }
-
-        return string.Join(' ', path);
-    }
-
-    private static CrystalHome ResolveHome(IReadOnlyList<string> words) =>
-        new(FindOptionValue(words, "--home") ?? CrystalHome.Resolve().Root);
-
-    private static string ResolveWorkspace(IReadOnlyList<string> words)
-    {
-        var path = FindOptionValue(words, "--workspace") ?? Environment.CurrentDirectory;
-        try
-        {
-            return Path.GetFullPath(path);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return Environment.CurrentDirectory;
-        }
-    }
-
-    private static IReadOnlyList<string> Filter(IEnumerable<string> values, string prefix) =>
-        values.Where(value => value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Distinct(StringComparer.Ordinal).ToArray();
-
-    private static IEnumerable<string> SafeDirectories(string path)
-    {
-        try
-        {
-            return Directory.Exists(path) ? Directory.EnumerateDirectories(path).ToArray() : [];
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return [];
-        }
-    }
-
-    private static IEnumerable<string> SafeFiles(string path, string pattern)
-    {
-        try
-        {
-            return Directory.Exists(path) ? Directory.EnumerateFiles(path, pattern).ToArray() : [];
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return [];
-        }
-    }
+    private static bool IsUnavailable(Exception exception) =>
+        exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException
+            or InvalidOperationException or ArgumentException or KeyNotFoundException or NotSupportedException
+            or DbException;
 
     private static List<string> Tokenize(string input)
     {
         var tokens = new List<string>();
-        var current = new System.Text.StringBuilder();
+        var current = new StringBuilder();
         var quote = '\0';
         var escaped = false;
         var tokenStarted = false;

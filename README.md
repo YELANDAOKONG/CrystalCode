@@ -127,6 +127,18 @@ Run these from your shell. The interactive terminal, `crystal server`, `crystal 
 
 See the [headless run](docs/user-guide.md#headless-run) and [operator space](docs/user-guide.md#operator-space) sections of the user guide for the full option list.
 
+### Bash completion
+
+Add this line to your Bash startup file, or run it in the current shell.
+
+```bash
+complete -o filenames -C 'crystal __complete "$BASH_VERSION"' crystal
+```
+
+Press Tab after a command, option, or partial value. For example,
+`crystal --provider <Tab>` lists local provider names, and
+`crystal -p <provider> --model <Tab>` lists that provider's models.
+
 <a name="configuration"></a>
 
 ## ⚙️ Configuration

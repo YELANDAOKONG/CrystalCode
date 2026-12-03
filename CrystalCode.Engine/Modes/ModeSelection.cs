@@ -7,6 +7,9 @@ namespace CrystalCode.Engine.Modes;
 /// </summary>
 public static class ModeSelection
 {
+    public static IReadOnlyList<string> Names(CrystalHome home, string workspaceRoot) =>
+        [ModeCatalog.Plan, ModeCatalog.Work, .. ModeCatalog.Load(home, workspaceRoot).Definitions.Select(static mode => mode.Name)];
+
     /// <summary>
     /// True for <c>plan</c>, <c>work</c>, or an enabled custom mode visible
     /// from <paramref name="workspaceRoot"/>.

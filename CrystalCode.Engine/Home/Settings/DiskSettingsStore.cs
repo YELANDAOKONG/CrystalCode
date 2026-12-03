@@ -39,9 +39,14 @@ public sealed class DiskSettingsStore : ISettingsStore
         return Load();
     }
 
-    public HarnessSettings Load()
+    public HarnessSettings Load() => Load(File.ReadAllText(_home.ConfigPath));
+
+    /// <summary>Reads existing settings and provider files without initializing the home.</summary>
+    public HarnessSettings LoadExistingOrDefaults() =>
+        File.Exists(_home.ConfigPath) ? Load() : Load("{}");
+
+    private HarnessSettings Load(string json)
     {
-        var json = File.ReadAllText(_home.ConfigPath);
         using var parsed = JsonDocument.Parse(json);
         var document = JsonSerializer.Deserialize<SettingsDocument>(parsed.RootElement, HomeJson.Options)
             ?? new SettingsDocument();
