@@ -88,7 +88,9 @@ CrystalCode.Authentication.Tests references CrystalCode.Authentication.
 
 ### CrystalCode
 
-The terminal host and the only executable. Owns CLI commands, the terminal
+The terminal host and the only executable. Owns CLI commands, including the
+hidden `__complete` Bash completion entry point and its read-only projection
+of command metadata and local catalog values, the terminal
 host loop (alternate screen, key loop, Ctrl+C, termination signals), the headless `crystal run`
 entry, and the projection of engine events onto CrystalCode.Display. It also
 owns the terminal surfaces for the engine's prompts: approval cards and keys,

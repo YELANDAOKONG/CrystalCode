@@ -14,6 +14,11 @@ public static class Program
         using var outputEncoding = ConsoleTextEncoding.UseUtf8Output();
         ConnectionsHost.Register();
         AuthenticationHost.Register();
+        if (args.Length > 0 && args[0] == "__complete")
+        {
+            return BashCompletion.Run(args);
+        }
+
         if (VersionCommand.IsVersionRequest(args))
         {
             VersionCommand.Write(Console.Out);

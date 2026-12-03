@@ -34,6 +34,14 @@ headless entry for one task and has no operator. `crystal version` prints
 the build identity in two plain-text sections and exits. The engine behind the terminal and `crystal run` is a
 separate library with no terminal code. The product can:
 
+- complete `crystal` commands and options in Bash through the hidden
+  `crystal __complete` entry point. `complete -C 'crystal __complete' crystal`
+  supplies command and option names, declared finite choices, filesystem
+  paths, and local configured values such as providers and models, modes,
+  prompt sets and attachments, themes, session IDs, and extension names.
+  Completion reads only the local configuration and inventory needed for the
+  requested candidates; it does not start a session, load plugin assemblies,
+  connect to providers, or open credential stores;
 - stream a model turn with tool calls, and queue follow-ups while it runs;
 - configure per-turn model-call, tool-call, and wall-clock budgets, including
   unlimited budgets;
