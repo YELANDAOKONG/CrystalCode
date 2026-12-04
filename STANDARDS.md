@@ -255,6 +255,15 @@ real filesystem; derive it from `Path.GetTempPath()`, `Path.Combine`, or an
 existing temporary-directory helper. A test that only compares path strings
 and never reads or writes the disk is not constrained.
 
+On the Intel macOS runner, both CI workflows run one test project at a time
+and allow up to two xUnit test collections per project to run concurrently.
+This limits contention that can cause ACP and loopback HTTP requests to hit
+their fixture deadlines. To use the same Release settings locally, run:
+
+```bash
+dotnet test CrystalCode.sln --configuration Release --no-restore -maxcpucount:1 -- xUnit.MaxParallelThreads=2
+```
+
 CLI completion tests exercise shared candidate lookup, Bash cursor and
 replacement handling, and the word input used by zsh. Verify shell adapter
 changes with Tab in the shell itself, including space-containing paths,

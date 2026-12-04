@@ -60,9 +60,18 @@ jobs:
         run: dotnet restore CrystalCode.sln
 
       - name: Test
-        if: ${{ !matrix.musl }}
+        if: ${{ !matrix.musl && matrix.artifact != 'macos-x64' }}
         working-directory: CrystalCode
         run: dotnet test CrystalCode.sln --configuration Release --no-restore
+
+      # Overlapping test hosts and collections can exhaust the time budget for
+      # in-process ACP and loopback HTTP requests on the Intel runner.
+      - name: Test (Intel macOS)
+        if: ${{ matrix.artifact == 'macos-x64' }}
+        working-directory: CrystalCode
+        run: >-
+          dotnet test CrystalCode.sln --configuration Release --no-restore
+          -maxcpucount:1 -- xUnit.MaxParallelThreads=2
 
       # bash and git are not in the Alpine SDK image; the bash tool and
       # workspace tests need them.

@@ -78,9 +78,17 @@ jobs:
         run: dotnet restore CrystalCode.sln
 
       - name: Test
-        if: ${{ !matrix.musl }}
+        if: ${{ !matrix.musl && matrix.artifact != 'macos-x64' }}
         working-directory: CrystalCode
         run: dotnet test CrystalCode.sln --configuration Release --no-restore
+
+      # Keep the Intel runner's test concurrency aligned with the test workflow.
+      - name: Test (Intel macOS)
+        if: ${{ matrix.artifact == 'macos-x64' }}
+        working-directory: CrystalCode
+        run: >-
+          dotnet test CrystalCode.sln --configuration Release --no-restore
+          -maxcpucount:1 -- xUnit.MaxParallelThreads=2
 
       - name: Publish
         if: ${{ !matrix.musl }}
