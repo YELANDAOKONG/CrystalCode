@@ -9,6 +9,7 @@ public sealed class ShellChrome
 {
     private static readonly string[] DropSlots = ["total", "elapsed", "prompt", "model", "path"];
     private const string PendingSlot = "pending";
+    private const string StatusSeparator = "  ·  ";
     private int _spinnerFrame;
     private DateTimeOffset _lastSpinner;
     private string _progress = string.Empty;
@@ -245,11 +246,10 @@ public sealed class ShellChrome
             items.Add((shortPath, $"[{Theme.ForStatus("path", Theme.Muted)}]{MarkupText.Escape(shortPath)}[/]", "path"));
         }
 
-        var usageColor = ContextColor(Usage, left: false);
-        items.Add((Usage, UsageMarkup(usageColor), "keep"));
+        items.Add((Usage, UsageMarkup(), "keep"));
         if (!string.IsNullOrWhiteSpace(UsageTotal))
         {
-            items.Add((UsageTotal, $"[{Theme.ForStatus("total", usageColor)}]{MarkupText.Escape(UsageTotal)}[/]", "total"));
+            items.Add((UsageTotal, $"[{Theme.ForStatus("total", Theme.Chrome)}]{MarkupText.Escape(UsageTotal)}[/]", "total"));
         }
 
         if (ToolCount > 0)
@@ -402,25 +402,31 @@ public sealed class ShellChrome
     }
 
     /// <summary>
-    /// Markup for the usage text <c>CTX 6.6%  ·  1.1M IN / 7917 OUT</c>. It is one color unless
-    /// the theme colors <c>input</c> or <c>output</c>, which then paint their own parts.
+    /// Keep the context gauge style scoped to the context percentage.
     /// </summary>
-    private string UsageMarkup(string contextColor)
+    private string UsageMarkup()
     {
-        const string Separator = "  ·  ";
         const string Divider = " / ";
-        var split = Usage.IndexOf(Separator, StringComparison.Ordinal);
-        var tail = split < 0 ? string.Empty : Usage[(split + Separator.Length)..];
-        var divide = tail.IndexOf(Divider, StringComparison.Ordinal);
-        if ((!Theme.HasStatusColor("input") && !Theme.HasStatusColor("output")) || divide < 0)
+        var split = Usage.IndexOf(StatusSeparator, StringComparison.Ordinal);
+        var context = split < 0 ? Usage : Usage[..split];
+        var markup = $"[{ContextColor(context, left: false)}]{MarkupText.Escape(context)}[/]";
+        if (split < 0)
         {
-            return $"[{contextColor}]{MarkupText.Escape(Usage)}[/]";
+            return markup;
         }
 
-        return $"[{contextColor}]{MarkupText.Escape(Usage[..split])}{Separator}[/]"
-            + $"[{Theme.ForStatus("input", contextColor)}]{MarkupText.Escape(tail[..divide])}[/]"
-            + $"[{contextColor}]{Divider}[/]"
-            + $"[{Theme.ForStatus("output", contextColor)}]{MarkupText.Escape(tail[(divide + Divider.Length)..])}[/]";
+        markup += $"[{Theme.Rule}]{StatusSeparator}[/]";
+        var tail = Usage[(split + StatusSeparator.Length)..];
+        var divide = tail.IndexOf(Divider, StringComparison.Ordinal);
+        if (divide < 0)
+        {
+            return markup + $"[{Theme.Chrome}]{MarkupText.Escape(tail)}[/]";
+        }
+
+        return markup
+            + $"[{Theme.ForStatus("input", Theme.Chrome)}]{MarkupText.Escape(tail[..divide])}[/]"
+            + $"[{Theme.Rule}]{Divider}[/]"
+            + $"[{Theme.ForStatus("output", Theme.Chrome)}]{MarkupText.Escape(tail[(divide + Divider.Length)..])}[/]";
     }
 
     /// <summary>
@@ -543,17 +549,16 @@ public sealed class ShellChrome
         int width,
         Func<List<(string Plain, string Markup, string Slot)>, int> indexOfDroppable)
     {
-        const string SepPlain = "  ·  ";
-        var sepMarkup = $"[{Theme.Rule}]  ·  [/]";
+        var sepMarkup = $"[{Theme.Rule}]{StatusSeparator}[/]";
 
-        var fullPlain = "  " + string.Join(SepPlain, items.Select(x => x.Plain));
+        var fullPlain = "  " + string.Join(StatusSeparator, items.Select(x => x.Plain));
         if (TextWidth.Measure(fullPlain) <= width)
         {
             var fullMarkup = "  " + string.Join(sepMarkup, items.Select(x => x.Markup));
             return new PaintLine(fullMarkup, fullPlain);
         }
 
-        while (TextWidth.Measure("  " + string.Join(SepPlain, items.Select(x => x.Plain))) > width)
+        while (TextWidth.Measure("  " + string.Join(StatusSeparator, items.Select(x => x.Plain))) > width)
         {
             var dropIndex = indexOfDroppable(items);
             if (dropIndex < 0)
@@ -564,7 +569,7 @@ public sealed class ShellChrome
             items.RemoveAt(dropIndex);
         }
 
-        var fittedPlain = "  " + string.Join(SepPlain, items.Select(x => x.Plain));
+        var fittedPlain = "  " + string.Join(StatusSeparator, items.Select(x => x.Plain));
         if (TextWidth.Measure(fittedPlain) > width)
         {
             fittedPlain = TextWidth.Truncate(fittedPlain, width);

@@ -197,7 +197,7 @@ public sealed class ShellChromeTests
 
     [Theory]
     [InlineData("CTX 7.6%", "Chrome")]
-    [InlineData("CTX 65.2%  ·  1k IN / 2 OUT", "Warning")]
+    [InlineData("CTX 65.2%", "Warning")]
     [InlineData("CTX 85.0%", "Fail")]
     public void StatusLine_ColorsDecimalContextPercent(string usage, string color)
     {
@@ -241,7 +241,7 @@ public sealed class ShellChromeTests
 
             var markup = chrome.StatusLine(200).Markup;
 
-            Assert.Contains($"[{Theme.Chrome}]CTX 6.6%  ·  [/]", markup, StringComparison.Ordinal);
+            Assert.Contains($"[{Theme.Chrome}]CTX 6.6%[/]", markup, StringComparison.Ordinal);
             Assert.Contains("[teal]1.1M IN[/]", markup, StringComparison.Ordinal);
             Assert.Contains("[orchid]7917 OUT[/]", markup, StringComparison.Ordinal);
             Assert.Contains("[gold1]1.1M Total[/]", markup, StringComparison.Ordinal);
@@ -257,20 +257,48 @@ public sealed class ShellChromeTests
         }
     }
 
-    [Fact]
-    public void StatusLine_WithoutStatusColorsKeepsOneUsageColor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StatusLine_AppliesTheContextAlertOnlyToContext(bool hasStatusColors)
     {
-        Theme.Reset();
-        var chrome = new ShellChrome
+        const string alert = "bold #ffffff on #d7263d";
+        var colors = new Dictionary<string, string>();
+        if (hasStatusColors)
         {
-            Usage = "CTX 6.6%  ·  1.1M IN / 7917 OUT",
-            UsageTotal = "1.1M Total"
+            colors["status.input"] = "teal";
+            colors["status.output"] = "orchid";
+            colors["status.total"] = "gold1";
+        }
+
+        var gauges = new Dictionary<string, IReadOnlyList<GaugeRule>>
+        {
+            ["context"] = [new GaugeRule(95, null, [], null, alert)]
         };
 
-        var markup = chrome.StatusLine(200).Markup;
+        try
+        {
+            Assert.True(Theme.TryApply(colors, gauges, out var error), error);
+            var chrome = new ShellChrome
+            {
+                Usage = "CTX 97.6%  ·  4.3M IN / 100.2k OUT",
+                UsageTotal = "4.4M Total"
+            };
 
-        Assert.Contains($"[{Theme.Chrome}]CTX 6.6%  ·  1.1M IN / 7917 OUT[/]", markup, StringComparison.Ordinal);
-        Assert.Contains($"[{Theme.Chrome}]1.1M Total[/]", markup, StringComparison.Ordinal);
+            var line = chrome.StatusLine(200);
+            var input = hasStatusColors ? "teal" : Theme.Chrome;
+            var output = hasStatusColors ? "orchid" : Theme.Chrome;
+            var total = hasStatusColors ? "gold1" : Theme.Chrome;
+
+            Assert.Contains("CTX 97.6%  ·  4.3M IN / 100.2k OUT  ·  4.4M Total", line.Plain, StringComparison.Ordinal);
+            Assert.Contains($"[{alert}]CTX 97.6%[/][{Theme.Rule}]  ·  [/]"
+                + $"[{input}]4.3M IN[/][{Theme.Rule}] / [/][{output}]100.2k OUT[/]"
+                + $"[{Theme.Rule}]  ·  [/][{total}]4.4M Total[/]", line.Markup, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Theme.Reset();
+        }
     }
 
     [Fact]
