@@ -749,36 +749,16 @@ public sealed class TaskRunHostTests
         var home = new CrystalHome(fixture.Home);
         var client = new ScriptedRunClient(AllowReview, TextRound("Done."));
         var settings = Copy(fixture.Settings("Say hello"), format: "json");
-        var databasePath = Path.Combine(home.Root, "sessions.db");
-        var originalMode = OperatingSystem.IsWindows() ? (UnixFileMode?)null : File.GetUnixFileMode(home.Root);
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(databasePath);
-        }
-        else
-        {
-            File.SetUnixFileMode(home.Root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        }
+        // A directory blocks the database file even when the test runs as root.
+        Directory.CreateDirectory(Path.Combine(home.Root, "sessions.db"));
 
-        (int Code, string Output, string Error) result;
-        try
-        {
-            result = await fixture.RunAsync(client, settings);
-        }
-        finally
-        {
-            if (!OperatingSystem.IsWindows() && originalMode is { } mode)
-            {
-                File.SetUnixFileMode(home.Root, mode);
-            }
-            else if (OperatingSystem.IsWindows() && Directory.Exists(databasePath))
-            {
-                Directory.Delete(databasePath);
-            }
-        }
+        var result = await fixture.RunAsync(client, settings);
 
         Assert.Equal(RunExit.Failed, result.Code);
-        var final = ReadEvents(result.Output)[^1];
+        var events = ReadEvents(result.Output);
+        var round = Assert.Single(events, static item => item.GetProperty("type").GetString() == "round_finished");
+        Assert.Equal("completed", round.GetProperty("reason").GetString());
+        var final = events[^1];
         Assert.Equal("run_finished", final.GetProperty("type").GetString());
         Assert.Equal("session_close_failed", final.GetProperty("closeFailure").GetString());
         Assert.Equal(result.Code, final.GetProperty("exitCode").GetInt32());

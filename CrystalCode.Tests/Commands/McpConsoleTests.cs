@@ -48,6 +48,25 @@ public sealed class McpConsoleTests : IDisposable
     }
 
     [Fact]
+    public void List_SourceFiltersRowsAndPreservesWhetherTheServerIsEffective()
+    {
+        var project = Path.Combine(_root, "workspace", ".crystal");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "mcp.json"), """{"mcpServers":{"alpha":{"command":"project-cmd"}}}""");
+
+        var (homeExit, homeOutput, _) = Run("list", null, source: "home");
+        var (projectExit, projectOutput, _) = Run("list", null, source: "project");
+
+        Assert.Equal(0, homeExit);
+        Assert.Equal(0, projectExit);
+        var homeAlpha = Assert.Single(homeOutput.Split('\n'), line => line.StartsWith("alpha", StringComparison.Ordinal));
+        var projectAlpha = Assert.Single(projectOutput.Split('\n'), line => line.StartsWith("alpha", StringComparison.Ordinal));
+        Assert.Equal(["alpha", "Home", "Yes", "No"], homeAlpha.Split(' ', StringSplitOptions.RemoveEmptyEntries)[..4]);
+        Assert.Equal(["alpha", "Project", "Yes", "Yes"], projectAlpha.Split(' ', StringSplitOptions.RemoveEmptyEntries)[..4]);
+        Assert.DoesNotContain("beta", projectOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Show_PrintsTheTransportAndNoSecrets()
     {
         var (exit, output, error) = Run("show", "beta");

@@ -52,6 +52,28 @@ public sealed class PromptInventoryTests
     }
 
     [Fact]
+    public void Enable_RejectsExplicitProjectWhenTheDirectoryIsAlsoHome()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var home = new CrystalHome(Path.Combine(workspace.Path, ".crystal"));
+        var directory = Attachment(home, "web", enabled: false, order: null);
+        var path = Path.Combine(directory, "prompt.json");
+        var original = File.ReadAllText(path);
+
+        Assert.False(PromptAttachmentInventory.TrySetEnabled(
+            home, workspace.Path, "web", source: "project", enabled: true, out var error));
+        Assert.Equal("Prompt attachment 'web' was not found in Workspace.", error);
+        Assert.Equal(original, File.ReadAllText(path));
+
+        Assert.True(PromptAttachmentInventory.TrySetEnabled(
+            home, workspace.Path, "web", source: null, enabled: true, out error), error);
+        var entry = Assert.Single(PromptAttachmentInventory.List(home, workspace.Path));
+        Assert.Equal("Home", entry.Source);
+        Assert.True(entry.Enabled);
+        Assert.Equal(0, entry.Order);
+    }
+
+    [Fact]
     public void Enable_LeavesOrderAloneWhenTheAttachmentIsAlreadyEnabled()
     {
         using var home = new TemporaryHome();

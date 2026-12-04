@@ -70,7 +70,7 @@ public sealed class PluginDocumentTests
 
         output.WriteDocument(PluginDocuments.Copy(new PluginDocument("Hello", [new PluginParagraph("body")])));
 
-        Assert.Equal("Hello" + Environment.NewLine + Environment.NewLine + "body", ((NoteOnlyOutput)output).Note);
+        Assert.Equal("Hello\n\nbody", ((NoteOnlyOutput)output).Note);
     }
 
     [Fact]

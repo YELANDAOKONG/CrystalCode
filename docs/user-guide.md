@@ -295,6 +295,11 @@ others off. Prompt attachments also accept `--workspace` and
 `--source home|project`. Neither command creates a missing directory or
 writes `config.json`.
 
+For `plugins`, `tools`, `mcp`, and `prompt-attachments`, use `list --source
+home` or `list --source project` to display entries from one tree.
+If Home and the project `.crystal` directory are the same, the shared
+entries are listed under Home.
+
 ```text
 Crystal Code   3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a
 Crystal        1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d

@@ -36,16 +36,22 @@ public static class ToolSetInventory
         ArgumentNullException.ThrowIfNull(home);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         entry = null;
-        error = string.Empty;
-        if (!TryChoose(home, workspaceRoot, directoryName, source, out var chosen, out var name, out error))
+        var name = directoryName.Trim();
+        if (!ExternalToolNames.IsDirectoryName(name))
         {
+            error = "Directory name is invalid.";
             return false;
         }
 
-        entry = List(home, workspaceRoot).First(item =>
-            item.Source == chosen
-            && ExternalToolNames.OverlayComparer.Equals(item.DirectoryName, name));
-        return true;
+        entry = List(home, workspaceRoot).FirstOrDefault(item =>
+            ExternalToolNames.OverlayComparer.Equals(item.DirectoryName, name)
+            && (source is { } requested ? item.Source == requested : item.Effective));
+        error = entry is not null
+            ? string.Empty
+            : source is { } missing
+                ? $"Tool set '{name}' was not found in {SourceName(missing)}."
+                : $"Tool set '{name}' was not found.";
+        return entry is not null;
     }
 
     public static bool TrySetEnabled(
@@ -62,13 +68,13 @@ public static class ToolSetInventory
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         entry = null;
         changed = false;
-        error = string.Empty;
-        if (!TryChoose(home, workspaceRoot, directoryName, source, out var chosen, out var name, out error))
+        if (!TryFind(home, workspaceRoot, directoryName, source, out var selected, out error)
+            || selected is null)
         {
             return false;
         }
 
-        var path = ManifestPath(home, workspaceRoot, name, chosen);
+        var path = selected.ManifestPath;
         string json;
         try
         {
@@ -80,7 +86,7 @@ public static class ToolSetInventory
             return false;
         }
 
-        if (!ToolsManifestParser.TryParse(Path.GetDirectoryName(path)!, json, out _, out var parseError, chosen))
+        if (!ToolsManifestParser.TryParse(Path.GetDirectoryName(path)!, json, out _, out var parseError, selected.Source))
         {
             error = parseError;
             return false;
@@ -107,7 +113,7 @@ public static class ToolSetInventory
             changed = true;
         }
 
-        return TryFind(home, workspaceRoot, name, chosen, out entry, out error);
+        return TryFind(home, workspaceRoot, selected.DirectoryName, selected.Source, out entry, out error);
     }
 
     public static IReadOnlyList<string> Format(IReadOnlyList<ToolSetEntry> entries)
@@ -145,67 +151,6 @@ public static class ToolSetInventory
         }
 
         return AlignedRows.Fields(fields);
-    }
-
-    private static bool TryChoose(
-        CrystalHome home,
-        string workspaceRoot,
-        string directoryName,
-        ExternalToolSource? source,
-        out ExternalToolSource chosen,
-        out string name,
-        out string error)
-    {
-        chosen = ExternalToolSource.Home;
-        name = directoryName.Trim();
-        error = string.Empty;
-        if (name.Length == 0 || !ExternalToolNames.IsDirectoryName(name))
-        {
-            error = "Directory name is invalid.";
-            return false;
-        }
-
-        var homeExists = File.Exists(ManifestPath(home, workspaceRoot, name, ExternalToolSource.Home));
-        var projectExists = File.Exists(ManifestPath(home, workspaceRoot, name, ExternalToolSource.Project));
-        if (source is ExternalToolSource requested)
-        {
-            var exists = requested == ExternalToolSource.Home ? homeExists : projectExists;
-            if (!exists)
-            {
-                error = $"Tool set '{name}' was not found in {SourceName(requested)}.";
-                return false;
-            }
-
-            chosen = requested;
-            return true;
-        }
-
-        if (projectExists)
-        {
-            chosen = ExternalToolSource.Project;
-            return true;
-        }
-
-        if (homeExists)
-        {
-            chosen = ExternalToolSource.Home;
-            return true;
-        }
-
-        error = $"Tool set '{name}' was not found.";
-        return false;
-    }
-
-    private static string ManifestPath(
-        CrystalHome home,
-        string workspaceRoot,
-        string directoryName,
-        ExternalToolSource source)
-    {
-        var root = source == ExternalToolSource.Home
-            ? home.ToolsDirectory
-            : Path.Combine(workspaceRoot, ExternalFiles.CrystalDirectory, ExternalFiles.DirectoryName);
-        return Path.Combine(root, directoryName, ExternalFiles.FileName);
     }
 
     private static List<Located> Scan(string root, ExternalToolSource source)

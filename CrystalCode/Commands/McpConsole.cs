@@ -68,7 +68,9 @@ public static class McpConsole
         };
         if (verb == "list")
         {
-            WriteList(output, plain, McpInventory.List(home, workspace), enabledInConfig);
+            var entries = McpInventory.List(home, workspace);
+            var visible = source is null ? entries : entries.Where(entry => entry.Source == source).ToArray();
+            WriteList(output, plain, visible, enabledInConfig);
             return 0;
         }
 

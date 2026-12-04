@@ -97,6 +97,8 @@ the question overlay, and the saved-session picker. `crystal run` supplies
 its own observer, approval prompt, question prompt, and session chooser. It
 does not own session logic, approval policy, prompts, storage, or tools, and
 it does not own the frame painter, composer buffer, or transcript log.
+The command parser rejects unknown options before dispatch, including for
+the default terminal command.
 `crystal version` and `crystal --version` print the build identity as plain
 text and exit. The build section is `Crystal Code` (this repository's
 commit), `Crystal` (the Crystal library repository's commit), `SDK` (the
@@ -123,6 +125,10 @@ passed by the registration determines how the cursor offset is interpreted. It w
 candidates for the portion of the word that Readline replaces. Mode names
 follow the same workspace precedence as launch. Session ID completion uses
 the selected backend and opens existing SQLite databases in read-only mode.
+
+For `plugins`, `tools`, `mcp`, and `prompt-attachments`, `list --source`
+filters the displayed entries to Home or Project. It evaluates which entries
+are effective before filtering.
 
 ### CrystalCode.Tools
 
@@ -1520,7 +1526,9 @@ source. Changes are refused while a turn is running. Listing stays available.
 The status bar continues to show only the selected prompt set directory name.
 `crystal prompt-attachments list|show|enable|disable` edits the same
 manifests. It accepts `--home`, `--workspace`, `--source home|project`, and
-`--format text`. Session `/promptattach` edits the winning directory and has
+`--format text`. When both roots resolve to the same directory, the
+inventory exposes it as Home and an explicit Project selection is refused
+before editing. Session `/promptattach` edits the winning directory and has
 no source prefix.
 
 `crystal`, `crystal space`, and `crystal run` accept `--prompt-set <name>`.
@@ -4047,7 +4055,9 @@ directory wins. `crystal plugins` and `crystal tools` perform the same
 manifest edit outside a session. Their default output is a Spectre.Console
 table. `--format text` prints aligned plain text. They write `enabled` on
 that manifest and do not write `config.json` or start a session. The
-global discovery switches stay separate.
+global discovery switches stay separate. Listing, lookup, and edits use the
+same inventory. When both roots resolve to the same directory, it appears
+only as Home and an explicit Project selection is refused before editing.
 
 Further plugin capabilities are deferred. They include extending the process
 command line and custom tool execution modes. The set is not closed. This

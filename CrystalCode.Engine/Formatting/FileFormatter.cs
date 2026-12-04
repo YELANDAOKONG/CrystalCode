@@ -17,7 +17,7 @@ namespace CrystalCode.Engine.Formatting;
 internal sealed class FileFormatter
 {
     private static readonly UTF8Encoding StrictUtf8 = new(
-        encoderShouldEmitUTF8Identifier: false,
+        encoderShouldEmitUTF8Identifier: true,
         throwOnInvalidBytes: true);
 
     private readonly Workspace _workspace;

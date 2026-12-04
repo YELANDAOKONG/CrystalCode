@@ -23,12 +23,12 @@ public sealed class SessionConvertSettings : CommandSettings
 
     public override ValidationResult Validate()
     {
-        if (!TryKind(From, out _))
+        if (!TryKind(From, out var from))
         {
             return ValidationResult.Error("--from must be sqlite or json.");
         }
 
-        if (!TryKind(To, out _))
+        if (!TryKind(To, out var to))
         {
             return ValidationResult.Error("--to must be sqlite or json.");
         }
@@ -39,7 +39,7 @@ public sealed class SessionConvertSettings : CommandSettings
             return ValidationResult.Error("--format must be text.");
         }
 
-        return string.Equals(From, To, StringComparison.OrdinalIgnoreCase)
+        return from == to
             ? ValidationResult.Error("--from and --to must differ.")
             : ValidationResult.Success();
     }

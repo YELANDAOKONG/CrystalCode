@@ -29,6 +29,7 @@ public static class Program
         app.Configure(static config =>
         {
             config.SetApplicationName("crystal");
+            config.UseStrictParsing();
             config.AddCommand<TaskRunCommand>("run")
                 .WithDescription("Run one task without a terminal and exit.");
             config.AddCommand<SpaceCommand>("space")

@@ -39,6 +39,17 @@ public sealed class SessionConvertSettingsTests
     }
 
     [Fact]
+    public void Validate_RejectsTheSameBackendAfterNormalizingBothOptions()
+    {
+        var settings = new SessionConvertSettings { From = "json", To = " JSON " };
+
+        var result = settings.Validate();
+
+        Assert.False(result.Successful);
+        Assert.Equal("--from and --to must differ.", result.Message);
+    }
+
+    [Fact]
     public async Task Execute_TextFormatPrintsPerSessionProgressAndSummary()
     {
         using var homeDirectory = new TemporaryDirectory("crystal-session-convert-");

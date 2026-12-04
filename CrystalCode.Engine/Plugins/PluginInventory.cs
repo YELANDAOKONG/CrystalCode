@@ -38,16 +38,22 @@ public static class PluginInventory
         ArgumentNullException.ThrowIfNull(home);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         entry = null;
-        error = string.Empty;
-        if (!TryChoose(home, workspaceRoot, directoryName, source, out var chosen, out var name, out error))
+        var name = directoryName.Trim();
+        if (!ExternalToolNames.IsDirectoryName(name))
         {
+            error = "Directory name is invalid.";
             return false;
         }
 
-        entry = List(home, workspaceRoot).First(item =>
-            item.Source == chosen
-            && ExternalToolNames.OverlayComparer.Equals(item.DirectoryName, name));
-        return true;
+        entry = List(home, workspaceRoot).FirstOrDefault(item =>
+            ExternalToolNames.OverlayComparer.Equals(item.DirectoryName, name)
+            && (source is { } requested ? item.Source == requested : item.Effective));
+        error = entry is not null
+            ? string.Empty
+            : source is { } missing
+                ? $"Plugin '{name}' was not found in {SourceName(missing)}."
+                : $"Plugin '{name}' was not found.";
+        return entry is not null;
     }
 
     public static bool TrySetEnabled(
@@ -64,13 +70,13 @@ public static class PluginInventory
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         entry = null;
         changed = false;
-        error = string.Empty;
-        if (!TryChoose(home, workspaceRoot, directoryName, source, out var chosen, out var name, out error))
+        if (!TryFind(home, workspaceRoot, directoryName, source, out var selected, out error)
+            || selected is null)
         {
             return false;
         }
 
-        var path = ManifestPath(home, workspaceRoot, name, chosen);
+        var path = selected.ManifestPath;
         string json;
         try
         {
@@ -109,7 +115,7 @@ public static class PluginInventory
             changed = true;
         }
 
-        return TryFind(home, workspaceRoot, name, chosen, out entry, out error);
+        return TryFind(home, workspaceRoot, selected.DirectoryName, selected.Source, out entry, out error);
     }
 
     public static IReadOnlyList<string> Format(IReadOnlyList<PluginEntry> entries)
@@ -144,69 +150,6 @@ public static class PluginInventory
         }
 
         return AlignedRows.Fields(fields);
-    }
-
-    private static bool TryChoose(
-        CrystalHome home,
-        string workspaceRoot,
-        string directoryName,
-        PluginSource? source,
-        out PluginSource chosen,
-        out string name,
-        out string error)
-    {
-        chosen = PluginSource.Home;
-        name = directoryName.Trim();
-        error = string.Empty;
-        if (name.Length == 0 || !ExternalToolNames.IsDirectoryName(name))
-        {
-            error = "Directory name is invalid.";
-            return false;
-        }
-
-        var homePath = ManifestPath(home, workspaceRoot, name, PluginSource.Home);
-        var projectPath = ManifestPath(home, workspaceRoot, name, PluginSource.Project);
-        var homeExists = File.Exists(homePath);
-        var projectExists = File.Exists(projectPath);
-        if (source is PluginSource requested)
-        {
-            var exists = requested == PluginSource.Home ? homeExists : projectExists;
-            if (!exists)
-            {
-                error = $"Plugin '{name}' was not found in {SourceName(requested)}.";
-                return false;
-            }
-
-            chosen = requested;
-            return true;
-        }
-
-        if (projectExists)
-        {
-            chosen = PluginSource.Project;
-            return true;
-        }
-
-        if (homeExists)
-        {
-            chosen = PluginSource.Home;
-            return true;
-        }
-
-        error = $"Plugin '{name}' was not found.";
-        return false;
-    }
-
-    private static string ManifestPath(
-        CrystalHome home,
-        string workspaceRoot,
-        string directoryName,
-        PluginSource source)
-    {
-        var root = source == PluginSource.Home
-            ? home.PluginsDirectory
-            : Path.Combine(workspaceRoot, PluginFiles.CrystalDirectory, PluginFiles.DirectoryName);
-        return Path.Combine(root, directoryName, PluginFiles.FileName);
     }
 
     private static List<Located> Scan(string root, PluginSource source)

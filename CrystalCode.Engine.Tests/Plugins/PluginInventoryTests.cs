@@ -135,6 +135,51 @@ public sealed class PluginInventoryTests
     }
 
     [Fact]
+    public void LookupAndEdit_TreatACommonDirectoryAsHome()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var home = new CrystalHome(Path.Combine(workspace.Path, ".crystal"));
+        var path = WritePlugin(home.PluginsDirectory, "web", enabled: true, note: "home");
+        var original = File.ReadAllText(path);
+
+        Assert.True(PluginInventory.TryFind(home, workspace.Path, "web", null, out var found, out var error), error);
+        Assert.Equal(PluginSource.Home, found!.Source);
+        Assert.False(PluginInventory.TryFind(home, workspace.Path, "web", PluginSource.Project, out _, out error));
+        Assert.Equal("Plugin 'web' was not found in Project.", error);
+        Assert.False(PluginInventory.TrySetEnabled(
+            home, workspace.Path, "web", PluginSource.Project, false, out _, out var changed, out error));
+        Assert.Equal("Plugin 'web' was not found in Project.", error);
+        Assert.False(changed);
+        Assert.Equal(original, File.ReadAllText(path));
+
+        Assert.True(PluginInventory.TrySetEnabled(
+            home, workspace.Path, "web", null, false, out var entry, out changed, out error), error);
+        Assert.True(changed);
+        Assert.Equal(PluginSource.Home, entry!.Source);
+        Assert.False(entry.Enabled);
+    }
+
+    [Fact]
+    public void TryFind_TreatsAnAncestorSymlinkAsTheSameDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var workspace = new TemporaryWorkspace();
+        var real = Path.Combine(workspace.Path, "real");
+        var home = new CrystalHome(Path.Combine(real, ".crystal"));
+        WritePlugin(home.PluginsDirectory, "web", enabled: true, note: "home");
+        var alias = Path.Combine(workspace.Path, "alias");
+        Directory.CreateSymbolicLink(alias, real);
+
+        Assert.True(PluginInventory.TryFind(home, alias, "web", null, out var found, out var error), error);
+        Assert.Equal(PluginSource.Home, found!.Source);
+        Assert.Single(PluginInventory.List(home, alias));
+    }
+
+    [Fact]
     public void CatalogCommand_ParsesSourceAndRejectsAMissingName()
     {
         Assert.True(CatalogCommand.TryParse(["project", "disable", "acme"], out var command, out _));

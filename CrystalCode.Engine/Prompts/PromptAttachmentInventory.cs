@@ -14,7 +14,7 @@ public static class PromptAttachmentInventory
     {
         ArgumentNullException.ThrowIfNull(home);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
-        var project = Path.Combine(workspaceRoot, PromptStore.ProjectDirectoryName, "prompt-attachments");
+        var project = ProjectRoot(workspaceRoot);
         var homeRows = Scan(home.PromptAttachmentsDirectory, "Home");
         var projectRows = DirectoryIdentity.Same(home.PromptAttachmentsDirectory, project)
             ? []
@@ -229,13 +229,11 @@ public static class PromptAttachmentInventory
         }
 
         var homeDirectory = Path.Combine(home.PromptAttachmentsDirectory, normalized);
-        var projectDirectory = Path.Combine(
-            workspaceRoot,
-            PromptStore.ProjectDirectoryName,
-            "prompt-attachments",
-            normalized);
+        var projectRoot = ProjectRoot(workspaceRoot);
+        var projectDirectory = Path.Combine(projectRoot, normalized);
         var homeExists = File.Exists(PromptManifestFile.PathFor(homeDirectory));
-        var projectExists = File.Exists(PromptManifestFile.PathFor(projectDirectory));
+        var projectExists = !DirectoryIdentity.Same(home.PromptAttachmentsDirectory, projectRoot)
+            && File.Exists(PromptManifestFile.PathFor(projectDirectory));
         if (string.Equals(source, "home", StringComparison.Ordinal))
         {
             directory = homeDirectory;
@@ -270,6 +268,9 @@ public static class PromptAttachmentInventory
 
         return PromptManifestFile.TryRead(directory, out _, out error);
     }
+
+    private static string ProjectRoot(string workspaceRoot) =>
+        Path.Combine(workspaceRoot, PromptStore.ProjectDirectoryName, "prompt-attachments");
 
     private static IReadOnlyList<PromptCatalogEntry> Scan(string root, string source)
     {

@@ -58,11 +58,17 @@ public static class ExtensionConsole
         {
             if (plugins)
             {
-                WritePlugins(plain, PluginInventory.List(home, workspace), discovery);
+                var source = ToPluginSource(sourceName);
+                var entries = PluginInventory.List(home, workspace);
+                var visible = source is null ? entries : entries.Where(entry => entry.Source == source).ToArray();
+                WritePlugins(plain, visible, discovery);
             }
             else
             {
-                WriteTools(plain, ToolSetInventory.List(home, workspace), discovery);
+                var source = ToToolSource(sourceName);
+                var entries = ToolSetInventory.List(home, workspace);
+                var visible = source is null ? entries : entries.Where(entry => entry.Source == source).ToArray();
+                WriteTools(plain, visible, discovery);
             }
 
             return 0;

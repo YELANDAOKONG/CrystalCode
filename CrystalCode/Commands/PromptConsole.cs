@@ -73,7 +73,9 @@ public static class PromptConsole
             : Path.GetFullPath(settings.Workspace);
         if (verb == "list")
         {
-            WriteAttachments(plain, PromptAttachmentInventory.List(home, workspace));
+            var entries = PromptAttachmentInventory.List(home, workspace);
+            var visible = sourceName is null ? entries : entries.Where(entry => MatchesSource(entry, sourceName)).ToArray();
+            WriteAttachments(plain, visible);
             return 0;
         }
 
@@ -150,17 +152,7 @@ public static class PromptConsole
         PromptCatalogEntry? match = null;
         foreach (var entry in entries)
         {
-            if (!string.Equals(entry.DirectoryName, name, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (source == "home" && !string.Equals(entry.Source, "Home", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (source == "project" && !string.Equals(entry.Source, "Workspace", StringComparison.Ordinal))
+            if (!string.Equals(entry.DirectoryName, name, StringComparison.Ordinal) || !MatchesSource(entry, source))
             {
                 continue;
             }
@@ -173,6 +165,14 @@ public static class PromptConsole
 
         return match;
     }
+
+    private static bool MatchesSource(PromptCatalogEntry entry, string? source) =>
+        source switch
+        {
+            "home" => string.Equals(entry.Source, "Home", StringComparison.Ordinal),
+            "project" => string.Equals(entry.Source, "Workspace", StringComparison.Ordinal),
+            _ => true
+        };
 
     private static bool Prefer(PromptCatalogEntry candidate, PromptCatalogEntry current)
     {

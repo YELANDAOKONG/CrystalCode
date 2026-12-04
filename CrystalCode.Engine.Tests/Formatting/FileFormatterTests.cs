@@ -244,17 +244,17 @@ public sealed class FileFormatterTests
 
         using var root = new TemporaryWorkspace();
         var path = Path.Combine(new Workspace(root.Path).Root, "a.txt");
-        File.WriteAllBytes(path, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("one\r\ntwo\r\n")]);
+        byte[] original = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("one\r\ntwo\r\n")];
+        File.WriteAllBytes(path, original);
         // Drops the byte order mark and turns CRLF into LF.
-        var strip = "tr -d '\\357\\273\\277' < \"$1\" | tr -d '\\r' > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"";
+        var strip = "LC_ALL=C tr -d '\\357\\273\\277\\r' < \"$1\" > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"";
         var formatter = Create(root, Settings(Shell("strip", strip, ".txt")));
 
         var outcome = await formatter.FormatAsync(path, CancellationToken.None);
 
+        Assert.Equal("strip", outcome.FormattedBy);
         Assert.False(outcome.Changed);
-        Assert.Equal(
-            [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("one\r\ntwo\r\n")],
-            File.ReadAllBytes(path));
+        Assert.Equal(original, File.ReadAllBytes(path));
     }
 
     [Fact]
@@ -320,22 +320,27 @@ public sealed class FileFormatterTests
         Assert.Equal([0xC3, 0x28], File.ReadAllBytes(invalid));
     }
 
-    [Fact]
-    public async Task Plugin_FormatsTextAndKeepsLineEndings()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Plugin_FormatsTextAndKeepsLineEndingsAndByteOrderMark(bool hasByteOrderMark)
     {
         using var root = new TemporaryWorkspace();
-        var path = Write(root, "a.cs", "a\r\nb\r\n");
+        var path = Path.Combine(new Workspace(root.Path).Root, "a.cs");
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: hasByteOrderMark);
+        File.WriteAllText(path, "a\r\nb\r\n", encoding);
         var plugin = new Plugin("roslyn", [".CS"], request =>
         {
             Assert.Equal("a.cs", request.Path);
             Assert.True(request.InWorkspace);
+            Assert.Equal("a\r\nb\r\n", request.Text);
             return Task.FromResult<string?>(request.Text.Replace("\r\n", "\n").ToUpperInvariant());
         });
         var formatter = Create(root, Settings(PluginEntry("roslyn")), plugin);
 
         var outcome = await formatter.FormatAsync(path, CancellationToken.None);
 
-        Assert.Equal("A\r\nB\r\n", File.ReadAllText(path));
+        Assert.Equal([.. encoding.GetPreamble(), .. encoding.GetBytes("A\r\nB\r\n")], File.ReadAllBytes(path));
         Assert.True(outcome.Changed);
         Assert.Equal("roslyn", outcome.FormattedBy);
     }
