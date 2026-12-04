@@ -15,7 +15,7 @@ public static class Program
         ConnectionsHost.Register();
         if (args.Length > 0 && args[0] == "__complete")
         {
-            return BashCompletion.Run(args);
+            return await ShellCompletion.RunAsync(args);
         }
 
         AuthenticationHost.Register();

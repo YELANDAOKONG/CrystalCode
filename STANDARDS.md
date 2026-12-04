@@ -255,6 +255,11 @@ real filesystem; derive it from `Path.GetTempPath()`, `Path.Combine`, or an
 existing temporary-directory helper. A test that only compares path strings
 and never reads or writes the disk is not constrained.
 
+CLI completion tests exercise shared candidate lookup, Bash cursor and
+replacement handling, and the word input used by zsh. Verify shell adapter
+changes with Tab in the shell itself, including space-containing paths,
+`--option=value`, and completion with text after the cursor.
+
 Do not claim coverage a test project does not actually exercise. Session,
 approval, compaction, storage, tool, launch, and session runner behavior is
 tested in CrystalCode.Engine.Tests, including a headless session driven by a scripted

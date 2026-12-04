@@ -34,9 +34,9 @@ headless entry for one task and has no operator. `crystal version` prints
 the build identity in two plain-text sections and exits. The engine behind the terminal and `crystal run` is a
 separate library with no terminal code. The product can:
 
-- complete `crystal` commands and options in Bash. Register
-  `complete -o filenames -C 'crystal __complete "$BASH_VERSION"' crystal`
-  to complete command and option names, declared finite choices, filesystem paths, and local
+- complete `crystal` commands and options in Bash and zsh. See the
+  [shell setup instructions](README.md#shell-completion). Both shells
+  complete command and option names, declared finite choices, filesystem paths, and local
   configured values such as providers and models, modes, prompt sets and
   attachments, themes, saved session IDs, and extension names. Completion reads
   local configuration and inventories through the hidden `__complete` entry point.

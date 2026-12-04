@@ -127,13 +127,30 @@ Run these from your shell. The interactive terminal, `crystal server`, `crystal 
 
 See the [headless run](docs/user-guide.md#headless-run) and [operator space](docs/user-guide.md#operator-space) sections of the user guide for the full option list.
 
-### Bash completion
+### Shell completion
+
+#### Bash
 
 Add this line to your Bash startup file, or run it in the current shell.
 
 ```bash
 complete -o filenames -C 'crystal __complete "$BASH_VERSION"' crystal
 ```
+
+#### zsh
+
+Save [`_crystal`](scripts/completions/_crystal) as
+`~/.zsh/completions/_crystal`, creating the directory if needed. Add the
+directory to `fpath` in `~/.zshrc` before running `compinit`.
+
+```zsh
+fpath=(~/.zsh/completions "${fpath[@]}")
+autoload -Uz compinit
+compinit
+```
+
+If your configuration already runs `compinit`, add only the `fpath` line
+before that call. Open a new shell to load the completion.
 
 Press Tab after a command, option, or partial value. For example,
 `crystal --provider <Tab>` lists local provider names, and

@@ -1,7 +1,9 @@
-using CrystalCode.Commands;
-using CrystalCode.Engine.Home;
+using System.Text;
 
 using Xunit;
+
+using CrystalCode.Commands;
+using CrystalCode.Engine.Home;
 
 namespace CrystalCode.Tests.Commands;
 
@@ -10,7 +12,7 @@ public sealed class BashCompletionTests : IDisposable
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("crystal-completion-");
 
     [Fact]
-    public void CompleteLine_ReturnsRootCommandsAndOptions()
+    public void CompleteBashLine_ReturnsRootCommandsAndOptions()
     {
         var commands = Complete("crystal ");
         var options = Complete("crystal --prov");
@@ -31,7 +33,7 @@ public sealed class BashCompletionTests : IDisposable
     [InlineData("crystal --resume --pro", "--provider")]
     [InlineData("crystal plugins ", "list")]
     [InlineData("crystal run --format=js", "--format=JSON")]
-    public void CompleteLine_UsesTheActiveCommandAndOption(string line, string expected)
+    public void CompleteBashLine_UsesTheActiveCommandAndOption(string line, string expected)
     {
         Assert.Contains(expected, Complete(line));
     }
@@ -40,16 +42,17 @@ public sealed class BashCompletionTests : IDisposable
     [InlineData("crystal run ")]
     [InlineData("crystal run -- --prov")]
     [InlineData("crystal login account ")]
-    public void CompleteLine_LeavesFreeTextAndAdditionalPositionalsAlone(string line)
+    public void CompleteBashLine_LeavesFreeTextAndAdditionalPositionalsAlone(string line)
     {
         Assert.Empty(Complete(line));
     }
 
     [Fact]
-    public void CompleteLine_UsesOnlyTextBeforeTheCursor()
+    public void CompleteBashLine_UsesOnlyTextBeforeTheCursor()
     {
         const string prefix = "crystal run '你好' --form";
-        Assert.Equal(["--format"], BashCompletion.CompleteLine(prefix + " --show-thinking", prefix.Length));
+        Assert.Equal(["--format"],
+            BashCompletion.CompleteBashLine(prefix + " --show-thinking", Encoding.UTF8.GetByteCount(prefix), null, null));
     }
 
     [Theory]
@@ -62,7 +65,7 @@ public sealed class BashCompletionTests : IDisposable
     }
 
     [Fact]
-    public void CompleteLine_FiltersDirectoriesAndPreservesTheTypedPath()
+    public void CompleteBashLine_FiltersDirectoriesAndPreservesTheTypedPath()
     {
         var workspace = _root.CreateSubdirectory("work space");
         workspace.CreateSubdirectory("project");
@@ -73,7 +76,7 @@ public sealed class BashCompletionTests : IDisposable
     }
 
     [Fact]
-    public void CompleteLine_UsesTheSameModeCatalogAsLaunch()
+    public void CompleteBashLine_UsesTheSameModeCatalogAsLaunch()
     {
         var home = _root.CreateSubdirectory("crystal home");
         var workspace = _root.CreateSubdirectory("workspace");
@@ -89,7 +92,7 @@ public sealed class BashCompletionTests : IDisposable
     }
 
     [Fact]
-    public void CompleteLine_ReadsProviderFilesBeforeTheHomeIsInitialized()
+    public void CompleteBashLine_ReadsProviderFilesBeforeTheHomeIsInitialized()
     {
         File.WriteAllText(Path.Combine(_root.FullName, "providers.json"),
             """
@@ -119,7 +122,7 @@ public sealed class BashCompletionTests : IDisposable
     }
 
     [Fact]
-    public void CompleteLine_RespectsSavedSideModelSelection()
+    public void CompleteBashLine_RespectsSavedSideModelSelection()
     {
         File.WriteAllText(Path.Combine(_root.FullName, "config.json"),
             """
@@ -144,7 +147,7 @@ public sealed class BashCompletionTests : IDisposable
     }
 
     [Fact]
-    public void CompleteLine_RespectsSessionStorageWithoutInitializingIt()
+    public void CompleteBashLine_RespectsSessionStorageWithoutInitializingIt()
     {
         var home = new CrystalHome(Path.Combine(_root.FullName, "uninitialized"));
         var start = $"crystal --home '{home.Root}'";
@@ -163,7 +166,7 @@ public sealed class BashCompletionTests : IDisposable
     }
 
     [Fact]
-    public void CompleteLine_UsesTheRequestedWorkspaceAndExtensionSource()
+    public void CompleteBashLine_UsesTheRequestedWorkspaceAndExtensionSource()
     {
         var home = _root.CreateSubdirectory("home");
         var workspace = _root.CreateSubdirectory("workspace");
@@ -179,7 +182,8 @@ public sealed class BashCompletionTests : IDisposable
 
     public void Dispose() => _root.Delete(recursive: true);
 
-    private static IReadOnlyList<string> Complete(string line) => BashCompletion.CompleteLine(line, line.Length);
+    private static IReadOnlyList<string> Complete(string line) =>
+        BashCompletion.CompleteBashLine(line, Encoding.UTF8.GetByteCount(line), null, null);
 
     private static void WriteMode(DirectoryInfo root, string name, bool enabled = true)
     {

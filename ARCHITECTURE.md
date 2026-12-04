@@ -119,12 +119,21 @@ appended in lower case. The report does not start a process. The outbound
 `User-Agent` stays `Crystal Code`.
 
 The hidden `__complete` entry point runs before normal CLI dispatch and
-session initialization. It uses Bash's line and cursor to select candidates
-from CLI option metadata and read-only Engine inventories. The Bash version
-passed by the registration determines how the cursor offset is interpreted. It writes
-candidates for the portion of the word that Readline replaces. Mode names
-follow the same workspace precedence as launch. Session ID completion uses
-the selected backend and opens existing SQLite databases in read-only mode.
+session initialization. `CommandCompletion` selects full candidates from CLI
+option metadata and read-only Engine inventories using the preceding arguments
+and the current word prefix. Mode names follow the same workspace precedence
+as launch. Session ID completion uses the selected backend and opens existing
+SQLite databases in read-only mode.
+
+Bash keeps its existing registration. The adapter uses the Bash version and
+locale to interpret the cursor offset and returns only the portion Readline
+replaces. The zsh `_crystal` function uses zsh's current command words and
+prefix. It sends the prefix followed by preceding arguments, without the
+command name, as NUL-terminated words on standard input to `__complete --words`.
+This preserves empty arguments and keeps the typed arguments off the completion
+process's command line. The entry point emits one candidate per line and
+filters out control characters. zsh handles quoting and insertion through
+`compadd`.
 
 For `plugins`, `tools`, `mcp`, and `prompt-attachments`, `list --source`
 filters the displayed entries to Home or Project. It evaluates which entries

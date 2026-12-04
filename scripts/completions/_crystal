@@ -1,0 +1,16 @@
+#compdef crystal CrystalCode
+
+local -a preceding candidates suffix
+local prefix output
+
+preceding=("${(@Q)words[2,CURRENT-1]}")
+prefix=${(Q)PREFIX}
+
+output=$(printf '%s\0' "$prefix" "${preceding[@]}" | command "$words[1]" __complete --words) || return 1
+[[ -n $output ]] || return 1
+
+candidates=("${(@f)output}")
+if [[ $RBUFFER == [[:space:]]* ]]; then
+  suffix=(-S '')
+fi
+compadd "${suffix[@]}" -M 'm:{a-zA-Z}={A-Za-z}' -- "${candidates[@]}"
