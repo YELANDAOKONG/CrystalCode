@@ -22,6 +22,7 @@ using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Events.Interfaces;
 using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Home;
@@ -1223,6 +1224,7 @@ public sealed class CodingSession : ITurnObserver
     private readonly GrantStore _grants;
     private readonly WorkspaceTrustStore _trust;
     private readonly CrystalHome _home;
+    private readonly MultimodalFileRequests _fileRequests;
     private readonly SkillDiscovery _skillDiscovery;
     private readonly bool _replayOnStart;
     private Workspace _workspace;
@@ -1387,6 +1389,7 @@ public sealed class CodingSession : ITurnObserver
         _grants = new GrantStore(home);
         _trust = new WorkspaceTrustStore(home);
         _home = home;
+        _fileRequests = new MultimodalFileRequests(home.Root);
         _providerUsage = new ProviderUsageLedger(sessionLock.Id);
         _modes = ModeCatalog.Load(home, _workspace.Root);
         _skillDiscovery = SkillDiscovery.Create(home);
@@ -6584,7 +6587,8 @@ public sealed class CodingSession : ITurnObserver
         if (!_loadedPlugins.OverridesProtocol(settings)
             && _plugins.Clients.Any(factory => factory.CanCreate(protocol)))
         {
-            client = _plugins.CreateMultimodalClient(settings, credential, () => CaptureProviderRequest(settings, auxiliary));
+            client = _plugins.CreateMultimodalClient(
+                settings, credential, () => CaptureProviderRequest(settings, auxiliary), _fileRequests);
         }
         else
         {

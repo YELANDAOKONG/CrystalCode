@@ -7,6 +7,7 @@ using Crystal.Tools;
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.External;
@@ -323,7 +324,8 @@ public sealed class PluginRegistry
     internal IStreamingMultimodalChatClient? CreateMultimodalClient(
         HarnessSettings settings,
         ProviderCredential credential,
-        Func<ProviderRequestContext>? requestContext)
+        Func<ProviderRequestContext>? requestContext,
+        MultimodalFileRequests? fileRequests = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(credential);
@@ -341,9 +343,14 @@ public sealed class PluginRegistry
         {
             if (factory.CanCreate(protocol))
             {
-                return requestContext is null
-                    ? factory.CreateMultimodal(settings, credential)
-                    : factory.CreateMultimodal(settings, credential, requestContext);
+                if (requestContext is null)
+                {
+                    return factory.CreateMultimodal(settings, credential);
+                }
+
+                return fileRequests is null
+                    ? factory.CreateMultimodal(settings, credential, requestContext)
+                    : factory.CreateMultimodal(settings, credential, requestContext, fileRequests);
             }
         }
 

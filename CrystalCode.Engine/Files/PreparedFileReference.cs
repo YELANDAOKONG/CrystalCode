@@ -6,7 +6,8 @@ namespace CrystalCode.Engine.Files;
 internal sealed record PreparedFileReference<T>(
     T Reference,
     RemoteFileKey? CacheKey = null,
-    Guid? EntryToken = null) where T : class
+    Guid? EntryToken = null,
+    bool IsRemote = false) where T : class
 {
     public override string ToString() => nameof(PreparedFileReference<>);
 }

@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace CrystalCode.Engine.Files;
 
 /// <summary>The non-secret namespace and upload profile for a persistable remote file reference.</summary>
-internal sealed record FileReferenceScope(
+public sealed record FileReferenceScope(
     string Adapter,
     string Endpoint,
     string AuthorizationScope,

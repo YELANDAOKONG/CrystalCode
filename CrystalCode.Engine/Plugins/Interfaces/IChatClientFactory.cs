@@ -1,7 +1,9 @@
 using Crystal.Chat;
 using Crystal.Multimodal.Chat;
+
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
 using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Engine.Plugins.Interfaces;
@@ -52,6 +54,14 @@ public interface IChatClientFactory
         ProviderCredential credential,
         Func<ProviderRequestContext> requestContext) =>
         CreateMultimodal(settings, credential);
+
+    /// <summary>Supplies attachment preparation to a multimodal client that opts in.</summary>
+    IStreamingMultimodalChatClient? CreateMultimodal(
+        HarnessSettings settings,
+        ProviderCredential credential,
+        Func<ProviderRequestContext> requestContext,
+        MultimodalFileRequests fileRequests) =>
+        CreateMultimodal(settings, credential, requestContext);
 
     private static void RejectHandler(ProviderCredential credential)
     {

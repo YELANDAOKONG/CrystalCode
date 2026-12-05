@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Files;
 using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Engine.Sessions;
@@ -98,6 +99,11 @@ public static class SessionRetry
     {
         ArgumentNullException.ThrowIfNull(exception);
         retryable = null!;
+        if (FindAttachmentFailure(exception) is not null)
+        {
+            return false;
+        }
+
         var fault = FindFault(exception);
         var text = CombinedText(exception);
         if (IsOverflow(fault, text) || IsNonRetryableCode(fault) || IsNonRetryableStatus(fault))
@@ -154,6 +160,11 @@ public static class SessionRetry
 
     internal static string DescribeFinalFault(Exception exception)
     {
+        if (FindAttachmentFailure(exception) is { } attachmentFailure)
+        {
+            return attachmentFailure.Message;
+        }
+
         var fault = FindFault(exception);
         if (IsOverflow(fault, CombinedText(exception)))
         {
@@ -177,6 +188,11 @@ public static class SessionRetry
     {
         ArgumentNullException.ThrowIfNull(exception);
         var summary = DescribeFinalFault(exception);
+        if (FindAttachmentFailure(exception) is not null)
+        {
+            return new TurnFailureDetails(summary, null, null, summary);
+        }
+
         var providerFailure = exception as ChatProviderException;
         return new TurnFailureDetails(
             summary,
@@ -194,6 +210,19 @@ public static class SessionRetry
         return redacted.Length <= FailureMessageLimit
             ? redacted
             : redacted[..FailureMessageLimit];
+    }
+
+    private static Exception? FindAttachmentFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is FileAttachmentPreparationException or RemoteFileReferenceMissingException)
+            {
+                return current;
+            }
+        }
+
+        return null;
     }
 
     private static ChatProviderException? FindFault(Exception exception)

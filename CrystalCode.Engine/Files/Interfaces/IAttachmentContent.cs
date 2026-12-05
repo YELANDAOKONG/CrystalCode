@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace CrystalCode.Engine.Files.Interfaces;
 
 /// <summary>Stable bytes from a previously authorized and validated attachment.</summary>
-internal interface IAttachmentContent
+public interface IAttachmentContent
 {
     long Length { get; }
 

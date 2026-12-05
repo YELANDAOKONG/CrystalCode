@@ -282,12 +282,28 @@ request resolution of an opaque provider reference. For a trusted scope it
 uses the persistent index, renews the upload lease while the callback is
 running, and publishes only a ready reference with a persistable handle and
 usable reuse deadline. A missing scope bypasses persistent reuse. Cache
-decode failure invalidates the observed entry. A send can replay once if
-the provider identifies a particular remote reference as missing before
-any response is exposed. The replay invalidates only that entry and
-prepares attachments again. Preparation failures and cancellation propagate
-without sending. The coordinator and store are internal and have no
-provider, tool, or live request wiring yet.
+decode failure invalidates the observed entry. When a provider identifies a
+missing or expired remote reference, invalidation targets only the observed
+entry token, including after a stream has exposed its first event. A send
+can replay once before any response is exposed. The replay prepares
+attachments again. Preparation failures stop the send. Caller cancellation
+takes precedence over a concurrent preparation failure.
+
+The in-process `IChatClientFactory.CreateMultimodal` overload receives a
+Home-scoped `MultimodalFileRequests` service. The default overload delegates
+to the existing factory path, and disk plugins use their existing Crystal
+client contract. An opted-in client supplies ordered `FileRequestAttachment`
+slots and the sender for the encoded references. The Engine owns the cache
+and opens it only for a trusted persistence scope. Clients still implement
+Crystal's multimodal chat contract. A provider may report an identified remote
+slot with `RemoteFileReferenceMissingException` after a failed send. Other
+provider send errors keep their original exception. Attachment preparation
+failures carry the slot and original cause in a separate exception. Session
+retry treats those failures and unresolved missing references as final for
+the attempt. Its surfaced details omit raw upload errors. A stream may replay
+only before it exposes its first event, including usage or metadata. The
+failed enumerator is disposed before replay. No built-in client uses this
+service yet.
 
 ### CrystalCode.Server
 

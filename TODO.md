@@ -80,9 +80,9 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   session model. Image model
   output is under High priority (Image generation).
 - Provider file uploads and reference lookup before model requests. The local
-  reference store and common preparation flow are implemented. Provider
-  wiring, live request integration, and the derivation of a credential scope
-  for persistent reuse remain deferred.
+  reference store, preparation flow, and opt-in in-process client factory
+  integration are implemented. Built-in provider adoption, description tool
+  integration, and credential scope derivation remain deferred.
 - Provider features the adapters do not use yet: Gemini continuation tokens
   for output past the per-request cap; Anthropic
   `between_tools` thinking, `display: updates`, and the `fast-mode` beta

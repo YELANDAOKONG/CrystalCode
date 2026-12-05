@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Storage.Files;
@@ -6,13 +7,20 @@ using CrystalCode.Storage.Files;
 namespace CrystalCode.Engine.Files;
 
 /// <summary>Resolves a ready provider reference before sending a model request.</summary>
-internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, TimeProvider? clock = null)
+internal sealed class FileReferencePreparation(
+    Func<CancellationToken, Task<RemoteFileReferenceStore>> openStore,
+    TimeProvider? clock = null)
 {
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LeaseRenewalInterval = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan CachePollInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    public FileReferencePreparation(RemoteFileReferenceStore store, TimeProvider? clock = null)
+        : this(_ => Task.FromResult(store), clock)
+    {
+    }
 
     /// <param name="content">Authorized, stable bytes whose format has already been checked.</param>
     /// <param name="scope">A trusted persistence scope, or null to bypass persistent reuse.</param>
@@ -35,9 +43,10 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
             var uploaded = await upload(stream, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             CheckExpiration(uploaded.RemoteExpiresUtc);
-            return new PreparedFileReference<T>(uploaded.Reference);
+            return new PreparedFileReference<T>(uploaded.Reference, IsRemote: true);
         }
 
+        var store = await openStore(cancellationToken);
         var key = new RemoteFileKey(
             RemoteFileHashAlgorithm.Sha256, content.ContentHash,
             scope.Adapter, scope.Endpoint, scope.AuthorizationScope, scope.UploadProfile);
@@ -50,7 +59,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
                 cancellationToken.ThrowIfCancellationRequested();
                 if (reference is not null && cached.ReuseUntilUtc > _clock.GetUtcNow())
                 {
-                    return new PreparedFileReference<T>(reference, key, cached.EntryToken);
+                    return new PreparedFileReference<T>(reference, key, cached.EntryToken, IsRemote: true);
                 }
 
                 await store.InvalidateAsync(key, cached.EntryToken, cancellationToken);
@@ -60,7 +69,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
             var lease = await store.TryAcquireAsync(key, LeaseDuration, cancellationToken);
             if (lease is not null)
             {
-                return await UploadAsync(content, lease, upload, cancellationToken);
+                return await UploadAsync(store, content, lease, upload, cancellationToken);
             }
 
             await Task.Delay(CachePollInterval, _clock, cancellationToken);
@@ -90,14 +99,8 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (missingReferenceIndex(exception) is not { } index || (uint)index >= (uint)attachments.Length)
-                {
-                    throw;
-                }
-
-                await InvalidateAsync(attachments[index], cancellationToken);
-                if (replayed)
+                if (!await InvalidateRejectedReferenceAsync(exception, attachments, missingReferenceIndex, cancellationToken)
+                    || replayed)
                 {
                     throw;
                 }
@@ -107,13 +110,150 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
         }
     }
 
+    public async IAsyncEnumerable<TEvent> StreamAsync<TFile, TEvent>(
+        IReadOnlyList<Func<CancellationToken, Task<PreparedFileReference<TFile>>>> prepare,
+        Func<ImmutableArray<TFile>, CancellationToken, IAsyncEnumerable<TEvent>> send,
+        Func<Exception, int?> missingReferenceIndex,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default) where TFile : class
+    {
+        ArgumentNullException.ThrowIfNull(prepare);
+        ArgumentNullException.ThrowIfNull(send);
+        ArgumentNullException.ThrowIfNull(missingReferenceIndex);
+        var replayed = false;
+        while (true)
+        {
+            var attachments = await PrepareAllAsync(prepare, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            IAsyncEnumerator<TEvent>? enumerator = null;
+            (bool HasEvent, TEvent Event) next;
+            try
+            {
+                enumerator = send(References(attachments), cancellationToken).GetAsyncEnumerator(cancellationToken);
+                next = await ReadNextAsync(enumerator, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                if (enumerator is not null)
+                {
+                    await DisposeFailedStreamAsync(enumerator);
+                }
+
+                if (exception is OperationCanceledException
+                    || !await InvalidateRejectedReferenceAsync(exception, attachments, missingReferenceIndex, cancellationToken)
+                    || replayed)
+                {
+                    throw;
+                }
+
+                replayed = true;
+                continue;
+            }
+
+            var failed = false;
+            try
+            {
+                while (next.HasEvent)
+                {
+                    yield return next.Event;
+                    try
+                    {
+                        next = await ReadNextAsync(enumerator, cancellationToken);
+                    }
+                    catch (Exception exception)
+                    {
+                        failed = true;
+                        if (exception is not OperationCanceledException)
+                        {
+                            try
+                            {
+                                await InvalidateRejectedReferenceAsync(
+                                    exception, attachments, missingReferenceIndex, cancellationToken);
+                            }
+                            catch (Exception)
+                            {
+                                // Cache cleanup must not replace a failure from an exposed stream.
+                            }
+                        }
+
+                        throw;
+                    }
+                }
+            }
+            finally
+            {
+                if (failed)
+                {
+                    await DisposeFailedStreamAsync(enumerator);
+                }
+                else
+                {
+                    await enumerator.DisposeAsync();
+                }
+            }
+
+            yield break;
+        }
+    }
+
     public async Task<bool> InvalidateAsync<T>(
         PreparedFileReference<T> prepared,
         CancellationToken cancellationToken = default) where T : class
     {
         ArgumentNullException.ThrowIfNull(prepared);
-        return prepared.CacheKey is { } key && prepared.EntryToken is { } token
-            && await store.InvalidateAsync(key, token, cancellationToken);
+        if (prepared.CacheKey is not { } key || prepared.EntryToken is not { } token)
+        {
+            return false;
+        }
+
+        var store = await openStore(cancellationToken);
+        return await store.InvalidateAsync(key, token, cancellationToken);
+    }
+
+    private async Task<bool> InvalidateRejectedReferenceAsync<T>(
+        Exception exception,
+        ImmutableArray<PreparedFileReference<T>> attachments,
+        Func<Exception, int?> missingReferenceIndex,
+        CancellationToken cancellationToken) where T : class
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (missingReferenceIndex(exception) is not { } index || (uint)index >= (uint)attachments.Length
+            || !attachments[index].IsRemote)
+        {
+            return false;
+        }
+
+        try
+        {
+            await InvalidateAsync(attachments[index], cancellationToken);
+        }
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new FileAttachmentPreparationException(index, failure);
+        }
+
+        return true;
+    }
+
+    private static async ValueTask<(bool HasEvent, TEvent Event)> ReadNextAsync<TEvent>(
+        IAsyncEnumerator<TEvent> enumerator,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var hasEvent = await enumerator.MoveNextAsync();
+        cancellationToken.ThrowIfCancellationRequested();
+        return (hasEvent, hasEvent ? enumerator.Current : default!);
+    }
+
+    private static async ValueTask DisposeFailedStreamAsync<T>(IAsyncEnumerator<T> enumerator)
+    {
+        try
+        {
+            await enumerator.DisposeAsync();
+        }
+        catch (Exception)
+        {
+            // A cleanup failure must not replace the original send failure.
+        }
     }
 
     private static async Task<ImmutableArray<PreparedFileReference<T>>> PrepareAllAsync<T>(
@@ -136,20 +276,25 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
         CancellationToken cancellationToken) where TFile : class
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return send(attachments.Select(attachment => attachment.Reference).ToImmutableArray(), cancellationToken);
+        return send(References(attachments), cancellationToken);
     }
 
+    private static ImmutableArray<T> References<T>(ImmutableArray<PreparedFileReference<T>> attachments) where T : class =>
+        attachments.Select(attachment => attachment.Reference).ToImmutableArray();
+
     private async Task<PreparedFileReference<T>> UploadAsync<T>(
+        RemoteFileReferenceStore store,
         IAttachmentContent content,
         RemoteFileUploadLease lease,
         Func<Stream, CancellationToken, Task<FileUploadResult<T>>> upload,
         CancellationToken cancellationToken) where T : class
     {
         var published = false;
+        var failed = false;
         try
         {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var renewals = RenewLeaseAsync(lease, lifetime);
+            var renewals = RenewLeaseAsync(store, lease, lifetime);
             FileUploadResult<T> uploaded;
             try
             {
@@ -175,20 +320,32 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
                 || uploaded.ReuseUntilUtc is not { } reuseUntil
                 || reuseUntil <= _clock.GetUtcNow())
             {
-                return new PreparedFileReference<T>(uploaded.Reference);
+                return new PreparedFileReference<T>(uploaded.Reference, IsRemote: true);
             }
 
             var stored = await store.TryPublishAsync(
                 lease, content.Length, uploaded.CacheHandle, uploaded.RemoteExpiresUtc, reuseUntil, cancellationToken);
             published = stored is not null;
-            return new PreparedFileReference<T>(uploaded.Reference, published ? lease.Key : null, stored?.EntryToken);
+            return new PreparedFileReference<T>(uploaded.Reference, published ? lease.Key : null, stored?.EntryToken, IsRemote: true);
+        }
+        catch
+        {
+            failed = true;
+            throw;
         }
         finally
         {
             if (!published)
             {
-                // Release even when the caller has cancelled, so the next request can make progress.
-                await store.ReleaseAsync(lease, CancellationToken.None);
+                // Release after cancellation too. An unreleased lease still expires.
+                try
+                {
+                    await store.ReleaseAsync(lease, CancellationToken.None);
+                }
+                catch (Exception) when (failed)
+                {
+                    // Preserve the original upload or cancellation failure.
+                }
             }
         }
     }
@@ -201,7 +358,8 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
         }
     }
 
-    private async Task RenewLeaseAsync(RemoteFileUploadLease lease, CancellationTokenSource lifetime)
+    private async Task RenewLeaseAsync(
+        RemoteFileReferenceStore store, RemoteFileUploadLease lease, CancellationTokenSource lifetime)
     {
         try
         {

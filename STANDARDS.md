@@ -70,8 +70,11 @@
 - Prepare attachments from authorized, bounded content. Reuse verified
   stored media and snapshot mutable sources. Use the same bytes for
   validation, digesting, upload, and replay. Finish preparation before
-  sending, and replay once only for a confirmed missing reference before
-  any response is exposed.
+  sending. Report a confirmed missing or expired remote attachment by its
+  request slot and invalidate the observed cache entry even after streaming
+  has begun. Replay once only before any response event is exposed. Treat
+  caller cancellation as cancellation when preparation also fails. Keep
+  preparation failures separate from ordinary provider errors.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.
