@@ -3,8 +3,8 @@
 ## Status
 
 This document is the authoritative architecture for the current coding
-product. Public names may change while the product has no compatibility
-baseline.
+product. Changes to public names and contracts follow the
+[breaking change policy](STANDARDS.md#breaking-changes).
 
 ## Dependency direction
 
@@ -259,8 +259,28 @@ the current schema with no version or migration history. Opening compares
 the SQLite definitions with the current EF Core model and atomically resets
 mismatched cache tables. An unrelated database object causes opening to fail
 before the cache can modify the schema. Changes to the meaning of an otherwise
-readable key or handle must explicitly clear affected entries. The product
-has no upload or request integration for this store yet.
+readable key or handle must explicitly clear affected entries.
+
+`CrystalCode.Engine.Files` owns provider-neutral request preparation.
+`AttachmentSnapshot` copies an already authorized stream to a bounded
+temporary file, creates it with owner-only permissions where supported,
+and hashes the copied bytes with SHA-256. The caller supplies the size
+limit, validates the media against this snapshot, and disposes it when the
+request and any replay finish. Upload callbacks receive the snapshot stream
+and its cancellation token. They do not receive a workspace path.
+
+`FileReferencePreparation` accepts ordered attachment preparations and
+sends only after all have succeeded. A caller can supply inline content or
+request resolution of an opaque provider reference. For a trusted scope it
+uses the persistent index, renews the upload lease while the callback is
+running, and publishes only a ready reference with a persistable handle and
+usable reuse deadline. A missing scope bypasses persistent reuse. Cache
+decode failure invalidates the observed entry. A send can replay once if
+the provider identifies a particular remote reference as missing before
+any response is exposed. The replay invalidates only that entry and
+prepares attachments again. Preparation failures and cancellation propagate
+without sending. The coordinator and store are internal and have no
+provider, tool, or live request wiring yet.
 
 ### CrystalCode.Server
 

@@ -124,7 +124,7 @@ internal sealed class RemoteFileReferenceStore
     }
 
     /// <summary>Publishes a ready reference and releases its active lease in one transaction.</summary>
-    public async Task<bool> TryPublishAsync(
+    public async Task<RemoteFileReference?> TryPublishAsync(
         RemoteFileUploadLease lease,
         long contentBytes,
         ImmutableArray<byte> handle,
@@ -150,7 +150,7 @@ internal sealed class RemoteFileReferenceStore
         if (reuseUntilUtc <= now
             || await ActiveLease(db, lease, now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false) == 0)
         {
-            return false;
+            return null;
         }
 
         var key = lease.Key;
@@ -183,7 +183,8 @@ internal sealed class RemoteFileReferenceStore
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return new RemoteFileReference(
+            contentBytes, handle, next.EntryToken, now, remoteExpiresUtc?.ToUniversalTime(), reuseUntilUtc.ToUniversalTime());
     }
 
     public async Task<bool> ReleaseAsync(

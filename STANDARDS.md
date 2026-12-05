@@ -18,6 +18,19 @@
 - Preserve model `options` as a JSON object in Engine. Provider adapters
   and plugin client factories interpret its keys and validate their values.
 
+## Breaking changes
+
+- When a feature change may break existing behavior, prefer the direct
+  breaking change over adding compatibility layers or retaining legacy
+  behavior. This keeps technical debt low and the project maintainable as it
+  evolves.
+  Notify affected users of what changed, who is affected, and any upgrade
+  steps. Notification is sufficient for the compatibility decision.
+- Keep CrystalCode database filenames and schema identifiers, including table
+  and column names, free of version markers such as `_v1` or `_v2`. Keep
+  CrystalCode HTTP service routes, protocol headers, and fields free of API
+  version markers such as `/v1` or `/v2`.
+
 ## Source organization
 
 - File-scoped namespaces.
@@ -54,6 +67,10 @@
   upload URLs must not enter the cache. EF Core models its current schema,
   which can be rebuilt without a compatibility version or migrations. Verify
   lease ownership and conditional invalidation against an actual SQLite database.
+- Prepare attachments from an authorized, bounded snapshot. Use the same
+  bytes for validation, digesting, upload, and replay. Finish preparation
+  before sending, and replay once only for a confirmed missing reference
+  before any response is exposed.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.

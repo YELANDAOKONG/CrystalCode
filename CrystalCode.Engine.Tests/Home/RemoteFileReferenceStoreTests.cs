@@ -26,7 +26,7 @@ public sealed class RemoteFileReferenceStoreTests
         var reuseUntil = clock.GetUtcNow().AddHours(1);
         var remoteExpires = reuseUntil.AddMinutes(1);
 
-        Assert.True(await store.TryPublishAsync(lease, 42, Handle, remoteExpires, reuseUntil));
+        Assert.NotNull(await store.TryPublishAsync(lease, 42, Handle, remoteExpires, reuseUntil));
         var reopened = await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
         var reference = Assert.IsType<RemoteFileReference>(await reopened.FindAsync(CreateKey()));
         Assert.Equal(42, reference.ContentBytes);
@@ -104,7 +104,7 @@ public sealed class RemoteFileReferenceStoreTests
         Assert.Throws<ArgumentException>(() => CreateWithLength(invalidLength));
         var key = CreateWithLength(validLength);
         var lease = Assert.IsType<RemoteFileUploadLease>(await store.TryAcquireAsync(key, LeaseDuration));
-        Assert.True(await store.TryPublishAsync(lease, 42, Handle, null, clock.Now.AddHours(1)));
+        Assert.NotNull(await store.TryPublishAsync(lease, 42, Handle, null, clock.Now.AddHours(1)));
         Assert.NotNull(await store.FindAsync(key));
 
         await using var connection = OpenDatabase(home);
@@ -138,17 +138,17 @@ public sealed class RemoteFileReferenceStoreTests
         var reopened = await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
 
         clock.Now += LeaseDuration;
-        Assert.False(await reopened.TryPublishAsync(oldLease, 42, Handle, null, clock.Now.AddHours(1)));
+        Assert.Null(await reopened.TryPublishAsync(oldLease, 42, Handle, null, clock.Now.AddHours(1)));
         Assert.False(await reopened.TryRenewAsync(oldLease, LeaseDuration));
         var newLease = Assert.IsType<RemoteFileUploadLease>(await reopened.TryAcquireAsync(key, LeaseDuration));
-        Assert.False(await reopened.TryPublishAsync(oldLease, 42, Handle, null, clock.Now.AddHours(1)));
+        Assert.Null(await reopened.TryPublishAsync(oldLease, 42, Handle, null, clock.Now.AddHours(1)));
         Assert.False(await reopened.ReleaseAsync(oldLease));
 
         clock.Now += TimeSpan.FromSeconds(30);
         Assert.True(await reopened.TryRenewAsync(newLease, LeaseDuration));
         clock.Now += TimeSpan.FromSeconds(30);
         Assert.Null(await reopened.TryAcquireAsync(key, LeaseDuration));
-        Assert.True(await reopened.TryPublishAsync(newLease, 42, Handle, null, clock.Now.AddHours(1)));
+        Assert.NotNull(await reopened.TryPublishAsync(newLease, 42, Handle, null, clock.Now.AddHours(1)));
     }
 
     [Fact]
@@ -159,14 +159,14 @@ public sealed class RemoteFileReferenceStoreTests
         var store = await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
         var key = CreateKey();
         var firstLease = Assert.IsType<RemoteFileUploadLease>(await store.TryAcquireAsync(key, LeaseDuration));
-        Assert.True(await store.TryPublishAsync(firstLease, 42, Handle, null, clock.Now.AddMinutes(1)));
+        Assert.NotNull(await store.TryPublishAsync(firstLease, 42, Handle, null, clock.Now.AddMinutes(1)));
         var oldEntry = Assert.IsType<RemoteFileReference>(await store.FindAsync(key));
         Assert.Null(oldEntry.RemoteExpiresUtc);
 
         clock.Now = oldEntry.ReuseUntilUtc;
         Assert.Null(await store.FindAsync(key));
         var secondLease = Assert.IsType<RemoteFileUploadLease>(await store.TryAcquireAsync(key, LeaseDuration));
-        Assert.True(await store.TryPublishAsync(secondLease, 42, Handle, null, clock.Now.AddHours(1)));
+        Assert.NotNull(await store.TryPublishAsync(secondLease, 42, Handle, null, clock.Now.AddHours(1)));
         var newEntry = Assert.IsType<RemoteFileReference>(await store.FindAsync(key));
 
         Assert.False(await store.InvalidateAsync(key, oldEntry.EntryToken));
@@ -189,8 +189,8 @@ public sealed class RemoteFileReferenceStoreTests
         var longEntry = Assert.IsType<RemoteFileUploadLease>(await store.TryAcquireAsync(activeKey, LeaseDuration));
         Assert.NotNull(await store.TryAcquireAsync(expiredLeaseKey, LeaseDuration));
         Assert.NotNull(await store.TryAcquireAsync(activeLeaseKey, TimeSpan.FromHours(1)));
-        Assert.True(await store.TryPublishAsync(shortEntry, 42, Handle, null, clock.Now + LeaseDuration));
-        Assert.True(await store.TryPublishAsync(longEntry, 42, Handle, null, clock.Now.AddHours(1)));
+        Assert.NotNull(await store.TryPublishAsync(shortEntry, 42, Handle, null, clock.Now + LeaseDuration));
+        Assert.NotNull(await store.TryPublishAsync(longEntry, 42, Handle, null, clock.Now.AddHours(1)));
 
         clock.Now += LeaseDuration;
         await store.PruneExpiredAsync();

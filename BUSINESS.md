@@ -1208,9 +1208,9 @@ copies sessions without deleting the source; existing ids are skipped unless
 `--overwrite` is supplied. The JSON session shape is documented in
 [`docs/session-storage.md`](docs/session-storage.md). Images remain shared
 content-addressed files under `~/.crystal/media` for both backends.
-Remote file references have a separate local cache implementation. Provider
-uploads and request integration are deferred, so the current product does
-not create or consult the cache during a session.
+Remote file references have a local cache and an internal request
+preparation implementation. Provider uploads and live request integration
+are deferred, so current sessions do not create or consult the cache.
 Prompts may be replaced in
 `~/.crystal/prompts` and the project's `.crystal/prompts`. Provider and model
 definitions live in `~/.crystal/providers.json` and in `.json` files under

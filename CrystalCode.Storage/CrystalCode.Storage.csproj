@@ -19,6 +19,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="CrystalCode.Engine" />
         <InternalsVisibleTo Include="CrystalCode.Engine.Tests" />
     </ItemGroup>
 
