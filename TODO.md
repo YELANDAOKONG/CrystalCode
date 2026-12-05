@@ -79,8 +79,11 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   only for `describe_audio` and `describe_video` and never sends audio, video, or files to the
   session model. Image model
   output is under High priority (Image generation).
+- Provider file uploads and reference lookup before model requests. The local
+  reference store is implemented independently. Provider wiring and the
+  derivation of a credential scope for persistent reuse remain deferred.
 - Provider features the adapters do not use yet: Gemini continuation tokens
-  for output past the per-request cap, and the Files API; Anthropic
+  for output past the per-request cap; Anthropic
   `between_tools` thinking, `display: updates`, and the `fast-mode` beta
   header (an operator can send that header through `httpHeaders`); Anthropic
   `anthropic-version` stays at `2023-06-01`, which the API still accepts.

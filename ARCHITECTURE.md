@@ -199,8 +199,9 @@ guard. Does not reference the host executable.
 
 ### CrystalCode.Storage
 
-The relational persistence library. It owns SQLite infrastructure and the
-session schema; it references no Crystal or Engine types. `Infrastructure`
+The relational persistence library. It owns SQLite infrastructure, the
+session schema, and the remote file reference cache. It references no Crystal
+or Engine types. `Infrastructure`
 owns owner-only database-file creation, per-connection pragmas, the UTC-tick
 converter, and `PRAGMA user_version` validation. `Sessions` owns the session
 DbContext, PascalCase tables and columns, entities, and `SessionDatabase`.
@@ -228,6 +229,38 @@ other than the version this build supports is refused. The native SQLite
 package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
 the provider's default native package requires glibc 2.34. Before release,
 database operations must be exercised on every supported Linux target.
+
+`Files` owns the internal, provider-neutral reference index in
+`~/.crystal/references.db`. The database opens on demand and is separate
+from both session backends and session exports. The key is SHA-256 of the
+integer content hash algorithm ID, length-prefixed content digest,
+length-prefixed UTF-8 adapter, endpoint and authorization scope, and the
+upload profile digest, in that order. The cache stores
+`ContentHashAlgorithm` and `ContentHash` separately. Content digests can
+use the fixed-length SHA-2 or SHA-3 variants, or SHAKE128 with at least
+32 bytes of output and SHAKE256 with at least 64 bytes. The digest encoding
+includes the output length. The adapter, normalized endpoint, stable
+authorization scope, and upload profile are inputs from the eventual caller.
+How a caller determines credential scope is open. The database stores
+neither local file bytes nor upload-session state.
+
+`RemoteFileReferences` stores an opaque handle of at most 64 KiB, the
+content size, a random entry token, and UTC times for recording, known
+remote expiration, and the local reuse deadline. Lookup applies the reuse
+deadline, and invalidation compares the observed entry token.
+`RemoteFileUploadLeases` uses a random token and a deadline per lookup key.
+Claiming a lease checks for an existing reusable entry. Publishing checks
+the live lease and replaces the reference and releases the lease in one
+transaction. Renew and release compare the lease token. Expiration cleanup
+removes local cache records and leases.
+
+EF Core maps the cache tables and generates their schema. The cache uses
+the current schema with no version or migration history. Opening compares
+the SQLite definitions with the current EF Core model and atomically resets
+mismatched cache tables. An unrelated database object causes opening to fail
+before the cache can modify the schema. Changes to the meaning of an otherwise
+readable key or handle must explicitly clear affected entries. The product
+has no upload or request integration for this store yet.
 
 ### CrystalCode.Server
 

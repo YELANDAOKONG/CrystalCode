@@ -49,6 +49,11 @@
   and related tables, never serialized JSON blobs. Keep indexes aligned with
   list, latest-session, and statistics queries, and exercise schema behavior
   against an actual SQLite database.
+- Keep the remote file reference cache separate from session data. Cache
+  handles are opaque and bounded. Credentials, signed URLs, and resumable
+  upload URLs must not enter the cache. EF Core models its current schema,
+  which can be rebuilt without a compatibility version or migrations. Verify
+  lease ownership and conditional invalidation against an actual SQLite database.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.

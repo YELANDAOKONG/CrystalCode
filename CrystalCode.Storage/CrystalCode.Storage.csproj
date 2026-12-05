@@ -18,4 +18,8 @@
         <PackageReference Include="SQLite" Version="3.54.1" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="CrystalCode.Engine.Tests" />
+    </ItemGroup>
+
 </Project>
