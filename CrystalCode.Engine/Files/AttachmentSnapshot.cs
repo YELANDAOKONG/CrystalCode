@@ -2,10 +2,12 @@ using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 
+using CrystalCode.Engine.Files.Interfaces;
+
 namespace CrystalCode.Engine.Files;
 
 /// <summary>Owns the temporary copy of an already-authorized attachment.</summary>
-internal sealed class AttachmentSnapshot : IDisposable
+internal sealed class AttachmentSnapshot : IAttachmentContent, IDisposable
 {
     private const int BufferBytes = 64 * 1024;
 

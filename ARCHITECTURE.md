@@ -262,12 +262,19 @@ before the cache can modify the schema. Changes to the meaning of an otherwise
 readable key or handle must explicitly clear affected entries.
 
 `CrystalCode.Engine.Files` owns provider-neutral request preparation.
-`AttachmentSnapshot` copies an already authorized stream to a bounded
-temporary file, creates it with owner-only permissions where supported,
-and hashes the copied bytes with SHA-256. The caller supplies the size
-limit, validates the media against this snapshot, and disposes it when the
-request and any replay finish. Upload callbacks receive the snapshot stream
-and its cancellation token. They do not receive a workspace path.
+`IAttachmentContent` exposes the length, SHA-256 digest, and an independent
+read-only stream over already authorized, validated bytes. For a saved image,
+`ImageBlobStore.ReadAttachment` enforces the request and image-store size
+limits, verifies the digest and MIME, and lets preparation read from the
+verified buffer without creating a temporary file. Missing or invalid media
+yields no content. Authorization comes from the attachment's session or the
+caller, since a digest only identifies bytes.
+
+For an attachment read from a mutable source, `AttachmentSnapshot` copies
+the authorized stream to a bounded temporary file with owner-only permissions
+where supported and hashes the copied bytes. The caller validates the format
+against that same content and disposes the snapshot after the request and any
+replay. Upload callbacks receive a read-only stream and a cancellation token.
 
 `FileReferencePreparation` accepts ordered attachment preparations and
 sends only after all have succeeded. A caller can supply inline content or

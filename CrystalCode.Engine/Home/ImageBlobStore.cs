@@ -1,5 +1,8 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 
+using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Engine.Sessions;
 
 namespace CrystalCode.Engine.Home;
@@ -54,7 +57,20 @@ internal sealed class ImageBlobStore
         return hash;
     }
 
-    public bool TryLoad(string? hash, string mimeType, out byte[] data)
+    /// <summary>Loads the bytes for an authorized saved image without creating a temporary file.</summary>
+    public IAttachmentContent? ReadAttachment(string? hash, string mimeType, long maximumBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
+        var limit = Math.Min(maximumBytes, ImageFile.MaximumBytes);
+        return hash is not null && TryLoad(hash, mimeType, limit, out var bytes)
+            ? new StoredAttachmentContent(bytes, Convert.FromHexString(hash).ToImmutableArray())
+            : null;
+    }
+
+    public bool TryLoad(string? hash, string mimeType, out byte[] data) =>
+        TryLoad(hash, mimeType, ImageFile.MaximumBytes, out data);
+
+    private bool TryLoad(string? hash, string mimeType, long maximumBytes, out byte[] data)
     {
         data = [];
         if (hash is not { Length: 64 }
@@ -79,14 +95,16 @@ internal sealed class ImageBlobStore
                 FileShare.Read,
                 bufferSize: 81920,
                 FileOptions.SequentialScan);
-            if (stream.Length is <= 0 or > ImageFile.MaximumBytes)
+            var length = stream.Length;
+            if (length <= 0 || length > maximumBytes)
             {
                 return false;
             }
 
-            var bytes = new byte[(int)stream.Length];
+            var bytes = new byte[(int)length];
             stream.ReadExactly(bytes);
-            if (!string.Equals(
+            if (stream.ReadByte() != -1
+                || !string.Equals(
                     Convert.ToHexString(SHA256.HashData(bytes)),
                     hash,
                     StringComparison.OrdinalIgnoreCase)

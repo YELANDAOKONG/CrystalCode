@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 
+using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Storage.Files;
 
 namespace CrystalCode.Engine.Files;
@@ -13,24 +14,24 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    /// <param name="snapshot">An authorized snapshot whose format has already been checked.</param>
+    /// <param name="content">Authorized, stable bytes whose format has already been checked.</param>
     /// <param name="scope">A trusted persistence scope, or null to bypass persistent reuse.</param>
     /// <param name="decode">Reconstructs a reference for this request, or returns null for an invalid entry.</param>
     /// <param name="upload">Consumes the stream and returns only once the reference is ready.</param>
     public async Task<PreparedFileReference<T>> PrepareAsync<T>(
-        AttachmentSnapshot snapshot,
+        IAttachmentContent content,
         FileReferenceScope? scope,
         Func<ImmutableArray<byte>, CancellationToken, ValueTask<T?>> decode,
         Func<Stream, CancellationToken, Task<FileUploadResult<T>>> upload,
         CancellationToken cancellationToken = default) where T : class
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(decode);
         ArgumentNullException.ThrowIfNull(upload);
         cancellationToken.ThrowIfCancellationRequested();
         if (scope is null)
         {
-            await using var stream = snapshot.OpenRead();
+            await using var stream = content.OpenRead();
             var uploaded = await upload(stream, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             CheckExpiration(uploaded.RemoteExpiresUtc);
@@ -38,7 +39,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
         }
 
         var key = new RemoteFileKey(
-            RemoteFileHashAlgorithm.Sha256, snapshot.ContentHash,
+            RemoteFileHashAlgorithm.Sha256, content.ContentHash,
             scope.Adapter, scope.Endpoint, scope.AuthorizationScope, scope.UploadProfile);
         while (true)
         {
@@ -59,7 +60,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
             var lease = await store.TryAcquireAsync(key, LeaseDuration, cancellationToken);
             if (lease is not null)
             {
-                return await UploadAsync(snapshot, lease, upload, cancellationToken);
+                return await UploadAsync(content, lease, upload, cancellationToken);
             }
 
             await Task.Delay(CachePollInterval, _clock, cancellationToken);
@@ -139,7 +140,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
     }
 
     private async Task<PreparedFileReference<T>> UploadAsync<T>(
-        AttachmentSnapshot snapshot,
+        IAttachmentContent content,
         RemoteFileUploadLease lease,
         Func<Stream, CancellationToken, Task<FileUploadResult<T>>> upload,
         CancellationToken cancellationToken) where T : class
@@ -152,7 +153,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
             FileUploadResult<T> uploaded;
             try
             {
-                await using var stream = snapshot.OpenRead();
+                await using var stream = content.OpenRead();
                 uploaded = await upload(stream, lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
             }
@@ -178,7 +179,7 @@ internal sealed class FileReferencePreparation(RemoteFileReferenceStore store, T
             }
 
             var stored = await store.TryPublishAsync(
-                lease, snapshot.Length, uploaded.CacheHandle, uploaded.RemoteExpiresUtc, reuseUntil, cancellationToken);
+                lease, content.Length, uploaded.CacheHandle, uploaded.RemoteExpiresUtc, reuseUntil, cancellationToken);
             published = stored is not null;
             return new PreparedFileReference<T>(uploaded.Reference, published ? lease.Key : null, stored?.EntryToken);
         }

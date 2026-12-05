@@ -5,6 +5,7 @@ using System.Text;
 using Xunit;
 
 using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Tests.Home;
 using CrystalCode.Storage.Files;
 
@@ -12,6 +13,9 @@ namespace CrystalCode.Engine.Tests.Files;
 
 public sealed class FileReferencePreparationTests
 {
+    private static readonly byte[] Png =
+        [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4];
+
     private static readonly ImmutableArray<byte> Profile = SHA256.HashData("profile"u8).ToImmutableArray();
     private static readonly FileReferenceScope Scope = new("test-files", "test-endpoint", "test-scope", Profile);
 
@@ -31,6 +35,67 @@ public sealed class FileReferencePreparationTests
         await Assert.ThrowsAsync<InvalidDataException>(() => AttachmentSnapshot.CreateAsync(input, 2));
         input.Position = input.Length;
         await Assert.ThrowsAsync<InvalidDataException>(() => AttachmentSnapshot.CreateAsync(input, 3));
+    }
+
+    [Fact]
+    public async Task Prepare_SavedImageKeepsVerifiedBytesAndSharesAReferenceWithATemporarySnapshot()
+    {
+        using var home = new TemporaryHome();
+        var media = new ImageBlobStore(home.Home);
+        var hash = media.Store(Png, "image/png");
+        var content = Assert.IsType<StoredAttachmentContent>(media.ReadAttachment(hash, "image/png", Png.Length));
+        var mediaPath = Path.Combine(home.Home.MediaDirectory, hash);
+
+        await using var reader = content.OpenRead();
+        Assert.False(reader.CanWrite);
+        Assert.Equal(Png[0], reader.ReadByte());
+        Assert.Equal(Png.Length, content.Length);
+        Assert.Equal(Convert.FromHexString(hash), content.ContentHash.ToArray());
+
+        using var input = new MemoryStream(Png);
+        using var snapshot = await AttachmentSnapshot.CreateAsync(input, Png.Length);
+        await File.WriteAllBytesAsync(mediaPath, Png[..^1]);
+        var clock = new TestClock();
+        var store = await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
+        var prepare = new FileReferencePreparation(store, clock);
+        var uploads = 0;
+
+        async Task<FileUploadResult<string>> UploadAsync(Stream file, CancellationToken token)
+        {
+            uploads++;
+            using var bytes = new MemoryStream();
+            await file.CopyToAsync(bytes, token);
+            Assert.Equal(Png, bytes.ToArray());
+            return Ready("file-1", "file-1", clock.Now.AddHours(1));
+        }
+
+        var first = await prepare.PrepareAsync(content, Scope, DecodeId, UploadAsync);
+        var second = await prepare.PrepareAsync(snapshot, Scope, DecodeId, UploadAsync);
+        Assert.NotNull(first.EntryToken);
+        Assert.Equal(first.EntryToken, second.EntryToken);
+        Assert.Equal(1, uploads);
+        Assert.Equal(Png[..^1], await File.ReadAllBytesAsync(mediaPath));
+    }
+
+    [Fact]
+    public void SavedImage_RejectsUnavailableDamagedOrMismatchedMedia()
+    {
+        using var home = new TemporaryHome();
+        var media = new ImageBlobStore(home.Home);
+        var hash = media.Store(Png, "image/png");
+        var mediaPath = Path.Combine(home.Home.MediaDirectory, hash);
+
+        Assert.Null(media.ReadAttachment(hash, "image/jpeg", Png.Length));
+        Assert.Null(media.ReadAttachment(hash, "image/png", Png.Length - 1));
+        Assert.Null(media.ReadAttachment("../not-a-hash", "image/png", Png.Length));
+
+        var modified = Png.ToArray();
+        modified[^1] ^= 1;
+        File.WriteAllBytes(mediaPath, modified);
+        Assert.Null(media.ReadAttachment(hash, "image/png", Png.Length));
+
+        File.Delete(mediaPath);
+        Assert.Null(media.ReadAttachment(hash, "image/png", Png.Length));
     }
 
     [Fact]

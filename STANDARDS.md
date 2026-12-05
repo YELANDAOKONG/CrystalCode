@@ -67,10 +67,11 @@
   upload URLs must not enter the cache. EF Core models its current schema,
   which can be rebuilt without a compatibility version or migrations. Verify
   lease ownership and conditional invalidation against an actual SQLite database.
-- Prepare attachments from an authorized, bounded snapshot. Use the same
-  bytes for validation, digesting, upload, and replay. Finish preparation
-  before sending, and replay once only for a confirmed missing reference
-  before any response is exposed.
+- Prepare attachments from authorized, bounded content. Reuse verified
+  stored media and snapshot mutable sources. Use the same bytes for
+  validation, digesting, upload, and replay. Finish preparation before
+  sending, and replay once only for a confirmed missing reference before
+  any response is exposed.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.
