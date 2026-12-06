@@ -2,58 +2,92 @@ using Crystal.Media;
 using Crystal.Multimodal;
 
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files.Interfaces;
 
 namespace CrystalCode.Engine.Tools.Resources;
 
-/// <summary>
-/// Loads a local audio, video, or document file as bytes without decoding it,
-/// and wraps it as the Crystal content block the description model reads.
-/// </summary>
+/// <summary>Reads and validates local media for the description model.</summary>
 internal static class ResourceFile
 {
     public const int MaximumBytes = 20 * 1024 * 1024;
 
-    public static ResourceData Load(ResourceKind kind, string fullPath)
+    private const int SignatureBytes = 64;
+
+    public static FileStream Open(string fullPath) => new(
+        fullPath,
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.Read,
+        bufferSize: 81920,
+        FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    public static async Task<MultimodalContent> ReadInlineAsync(
+        ResourceKind kind,
+        Stream stream,
+        int length,
+        string fileName,
+        CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
-        var word = ResourceKinds.Word(kind);
-        using var stream = new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            FileOptions.SequentialScan);
-        if (stream.Length == 0)
+        if (length == 0)
         {
-            throw new InvalidDataException($"The {word} file is empty.");
+            throw new ResourceInputException($"The {ResourceKinds.Word(kind)} file is empty.");
         }
 
-        if (stream.Length > MaximumBytes)
+        var bytes = new byte[length];
+        try
         {
-            throw new InvalidDataException($"The {word} file exceeds the 20 MiB host limit.");
+            await stream.ReadExactlyAsync(bytes, cancellationToken);
+        }
+        catch (EndOfStreamException)
+        {
+            throw Changed(kind);
         }
 
-        var data = new byte[stream.Length];
-        stream.ReadExactly(data);
-        var mimeType = DetectMimeType(kind, data)
-            ?? throw new InvalidDataException($"The file is not a supported {Formats(kind)}.");
-        return new ResourceData(mimeType, data, Path.GetFileName(fullPath));
+        if (await stream.ReadAsync(new byte[1], cancellationToken) != 0)
+        {
+            throw Changed(kind);
+        }
+
+        var mimeType = DetectMimeType(kind, bytes) ?? throw Unsupported(kind);
+        return CreateContent(kind, new InlineMediaSource(bytes), mimeType, fileName);
     }
 
-    public static MultimodalContent ToContent(ResourceKind kind, ResourceData resource)
+    public static async Task<MultimodalContent> ReadUploadAsync(
+        ResourceKind kind,
+        IAttachmentContent content,
+        string fileName,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(resource);
-        var source = new InlineMediaSource(resource.Data);
-        var mimeType = new MediaMimeType(resource.MimeType);
-        return kind switch
+        await using var reader = content.OpenRead();
+        var header = new byte[(int)Math.Min(content.Length, SignatureBytes)];
+        await reader.ReadExactlyAsync(header, cancellationToken);
+        string? mimeType;
+        if (kind == ResourceKind.Document && !DocumentFormat.IsPdf(header))
         {
-            ResourceKind.Audio => new AudioContent(new AudioMedia(source, mimeType)),
-            ResourceKind.Video => new VideoContent(new VideoMedia(source, mimeType)),
-            ResourceKind.Document => new FileContent(new FileMedia(source, mimeType, resource.FileName)),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
-        };
+            await using var text = content.OpenRead();
+            mimeType = await DocumentFormat.IsPlainTextAsync(text, cancellationToken) ? "text/plain" : null;
+        }
+        else
+        {
+            mimeType = DetectMimeType(kind, header);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (mimeType is null)
+        {
+            throw Unsupported(kind);
+        }
+
+        var source = new ReplayableStreamMediaSource(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(content.OpenRead());
+        }, content.Length);
+        return CreateContent(kind, source, mimeType, fileName);
     }
+
+    public static ResourceInputException Changed(ResourceKind kind) =>
+        new($"The {ResourceKinds.Word(kind)} file changed while it was being read.");
 
     /// <summary>The formats the tool description and the rejection message name.</summary>
     public static string Formats(ResourceKind kind) => kind switch
@@ -63,6 +97,21 @@ internal static class ResourceFile
         ResourceKind.Document => "PDF or UTF-8 plain text document",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
     };
+
+    private static ResourceInputException Unsupported(ResourceKind kind) =>
+        new($"The file is not a supported {Formats(kind)}.");
+
+    private static MultimodalContent CreateContent(ResourceKind kind, MediaSource source, string mime, string fileName)
+    {
+        var mimeType = new MediaMimeType(mime);
+        return kind switch
+        {
+            ResourceKind.Audio => new AudioContent(new AudioMedia(source, mimeType)),
+            ResourceKind.Video => new VideoContent(new VideoMedia(source, mimeType)),
+            ResourceKind.Document => new FileContent(new FileMedia(source, mimeType, fileName)),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
+        };
+    }
 
     private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
     {

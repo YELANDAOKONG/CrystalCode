@@ -4,6 +4,10 @@ using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Reasoning;
 
+using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Files.Interfaces;
+
 namespace CrystalCode.Engine.Tools.Resources;
 
 /// <summary>
@@ -40,21 +44,89 @@ public sealed class ResourceDescriber
     {
         ArgumentNullException.ThrowIfNull(resource);
         cancellationToken.ThrowIfCancellationRequested();
-        var client = _client();
-        var response = await client.CompleteAsync(
-            new MultimodalChatRequest(
-                [
-                    new MultimodalMessage(
-                        MultimodalChatRole.System,
-                        [new TextContent(_systemText)]),
-                    new MultimodalMessage(
-                        MultimodalChatRole.User,
-                        [new TextContent(_userText(question)), resource])
-                ],
-                reasoning: _reasoning),
-            cancellationToken);
+        var response = await _client().CompleteAsync(CreateRequest(resource, question), cancellationToken);
         return ReadDescription(response);
     }
+
+    internal async Task<string> DescribeFileAsync(
+        ResourceKind kind,
+        string fullPath,
+        string? question,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var prepared = await PrepareFileAsync(kind, fullPath, cancellationToken);
+        using var snapshot = prepared.Snapshot;
+        if (prepared.Upload is not { } upload || snapshot is null)
+        {
+            return await DescribeAsync(prepared.Resource, question, cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var response = await upload.CompleteWithUploadAsync(
+            CreateRequest(prepared.Resource, question), snapshot, cancellationToken);
+        return ReadDescription(response);
+    }
+
+    private async Task<(MultimodalContent Resource, IMultimodalFileUploadClient? Upload, AttachmentSnapshot? Snapshot)>
+        PrepareFileAsync(ResourceKind kind, string fullPath, CancellationToken cancellationToken)
+    {
+        AttachmentSnapshot? snapshot = null;
+        try
+        {
+            await using var stream = ResourceFile.Open(fullPath);
+            var length = stream.Length;
+            var fileName = Path.GetFileName(fullPath);
+            if (length <= ResourceFile.MaximumBytes)
+            {
+                var inline = await ResourceFile.ReadInlineAsync(kind, stream, (int)length, fileName, cancellationToken);
+                return (inline, null, null);
+            }
+
+            var word = ResourceKinds.Word(kind);
+            if (_client() is not IMultimodalFileUploadClient upload
+                || upload.GetMaximumUploadBytes(ResourceKinds.Modality(kind)) is not long maximum
+                || maximum <= ResourceFile.MaximumBytes)
+            {
+                throw new ResourceInputException($"The {word} file exceeds the 20 MiB host limit.");
+            }
+
+            if (length > maximum)
+            {
+                throw new ResourceInputException(FormattableString.Invariant(
+                    $"The {word} file exceeds the selected model's upload limit of {maximum} bytes."));
+            }
+
+            try
+            {
+                snapshot = await AttachmentSnapshot.CreateAsync(stream, maximum, cancellationToken);
+            }
+            catch (InvalidDataException)
+            {
+                throw ResourceFile.Changed(kind);
+            }
+
+            if (snapshot.Length != length)
+            {
+                throw ResourceFile.Changed(kind);
+            }
+
+            var resource = await ResourceFile.ReadUploadAsync(kind, snapshot, fileName, cancellationToken);
+            return (resource, upload, snapshot);
+        }
+        catch
+        {
+            snapshot?.Dispose();
+            throw;
+        }
+    }
+
+    private MultimodalChatRequest CreateRequest(MultimodalContent resource, string? question) => new(
+        [
+            new MultimodalMessage(MultimodalChatRole.System, [new TextContent(_systemText)]),
+            new MultimodalMessage(MultimodalChatRole.User, [new TextContent(_userText(question)), resource])
+        ],
+        reasoning: _reasoning);
 
     private static string ReadDescription(MultimodalChatResponse response)
     {

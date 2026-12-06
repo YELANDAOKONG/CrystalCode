@@ -930,14 +930,22 @@ side request has no tools, is not written into the session transcript, and
 uses `imageModel.thinkingEffort` through the same gear mapping as the host.
 `describe_audio`, `describe_video`, and `describe_document` follow the same
 shape on Plan and Work while `audioModel`, `videoModel`, or `documentModel` is
-on. Each reads one file of at most 20 MiB under the `read` path fence, detects
-its format from the file content, and sends it inline as `AudioContent`,
-`VideoContent`, or `FileContent` (with the file name) to a side multimodal
-client with the resolved `<kind>.system` and `<kind>.user` templates. Audio
-accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
+on. Each opens one file after the `read` executor approval and path checks.
+It detects the format from the file bytes and describes it with the resolved
+`<kind>.system` and `<kind>.user` templates. Files up to 20 MiB are sent inline
+as `AudioContent`, `VideoContent`, or `FileContent` (with the file name).
+Larger files require the in-process client to implement
+`IMultimodalFileUploadClient` and report a limit for the selected modality
+and model. The Engine checks the limit before copying, makes a bounded
+snapshot, validates its format, and supplies the same bytes and SHA-256
+through `IAttachmentContent` and the request's replayable media stream. The
+client uses `MultimodalFileRequests` to prepare the upload before sending
+inference. The snapshot lives through the call and any retry. No built-in
+description client declares this upload capability yet. Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
 AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8 plain text, the
-two formats every file-capable adapter accepts; text has no signature, so it
-must be valid UTF-8 without control bytes other than whitespace. `ResourceDescriber` and `DescribeResourceTool`
+two formats every file-capable adapter accepts. Text must be valid UTF-8
+without disallowed control bytes. Large text is validated through EOF with
+a bounded streaming decoder. `ResourceDescriber` and `DescribeResourceTool`
 serve every kind except image, and `ResourceFile` owns the per-kind format
 list. The side request has no tools and is not written into the session
 transcript. The side client is created only when the model declares that input
@@ -962,8 +970,8 @@ multimodal function-response field; an older model may reject the request.
 It also writes image, audio, video, and file content from inline bytes or an
 absolute URI as `inlineData` or `fileData` parts, and rejects a MIME type
 Gemini does not list for that modality before the request is sent. A replayable
-stream source is not accepted. The engine does not yet produce audio, video,
-or file content, so this is adapter capability only. The native Ollama adapter sends them
+stream source is not accepted by this built-in adapter. Audio, video, and
+file input are supplied to description clients only. The native Ollama adapter sends them
 on the tool message `images` array. Transcripts keep markers either way.
 Chat Completions, Responses, and Anthropic images
 are restricted to user and tool messages, matching their wire contracts, and

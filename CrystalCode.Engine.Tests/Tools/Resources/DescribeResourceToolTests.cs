@@ -169,11 +169,12 @@ public sealed class DescribeResourceToolTests
             stream.SetLength(ResourceFile.MaximumBytes + 1);
         }
 
+        var client = new ScriptedVideoClient("must not send");
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
             ResourceKind.Video,
             new ResourceDescriber(
-                () => throw new InvalidOperationException("must not be called"),
+                () => client,
                 "system",
                 reasoning: null,
                 question => question ?? string.Empty));
@@ -183,6 +184,7 @@ public sealed class DescribeResourceToolTests
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Equal("The video file exceeds the 20 MiB host limit.", output.Text);
+        Assert.Null(client.Request);
     }
 
     [Fact]

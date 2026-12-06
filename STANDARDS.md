@@ -69,7 +69,9 @@
   lease ownership and conditional invalidation against an actual SQLite database.
 - Prepare attachments from authorized, bounded content. Reuse verified
   stored media and snapshot mutable sources. Use the same bytes for
-  validation, digesting, upload, and replay. Finish preparation before
+  validation, digesting, upload, and replay. Check the client-declared
+  limit before snapshotting a large description input. Validate plain text
+  to EOF without allocating the full file. Finish preparation before
   sending. Report a confirmed missing or expired remote attachment by its
   request slot and invalidate the observed cache entry even after streaming
   has begun. Replay once only before any response event is exposed. Treat

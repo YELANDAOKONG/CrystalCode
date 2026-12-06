@@ -1262,9 +1262,12 @@ like the approval and compaction models, and `/describe` configures them.
 `describe_image` is available on Plan and Work while `imageModel` is on, and
 returns a text description from that model. `describe_audio`,
 `describe_video`, and `describe_document` are available on Plan and Work while
-`audioModel`, `videoModel`, or `documentModel` is on. Each takes a file of at
-most 20 MiB and an optional question, and returns a text description from that
-model. Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
+`audioModel`, `videoModel`, or `documentModel` is on. Each takes a file and
+an optional question, and returns a text description from that model.
+The inline limit is 20 MiB. An in-process description client can explicitly
+support larger inputs by declaring an upload limit for the selected model
+and modality. Built-in description clients currently use the inline path.
+Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
 MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8
 plain text. Only an adapter that accepts that input can serve it: Gemini
 serves audio, video, and documents, and Anthropic and OpenAI Responses serve

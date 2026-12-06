@@ -56,7 +56,8 @@ public sealed class DescribeResourceTool : ITool
             + "Paths inside the workspace run without asking. "
             + "Paths outside the workspace require approval unless covered by session read or write access. "
             + $"Use question when you need a specific answer from the {_word}. "
-            + $"{ResourceFile.Formats(kind)} files up to 20 MiB are accepted.");
+            + $"{ResourceFile.Formats(kind)} files up to 20 MiB can be sent inline. "
+            + "Larger files require upload support from the selected description model.");
     }
 
     public ToolDefinition Definition { get; }
@@ -82,17 +83,14 @@ public sealed class DescribeResourceTool : ITool
             question = null;
         }
 
-        if (!ResourceAccess.TryLoad(_workspace, _kind, path, out var resource, out var error) || resource is null)
+        if (!ReadablePath.TryResolve(_workspace, path, out var fullPath, out var error))
         {
             return new ToolOutput(error, ToolResultStatus.Failure);
         }
 
         try
         {
-            var text = await _describer.DescribeAsync(
-                ResourceFile.ToContent(_kind, resource),
-                question,
-                cancellationToken);
+            var text = await _describer.DescribeFileAsync(_kind, fullPath, question, cancellationToken);
             if (string.IsNullOrWhiteSpace(text))
             {
                 return new ToolOutput(
@@ -106,8 +104,14 @@ public sealed class DescribeResourceTool : ITool
         {
             throw;
         }
+        catch (ResourceInputException exception)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new ToolOutput(exception.Message, ToolResultStatus.Failure);
+        }
         catch (Exception exception)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return new ToolOutput(
                 $"The {_word} model failed: " + exception.Message,
                 ToolResultStatus.Failure);
