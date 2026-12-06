@@ -1209,8 +1209,8 @@ copies sessions without deleting the source; existing ids are skipped unless
 [`docs/session-storage.md`](docs/session-storage.md). Images remain shared
 content-addressed files under `~/.crystal/media` for both backends.
 Remote file references have a local cache and a preparation service available
-to in-process multimodal client factories. Built-in providers do not use the
-service yet, so their sessions do not create or consult this cache.
+to in-process multimodal client factories. Gemini description uploads use a
+request-local reference. Persistent reuse awaits a defined credential scope.
 Prompts may be replaced in
 `~/.crystal/prompts` and the project's `.crystal/prompts`. Provider and model
 definitions live in `~/.crystal/providers.json` and in `.json` files under
@@ -1264,9 +1264,15 @@ returns a text description from that model. `describe_audio`,
 `describe_video`, and `describe_document` are available on Plan and Work while
 `audioModel`, `videoModel`, or `documentModel` is on. Each takes a file and
 an optional question, and returns a text description from that model.
-The inline limit is 20 MiB. An in-process description client can explicitly
+The host's inline file limit is 20 MiB. An in-process description client can explicitly
 support larger inputs by declaring an upload limit for the selected model
-and modality. Built-in description clients currently use the inline path.
+and modality. For the official API-key Gemini endpoint, set
+`options.filesApi` to `true` in the provider catalog to enable this path.
+Gemini audio and video also use this path when the encoded request exceeds 20 MB,
+including base64 data, prompts, and other JSON fields.
+The file is uploaded to Gemini for the side request and retained according
+to the provider's Files API lifecycle. The upload path accepts up to 2 GB
+for audio and video and 50 MB for documents, subject to Gemini model limits.
 Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
 MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8
 plain text. Only an adapter that accepts that input can serve it: Gemini

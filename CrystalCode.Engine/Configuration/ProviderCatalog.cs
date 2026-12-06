@@ -191,6 +191,7 @@ public sealed class ProviderCatalog
             HeaderSettings.Merge(existing.HttpHeaders, replacement.HttpHeaders),
             replacement.Type,
             replacement.Integration,
-            BodySettings.Merge(existing.Body, replacement.Body));
+            BodySettings.Merge(existing.Body, replacement.Body),
+            replacement.FilesApi);
     }
 }

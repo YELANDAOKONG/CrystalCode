@@ -313,6 +313,7 @@ internal static class SettingsMapper
 
         var protocol = ProviderProtocol.Parse(entry.Protocol);
         var type = ProviderTypeText.Parse(name, entry.Type);
+        var options = EndpointOptionsReader.Read(name, protocol, entry.Options);
         return new ProviderDefinition(
             ProviderName.Parse(name),
             protocol,
@@ -327,13 +328,14 @@ internal static class SettingsMapper
             entry.ApiKeyEnvironment,
             entry.ApiKey,
             entry.RequiresApiKey,
-            EndpointOptionsReader.Read(name, protocol, entry.Options),
+            options.ThinkingDisplay,
             ReadResourceTrim(entry.ResourceTrim),
             entry.RequireAssistantContent ?? false,
             HeaderSettings.Read(entry.HttpHeaders, $"provider {name} httpHeaders", allowNull: true),
             type,
             entry.Integration,
-            BodySettings.Read(entry.Body, $"Provider '{name}'"));
+            BodySettings.Read(entry.Body, $"Provider '{name}'"),
+            options.FilesApi);
     }
 
     private static ResourceTrimOverride? ReadResourceTrim(ProviderResourceTrimDocument? document) =>
@@ -417,7 +419,7 @@ internal static class SettingsMapper
                 || provider.RequiresApiKey == (provider.Protocol != ProviderProtocol.Ollama)
                     ? null
                     : provider.RequiresApiKey,
-            Options = EndpointOptionsReader.Write(provider.ThinkingDisplay),
+            Options = EndpointOptionsReader.Write(provider),
             ResourceTrim = WriteResourceTrim(provider.ResourceTrim),
             HttpHeaders = HeaderSettings.Write(provider.HttpHeaders),
             Body = provider.Body,

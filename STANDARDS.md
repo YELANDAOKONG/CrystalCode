@@ -61,7 +61,8 @@
   names are PascalCase; represent persisted session data with typed columns
   and related tables, never serialized JSON blobs. Keep indexes aligned with
   list, latest-session, and statistics queries, and exercise schema behavior
-  against an actual SQLite database.
+  against an actual SQLite database. Close the database creation descriptor
+  before SQLite can open the file in the same process to preserve its POSIX locks.
 - Keep the remote file reference cache separate from session data. Cache
   handles are opaque and bounded. Credentials, signed URLs, and resumable
   upload URLs must not enter the cache. EF Core models its current schema,
@@ -77,6 +78,10 @@
   has begun. Replay once only before any response event is exposed. Treat
   caller cancellation as cancellation when preparation also fails. Keep
   preparation failures separate from ordinary provider errors.
+- Only send Gemini Files API traffic to the official service. Keep API keys
+  and chat header overrides off the resumable upload URL. Disable redirects
+  for this transport and report upload errors without remote response bodies.
+  Measure serialized Gemini audio and video requests before choosing inline delivery.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.

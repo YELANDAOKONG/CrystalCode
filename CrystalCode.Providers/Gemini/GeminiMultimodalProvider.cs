@@ -31,6 +31,10 @@ public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, I
         CancellationToken cancellationToken = default) =>
         _client.CompleteAsync(request, cancellationToken);
 
+    internal Task<MultimodalChatResponse?> CompleteIfRequestFitsAsync(
+        MultimodalChatRequest request, int maximumBytes, CancellationToken cancellationToken) =>
+        _client.CompleteIfRequestFitsAsync(request, maximumBytes, cancellationToken);
+
     public IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(
         MultimodalChatRequest request,
         CancellationToken cancellationToken = default) =>

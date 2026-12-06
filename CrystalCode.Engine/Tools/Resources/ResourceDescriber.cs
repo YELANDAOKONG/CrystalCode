@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
 using System.Text;
 
 using Crystal.Multimodal;
@@ -57,19 +59,25 @@ public sealed class ResourceDescriber
         cancellationToken.ThrowIfCancellationRequested();
         var prepared = await PrepareFileAsync(kind, fullPath, cancellationToken);
         using var snapshot = prepared.Snapshot;
-        if (prepared.Upload is not { } upload || snapshot is null)
-        {
-            return await DescribeAsync(prepared.Resource, question, cancellationToken);
-        }
-
         cancellationToken.ThrowIfCancellationRequested();
-        var response = await upload.CompleteWithUploadAsync(
-            CreateRequest(prepared.Resource, question), snapshot, cancellationToken);
+        var client = prepared.Upload ?? _client();
+        var request = CreateRequest(prepared.Resource, question);
+        var response = client switch
+        {
+            IMultimodalFileUploadClient upload when snapshot is not null =>
+                await upload.CompleteWithUploadAsync(request, snapshot, cancellationToken),
+            IMultimodalFileUploadClient upload when prepared.InlineBytes is { } bytes =>
+                await upload.CompleteWithInlineFileAsync(request,
+                    () => new StoredAttachmentContent(bytes, SHA256.HashData(bytes).ToImmutableArray()),
+                    cancellationToken),
+            _ => await client.CompleteAsync(request, cancellationToken)
+        };
         return ReadDescription(response);
     }
 
-    private async Task<(MultimodalContent Resource, IMultimodalFileUploadClient? Upload, AttachmentSnapshot? Snapshot)>
-        PrepareFileAsync(ResourceKind kind, string fullPath, CancellationToken cancellationToken)
+    private async Task<(MultimodalContent Resource, byte[]? InlineBytes,
+        IMultimodalFileUploadClient? Upload, AttachmentSnapshot? Snapshot)> PrepareFileAsync(
+        ResourceKind kind, string fullPath, CancellationToken cancellationToken)
     {
         AttachmentSnapshot? snapshot = null;
         try
@@ -80,7 +88,7 @@ public sealed class ResourceDescriber
             if (length <= ResourceFile.MaximumBytes)
             {
                 var inline = await ResourceFile.ReadInlineAsync(kind, stream, (int)length, fileName, cancellationToken);
-                return (inline, null, null);
+                return (inline.Resource, inline.Bytes, null, null);
             }
 
             var word = ResourceKinds.Word(kind);
@@ -112,7 +120,7 @@ public sealed class ResourceDescriber
             }
 
             var resource = await ResourceFile.ReadUploadAsync(kind, snapshot, fileName, cancellationToken);
-            return (resource, upload, snapshot);
+            return (resource, null, upload, snapshot);
         }
         catch
         {

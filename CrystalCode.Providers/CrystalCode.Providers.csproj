@@ -11,6 +11,7 @@
         <ProjectReference Include="..\CrystalCode.Plugins\CrystalCode.Plugins.csproj" />
     </ItemGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="CrystalCode.Connections" />
         <InternalsVisibleTo Include="CrystalCode.Providers.Tests" />
     </ItemGroup>
 

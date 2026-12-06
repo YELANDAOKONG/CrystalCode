@@ -25,7 +25,8 @@ public sealed record ProviderDefinition
         IReadOnlyDictionary<string, string?>? httpHeaders = null,
         ProviderType type = ProviderType.Key,
         string? integration = null,
-        System.Text.Json.JsonElement? body = null)
+        System.Text.Json.JsonElement? body = null,
+        bool filesApi = false)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(protocol);
@@ -51,6 +52,14 @@ public sealed record ProviderDefinition
             throw new ArgumentException(
                 "Thinking display is only valid for the anthropic protocol.",
                 nameof(thinkingDisplay));
+        }
+
+        if (filesApi && (protocol != ProviderProtocol.Gemini || type != ProviderType.Key
+            || requiresApiKey == false || !IsOfficialGeminiEndpoint(baseUri)))
+        {
+            throw new ArgumentException(
+                $"Provider '{name.Value}' can enable the Files API only on an official Gemini Developer API endpoint using an API key.",
+                nameof(filesApi));
         }
 
         if (!Enum.IsDefined(type))
@@ -101,6 +110,7 @@ public sealed record ProviderDefinition
         ResourceTrim = resourceTrim;
         HttpHeaders = HeaderSettings.Copy(httpHeaders);
         Body = body is { ValueKind: System.Text.Json.JsonValueKind.Object } ? body.Value.Clone() : null;
+        FilesApi = filesApi;
         ThinkingDisplay = thinkingDisplay == ThinkingDisplay.Omitted
             ? ThinkingDisplay.Omitted
             : null;
@@ -151,6 +161,9 @@ public sealed record ProviderDefinition
     /// </summary>
     public ThinkingDisplay? ThinkingDisplay { get; }
 
+    /// <summary>Gets whether this endpoint explicitly enables the Gemini Files API.</summary>
+    public bool FilesApi { get; }
+
     /// <summary>
     /// Gets the resource trim limits this endpoint sets, or null to use the global ones.
     /// </summary>
@@ -186,13 +199,23 @@ public sealed record ProviderDefinition
         HttpHeaders,
         Type,
         Integration,
-        Body);
+        Body,
+        FilesApi);
 
     public bool TryGetModel(string model, out ModelSettings settings)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         return Models.TryGetValue(model, out settings!);
     }
+
+    private static bool IsOfficialGeminiEndpoint(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps
+        && uri.IdnHost == "generativelanguage.googleapis.com"
+        && uri.IsDefaultPort
+        && uri.UserInfo.Length == 0
+        && uri.Query.Length == 0
+        && uri.Fragment.Length == 0
+        && uri.AbsolutePath is "/v1" or "/v1/" or "/v1beta" or "/v1beta/";
 
     public override string ToString() => Name.Value;
 }

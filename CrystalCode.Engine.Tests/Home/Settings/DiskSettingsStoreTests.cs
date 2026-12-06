@@ -395,6 +395,49 @@ public sealed class DiskSettingsStoreTests
         Assert.Contains("gateway", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("providers.json")]
+    [InlineData("providers/gemini.json")]
+    [InlineData("providers/work/gemini.json")]
+    public void Load_RoundTripsTheGeminiFilesOptIn(string relativePath)
+    {
+        using var root = new TemporaryHome();
+        var path = Path.Combine(root.Root, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path,
+            """
+            {
+              "gemini": {
+                "protocol": "gemini",
+                "baseUri": "https://generativelanguage.googleapis.com/v1beta/",
+                "options": { "filesApi": true },
+                "models": { "model": { "contextWindow": 1024 } }
+              }
+            }
+            """);
+        var catalog = new DiskSettingsStore(root.Home).LoadExistingOrDefaults().Catalog;
+        var provider = catalog.GetModelProvider(new ProviderName("gemini"), "model");
+
+        Assert.True(provider.FilesApi);
+        Assert.True(provider.WithModels(provider.Models).FilesApi);
+        var written = SettingsMapper.WriteProviders(new ProviderCatalog([provider]));
+        Assert.True(written.GetProperty("gemini").GetProperty("options").GetProperty("filesApi").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("https://example.test/v1beta/")]
+    [InlineData("http://generativelanguage.googleapis.com/v1beta/")]
+    [InlineData("https://generativelanguage.googleapis.com:8443/v1beta/")]
+    [InlineData("https://generativelanguage.googleapis.com/v1beta/?route=custom")]
+    public void ProviderDefinition_RejectsFilesApiOnUnofficialEndpoints(string endpoint)
+    {
+        var failure = Assert.Throws<ArgumentException>(() => new ProviderDefinition(
+            new ProviderName("gemini"), ProviderProtocol.Gemini, new Uri(endpoint),
+            new Dictionary<string, ModelSettings> { ["model"] = new(1024) }, filesApi: true));
+
+        Assert.Contains("official Gemini Developer API endpoint", failure.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ProviderDefinition_RejectsThinkingDisplayOnAnotherProtocol()
     {

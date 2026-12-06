@@ -1,0 +1,439 @@
+using System.Collections.Immutable;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+using Xunit;
+
+using Crystal;
+using Crystal.Media;
+using Crystal.Multimodal;
+using Crystal.Multimodal.Chat;
+
+using CrystalCode.Connections.Gemini;
+using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Authentication;
+using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Files.Interfaces;
+using CrystalCode.Engine.Tools.Resources;
+using CrystalCode.Plugins.Clients;
+using CrystalCode.Providers.Gemini;
+
+namespace CrystalCode.Connections.Tests;
+
+public sealed class GeminiFilesTests
+{
+    private const string Key = "test-key";
+    private const string Host = "https://generativelanguage.googleapis.com";
+    private const string UploadPath = "/upload/v1beta/files";
+    private const string UploadUri = Host + UploadPath + "?upload_id=private-upload-token";
+    private const string FileUri = Host + "/v1beta/files/first-file";
+    private const string Active = """{"name":"files/first-file","state":"ACTIVE","uri":"https://generativelanguage.googleapis.com/v1beta/files/first-file"}""";
+    private const string Result = """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}""";
+
+    [Fact]
+    public async Task Files_WaitsForProcessingAndKeepsTheKeyOffTheUploadUrl()
+    {
+        var transport = new ScriptedTransport(
+            (request, _) =>
+            {
+                Assert.Equal(UploadPath, request.RequestUri!.AbsolutePath);
+                AssertHeader(request, "x-goog-api-key", Key);
+                AssertHeader(request, "X-Goog-Upload-Protocol", "resumable");
+                AssertHeader(request, "X-Goog-Upload-Command", "start");
+                AssertHeader(request, "X-Goog-Upload-Header-Content-Length", "3");
+                AssertHeader(request, "X-Goog-Upload-Header-Content-Type", "audio/wav");
+                return Completed(UploadStarted());
+            },
+            async (request, token) =>
+            {
+                Assert.Equal(UploadUri, request.RequestUri!.AbsoluteUri);
+                Assert.False(request.Headers.Contains("x-goog-api-key"));
+                AssertHeader(request, "X-Goog-Upload-Offset", "0");
+                AssertHeader(request, "X-Goog-Upload-Command", "upload, finalize");
+                Assert.Equal(3L, request.Content!.Headers.ContentLength);
+                Assert.Equal("audio/wav", request.Content.Headers.ContentType!.MediaType);
+                Assert.Equal("wav"u8.ToArray(), await request.Content.ReadAsByteArrayAsync(token));
+                return Json("""{"file":{"name":"files/first-file","state":"PROCESSING"}}""");
+            },
+            (request, _) =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal(FileUri, request.RequestUri!.AbsoluteUri);
+                AssertHeader(request, "x-goog-api-key", Key);
+                return Completed(Json(Active));
+            });
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        var file = await files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None);
+
+        Assert.Equal("files/first-file", file.Name);
+        Assert.Equal(FileUri, file.Uri.AbsoluteUri);
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Theory]
+    [InlineData("https://example.test/upload/v1beta/files?upload_id=secret")]
+    [InlineData("http://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=secret")]
+    [InlineData("https://generativelanguage.googleapis.com/v1beta/files?upload_id=secret")]
+    public async Task Files_RejectsAnUploadUrlOutsideTheTrustedEndpoint(string location)
+    {
+        var transport = new ScriptedTransport((_, _) => Completed(UploadStarted(location)));
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10));
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        var failure = await Assert.ThrowsAsync<GeminiException>(() =>
+            files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None));
+
+        Assert.Equal("Gemini returned an invalid file upload URL.", failure.Message);
+        Assert.Equal(1, transport.Sends);
+    }
+
+    [Fact]
+    public async Task Files_TimeoutDuringPollingDoesNotRestartTheUpload()
+    {
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json("""{"file":{"name":"files/first-file","state":"PROCESSING"}}""")),
+            async (_, token) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                throw new InvalidOperationException();
+            });
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(1), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None));
+
+        Assert.Equal(3, transport.Sends);
+    }
+
+    [Fact]
+    public async Task Files_CallerCancellationDoesNotRestartTheUpload()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json("""{"file":{"name":"files/first-file"}}""")),
+            (_, token) =>
+            {
+                cancellation.Cancel();
+                return Task.FromCanceled<HttpResponseMessage>(token);
+            });
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            files.UploadAsync(source, source.Length, "audio/wav", cancellation.Token));
+
+        Assert.Equal(3, transport.Sends);
+    }
+
+    [Fact]
+    public async Task Factory_OptedInDescriptionUsesUploadThenFileDataAndSkipsPersistentReuse()
+    {
+        using var home = new TemporaryDirectory();
+        var transport = new ScriptedTransport(
+            (request, _) =>
+            {
+                Assert.Equal(UploadPath, request.RequestUri!.AbsolutePath);
+                Assert.False(request.Headers.Contains("x-chat-only"));
+                AssertHeader(request, "X-Goog-Upload-Header-Content-Type", "video/quicktime");
+                return Completed(UploadStarted());
+            },
+            (request, _) =>
+            {
+                Assert.False(request.Headers.Contains("x-chat-only"));
+                Assert.False(request.Headers.Contains("x-goog-api-key"));
+                return Completed(Json(UploadFile(Active)));
+            },
+            async (request, token) =>
+            {
+                AssertHeader(request, "x-chat-only", "preserved");
+                Assert.EndsWith(":generateContent", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+                using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                var media = payload.RootElement.GetProperty("contents")[0].GetProperty("parts")[1].GetProperty("fileData");
+                Assert.Equal(FileUri, media.GetProperty("fileUri").GetString());
+                Assert.Equal("video/quicktime", media.GetProperty("mimeType").GetString());
+                return Json(Result);
+            });
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var content = new Attachment();
+        var upload = Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client);
+
+        var response = await upload.CompleteWithUploadAsync(Request(content), content);
+
+        var reply = Assert.IsType<MultimodalMessage>(Assert.Single(Assert.Single(response.Candidates).Items));
+        Assert.Equal("done", Assert.IsType<TextContent>(Assert.Single(reply.Contents)).Text);
+        Assert.False(File.Exists(Path.Combine(home.Root, "references.db")));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task Factory_OptInKeepsSmallDescriptionRequestsInline()
+    {
+        using var home = new TemporaryDirectory();
+        var transport = new ScriptedTransport(async (request, token) =>
+        {
+            Assert.EndsWith(":generateContent", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var media = payload.RootElement.GetProperty("contents")[0].GetProperty("parts")[1].GetProperty("inlineData");
+            Assert.Equal("video/mp4", media.GetProperty("mimeType").GetString());
+            return Json(Result);
+        });
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+
+        await client.CompleteAsync(new MultimodalChatRequest(
+            [new MultimodalMessage(MultimodalChatRole.User,
+                [new TextContent("describe"), new VideoContent(new VideoMedia(
+                    new InlineMediaSource("mp4"u8.ToArray()), new MediaMimeType("video/mp4")))])]));
+
+        Assert.Equal(1, transport.Sends);
+    }
+
+    [Theory]
+    [InlineData(ResourceKind.Audio, 14_999_000, false, false)]
+    [InlineData(ResourceKind.Audio, 14_999_000, true, true)]
+    [InlineData(ResourceKind.Audio, 16_000_000, false, true)]
+    [InlineData(ResourceKind.Video, 14_999_000, false, false)]
+    [InlineData(ResourceKind.Video, 14_999_000, true, true)]
+    [InlineData(ResourceKind.Video, 16_000_000, false, true)]
+    public async Task DescribeMedia_RoutesByTheEncodedRequestSize(
+        ResourceKind kind, int length, bool longPrompt, bool upload)
+    {
+        using var home = new TemporaryDirectory();
+        var (fileName, signature, mimeType) = kind switch
+        {
+            ResourceKind.Audio => ("track.wav", "RIFF0000WAVE"u8.ToArray(), "audio/wav"),
+            ResourceKind.Video => ("clip.mp4", "0000ftypisom"u8.ToArray(), "video/mp4"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        var path = Path.Combine(home.Root, fileName);
+        await using (var stream = File.Create(path))
+        {
+            await stream.WriteAsync(signature);
+            stream.SetLength(length);
+        }
+
+        var prompt = longPrompt ? new string('音', 512) : "describe";
+        async Task<HttpResponseMessage> DescribeAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.EndsWith(":generateContent", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+            Assert.InRange(request.Content!.Headers.ContentLength!.Value, 1, 20_000_000);
+            using var payload = JsonDocument.Parse(await request.Content.ReadAsStreamAsync(token));
+            var parts = payload.RootElement.GetProperty("contents")[0].GetProperty("parts");
+            Assert.Equal(prompt, parts[0].GetProperty("text").GetString());
+            var media = parts[1].GetProperty(upload ? "fileData" : "inlineData");
+            Assert.Equal(mimeType, media.GetProperty("mimeType").GetString());
+            if (upload)
+            {
+                Assert.Equal(FileUri, media.GetProperty("fileUri").GetString());
+            }
+
+            return Json(Result);
+        }
+
+        var transport = upload
+            ? new ScriptedTransport(
+                (request, _) =>
+                {
+                    Assert.Equal(UploadPath, request.RequestUri!.AbsolutePath);
+                    AssertHeader(request, "X-Goog-Upload-Header-Content-Type", mimeType);
+                    AssertHeader(request, "X-Goog-Upload-Header-Content-Length", length.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture));
+                    return Completed(UploadStarted());
+                },
+                async (request, token) =>
+                {
+                    Assert.Equal(UploadUri, request.RequestUri!.AbsoluteUri);
+                    await using var expected = File.OpenRead(path);
+                    await using var sent = await request.Content!.ReadAsStreamAsync(token);
+                    Assert.Equal(await SHA256.HashDataAsync(expected, token), await SHA256.HashDataAsync(sent, token));
+                    return Json(UploadFile(Active));
+                },
+                DescribeAsync)
+            : new ScriptedTransport(DescribeAsync);
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var describer = new ResourceDescriber(() => client, "system", null, _ => prompt);
+
+        Assert.Equal("done", await describer.DescribeFileAsync(kind, path, null, default));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task Factory_ProcessingFailureStopsBeforeInference()
+    {
+        using var home = new TemporaryDirectory();
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json("""{"file":{"name":"files/first-file","state":"FAILED","error":{"message":"private details"}}}""")));
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var content = new Attachment();
+
+        var exception = await Assert.ThrowsAsync<FileAttachmentPreparationException>(() =>
+            Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client).CompleteWithUploadAsync(Request(content), content));
+
+        Assert.Equal("Gemini could not process the uploaded file.", exception.InnerException!.Message);
+        Assert.Equal(2, transport.Sends);
+    }
+
+    [Fact]
+    public async Task Factory_IndeterminateFinalizeFailureDoesNotUploadAgainOrSendInference()
+    {
+        using var home = new TemporaryDirectory();
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Task.FromException<HttpResponseMessage>(new TimeoutException("private-upload-detail")));
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var content = new Attachment();
+
+        var exception = await Assert.ThrowsAsync<FileAttachmentPreparationException>(() =>
+            Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client).CompleteWithUploadAsync(Request(content), content));
+
+        Assert.IsType<TimeoutException>(exception.InnerException);
+        Assert.DoesNotContain("private-upload-detail", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(2, transport.Sends);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Factory_ReplaysOnlyWhenFilesLookupConfirmsTheRejectedReferenceIsMissing(bool missing)
+    {
+        using var home = new TemporaryDirectory();
+        var steps = new List<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>>
+        {
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Active))),
+            (_, _) => Completed(Json("""{"error":{"status":"NOT_FOUND","message":"private provider details"}}""", HttpStatusCode.NotFound)),
+            (request, _) =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal(FileUri, request.RequestUri!.AbsoluteUri);
+                return Completed(Json(Active, missing ? HttpStatusCode.NotFound : HttpStatusCode.OK));
+            }
+        };
+        if (missing)
+        {
+            const string nextUri = Host + "/v1beta/files/second-file";
+            steps.Add((_, _) => Completed(UploadStarted()));
+            steps.Add((_, _) => Completed(Json(UploadFile(Active.Replace("first-file", "second-file", StringComparison.Ordinal)))));
+            steps.Add(async (request, token) =>
+            {
+                Assert.Contains(nextUri, await request.Content!.ReadAsStringAsync(token), StringComparison.Ordinal);
+                return Json(Result);
+            });
+        }
+
+        var transport = new ScriptedTransport(steps.ToArray());
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var content = new Attachment();
+        var upload = Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client);
+        if (missing)
+        {
+            await upload.CompleteWithUploadAsync(Request(content), content);
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<GeminiException>(() => upload.CompleteWithUploadAsync(Request(content), content));
+            Assert.Equal(404, exception.StatusCode);
+            Assert.Equal("Gemini description request failed (HTTP 404).", exception.Message);
+        }
+
+        Assert.Equal(0, transport.Pending);
+        Assert.Equal(missing ? 7 : 4, transport.Sends);
+    }
+
+    [Fact]
+    public void Factory_WithoutOptInDoesNotExposeTheUploadCapability()
+    {
+        using var home = new TemporaryDirectory();
+        var factory = new GeminiClientFactory(_ => throw new InvalidOperationException());
+        var client = factory.CreateMultimodal(Settings(filesApi: false), new ProviderCredential(Key),
+            () => new ProviderRequestContext("test", null, _ => { }), new MultimodalFileRequests(home.Root));
+        using var lifetime = (IDisposable)client;
+
+        Assert.IsNotAssignableFrom<IMultimodalFileUploadClient>(client);
+    }
+
+    private static IStreamingMultimodalChatClient CreateClient(string root, ScriptedTransport transport)
+    {
+        var factory = new GeminiClientFactory(timeout => new HttpClient(transport) { Timeout = timeout });
+        return factory.CreateMultimodal(Settings(filesApi: true), new ProviderCredential(Key),
+            () => new ProviderRequestContext("test", null, _ => { }), new MultimodalFileRequests(root));
+    }
+
+    private static HarnessSettings Settings(bool filesApi)
+    {
+        var provider = new ProviderDefinition(
+            new ProviderName("gemini"), ProviderProtocol.Gemini, new Uri(Host + "/v1beta/"),
+            new Dictionary<string, ModelSettings> { ["model"] = new(8192, videoInput: true) },
+            httpHeaders: new Dictionary<string, string?> { ["x-chat-only"] = "preserved" }, filesApi: filesApi);
+        return new HarnessSettings(provider.Name, "model", ApprovalMode.Default, 0.8, new ProviderCatalog([provider]));
+    }
+
+    private static MultimodalChatRequest Request(Attachment content) => new(
+        [new MultimodalMessage(MultimodalChatRole.User,
+            [new TextContent("describe"), new VideoContent(new VideoMedia(
+                new ReplayableStreamMediaSource(_ => ValueTask.FromResult(content.OpenRead()), content.Length),
+                new MediaMimeType("video/mov")))])]);
+
+    private static string UploadFile(string file) => $$"""{"file":{{file}}}""";
+
+    private static void AssertHeader(HttpRequestMessage request, string name, string value) =>
+        Assert.Equal(value, Assert.Single(request.Headers.GetValues(name)));
+
+    private static HttpResponseMessage UploadStarted(string location = UploadUri)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK);
+        response.Headers.Add("X-Goog-Upload-URL", location);
+        return response;
+    }
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private static Task<HttpResponseMessage> Completed(HttpResponseMessage message) => Task.FromResult(message);
+
+    private sealed class ScriptedTransport(params Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>[] steps)
+        : HttpMessageHandler
+    {
+        public int Sends { get; private set; }
+        public int Pending => steps.Length - Sends;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.True(Sends < steps.Length, "Unexpected HTTP request.");
+            return steps[Sends++](request, cancellationToken);
+        }
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("crystal-gemini-");
+        public string Root => _directory.FullName;
+        public void Dispose() => _directory.Delete(recursive: true);
+    }
+
+    private sealed class Attachment : IAttachmentContent
+    {
+        private static readonly byte[] Bytes = "video"u8.ToArray();
+        public long Length => Bytes.Length;
+        public ImmutableArray<byte> ContentHash { get; } = SHA256.HashData(Bytes).ToImmutableArray();
+        public Stream OpenRead() => new MemoryStream(Bytes, writable: false);
+    }
+}

@@ -25,7 +25,7 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         ],
         ["video"] =
         [
-            "video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg",
+            "video/mp4", "video/mpeg", "video/mov", "video/quicktime", "video/avi", "video/x-flv", "video/mpg",
             "video/webm", "video/wmv", "video/3gpp"
         ]
     };

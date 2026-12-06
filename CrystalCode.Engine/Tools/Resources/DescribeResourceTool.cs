@@ -56,8 +56,8 @@ public sealed class DescribeResourceTool : ITool
             + "Paths inside the workspace run without asking. "
             + "Paths outside the workspace require approval unless covered by session read or write access. "
             + $"Use question when you need a specific answer from the {_word}. "
-            + $"{ResourceFile.Formats(kind)} files up to 20 MiB can be sent inline. "
-            + "Larger files require upload support from the selected description model.");
+            + $"{ResourceFile.Formats(kind)} files up to 20 MiB can be sent inline, subject to the provider's request limit. "
+            + "Files that exceed the inline limit require upload support from the selected description model.");
     }
 
     public ToolDefinition Definition { get; }

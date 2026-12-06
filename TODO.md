@@ -80,21 +80,20 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   session model. Image model
   output is under High priority (Image generation).
 - Provider file uploads and reference lookup before model requests. The local
-  reference store, preparation flow, and opt-in paths for in-process
-  factories and description tools are implemented. Built-in provider
-  adoption and credential scope derivation remain deferred.
+  reference store, preparation flow, and opt-in description upload path
+  for official Gemini endpoints are implemented. Adoption by other
+  providers and credential scope derivation remain deferred.
 - Provider features the adapters do not use yet: Gemini continuation tokens
   for output past the per-request cap; Anthropic
   `between_tools` thinking, `display: updates`, and the `fast-mode` beta
   header (an operator can send that header through `httpHeaders`); Anthropic
   `anthropic-version` stays at `2023-06-01`, which the API still accepts.
-- Audio and video description beyond Gemini and 20 MiB. Longer recordings and
-  clips need the Gemini Files API or frame sampling, and other adapters need
-  their own audio and video encoders. `describe_audio` and `describe_video`
-  are connected; see BUSINESS.md.
-- Document description beyond PDF, UTF-8 text, and 20 MiB. Office formats, HTML,
-  and larger files need conversion or the provider file APIs. `describe_document`
-  is connected; see BUSINESS.md.
+- Audio and video description beyond Gemini. Other adapters need their own
+  audio and video encoders. Official Gemini supports opt-in Files API uploads
+  for `describe_audio` and `describe_video`; see BUSINESS.md.
+- Document description beyond PDF and UTF-8 text, and Files API support
+  for other providers. Gemini has opt-in uploads for
+  `describe_document`; see BUSINESS.md.
 - Editing provider definitions in the TUI.
 - Workspace-level configuration at `<workspace>/.crystal/config.json`. Field
   scope, precedence, write policy, and trust semantics are not defined. A

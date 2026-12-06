@@ -1236,6 +1236,27 @@ CLI `--provider` and `--model` override that selection for one run;
 `/context` stores each model's selected budget in `contextSelections`.
 `/tier` and `/speed` store each model's token in `tierSelections` and `speedSelections`.
 
+### Gemini Files API for description tools
+
+For an official Gemini Developer API provider using an API key, set
+`"filesApi": true` in the endpoint's `options` object. Edit the file that
+defines the provider, either `~/.crystal/providers.json` or a
+[split provider file](#split-provider-files) such as
+`~/.crystal/providers/gemini.json` or `~/.crystal/providers/work/gemini.json`.
+Keep that provider name in one file. If you use the built-in catalog alone,
+add a `gemini` entry with `"protocol": "gemini"` in one of these files. Use
+`https://generativelanguage.googleapis.com/v1beta/` or
+`https://generativelanguage.googleapis.com/v1/` for `baseUri`, then restart
+and select an eligible Gemini model with `/describe`.
+
+`describe_audio`, `describe_video`, and `describe_document` upload files
+larger than 20 MiB and wait for Gemini to make them available before requesting
+a description. Audio and video also upload when the complete JSON request
+exceeds 20 MB, including base64 data and prompts. Sizes are limited to 2 GB
+for audio and video and 50 MB for documents, before Gemini's model-specific
+limits. Uploaded files follow Gemini's retention policy. CrystalCode does not
+persist their references for reuse between calls.
+
 ### Example: add an Anthropic (Claude) provider
 
 Anthropic Messages is a built-in protocol, but the starter catalog ships no
@@ -2225,9 +2246,9 @@ is the workspace root.
 | `read` | Plan, Work | Read a workspace text file (`path`, optional 1-based `offset` and `limit`) |
 | `multi_read` | Plan, Work | Read 1 to 20 text ranges in one call (`files`, an array of entries with `path`, optional 1-based `offset` and `limit`). Repeat a path to read disjoint ranges. Results or errors are returned in request order within the output budget |
 | `describe_image` | Plan, Work | Describe an image through `imageModel` (`path`, optional `question`). Omitted while `imageModel` is off |
-| `describe_audio` | Plan, Work | Describe an audio file through `audioModel` (`path`, optional `question`). WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A files up to 20 MiB. Omitted while `audioModel` is off. The audio model's provider must accept audio input; Gemini does |
-| `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text files up to 20 MiB. Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
-| `describe_video` | Plan, Work | Describe a video through `videoModel` (`path`, optional `question`). MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP files up to 20 MiB. Omitted while `videoModel` is off. The video model's provider must accept video input; Gemini does |
+| `describe_audio` | Plan, Work | Describe an audio file through `audioModel` (`path`, optional `question`). WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `audioModel` is off. The audio model's provider must accept audio input; Gemini does |
+| `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text. 20 MiB inline, with larger inputs through [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
+| `describe_video` | Plan, Work | Describe a video through `videoModel` (`path`, optional `question`). MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `videoModel` is off. The video model's provider must accept video input; Gemini does |
 | `view_image` | Plan, Work | Show an image to the current model (`path`). Present only while that model accepts images |
 | `list` | Plan, Work | List a directory's immediate entries (`path` optional, 1-based `offset` and `limit` paging) |
 | `tree` | Plan, Work | List the directory structure under a path (`path` optional, `depth` default 2 capped at 4, `files` to include file entries). Depth-first; subdirectories before files; up to 1,000 entries and 20 files per directory |

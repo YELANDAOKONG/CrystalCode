@@ -70,7 +70,7 @@ public sealed class SessionDatabase
 
     public IReadOnlyList<string> ListIds(bool readOnly)
     {
-        if (readOnly && (!File.Exists(_path) || new FileInfo(_path).LinkTarget is not null))
+        if (readOnly && !SqliteDatabaseFile.IsAvailableForRead(_path))
         {
             return [];
         }

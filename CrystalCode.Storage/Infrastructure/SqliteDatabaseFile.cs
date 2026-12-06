@@ -11,34 +11,70 @@ public static class SqliteDatabaseFile
 {
     private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
+    private static readonly Lock CreationGate = new();
+
     public static void EnsureExists(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path))
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
         Directory.CreateDirectory(directory);
-        var fullPath = Path.GetFullPath(path);
-        if (new FileInfo(fullPath).LinkTarget is not null)
-        {
-            throw new IOException("The SQLite database path cannot be a symbolic link.");
-        }
 
-        var options = new FileStreamOptions
+        // On Unix, closing a descriptor can release SQLite's locks on the same
+        // inode in this process. Wait for the creator to close it even if it exists.
+        lock (CreationGate)
         {
-            Mode = FileMode.OpenOrCreate,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.ReadWrite | FileShare.Delete
-        };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = OwnerReadWrite;
+            PrepareFile(fullPath);
         }
+    }
 
-        using var stream = new FileStream(fullPath, options);
+    internal static bool IsAvailableForRead(string fullPath)
+    {
+        lock (CreationGate)
+        {
+            return File.Exists(fullPath) && new FileInfo(fullPath).LinkTarget is null;
+        }
+    }
+
+    private static void PrepareFile(string fullPath)
+    {
+        RejectLink(fullPath);
+        if (!File.Exists(fullPath))
+        {
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.ReadWrite | FileShare.Delete
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = OwnerReadWrite;
+            }
+
+            try
+            {
+                using var stream = new FileStream(fullPath, options);
+            }
+            catch (IOException) when (File.Exists(fullPath))
+            {
+                // Another opener created it. SQLite owns all regular opens of the database.
+                RejectLink(fullPath);
+            }
+        }
 
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(fullPath, OwnerReadWrite);
+        }
+    }
+
+    private static void RejectLink(string path)
+    {
+        if (new FileInfo(path).LinkTarget is not null)
+        {
+            throw new IOException("The SQLite database path cannot be a symbolic link.");
         }
     }
 

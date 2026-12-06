@@ -10,7 +10,7 @@ namespace CrystalCode.Engine.Home.Providers;
 /// </summary>
 internal static class EndpointOptionsReader
 {
-    public static ThinkingDisplay? Read(
+    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi) Read(
         string provider,
         ProviderProtocol protocol,
         JsonElement? options)
@@ -20,7 +20,7 @@ internal static class EndpointOptionsReader
         if (options is null
             || options.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
-            return null;
+            return default;
         }
 
         if (options.Value.ValueKind != JsonValueKind.Object)
@@ -30,6 +30,7 @@ internal static class EndpointOptionsReader
         }
 
         ThinkingDisplay? display = null;
+        var filesApi = false;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in options.Value.EnumerateObject())
         {
@@ -57,26 +58,35 @@ internal static class EndpointOptionsReader
                 continue;
             }
 
+            if (property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase) && protocol == ProviderProtocol.Gemini)
+            {
+                if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    throw new InvalidOperationException(
+                        $"Provider '{provider}' option 'filesApi' must be a JSON boolean.");
+                }
+
+                filesApi = property.Value.GetBoolean();
+                continue;
+            }
+
             throw new InvalidOperationException(
                 $"Option '{property.Name}' is not valid for protocol '{protocol.Value}' on provider '{provider}'.");
         }
 
-        return display == ThinkingDisplay.Summarized ? null : display;
+        return (display == ThinkingDisplay.Summarized ? null : display, filesApi);
     }
 
-    public static JsonElement? Write(ThinkingDisplay? display)
+    public static JsonElement? Write(ProviderDefinition endpoint)
     {
-        if (display != ThinkingDisplay.Omitted)
+        if (endpoint.FilesApi)
         {
-            return null;
+            return JsonSerializer.SerializeToElement(new { filesApi = true }, HomeJson.Options);
         }
 
-        return JsonSerializer.SerializeToElement(
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["thinkingDisplay"] = ThinkingDisplay.Omitted.Value
-            },
-            HomeJson.Options);
+        return endpoint.ThinkingDisplay == ThinkingDisplay.Omitted
+            ? JsonSerializer.SerializeToElement(new { thinkingDisplay = ThinkingDisplay.Omitted.Value }, HomeJson.Options)
+            : null;
     }
 
     private static ThinkingDisplay ReadThinkingDisplay(string provider, JsonElement value)

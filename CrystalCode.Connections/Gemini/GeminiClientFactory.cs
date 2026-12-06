@@ -1,7 +1,9 @@
 using Crystal.Chat;
 using Crystal.Multimodal.Chat;
+
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Plugins.Clients;
 using CrystalCode.Providers.Gemini;
@@ -10,6 +12,18 @@ namespace CrystalCode.Connections.Gemini;
 
 public sealed class GeminiClientFactory : IChatClientFactory
 {
+    private readonly Func<TimeSpan, HttpClient> _createFilesTransport;
+
+    public GeminiClientFactory()
+        : this(timeout => new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = timeout })
+    {
+    }
+
+    internal GeminiClientFactory(Func<TimeSpan, HttpClient> createFilesTransport)
+    {
+        _createFilesTransport = createFilesTransport;
+    }
+
     public bool CanCreate(ProviderProtocol protocol)
     {
         ArgumentNullException.ThrowIfNull(protocol);
@@ -44,6 +58,37 @@ public sealed class GeminiClientFactory : IChatClientFactory
     public IStreamingMultimodalChatClient CreateMultimodal(
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext> requestContext) =>
         OpenMultimodal(settings, credential, requestContext);
+
+    public IStreamingMultimodalChatClient CreateMultimodal(
+        HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext> requestContext,
+        MultimodalFileRequests fileRequests)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.ActiveProvider.FilesApi)
+        {
+            return OpenMultimodal(settings, credential, requestContext);
+        }
+
+        ArgumentNullException.ThrowIfNull(fileRequests);
+        var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
+        if (credential.Handler is not null || string.IsNullOrWhiteSpace(credential.ApiKey))
+        {
+            throw new InvalidOperationException("Gemini Files API requires an API key.");
+        }
+
+        var transport = _createFilesTransport(options.RequestTimeout);
+        try
+        {
+            var provider = new GeminiMultimodalProvider(options, transport, settings.EffectiveHttpHeaders);
+            var files = new GeminiFilesClient(transport, credential.ApiKey, options.RequestTimeout);
+            return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport);
+        }
+        catch
+        {
+            transport.Dispose();
+            throw;
+        }
+    }
 
     private static IStreamingMultimodalChatClient OpenMultimodal(
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)

@@ -51,7 +51,7 @@ internal sealed class ProtocolMultimodalChatClient
         using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.ReadRequestUsage);
         if (_codec.StreamCompletionReader is { } readCompletion)
         {
-            var streamedBody = _codec.WriteRequest(tracking.Bind(_options), request, stream: true);
+            var streamedBody = WriteRequest(tracking, request, stream: true);
             using var streamedResponse = await SendAsync(tracking, streamedBody, stream: true, cancellationToken)
                 .ConfigureAwait(false);
             return await ProtocolStream.ReadCompletionAsync(streamedResponse.Content, _options.VendorName,
@@ -60,7 +60,25 @@ internal sealed class ProtocolMultimodalChatClient
                 .ConfigureAwait(false);
         }
 
-        var body = _codec.WriteRequest(tracking.Bind(_options), request, stream: false);
+        var body = WriteRequest(tracking, request, stream: false);
+        return await SendCompletionAsync(tracking, body, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<MultimodalChatResponse?> CompleteIfRequestFitsAsync(
+        MultimodalChatRequest request, int maximumBytes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.ReadRequestUsage);
+        var body = WriteRequest(tracking, request, stream: false);
+        return body.Length <= maximumBytes
+            ? await SendCompletionAsync(tracking, body, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task<MultimodalChatResponse> SendCompletionAsync(
+        ProtocolRequestTracking tracking, byte[] body, CancellationToken cancellationToken)
+    {
         using var response = await SendAsync(tracking, body, stream: false, cancellationToken)
             .ConfigureAwait(false);
         var payload = await response.Content.ReadAsStringAsync(cancellationToken)
@@ -85,7 +103,7 @@ internal sealed class ProtocolMultimodalChatClient
     {
         ArgumentNullException.ThrowIfNull(request);
         using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.ReadRequestUsage);
-        var body = _codec.WriteRequest(tracking.Bind(_options), request, stream: true);
+        var body = WriteRequest(tracking, request, stream: true);
         using var response = await SendAsync(tracking, body, stream: true, cancellationToken)
             .ConfigureAwait(false);
         await using var content = await response.Content.ReadAsStreamAsync(cancellationToken)
@@ -138,6 +156,9 @@ internal sealed class ProtocolMultimodalChatClient
         }
     }
 
+    private byte[] WriteRequest(ProtocolRequestTracking tracking, MultimodalChatRequest request, bool stream) =>
+        RequestBodyOverlay.Apply(_codec.WriteRequest(tracking.Bind(_options), request, stream), _options.RequestBody);
+
     private async Task<HttpResponseMessage> SendAsync(
         ProtocolRequestTracking tracking,
         byte[] body,
@@ -148,7 +169,7 @@ internal sealed class ProtocolMultimodalChatClient
             HttpMethod.Post,
             new Uri(_options.BaseUri, _codec.GetPath(stream)))
         {
-            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody))
+            Content = new ByteArrayContent(body)
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
         {

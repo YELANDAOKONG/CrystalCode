@@ -222,8 +222,13 @@ go to the selected backend. `crystal sessions convert` copies in either
 direction and never removes the source. The JSON file format is described in
 [docs/session-storage.md](docs/session-storage.md).
 
-SQLite uses WAL, a 30-second busy timeout, and `synchronous=FULL`. Session
-locks remain per-id OS file locks under `sessions/`. Schema creation is
+SQLite uses WAL, a 30-second busy timeout, and `synchronous=FULL`. The
+host creates missing database files exclusively. A process-wide gate covers
+creation through descriptor disposal, including the file check for read-only
+session queries. This keeps the creator from closing a descriptor while
+SQLite holds POSIX locks on the same database in that process. SQLite opens
+existing files itself. Session locks remain
+per-id OS file locks under `sessions/`. Schema creation is
 serialized by SQLite's immediate write transaction; a nonzero schema version
 other than the version this build supports is refused. The native SQLite
 package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
@@ -302,8 +307,9 @@ failures carry the slot and original cause in a separate exception. Session
 retry treats those failures and unresolved missing references as final for
 the attempt. Its surfaced details omit raw upload errors. A stream may replay
 only before it exposes its first event, including usage or metadata. The
-failed enumerator is disposed before replay. No built-in client uses this
-service yet.
+failed enumerator is disposed before replay. The official Gemini Files API
+description client uses this service with an unknown persistence scope, so
+its uploaded references are valid for the current request only.
 
 ### CrystalCode.Server
 
@@ -444,6 +450,21 @@ for endpoints whose request shape differs. Omitted switches default to
 defaults the first and last to `true`, because an account endpoint rejects
 system message items and the output token cap. It holds no UI, no `~/.crystal` layout, and no login
 flow.
+
+The Gemini Files API transport also lives in Connections. It starts a
+resumable upload against the official Files API and sends the authorized
+snapshot to the official HTTPS upload URL with known length and MIME type.
+Only start and metadata requests receive the API key. The transport
+disables redirects and keeps chat header overrides off upload requests.
+Finalize and metadata responses are bounded. The transport polls until
+`ACTIVE` within the configured request timeout, then the chat adapter
+encodes the URI in `fileData`. A processing failure or indeterminate
+upload outcome stops before inference. The description limit for this path
+is 2 GB for audio or video and 50 MB for documents. Gemini still enforces
+its model-specific duration, page and context limits. A generation 404
+only replays when the authoritative file metadata endpoint also reports that
+the specific upload is missing. Provider upload details are kept out of
+tool-visible errors.
 
 For the official OpenAI Responses endpoint, `systemAsDeveloper` defaults to
 true for account and API-key providers when neither system format switch is
@@ -932,16 +953,22 @@ uses `imageModel.thinkingEffort` through the same gear mapping as the host.
 shape on Plan and Work while `audioModel`, `videoModel`, or `documentModel` is
 on. Each opens one file after the `read` executor approval and path checks.
 It detects the format from the file bytes and describes it with the resolved
-`<kind>.system` and `<kind>.user` templates. Files up to 20 MiB are sent inline
-as `AudioContent`, `VideoContent`, or `FileContent` (with the file name).
-Larger files require the in-process client to implement
+`<kind>.system` and `<kind>.user` templates. Files up to 20 MiB are eligible
+for inline delivery as `AudioContent`, `VideoContent`, or `FileContent` (with
+the file name). An upload-capable client can choose the transport for that
+validated inline input. Files above the host's 20 MiB inline limit require
+the in-process client to implement
 `IMultimodalFileUploadClient` and report a limit for the selected modality
 and model. The Engine checks the limit before copying, makes a bounded
 snapshot, validates its format, and supplies the same bytes and SHA-256
 through `IAttachmentContent` and the request's replayable media stream. The
 client uses `MultimodalFileRequests` to prepare the upload before sending
-inference. The snapshot lives through the call and any retry. No built-in
-description client declares this upload capability yet. Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
+inference. The snapshot lives through the call and any retry. The official
+Gemini Developer API client can opt in to this upload capability through
+`options.filesApi`. It measures the final JSON body for inline audio and video,
+including base64, prompts and request overrides. If it exceeds 20 MB,
+it uploads the already validated buffer before inference. Audio accepts
+WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
 AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8 plain text, the
 two formats every file-capable adapter accepts. Text must be valid UTF-8
 without disallowed control bytes. Large text is validated through EOF with
@@ -2829,9 +2856,11 @@ The host does not validate field names or values, so the overlay can also change
 fields the codec owns. Disk plugins receive the same object as
 `PluginClientRequest.RequestBody` and apply it themselves.
 An endpoint's own `options` holds protocol settings shared by its models.
-The recognized endpoint option is Anthropic `thinkingDisplay`, with values
-`summarized` (the default) and `omitted`. Unknown endpoint keys fail catalog
-loading. The API key for `openrouter` belongs in
+Anthropic recognizes `thinkingDisplay` with values `summarized` (default)
+and `omitted`. Gemini recognizes the boolean `filesApi` option (default
+off). Enabling it requires an API-key provider using the official HTTPS
+Gemini Developer API `/v1` or `/v1beta` endpoint. Endpoint replacements opt
+in separately. Unknown endpoint keys fail catalog loading. The API key for `openrouter` belongs in
 `credentials.json` under that provider name.
 
 ```json

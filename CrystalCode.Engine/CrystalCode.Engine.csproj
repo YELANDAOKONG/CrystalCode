@@ -8,6 +8,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="CrystalCode.Engine.Tests" />
+        <InternalsVisibleTo Include="CrystalCode.Connections.Tests" />
     </ItemGroup>
 
     <ItemGroup>

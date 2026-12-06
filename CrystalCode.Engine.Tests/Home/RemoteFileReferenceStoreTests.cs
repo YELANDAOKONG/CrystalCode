@@ -130,10 +130,14 @@ public sealed class RemoteFileReferenceStoreTests
             return await store.TryAcquireAsync(key, LeaseDuration);
         }
 
-        var first = ClaimAsync();
-        var second = ClaimAsync();
+        var claimants = new Task<RemoteFileUploadLease?>[8];
+        for (var index = 0; index < claimants.Length; index++)
+        {
+            claimants[index] = ClaimAsync();
+        }
+
         start.SetResult();
-        var claims = await Task.WhenAll(first, second);
+        var claims = await Task.WhenAll(claimants);
         var oldLease = Assert.Single(claims.OfType<RemoteFileUploadLease>());
         var reopened = await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
 

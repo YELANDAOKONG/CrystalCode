@@ -21,7 +21,7 @@ internal static class ResourceFile
         bufferSize: 81920,
         FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-    public static async Task<MultimodalContent> ReadInlineAsync(
+    public static async Task<(MultimodalContent Resource, byte[] Bytes)> ReadInlineAsync(
         ResourceKind kind,
         Stream stream,
         int length,
@@ -49,7 +49,7 @@ internal static class ResourceFile
         }
 
         var mimeType = DetectMimeType(kind, bytes) ?? throw Unsupported(kind);
-        return CreateContent(kind, new InlineMediaSource(bytes), mimeType, fileName);
+        return (CreateContent(kind, new InlineMediaSource(bytes), mimeType, fileName), bytes);
     }
 
     public static async Task<MultimodalContent> ReadUploadAsync(
