@@ -1254,8 +1254,18 @@ larger than 20 MiB and wait for Gemini to make them available before requesting
 a description. Audio and video also upload when the complete JSON request
 exceeds 20 MB, including base64 data and prompts. Sizes are limited to 2 GB
 for audio and video and 50 MB for documents, before Gemini's model-specific
-limits. Uploaded files follow Gemini's retention policy. CrystalCode does not
-persist their references for reuse between calls.
+limits.
+
+The Gemini Files API has a shared **20 GB storage quota per project**.
+Gemini automatically deletes uploaded files after **48 hours**. Each
+description that uses the Files API uploads a fresh copy, so repeated large
+uploads can fill the project quota before earlier files expire. Gemini also
+supports [deleting uploaded files before they expire](https://aistudio.google.com/docs/files#delete-uploaded).
+
+CrystalCode retries temporary failures when checking whether the uploaded
+file is ready. If preparation fails, the tool distinguishes credential or
+permission rejection, quota or rate limits, and timeouts when it can identify
+the cause.
 
 ### Example: add an Anthropic (Claude) provider
 

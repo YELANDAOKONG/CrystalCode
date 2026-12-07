@@ -81,6 +81,8 @@
 - Only send Gemini Files API traffic to the official service. Keep API keys
   and chat header overrides off the resumable upload URL. Disable redirects
   for this transport and report upload errors without remote response bodies.
+  Retry transient metadata reads within the original upload deadline. Use
+  HTTP status and allowlisted structured error codes for upload failure text.
   Measure serialized Gemini audio and video requests before choosing inline delivery.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an

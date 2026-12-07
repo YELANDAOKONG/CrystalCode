@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,7 @@ using Crystal;
 using Crystal.Media;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
+using Crystal.Tools;
 
 using CrystalCode.Connections.Gemini;
 using CrystalCode.Engine.Approvals;
@@ -17,6 +19,7 @@ using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
+using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Resources;
 using CrystalCode.Plugins.Clients;
 using CrystalCode.Providers.Gemini;
@@ -30,6 +33,7 @@ public sealed class GeminiFilesTests
     private const string UploadPath = "/upload/v1beta/files";
     private const string UploadUri = Host + UploadPath + "?upload_id=private-upload-token";
     private const string FileUri = Host + "/v1beta/files/first-file";
+    private const string Processing = """{"name":"files/first-file","state":"PROCESSING"}""";
     private const string Active = """{"name":"files/first-file","state":"ACTIVE","uri":"https://generativelanguage.googleapis.com/v1beta/files/first-file"}""";
     private const string Result = """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}""";
 
@@ -56,7 +60,7 @@ public sealed class GeminiFilesTests
                 Assert.Equal(3L, request.Content!.Headers.ContentLength);
                 Assert.Equal("audio/wav", request.Content.Headers.ContentType!.MediaType);
                 Assert.Equal("wav"u8.ToArray(), await request.Content.ReadAsByteArrayAsync(token));
-                return Json("""{"file":{"name":"files/first-file","state":"PROCESSING"}}""");
+                return Json(UploadFile(Processing));
             },
             (request, _) =>
             {
@@ -73,6 +77,68 @@ public sealed class GeminiFilesTests
 
         Assert.Equal("files/first-file", file.Name);
         Assert.Equal(FileUri, file.Uri.AbsoluteUri);
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task Files_RetriesTransientMetadataFailuresWithoutResendingTheUpload()
+    {
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Processing))),
+            (request, _) =>
+            {
+                AssertPoll(request);
+                return Task.FromException<HttpResponseMessage>(new HttpRequestException("connection interrupted"));
+            },
+            (request, _) =>
+            {
+                AssertPoll(request);
+                return Completed(Json("private provider details", HttpStatusCode.ServiceUnavailable));
+            },
+            (request, _) =>
+            {
+                AssertPoll(request);
+                return Completed(Json(Active));
+            });
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        var file = await files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None);
+
+        Assert.Equal(FileUri, file.Uri.AbsoluteUri);
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, 1)]
+    [InlineData(HttpStatusCode.TooManyRequests, 4)]
+    public async Task Files_BoundsMetadataRetries(HttpStatusCode status, int polls)
+    {
+        var steps = new List<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>>
+        {
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Processing)))
+        };
+        for (var index = 0; index < polls; index++)
+        {
+            steps.Add((request, _) =>
+            {
+                AssertPoll(request);
+                return Completed(Json("private provider details", status));
+            });
+        }
+
+        var transport = new ScriptedTransport(steps.ToArray());
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        var failure = await Assert.ThrowsAsync<GeminiException>(() =>
+            files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None));
+
+        Assert.Equal((int)status, failure.StatusCode);
         Assert.Equal(0, transport.Pending);
     }
 
@@ -94,14 +160,24 @@ public sealed class GeminiFilesTests
         Assert.Equal(1, transport.Sends);
     }
 
-    [Fact]
-    public async Task Files_TimeoutDuringPollingDoesNotRestartTheUpload()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Files_TimeoutDuringPollingDoesNotRestartTheUpload(bool retryAfter)
     {
         var transport = new ScriptedTransport(
             (_, _) => Completed(UploadStarted()),
-            (_, _) => Completed(Json("""{"file":{"name":"files/first-file","state":"PROCESSING"}}""")),
-            async (_, token) =>
+            (_, _) => Completed(Json(UploadFile(Processing))),
+            async (request, token) =>
             {
+                AssertPoll(request);
+                if (retryAfter)
+                {
+                    var response = Json("temporarily unavailable", HttpStatusCode.ServiceUnavailable);
+                    response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+                    return response;
+                }
+
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 throw new InvalidOperationException();
             });
@@ -113,6 +189,47 @@ public sealed class GeminiFilesTests
             files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None));
 
         Assert.Equal(3, transport.Sends);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "", "The provider rejected the credentials or permissions for the file upload.")]
+    [InlineData(HttpStatusCode.Forbidden, "", "The provider rejected the credentials or permissions for the file upload.")]
+    [InlineData(HttpStatusCode.BadRequest, "API_KEY_INVALID", "The provider rejected the credentials or permissions for the file upload.")]
+    [InlineData(HttpStatusCode.BadRequest, "UNKNOWN_REASON", "The model request attachment could not be prepared.")]
+    [InlineData(HttpStatusCode.TooManyRequests, "", "The provider's file upload quota or rate limit was reached.")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "", "The file upload or processing timed out.")]
+    public async Task DescribeVideo_ReportsSafeUploadFailures(
+        HttpStatusCode status, string reason, string message)
+    {
+        using var home = new TemporaryDirectory();
+        const string fileName = "clip.mp4";
+        var path = Path.Combine(home.Root, fileName);
+        await using (var stream = File.Create(path))
+        {
+            await stream.WriteAsync("0000ftypisom"u8.ToArray());
+            stream.SetLength(ResourceFile.MaximumBytes + 1L);
+        }
+
+        var transport = new ScriptedTransport((request, _) =>
+        {
+            Assert.Equal(UploadPath, request.RequestUri!.AbsolutePath);
+            var body = $$$"""
+                {"error":{"message":"private-provider-detail","details":[
+                  {"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"{{{reason}}}"}]}}
+                """;
+            return Completed(Json(body, status));
+        });
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var describer = new ResourceDescriber(() => client, "system", null, _ => "describe");
+        var tool = new DescribeResourceTool(new Workspace(home.Root), ResourceKind.Video, describer);
+        var call = new ToolCall("1", tool.Definition.Name, $$"""{"path":"{{fileName}}"}""", ToolInputKind.Json);
+
+        var result = await tool.InvokeAsync(call);
+
+        Assert.Equal(ToolResultStatus.Failure, result.Status);
+        Assert.Equal("The video model failed: " + message, result.Text);
+        Assert.Equal(0, transport.Pending);
     }
 
     [Fact]
@@ -396,6 +513,13 @@ public sealed class GeminiFilesTests
 
     private static void AssertHeader(HttpRequestMessage request, string name, string value) =>
         Assert.Equal(value, Assert.Single(request.Headers.GetValues(name)));
+
+    private static void AssertPoll(HttpRequestMessage request)
+    {
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(FileUri, request.RequestUri!.AbsoluteUri);
+        AssertHeader(request, "x-goog-api-key", Key);
+    }
 
     private static HttpResponseMessage UploadStarted(string location = UploadUri)
     {

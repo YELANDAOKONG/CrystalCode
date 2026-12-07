@@ -1,6 +1,8 @@
 using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
+using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Engine.Tools.Resources;
 
@@ -112,9 +114,23 @@ public sealed class DescribeResourceTool : ITool
         catch (Exception exception)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return new ToolOutput(
-                $"The {_word} model failed: " + exception.Message,
-                ToolResultStatus.Failure);
+            var message = exception is FileAttachmentPreparationException preparation
+                ? AttachmentFailureMessage(preparation)
+                : exception.Message;
+            return new ToolOutput($"The {_word} model failed: " + message, ToolResultStatus.Failure);
         }
     }
+
+    private static string AttachmentFailureMessage(FileAttachmentPreparationException exception) =>
+        exception.InnerException switch
+        {
+            ChatProviderException { StatusCode: 401 or 403 }
+                or ChatProviderException { ErrorCode: "API_KEY_INVALID" or "API_KEY_EXPIRED" or "API_KEY_SERVICE_BLOCKED" } =>
+                "The provider rejected the credentials or permissions for the file upload.",
+            ChatProviderException { StatusCode: 429 } =>
+                "The provider's file upload quota or rate limit was reached.",
+            TimeoutException or ChatProviderException { StatusCode: 408 or 504 } =>
+                "The file upload or processing timed out.",
+            _ => exception.Message
+        };
 }

@@ -458,13 +458,18 @@ Only start and metadata requests receive the API key. The transport
 disables redirects and keeps chat header overrides off upload requests.
 Finalize and metadata responses are bounded. The transport polls until
 `ACTIVE` within the configured request timeout, then the chat adapter
-encodes the URI in `fileData`. A processing failure or indeterminate
-upload outcome stops before inference. The description limit for this path
+encodes the URI in `fileData`. A temporary metadata GET failure is retried
+up to three times consecutively with backoff and any longer `Retry-After`
+delay, within the original deadline. A successful pending response resets
+the retry count. A processing failure or indeterminate upload outcome
+stops before inference. The description limit for this path
 is 2 GB for audio or video and 50 MB for documents. Gemini still enforces
 its model-specific duration, page and context limits. A generation 404
 only replays when the authoritative file metadata endpoint also reports that
-the specific upload is missing. Provider upload details are kept out of
-tool-visible errors.
+the specific upload is missing. Description tools use fixed messages for
+credential or permission rejection, quota or rate limiting, and upload or
+processing timeouts. The provider response body and raw exception details
+are kept out of those tool results.
 
 For the official OpenAI Responses endpoint, `systemAsDeveloper` defaults to
 true for account and API-key providers when neither system format switch is
