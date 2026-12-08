@@ -18,7 +18,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_LeavesAnApprovalModeToTheSession()
     {
-        var host = new FakeHost(Settings());
+        var host = new FakeSettingsHost(Settings());
         var commands = new ReviewerCommands(host);
 
         Assert.False(commands.TryHandle("auto"));
@@ -30,7 +30,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_RefusesTurningOnAReviewerWithoutAModel()
     {
-        var host = new FakeHost(Settings());
+        var host = new FakeSettingsHost(Settings());
         var commands = new ReviewerCommands(host);
 
         Assert.True(commands.TryHandle("model on"));
@@ -42,7 +42,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_SelectsTheModelAndSavesIt()
     {
-        var host = new FakeHost(Settings());
+        var host = new FakeSettingsHost(Settings());
         var commands = new ReviewerCommands(host);
 
         Assert.True(commands.TryHandle("model local reviewer"));
@@ -57,7 +57,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_RefusesAModelChangeWhileATurnRuns()
     {
-        var host = new FakeHost(Settings()) { TurnActive = true, SettingsBusy = true };
+        var host = new FakeSettingsHost(Settings()) { TurnActive = true, SettingsBusy = true };
         var commands = new ReviewerCommands(host);
 
         Assert.True(commands.TryHandle("model local reviewer"));
@@ -69,7 +69,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_HoldsThinkingUntilTheTurnEnds()
     {
-        var host = new FakeHost(Settings(approvalModel: Reviewer())) { SettingsBusy = true };
+        var host = new FakeSettingsHost(Settings(approvalModel: Reviewer())) { SettingsBusy = true };
         var commands = new ReviewerCommands(host);
 
         Assert.True(commands.TryHandle("thinking high"));
@@ -83,7 +83,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_DropsAPendingThinkingThatNamesTheActiveGear()
     {
-        var host = new FakeHost(Settings(approvalModel: Reviewer())) { SettingsBusy = true };
+        var host = new FakeSettingsHost(Settings(approvalModel: Reviewer())) { SettingsBusy = true };
         var commands = new ReviewerCommands(host);
         commands.TryHandle("thinking high");
 
@@ -96,7 +96,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void ApplyPending_AppliesWhatTheTurnHeldAndClearsIt()
     {
-        var host = new FakeHost(Settings(approvalModel: Reviewer())) { SettingsBusy = true };
+        var host = new FakeSettingsHost(Settings(approvalModel: Reviewer())) { SettingsBusy = true };
         var commands = new ReviewerCommands(host);
         commands.TryHandle("thinking high");
         commands.TryHandle("extended trigger medium");
@@ -118,7 +118,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_RefusesASlotChangeWhileCompactionRuns()
     {
-        var host = new FakeHost(Settings(approvalModel: Reviewer())) { CompactionRunning = true };
+        var host = new FakeSettingsHost(Settings(approvalModel: Reviewer())) { CompactionRunning = true };
         var commands = new ReviewerCommands(host);
 
         Assert.True(commands.TryHandle("tier fast"));
@@ -129,7 +129,7 @@ public sealed class ReviewerCommandsTests
     [Fact]
     public void TryHandle_KeepsTheSettingsWhenTheClientCannotBePrepared()
     {
-        var host = new FakeHost(Settings()) { PrepareError = "No credentials." };
+        var host = new FakeSettingsHost(Settings()) { PrepareError = "No credentials." };
         var commands = new ReviewerCommands(host);
 
         Assert.True(commands.TryHandle("model local reviewer"));
@@ -162,75 +162,5 @@ public sealed class ReviewerCommandsTests
         ]);
         var settings = new HarnessSettings(Provider, "main", ApprovalMode.Default, 0.8, catalog);
         return approvalModel is null ? settings : settings.WithApprovalModel(approvalModel);
-    }
-
-    private sealed class FakeHost(HarnessSettings settings) : IReviewerHost
-    {
-        public HarnessSettings Settings { get; set; } = settings;
-
-        public HarnessSettings Persisted { get; set; } = settings;
-
-        public bool TurnActive { get; set; }
-
-        public bool CompactionRunning { get; set; }
-
-        public bool SettingsBusy { get; set; }
-
-        public string? PrepareError { get; set; }
-
-        public List<string> Notes { get; } = [];
-
-        public List<string> Errors { get; } = [];
-
-        public int Saves { get; private set; }
-
-        public int Rebuilds { get; private set; }
-
-        public int Deferrals { get; private set; }
-
-        public int KeptActive { get; private set; }
-
-        public int Replaced { get; private set; }
-
-        public void SavePersisted() => Saves++;
-
-        public void SaveSettings(Func<HarnessSettings, HarnessSettings> change)
-        {
-            Settings = change(Settings);
-            Persisted = change(Persisted);
-            Saves++;
-        }
-
-        public void Note(string text) => Notes.Add(text);
-
-        public void Error(string text) => Errors.Add(text);
-
-        public void Deferred(string note) => Deferrals++;
-
-        public void KeepActive(string note) => KeptActive++;
-
-        public void RebuildExecutors() => Rebuilds++;
-
-        public void RefreshSlashCommands()
-        {
-        }
-
-        public void RefreshChrome()
-        {
-        }
-
-        public bool TryPrepareClient(ApprovalModelSettings settings, out IStreamingChatClient? client, out string error)
-        {
-            client = null;
-            error = PrepareError ?? string.Empty;
-            return PrepareError is null;
-        }
-
-        public void ReplaceClient(bool extended, ApprovalModelSettings settings, IStreamingChatClient? client) =>
-            Replaced++;
-
-        public void DiscardClient(IStreamingChatClient? client)
-        {
-        }
     }
 }

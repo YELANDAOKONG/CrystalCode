@@ -100,6 +100,23 @@ internal static class SlotSelection
         return true;
     }
 
+    /// <summary>
+    /// Applies the selected value to the slot the command named, leaving the
+    /// other two untouched. <paramref name="withTier"/>, <paramref name="withSpeed"/>,
+    /// and <paramref name="withContext"/> build the changed settings.
+    /// </summary>
+    public static T Apply<T>(
+        SideModelSlot slot,
+        (string? Token, int? Window) selected,
+        Func<string?, T> withTier,
+        Func<string?, T> withSpeed,
+        Func<int?, T> withContext) => slot switch
+    {
+        SideModelSlot.ServiceTier => withTier(selected.Token),
+        SideModelSlot.Speed => withSpeed(selected.Token),
+        _ => withContext(selected.Window)
+    };
+
     private static int IndexOf(IReadOnlyList<int> windows, int window)
     {
         for (var index = 0; index < windows.Count; index++)

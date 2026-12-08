@@ -422,12 +422,8 @@ internal sealed class ReviewerCommands(IReviewerHost host)
             return;
         }
 
-        ApprovalModelSettings Apply(ApprovalModelSettings value) => request.Slot switch
-        {
-            SideModelSlot.ServiceTier => value.WithServiceTier(selected.Token),
-            SideModelSlot.Speed => value.WithSpeed(selected.Token),
-            _ => value.WithContextWindow(selected.Window)
-        };
+        ApprovalModelSettings Apply(ApprovalModelSettings value) => SlotSelection.Apply(
+            request.Slot, selected, value.WithServiceTier, value.WithSpeed, value.WithContextWindow);
 
         host.Settings = WithReviewer(host.Settings, extended, Apply(reviewer));
         // A launch selection of another model keeps this slot process-only.
@@ -454,21 +450,14 @@ internal sealed class ReviewerCommands(IReviewerHost host)
     {
         settings = ApprovalModelSettings.Off;
         var current = Reviewer(extended);
-        var currentProvider = current.Provider is string stored
-            ? new ProviderName(stored)
-            : host.Settings.Provider;
-        if (!ModelSelection.TryResolve(
-                host.Settings.Catalog,
-                currentProvider,
+        if (!SideModelPicker.TryResolve(
+                host.Settings,
+                current.Provider,
                 selectionText,
-                out var selection,
-                out error)
-            || selection is null)
-        {
-            error = (error ?? string.Empty).Replace(
-                "/model",
                 extended ? "/approval extended" : "/approval model",
-                StringComparison.Ordinal);
+                out var selection,
+                out error))
+        {
             return false;
         }
 

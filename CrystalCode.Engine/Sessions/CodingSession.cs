@@ -1269,7 +1269,12 @@ public sealed class CodingSession : ITurnObserver
     private ThinkingSelection? _pendingThinking;
     private string? _pendingMode;
     private ApprovalMode? _pendingApproval;
+    private readonly SettingsHostAdapter _settingsHost;
     private readonly ReviewerCommands _reviewers;
+    private readonly CompactionCommands _compaction;
+    private readonly ResourceModelCommands _resourceModels;
+    private readonly TopicCommands _topic;
+    private readonly PursueSettingsCommands _pursueSettings;
     private readonly AsyncLocal<SessionInputCapture?> _inputCapture = new();
     private List<ChatItem> _transcript;
     private readonly object _archiveGate = new();
@@ -1346,7 +1351,12 @@ public sealed class CodingSession : ITurnObserver
         _exporter = new SessionExporter(home, _sessionStore);
         _sideQuestions.Changed += OnSideQuestionChanged;
         _topicNaming = new TopicNaming();
-        _reviewers = new ReviewerCommands(new ReviewerHostAdapter(this));
+        _settingsHost = new SettingsHostAdapter(this);
+        _reviewers = new ReviewerCommands(_settingsHost);
+        _compaction = new CompactionCommands(_settingsHost);
+        _resourceModels = new ResourceModelCommands(_settingsHost);
+        _topic = new TopicCommands(_settingsHost, _topicNaming);
+        _pursueSettings = new PursueSettingsCommands(_settingsHost);
         _topicNaming.ActivityChanged += OnTopicActivityChanged;
         _topicNaming.Completed += OnTopicCompleted;
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
@@ -2933,52 +2943,7 @@ public sealed class CodingSession : ITurnObserver
 
             if (!summarizes)
             {
-                if (CompactionModelArguments.IsModelCommand(parsed.Argument))
-                {
-                    if (!CompactionModelArguments.TryParse(
-                            parsed.Argument,
-                            out var request,
-                            out var parseError))
-                    {
-                        Error(parseError);
-                    }
-                    else
-                    {
-                        ChangeCompactionModel(request);
-                    }
-                }
-                else if (CompactionThinkingArguments.IsThinkingCommand(parsed.Argument))
-                {
-                    ChangeCompactionThinking(CompactionThinkingArguments.Parse(parsed.Argument));
-                }
-                else if (ApprovalSlotArguments.TryParse(parsed.Argument, out var compactionSlot))
-                {
-                    ChangeCompactionSlot(compactionSlot);
-                }
-                else if (CompactionSummaryArguments.IsSummaryCommand(parsed.Argument)
-                    || CompactionSummaryArguments.IsAutomaticCommand(parsed.Argument))
-                {
-                    ChangeCompactionSummary(parsed.Argument);
-                }
-                else if (CompactionMicroArguments.IsMicroCommand(parsed.Argument))
-                {
-                    if (!CompactionMicroArguments.TryParse(
-                            parsed.Argument,
-                            out var enabled,
-                            out var parseError))
-                    {
-                        Error(parseError);
-                    }
-                    else
-                    {
-                        ChangeMicroCompaction(enabled);
-                    }
-                }
-                else
-                {
-                    Error("Compact accepts no argument, or full, model, thinking, tier, speed, context, summary, auto, and micro.");
-                }
-
+                _compaction.Handle(parsed.Argument);
                 return (true, false);
             }
 
@@ -3147,13 +3112,13 @@ public sealed class CodingSession : ITurnObserver
             case SessionVerb.Compact:
                 return (true, false);
             case SessionVerb.Describe:
-                ChangeResourceModel(command.Argument);
+                _resourceModels.Handle(command.Argument);
                 return (true, false);
             case SessionVerb.Topic:
-                ChangeTopic(command.Argument);
+                _topic.Handle(command.Argument);
                 return (true, false);
             case SessionVerb.Title:
-                ChangeTitle(command.Argument);
+                _topic.ChangeTitle(command.Argument);
                 return (true, false);
             case SessionVerb.Pursue:
                 await ChangePursueAsync(command.Argument, cancellationToken);
@@ -3622,24 +3587,6 @@ public sealed class CodingSession : ITurnObserver
         ReplaceLiveSystem();
         RefreshChrome();
         Note("Approval  " + ApprovalLabel.For(_approval));
-    }
-
-    private bool TrySelectSlot(
-        ApprovalSlotArguments.Request request,
-        ModelSettings model,
-        string? serviceTier,
-        string? speed,
-        int? contextWindow,
-        string noun,
-        out (string? Token, int? Window) selected)
-    {
-        if (SlotSelection.TryResolve(request, model, serviceTier, speed, contextWindow, noun, out selected, out var error))
-        {
-            return true;
-        }
-
-        Error(error);
-        return false;
     }
 
     private bool TryPrepareReviewerClient(
@@ -5437,7 +5384,7 @@ public sealed class CodingSession : ITurnObserver
                     : null,
                 Retry: DescribeRetry(_settings.Retry),
                 ApprovalRetry: DescribeRetry(_settings.ApprovalRetry),
-                CompactionModel: CompactionModelStatus(),
+                CompactionModel: SideModelStatus.CompactionText(_settings),
                 MicroCompaction: DescribeMicroCompaction(_settings.MicroCompaction),
                 GlobalRulesEnabled: _settings.RuleFiles.Global,
                 ProjectRulesEnabled: _settings.RuleFiles.Project,
@@ -8463,122 +8410,6 @@ public sealed class CodingSession : ITurnObserver
         _extendedClientKey = null;
     }
 
-    private void ChangeCompactionModel(CompactionModelArguments.Request request)
-    {
-        if (request.Show)
-        {
-            Note(_settings.CompactionModel.Describe());
-            return;
-        }
-
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing the compaction model.");
-            return;
-        }
-
-        var selection = request.Selection ?? string.Empty;
-        var selectionOnly = SideModelSelectionFlag.Take(ref selection);
-        CompactionModelSettings next;
-        if (request.Enabled is bool enabled)
-        {
-            if (enabled && !_settings.CompactionModel.HasSelection)
-            {
-                Error("Set a compaction model before turning it on.");
-                return;
-            }
-
-            next = enabled
-                ? _settings.CompactionModel.EnabledCopy()
-                : _settings.CompactionModel.DisabledCopy();
-        }
-        else if (!TrySelectCompactionModel(selection, !selectionOnly || _settings.CompactionModel.Enabled, out next, out var selectError))
-        {
-            Error(selectError);
-            return;
-        }
-
-        if (!TryPrepareCompactionClient(next, out var client, out var prepareError))
-        {
-            Error(prepareError);
-            return;
-        }
-
-        // A launch gear or slot is process-only. This command changes the
-        // switch or the selection, so the saved gear stays whatever
-        // config.json held, and so do the saved slots while the model is the same.
-        var saved = _persisted.CompactionModel;
-        var sameModel = string.Equals(next.Provider, saved.Provider, StringComparison.Ordinal)
-            && string.Equals(next.Model, saved.Model, StringComparison.Ordinal);
-        var persistedNext = sameModel
-            ? next.WithTuningFrom(saved)
-            : next.WithThinkingEffort(saved.ThinkingEffort);
-        if (selectionOnly)
-        {
-            persistedNext = saved.Enabled ? persistedNext.EnabledCopy() : persistedNext.DisabledCopy();
-        }
-
-        HarnessSettings updated;
-        HarnessSettings persisted;
-        try
-        {
-            updated = _settings.WithCompactionModel(next);
-            persisted = _persisted.WithCompactionModel(persistedNext);
-        }
-        catch (InvalidOperationException exception)
-        {
-            if (client is not null && !ReferenceEquals(client, _client))
-            {
-                DisposeClient(client);
-            }
-
-            Error(exception.Message);
-            return;
-        }
-
-        _settings = updated;
-        _persisted = persisted;
-        _settingsStore.Save(_persisted);
-        ReplaceCompactionClient(next, client);
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note(next.Describe());
-    }
-
-    private void ChangeCompactionSummary(string argument)
-    {
-        var automatic = CompactionSummaryArguments.IsAutomaticCommand(argument);
-        if (!CompactionSummaryArguments.TryParse(argument, automatic, out var request, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        var enabled = request.Enabled ?? !(request.Automatic
-            ? _settings.ShowAutomaticCompactionSummary
-            : _settings.ShowCompactionSummary);
-        SaveSettings(current => request.Automatic
-            ? current.WithShowAutomaticCompactionSummary(enabled)
-            : current.WithShowCompactionSummary(enabled));
-        Note(request.Automatic
-            ? "Automatic compaction summary  " + (enabled ? "On" : "Off")
-            : "Compaction summary  " + (enabled ? "On" : "Off"));
-    }
-
-    private void ChangeMicroCompaction(bool? enabled)
-    {
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing microcompaction.");
-            return;
-        }
-
-        var next = enabled ?? !_settings.MicroCompaction.Enabled;
-        SaveSettings(current => current.WithMicroCompaction(current.MicroCompaction.WithEnabled(next)));
-        PublishOptions();
-        Note("Microcompaction  " + (next ? "On" : "Off"));
-    }
-
     /// <summary>
     /// Projects old successful tool results out of the supplied transcript.
     /// Main-turn callers invalidate their usage anchor when applying a rewrite,
@@ -8629,334 +8460,6 @@ public sealed class CodingSession : ITurnObserver
             : string.Create(
                 CultureInfo.InvariantCulture,
                 $"Left {result.Resources} resource(s), {result.Bytes / 1024.0 / 1024.0:0.0} MiB, out of model requests"));
-    }
-
-    private void ChangeCompactionThinking(CompactionThinkingArguments.Request request)
-    {
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing the compaction model.");
-            return;
-        }
-
-        var compaction = _settings.CompactionModel;
-        if (!compaction.HasSelection)
-        {
-            Error("Set a compaction model before changing its thinking gear.");
-            return;
-        }
-
-        ModelSettings model;
-        try
-        {
-            model = _settings.Catalog.GetModel(
-                new ProviderName(compaction.Provider!),
-                compaction.Model!);
-        }
-        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        if (!model.Thinking)
-        {
-            Error("The compaction model does not support thinking.");
-            return;
-        }
-
-        var selection = compaction.ThinkingEffort;
-        if (request.Effort is null)
-        {
-            selection = ThinkingSelection.Next(selection, model);
-        }
-        else
-        {
-            ThinkingSelection parsed;
-            try
-            {
-                parsed = ThinkingSelection.Parse(request.Effort);
-            }
-            catch (ArgumentException exception)
-            {
-                Error(exception.Message);
-                return;
-            }
-
-            if (parsed == ThinkingSelection.Off && !model.ThinkingCanDisable)
-            {
-                Error("The compaction model cannot disable thinking.");
-                return;
-            }
-
-            if (parsed != ThinkingSelection.Default
-                && parsed != ThinkingSelection.Off
-                && !model.AllowsEffort(parsed.Value))
-            {
-                Error(
-                    $"Thinking effort '{parsed.Value}' is not available for the compaction model.");
-                return;
-            }
-
-            selection = parsed;
-        }
-
-        SaveSettings(current => current.WithCompactionModel(
-            current.CompactionModel.WithThinkingEffort(selection)));
-        _compactor = CreateCompactor(CompactionReasoning());
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note("Compaction thinking  " + ThinkingLabel.For(selection));
-    }
-
-    /// <summary>
-    /// Shows or changes a resource description model. The image model backs
-    /// <c>describe_image</c>, the audio model <c>describe_audio</c>, the video model
-    /// <c>describe_video</c>, and the document model <c>describe_document</c>.
-    /// </summary>
-    private void ChangeResourceModel(string? argument)
-    {
-        if (!ResourceModelArguments.TryParse(argument, out var request, out var parseError))
-        {
-            Error(parseError);
-            return;
-        }
-
-        if (request.Action == ResourceModelArguments.Action.List)
-        {
-            foreach (var kind in ResourceKinds.All)
-            {
-                Note(_settings.ResourceModels.For(kind).Describe(kind));
-            }
-
-            return;
-        }
-
-        var current = _settings.ResourceModels.For(request.Kind);
-        if (request.Action == ResourceModelArguments.Action.Show)
-        {
-            Note(current.Describe(request.Kind));
-            return;
-        }
-
-        var noun = ResourceKinds.Word(request.Kind) + " model";
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing the " + noun + ".");
-            return;
-        }
-
-        var selectionOnly = false;
-        ResourceModelSettings next;
-        switch (request.Action)
-        {
-            case ResourceModelArguments.Action.Switch:
-                if (request.Enabled && !current.HasSelection)
-                {
-                    Error("Set the " + noun + " before turning it on.");
-                    return;
-                }
-
-                next = request.Enabled ? current.EnabledCopy() : current.DisabledCopy();
-                break;
-            case ResourceModelArguments.Action.Model:
-                var selection = request.Value!;
-                selectionOnly = SideModelSelectionFlag.Take(ref selection);
-                if (!TrySelectResourceModel(request.Kind, current, selection, !selectionOnly || current.Enabled, out next))
-                {
-                    return;
-                }
-
-                break;
-            case ResourceModelArguments.Action.Thinking:
-                if (!TryResourceCatalogModel(current, noun, out var thinkingModel)
-                    || !TrySelectThinking(thinkingModel, current.ThinkingEffort, request.Value, noun, out var gear))
-                {
-                    return;
-                }
-
-                next = current.WithThinkingEffort(gear);
-                break;
-            default:
-                if (!TryResourceCatalogModel(current, noun, out var slotModel)
-                    || !TrySelectSlot(
-                        request.Slot,
-                        slotModel,
-                        current.ServiceTier,
-                        current.Speed,
-                        current.ContextWindow,
-                        noun,
-                        out var selected))
-                {
-                    return;
-                }
-
-                next = request.Slot.Slot switch
-                {
-                    SideModelSlot.ServiceTier => current.WithServiceTier(selected.Token),
-                    SideModelSlot.Speed => current.WithSpeed(selected.Token),
-                    _ => current.WithContextWindow(selected.Window)
-                };
-                break;
-        }
-
-        var saved = _persisted.ResourceModels.For(request.Kind);
-        var sameModel = string.Equals(saved.Provider, next.Provider, StringComparison.Ordinal)
-            && string.Equals(saved.Model, next.Model, StringComparison.Ordinal);
-        var persisted = _persisted;
-        HarnessSettings updated;
-        try
-        {
-            updated = _settings.WithResourceModel(request.Kind, next);
-            if (request.Action is ResourceModelArguments.Action.Switch or ResourceModelArguments.Action.Model)
-            {
-                // A launch gear or slot stays process-only. Saved slots belong to the saved model.
-                var persistedNext = sameModel ? next.WithTuningFrom(saved) : next.WithThinkingEffort(saved.ThinkingEffort);
-                if (selectionOnly)
-                {
-                    persistedNext = saved.Enabled ? persistedNext.EnabledCopy() : persistedNext.DisabledCopy();
-                }
-
-                persisted = _persisted.WithResourceModel(request.Kind, persistedNext);
-            }
-            else if (sameModel)
-            {
-                // A launch selection of another model keeps this tuning process-only.
-                persisted = _persisted.WithResourceModel(request.Kind, saved.WithTuningFrom(next));
-            }
-        }
-        catch (InvalidOperationException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        _settings = updated;
-        if (!ReferenceEquals(persisted, _persisted))
-        {
-            _persisted = persisted;
-            _settingsStore.Save(_persisted);
-        }
-
-        // The describer and its client were built for the previous model.
-        ReleaseDescriptionClient(request.Kind);
-        RebuildExecutors();
-
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note(next.Describe(request.Kind));
-    }
-
-    private bool TrySelectResourceModel(
-        ResourceKind kind,
-        ResourceModelSettings current,
-        string selectionText,
-        bool enabled,
-        out ResourceModelSettings next)
-    {
-        next = current;
-        var currentProvider = current.Provider is string stored ? new ProviderName(stored) : _settings.Provider;
-        if (!ModelSelection.TryResolve(_settings.Catalog, currentProvider, selectionText, out var selection, out var error)
-            || selection is null)
-        {
-            Error((error ?? string.Empty).Replace("/model", "/describe " + ResourceKinds.Word(kind) + " model", StringComparison.Ordinal));
-            return false;
-        }
-
-        var model = _settings.Catalog.GetModel(selection.Provider, selection.Model);
-        if (!ResourceKinds.Accepts(model, kind))
-        {
-            Error($"{ResourceKinds.Title(kind)} model '{selection.Model}' does not accept {ResourceKinds.Word(kind)} input. "
-                + $"Set {ResourceKinds.InputFlag(kind)} on that model in providers.json.");
-            return false;
-        }
-
-        // A stored gear stays; a tier, speed, or context budget belongs to the stored model only.
-        var sameModel = string.Equals(current.Provider, selection.Provider.Value, StringComparison.Ordinal)
-            && string.Equals(current.Model, selection.Model, StringComparison.Ordinal);
-        next = new ResourceModelSettings(
-            enabled,
-            selection.Provider.Value,
-            selection.Model,
-            current.ThinkingEffort,
-            sameModel ? current.ServiceTier : null,
-            sameModel ? current.Speed : null,
-            sameModel ? current.ContextWindow : null);
-        return true;
-    }
-
-    private bool TryResourceCatalogModel(ResourceModelSettings resource, string noun, out ModelSettings model)
-    {
-        model = null!;
-        if (!resource.HasSelection)
-        {
-            Error("Set the " + noun + " before changing it.");
-            return false;
-        }
-
-        try
-        {
-            model = _settings.Catalog.GetModel(new ProviderName(resource.Provider!), resource.Model!);
-            return true;
-        }
-        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException)
-        {
-            Error(exception.Message);
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Resolves a side model's thinking command: a bare word cycles the gear,
-    /// a value must be one the model allows.
-    /// </summary>
-    private bool TrySelectThinking(
-        ModelSettings model,
-        ThinkingSelection current,
-        string? effort,
-        string noun,
-        out ThinkingSelection selection)
-    {
-        selection = current;
-        if (!model.Thinking)
-        {
-            Error("The " + noun + " does not support thinking.");
-            return false;
-        }
-
-        if (effort is null)
-        {
-            selection = ThinkingSelection.Next(current, model);
-            return true;
-        }
-
-        ThinkingSelection parsed;
-        try
-        {
-            parsed = ThinkingSelection.Parse(effort);
-        }
-        catch (ArgumentException exception)
-        {
-            Error(exception.Message);
-            return false;
-        }
-
-        if (parsed == ThinkingSelection.Off && !model.ThinkingCanDisable)
-        {
-            Error("The " + noun + " cannot disable thinking.");
-            return false;
-        }
-
-        if (parsed != ThinkingSelection.Default
-            && parsed != ThinkingSelection.Off
-            && !model.AllowsEffort(parsed.Value))
-        {
-            Error($"Thinking effort '{parsed.Value}' is not available for the {noun}.");
-            return false;
-        }
-
-        selection = parsed;
-        return true;
     }
 
     internal Task TopicTask => _topicNaming.Completion;
@@ -9058,72 +8561,6 @@ public sealed class CodingSession : ITurnObserver
         Note("Topic  " + topic);
     }
 
-    /// <summary>
-    /// <c>/title &lt;text&gt;</c> always names the session. It is not a bare
-    /// <c>/topic</c>, where words such as clear or on would be read as switches.
-    /// </summary>
-    private void ChangeTitle(string argument)
-    {
-        if (_turnActive || _compacting)
-        {
-            RefuseCommand("/title");
-            return;
-        }
-
-        if (SessionTopic.Normalize(argument) is null)
-        {
-            Error("Use /title <text>.");
-            return;
-        }
-
-        ChangeTopic("set " + argument);
-    }
-
-    /// <summary>
-    /// Shows, sets, clears, or regenerates the session topic, or configures
-    /// topic naming: <c>on</c>, <c>off</c>, <c>model</c>, <c>thinking</c>,
-    /// <c>tier</c>, <c>speed</c>, and <c>context</c>.
-    /// </summary>
-    private void ChangeTopic(string? argument)
-    {
-        if (!TopicArguments.TryParse(argument, out var request, out var parseError))
-        {
-            Error(parseError);
-            return;
-        }
-
-        switch (request.Action)
-        {
-            case TopicArguments.Action.Show:
-                Note("Topic  " + (_topicNaming.Snapshot().Text ?? "not set"));
-                Note(_settings.TopicModel.Describe());
-                return;
-            case TopicArguments.Action.Set:
-                _topicNaming.Reset(SessionTopic.Normalize(request.Value), byOperator: true);
-                SaveTopicChange();
-                Note("Topic  " + _topicNaming.Snapshot().Text);
-                return;
-            case TopicArguments.Action.Clear:
-                // The operator removed the name on purpose; do not name it again unasked.
-                _topicNaming.Reset(null, byOperator: false, attempted: true);
-                SaveTopicChange();
-                Note("Topic  not set");
-                return;
-            case TopicArguments.Action.Regenerate:
-                if (!_settings.TopicModel.Enabled)
-                {
-                    Error("Turn topic naming on with /topic on before regenerating.");
-                    return;
-                }
-
-                StartTopic(announce: true);
-                return;
-            default:
-                ChangeTopicModel(request);
-                return;
-        }
-    }
-
     private void SaveTopicChange()
     {
         if (HasConversation())
@@ -9132,237 +8569,6 @@ public sealed class CodingSession : ITurnObserver
         }
 
         RefreshChrome();
-    }
-
-    private void ChangeTopicModel(TopicArguments.Request request)
-    {
-        var current = _settings.TopicModel;
-        TopicModelSettings next;
-        switch (request.Action)
-        {
-            case TopicArguments.Action.Switch:
-                next = current.WithEnabled(request.Enabled);
-                break;
-            case TopicArguments.Action.Resume:
-                next = current.WithNameOnResume(request.Enabled);
-                break;
-            case TopicArguments.Action.Model:
-                if (request.Value is null)
-                {
-                    next = current.WithModel(null, null);
-                    break;
-                }
-
-                if (!ModelSelection.TryResolve(
-                        _settings.Catalog,
-                        current.Provider is string stored ? new ProviderName(stored) : _settings.Provider,
-                        request.Value,
-                        out var selection,
-                        out var error)
-                    || selection is null)
-                {
-                    Error((error ?? string.Empty).Replace("/model", "/topic model", StringComparison.Ordinal));
-                    return;
-                }
-
-                next = current.WithModel(selection.Provider.Value, selection.Model);
-                break;
-            case TopicArguments.Action.Thinking:
-                if (!TrySelectThinking(TopicCatalogModel(), current.ThinkingEffort, request.Value, "topic model", out var gear))
-                {
-                    return;
-                }
-
-                next = current.WithThinkingEffort(gear);
-                break;
-            default:
-                if (current.UsesSessionModel)
-                {
-                    Error("The topic model uses the session model and its /tier, /speed, and /context choice. "
-                        + "Select its own model with /topic model <provider model> first.");
-                    return;
-                }
-
-                if (!TrySelectSlot(
-                        request.Slot,
-                        TopicCatalogModel(),
-                        current.ServiceTier,
-                        current.Speed,
-                        current.ContextWindow,
-                        "topic model",
-                        out var selected))
-                {
-                    return;
-                }
-
-                next = request.Slot.Slot switch
-                {
-                    SideModelSlot.ServiceTier => current.WithServiceTier(selected.Token),
-                    SideModelSlot.Speed => current.WithSpeed(selected.Token),
-                    _ => current.WithContextWindow(selected.Window)
-                };
-                break;
-        }
-
-        var saved = _persisted.TopicModel;
-        var persistedNext = request.Action switch
-        {
-            TopicArguments.Action.Switch => saved.WithEnabled(next.Enabled),
-            TopicArguments.Action.Resume => saved.WithNameOnResume(next.NameOnResume),
-            TopicArguments.Action.Model => saved.WithModel(next.Provider, next.Model),
-            TopicArguments.Action.Thinking => saved.WithThinkingEffort(next.ThinkingEffort),
-            _ when saved.Provider != current.Provider || saved.Model != current.Model => saved,
-            _ => request.Slot.Slot switch
-            {
-                SideModelSlot.ServiceTier => saved.WithServiceTier(next.ServiceTier),
-                SideModelSlot.Speed => saved.WithSpeed(next.Speed),
-                _ => saved.WithContextWindow(next.ContextWindow)
-            }
-        };
-
-        try
-        {
-            var updated = _settings.WithTopicModel(next);
-            if (persistedNext != saved)
-            {
-                var persisted = _persisted.WithTopicModel(persistedNext);
-                _settingsStore.Save(persisted);
-                _persisted = persisted;
-            }
-
-            _settings = updated;
-        }
-        catch (InvalidOperationException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        if (!next.Enabled)
-        {
-            _topicNaming.Cancel();
-        }
-
-        RefreshSlashCommands();
-        PublishOptions();
-        Note(next.Describe());
-    }
-
-    /// <summary>The catalog entry the topic request uses: its own model, or the session model.</summary>
-    private ModelSettings TopicCatalogModel()
-    {
-        var topic = _settings.TopicModel;
-        return topic.UsesSessionModel
-            ? _settings.ActiveModel
-            : _settings.Catalog.GetModel(new ProviderName(topic.Provider!), topic.Model!);
-    }
-
-    private void ChangeCompactionSlot(ApprovalSlotArguments.Request request)
-    {
-        var label = SlotSelection.Label(request.Slot);
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing the compaction model " + label.ToLowerInvariant() + ".");
-            return;
-        }
-
-        var compaction = _settings.CompactionModel;
-        if (!compaction.HasSelection)
-        {
-            Error("Set a compaction model before changing its " + label.ToLowerInvariant() + ".");
-            return;
-        }
-
-        ModelSettings model;
-        try
-        {
-            model = _settings.Catalog.GetModel(
-                new ProviderName(compaction.Provider!),
-                compaction.Model!);
-        }
-        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        if (!TrySelectSlot(
-                request,
-                model,
-                compaction.ServiceTier,
-                compaction.Speed,
-                compaction.ContextWindow,
-                "compaction model",
-                out var selected))
-        {
-            return;
-        }
-
-        CompactionModelSettings Apply(CompactionModelSettings value) => request.Slot switch
-        {
-            SideModelSlot.ServiceTier => value.WithServiceTier(selected.Token),
-            SideModelSlot.Speed => value.WithSpeed(selected.Token),
-            _ => value.WithContextWindow(selected.Window)
-        };
-
-        _settings = _settings.WithCompactionModel(Apply(compaction));
-        // A launch selection of another model keeps this slot process-only.
-        var saved = _persisted.CompactionModel;
-        if (string.Equals(saved.Provider, compaction.Provider, StringComparison.Ordinal)
-            && string.Equals(saved.Model, compaction.Model, StringComparison.Ordinal))
-        {
-            _persisted = _persisted.WithCompactionModel(Apply(saved));
-            _settingsStore.Save(_persisted);
-        }
-
-        if (compaction.Enabled)
-        {
-            EnsureCompactionClient();
-        }
-
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note("Compaction " + SlotSelection.Note(request.Slot, selected));
-    }
-
-    private bool TrySelectCompactionModel(
-        string selectionText,
-        bool enabled,
-        out CompactionModelSettings settings,
-        out string error)
-    {
-        settings = CompactionModelSettings.Off;
-        var currentProvider = _settings.CompactionModel.Provider is string stored
-            ? new ProviderName(stored)
-            : _settings.Provider;
-        if (!ModelSelection.TryResolve(
-                _settings.Catalog,
-                currentProvider,
-                selectionText,
-                out var selection,
-                out error)
-            || selection is null)
-        {
-            error = (error ?? string.Empty).Replace(
-                "/model",
-                "/compact model",
-                StringComparison.Ordinal);
-            return false;
-        }
-
-        var current = _settings.CompactionModel;
-        var sameModel = string.Equals(current.Provider, selection.Provider.Value, StringComparison.Ordinal)
-            && string.Equals(current.Model, selection.Model, StringComparison.Ordinal);
-        settings = new CompactionModelSettings(
-            enabled,
-            selection.Provider.Value,
-            selection.Model,
-            current.ThinkingEffort,
-            sameModel ? current.ServiceTier : null,
-            sameModel ? current.Speed : null,
-            sameModel ? current.ContextWindow : null);
-        error = string.Empty;
-        return true;
     }
 
     private bool TryPrepareCompactionClient(
@@ -9563,48 +8769,6 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private string? CompactionModelStatus()
-    {
-        var compaction = _settings.CompactionModel;
-        if (!compaction.Enabled || !compaction.HasSelection)
-        {
-            return null;
-        }
-
-        var text = compaction.Provider + " / " + compaction.Model;
-        try
-        {
-            var model = _settings.Catalog.GetModel(
-                new ProviderName(compaction.Provider!),
-                compaction.Model!);
-            var thinking = ThinkingStatus.For(model, compaction.ThinkingEffort);
-            if (thinking.Length > 0 && thinking != "Think Default")
-            {
-                text += "  ·  " + thinking;
-            }
-
-            var selected = _settings.ForCompaction(compaction);
-            foreach (var slot in new[]
-                     {
-                         CatalogSlotStatus.For("Tier", selected.ServiceTier),
-                         CatalogSlotStatus.For("Speed", selected.Speed),
-                         ContextStatus.For(compaction.ContextWindow)
-                     })
-            {
-                if (slot.Length > 0)
-                {
-                    text += "  ·  " + slot;
-                }
-            }
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            return text;
-        }
-
-        return text;
-    }
-
     private string CompactionClientKey(CompactionModelSettings settings)
     {
         var selected = _settings.ForCompaction(settings);
@@ -9651,19 +8815,19 @@ public sealed class CodingSession : ITurnObserver
             ReviewerCompletions.Model(_settings, _settings.ApprovalModel, extended: false),
             ReviewerCompletions.Thinking(_settings, _settings.ApprovalModel),
             ContextWindowSelection.Completions(_settings.ActiveModel),
-            CompactionModelCompletions(),
-            CompactionThinkingCompletions(),
+            SideModelCompletions.CompactionModel(_settings),
+            SideModelCompletions.CompactionThinking(_settings),
             CatalogSlotCompletions.For(_settings.ActiveModel.ServiceTiers),
             CatalogSlotCompletions.For(_settings.ActiveModel.Speeds),
             ReviewerCompletions.Slot(_settings, _settings.ApprovalModel, serviceTier: true),
             ReviewerCompletions.Slot(_settings, _settings.ApprovalModel, serviceTier: false),
             ReviewerCompletions.Extended(_settings),
-            CompactionSlotCompletions(serviceTier: true),
-            CompactionSlotCompletions(serviceTier: false),
+            SideModelCompletions.CompactionSlot(_settings, serviceTier: true),
+            SideModelCompletions.CompactionSlot(_settings, serviceTier: false),
             ReviewerCompletions.Context(_settings, _settings.ApprovalModel),
-            CompactionContextCompletions(),
-            ResourceCompletions(),
-            TopicCompletions());
+            SideModelCompletions.CompactionContext(_settings),
+            SideModelCompletions.Resource(_settings),
+            SideModelCompletions.Topic(_settings));
         menu = menu.Select(command => command.Name switch
         {
             "agents" => command with { Arguments = AgentCompletions() },
@@ -9684,240 +8848,6 @@ public sealed class CodingSession : ITurnObserver
             ? $"MCP prompt from {entry.ServerName}"
             : entry.Description.ReplaceLineEndings(" ").Trim();
         return new SlashCompletion(entry.Command, help, [entry.Command]);
-    }
-
-    private IReadOnlyList<SlashCompletion> CompactionContextCompletions()
-    {
-        var compaction = _settings.CompactionModel;
-        if (compaction.Provider is null || compaction.Model is null)
-        {
-            return [];
-        }
-
-        try
-        {
-            var model = _settings.Catalog.GetModel(new ProviderName(compaction.Provider), compaction.Model);
-            return model.ContextWindows.Count > 1 ? ContextWindowSelection.Completions(model) : [];
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            return [];
-        }
-    }
-
-    /// <summary>
-    /// <c>/topic</c> subcommands. <c>model</c> offers the session model and
-    /// every catalog model; <c>thinking</c> follows the topic model, and
-    /// <c>tier</c>, <c>speed</c>, and <c>context</c> appear only for an own
-    /// model that offers a choice.
-    /// </summary>
-    private IReadOnlyList<SlashCompletion> TopicCompletions()
-    {
-        var topic = _settings.TopicModel;
-        var provider = topic.Provider is string stored && ProviderName.TryParse(stored, out var parsed) && parsed is not null
-            ? parsed
-            : _settings.Provider;
-        IReadOnlyList<SlashCompletion> models;
-        try
-        {
-            models = ModelCompletions.For(_settings.Catalog, provider);
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            models = ModelCompletions.For(_settings.Catalog, _settings.Provider);
-        }
-
-        ModelSettings? model = null;
-        try
-        {
-            model = TopicCatalogModel();
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            model = null;
-        }
-
-        var options = new List<SlashCompletion>
-        {
-            new("set", "Name the session", ["set"]),
-            new("clear", "Remove the session topic", ["clear"]),
-            new("regenerate", "Ask the topic model again", ["regenerate"]),
-            new("on", "Turn topic naming on", ["on"]),
-            new("off", "Turn topic naming off", ["off"]),
-            new(
-                "resume",
-                "Name resumed sessions that have no topic",
-                ["resume"],
-                [
-                    new SlashCompletion("on", "Name a resumed session without a topic", ["on"]),
-                    new SlashCompletion("off", "Leave a resumed session unnamed", ["off"])
-                ]),
-            new(
-                "model",
-                "Select the topic model, or session for the session model",
-                ["model"],
-                [new SlashCompletion("session", "Name topics with the session model", ["session"]), .. models],
-                ArgumentsOptional: true)
-        };
-        if (model is not null)
-        {
-            AddNested("thinking", "Cycle or set the topic model thinking gear", ThinkingCompletions.For(model));
-            if (!topic.UsesSessionModel)
-            {
-                AddNested("tier", "Cycle or set the topic model service tier", CatalogSlotCompletions.For(model.ServiceTiers));
-                AddNested("speed", "Cycle or set the topic model speed", CatalogSlotCompletions.For(model.Speeds));
-                AddNested(
-                    "context",
-                    "Cycle or set the topic model context budget",
-                    model.ContextWindows.Count > 1 ? ContextWindowSelection.Completions(model) : []);
-            }
-        }
-
-        return options;
-
-        void AddNested(string name, string help, IReadOnlyList<SlashCompletion> values)
-        {
-            if (values.Count > 0)
-            {
-                options.Add(new SlashCompletion(name, help, [name], values, ArgumentsOptional: true));
-            }
-        }
-    }
-
-    /// <summary>
-    /// <c>/describe image|audio|video|document</c> with switch, model, and that
-    /// model's own thinking, tier, speed, and context completions.
-    /// </summary>
-    private IReadOnlyList<SlashCompletion> ResourceCompletions()
-    {
-        var options = new List<SlashCompletion>();
-        foreach (var kind in ResourceKinds.All)
-        {
-            var resource = _settings.ResourceModels.For(kind);
-            var word = ResourceKinds.Word(kind);
-            ModelSettings? model = null;
-            if (resource.HasSelection)
-            {
-                try
-                {
-                    model = _settings.Catalog.GetModel(new ProviderName(resource.Provider!), resource.Model!);
-                }
-                catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-                {
-                    model = null;
-                }
-            }
-
-            var provider = resource.Provider is string stored && ProviderName.TryParse(stored, out var parsed) && parsed is not null
-                ? parsed
-                : _settings.Provider;
-            IReadOnlyList<SlashCompletion> models;
-            try
-            {
-                models = ModelCompletions.For(_settings.Catalog, provider);
-            }
-            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-            {
-                models = ModelCompletions.For(_settings.Catalog, _settings.Provider);
-            }
-
-            var nested = new List<SlashCompletion>
-            {
-                new("on", "Turn the " + word + " model on", ["on"]),
-                new("off", "Turn the " + word + " model off", ["off"]),
-                new("model", "Select the " + word + " model", ["model"], models)
-            };
-            if (model is not null)
-            {
-                AddNested(nested, "thinking", "Cycle or set the " + word + " model thinking gear", ThinkingCompletions.For(model));
-                AddNested(nested, "tier", "Cycle or set the " + word + " model service tier", CatalogSlotCompletions.For(model.ServiceTiers));
-                AddNested(nested, "speed", "Cycle or set the " + word + " model speed", CatalogSlotCompletions.For(model.Speeds));
-                AddNested(
-                    nested,
-                    "context",
-                    "Cycle or set the " + word + " model context budget",
-                    model.ContextWindows.Count > 1 ? ContextWindowSelection.Completions(model) : []);
-            }
-
-            var help = "Show or set the " + word + " description model";
-            options.Add(new SlashCompletion(word, help, [word], nested, ArgumentsOptional: true));
-        }
-
-        return options;
-
-        static void AddNested(List<SlashCompletion> into, string name, string help, IReadOnlyList<SlashCompletion> values)
-        {
-            if (values.Count > 0)
-            {
-                into.Add(new SlashCompletion(name, help, [name], values, ArgumentsOptional: true));
-            }
-        }
-    }
-
-    private IReadOnlyList<SlashCompletion> CompactionModelCompletions()
-    {
-        var options = new List<SlashCompletion>
-        {
-            new("on", "Turn the compaction model on", ["on"]),
-            new("off", "Turn the compaction model off", ["off"])
-        };
-        var provider = _settings.Provider;
-        if (_settings.CompactionModel.Provider is string stored)
-        {
-            try
-            {
-                var parsed = ProviderName.Parse(stored);
-                _ = _settings.Catalog.Get(parsed);
-                provider = parsed;
-            }
-            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-            {
-                provider = _settings.Provider;
-            }
-        }
-
-        options.AddRange(ModelCompletions.For(_settings.Catalog, provider));
-        return options;
-    }
-
-    private IReadOnlyList<SlashCompletion> CompactionSlotCompletions(bool serviceTier)
-    {
-        var compaction = _settings.CompactionModel;
-        if (compaction.Provider is null || compaction.Model is null)
-        {
-            return [];
-        }
-
-        try
-        {
-            var model = _settings.Catalog.GetModel(new ProviderName(compaction.Provider), compaction.Model);
-            return CatalogSlotCompletions.For(serviceTier ? model.ServiceTiers : model.Speeds);
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            return [];
-        }
-    }
-
-    private IReadOnlyList<SlashCompletion> CompactionThinkingCompletions()
-    {
-        var compaction = _settings.CompactionModel;
-        if (compaction.Provider is null || compaction.Model is null)
-        {
-            return [];
-        }
-
-        try
-        {
-            return ThinkingCompletions.For(
-                _settings.Catalog.GetModel(
-                    new ProviderName(compaction.Provider),
-                    compaction.Model));
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            return [];
-        }
     }
 
     private SessionChrome CurrentChrome() =>
@@ -9943,46 +8873,12 @@ public sealed class CodingSession : ITurnObserver
                     DisplayCase.Token(_settings.ExtendedApproval.Trigger.Value),
                     _settings.ExtendedApproval.IncludePrimaryReview)
                 : null,
-            _settings.CompactionModel.Enabled
-                ? SideModelChromeOf(
-                    _settings.CompactionModel.Provider!,
-                    _settings.CompactionModel.Model!,
-                    _settings.CompactionModel.ThinkingEffort,
-                    _settings.CompactionModel.ServiceTier,
-                    _settings.CompactionModel.Speed,
-                    _settings.CompactionModel.ContextWindow)
-                : null,
-            ResourceChromeOf(_settings.ResourceModels.Image),
-            ResourceChromeOf(_settings.ResourceModels.Audio),
-            ResourceChromeOf(_settings.ResourceModels.Video),
+            SideModelStatus.CompactionChrome(_settings.CompactionModel),
+            SideModelStatus.ResourceChrome(_settings.ResourceModels.Image),
+            SideModelStatus.ResourceChrome(_settings.ResourceModels.Audio),
+            SideModelStatus.ResourceChrome(_settings.ResourceModels.Video),
             _topicNaming.Snapshot().Text ?? string.Empty,
-            ResourceChromeOf(_settings.ResourceModels.Document));
-
-    private static SideModelChrome? ResourceChromeOf(ResourceModelSettings resource) =>
-        resource.Enabled
-            ? SideModelChromeOf(
-                resource.Provider!,
-                resource.Model!,
-                resource.ThinkingEffort,
-                resource.ServiceTier,
-                resource.Speed,
-                resource.ContextWindow)
-            : null;
-
-    private static SideModelChrome SideModelChromeOf(
-        string provider,
-        string model,
-        ThinkingSelection thinking,
-        string? serviceTier,
-        string? speed,
-        int? contextWindow) =>
-        new(
-            provider,
-            model,
-            thinking == ThinkingSelection.Default ? string.Empty : "Think " + ThinkingLabel.For(thinking),
-            CatalogSlotStatus.For("Tier", serviceTier),
-            CatalogSlotStatus.For("Speed", speed),
-            ContextStatus.For(contextWindow));
+            SideModelStatus.ResourceChrome(_settings.ResourceModels.Document));
 
     private void RefreshChrome()
     {
@@ -10437,7 +9333,7 @@ public sealed class CodingSession : ITurnObserver
                 Note(FormatterArguments.Format(_settings.Formatter, _formatter.Status()));
                 return true;
             case SessionVerb.Topic:
-                ChangeTopic(command.Argument);
+                _topic.Handle(command.Argument);
                 return true;
             case SessionVerb.Tools:
                 ShowTools();
@@ -10458,10 +9354,10 @@ public sealed class CodingSession : ITurnObserver
                 ChangeAccess(command.Argument);
                 return true;
             case SessionVerb.Describe:
-                ChangeResourceModel(command.Argument);
+                _resourceModels.Handle(command.Argument);
                 return true;
             case SessionVerb.Compact:
-                ChangeCompactionSummary(command.Argument);
+                _compaction.ChangeSummary(command.Argument);
                 return true;
             case SessionVerb.Approval:
                 ChangeApproval(command.Argument);
@@ -10813,13 +9709,13 @@ public sealed class CodingSession : ITurnObserver
                 await ResumePursueAsync(cancellationToken);
                 return;
             case PursueArguments.Action.Limit:
-                ChangePursueLimit(request);
+                _pursueSettings.ChangeLimit(request);
                 return;
             case PursueArguments.Action.Compaction:
-                ChangePursueCompaction(request);
+                _pursueSettings.ChangeCompaction(request);
                 return;
             default:
-                ChangePursueModel(request);
+                _pursueSettings.ChangeModel(request);
                 return;
         }
     }
@@ -10936,195 +9832,6 @@ public sealed class CodingSession : ITurnObserver
                 RefuseCommand(trimmed);
                 return;
         }
-    }
-
-    private void ChangePursueLimit(PursueArguments.Request request)
-    {
-        PursueLimits next;
-        try
-        {
-            next = _settings.PursueLimits.With(request.Value!, request.Number);
-        }
-        catch (ArgumentException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        SaveSettings(settings => settings.WithPursueLimits(next));
-        ShowPursueStatus();
-    }
-
-    private void ChangePursueCompaction(PursueArguments.Request request)
-    {
-        var current = _settings.PursueModel.Compaction;
-        CompactionModelSettings next;
-        switch (request.Number)
-        {
-            case 0:
-                if (request.Value is null)
-                {
-                    next = CompactionModelSettings.Off;
-                    break;
-                }
-
-                if (!ModelSelection.TryResolve(
-                        _settings.Catalog,
-                        current.Provider is string stored ? new ProviderName(stored) : _settings.Provider,
-                        request.Value,
-                        out var selection,
-                        out var error)
-                    || selection is null)
-                {
-                    Error((error ?? string.Empty).Replace("/model", "/pursue compaction model", StringComparison.Ordinal));
-                    return;
-                }
-
-                next = new CompactionModelSettings(true, selection.Provider.Value, selection.Model, current.ThinkingEffort);
-                break;
-            case 1:
-                if (!current.HasSelection)
-                {
-                    Error("Select a pursue compaction model first with /pursue compaction model <provider model>.");
-                    return;
-                }
-
-                var model = _settings.Catalog.GetModel(new ProviderName(current.Provider!), current.Model!);
-                if (!TrySelectThinking(model, current.ThinkingEffort, request.Value, "pursue compaction model", out var gear))
-                {
-                    return;
-                }
-
-                next = current.WithThinkingEffort(gear);
-                break;
-            default:
-                if (!current.HasSelection)
-                {
-                    Error("Select a pursue compaction model first with /pursue compaction model <provider model>.");
-                    return;
-                }
-
-                if (!TrySelectSlot(
-                        request.Slot,
-                        _settings.Catalog.GetModel(new ProviderName(current.Provider!), current.Model!),
-                        current.ServiceTier,
-                        current.Speed,
-                        current.ContextWindow,
-                        "pursue compaction model",
-                        out var selected))
-                {
-                    return;
-                }
-
-                next = request.Slot.Slot switch
-                {
-                    SideModelSlot.ServiceTier => current.WithServiceTier(selected.Token),
-                    SideModelSlot.Speed => current.WithSpeed(selected.Token),
-                    _ => current.WithContextWindow(selected.Window)
-                };
-                break;
-        }
-
-        var updated = _settings.PursueModel.WithCompaction(next);
-        try
-        {
-            SaveSettings(settings => settings.WithPursueModel(updated));
-        }
-        catch (InvalidOperationException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        PublishOptions();
-        ShowPursueStatus();
-    }
-
-    private void ChangePursueModel(PursueArguments.Request request)
-    {
-        var current = _settings.PursueModel;
-        PursueModelSettings next;
-        switch (request.Action)
-        {
-            case PursueArguments.Action.Model:
-                if (request.Value is null)
-                {
-                    next = current.WithModel(null, null);
-                    break;
-                }
-
-                if (!ModelSelection.TryResolve(
-                        _settings.Catalog,
-                        current.Provider is string stored ? new ProviderName(stored) : _settings.Provider,
-                        request.Value,
-                        out var selection,
-                        out var error)
-                    || selection is null)
-                {
-                    Error((error ?? string.Empty).Replace("/model", "/pursue model", StringComparison.Ordinal));
-                    return;
-                }
-
-                next = current.WithModel(selection.Provider.Value, selection.Model);
-                break;
-            case PursueArguments.Action.Thinking:
-                if (!TrySelectThinking(PursueCatalogModel(), current.ThinkingEffort, request.Value, "pursue model", out var gear))
-                {
-                    return;
-                }
-
-                next = current.WithThinkingEffort(gear);
-                break;
-            default:
-                if (current.UsesSessionModel)
-                {
-                    Error("The pursue model uses the session model and its /tier, /speed, and /context choice. "
-                        + "Select its own model with /pursue model <provider model> first.");
-                    return;
-                }
-
-                if (!TrySelectSlot(
-                        request.Slot,
-                        PursueCatalogModel(),
-                        current.ServiceTier,
-                        current.Speed,
-                        current.ContextWindow,
-                        "pursue model",
-                        out var selected))
-                {
-                    return;
-                }
-
-                next = request.Slot.Slot switch
-                {
-                    SideModelSlot.ServiceTier => current.WithServiceTier(selected.Token),
-                    SideModelSlot.Speed => current.WithSpeed(selected.Token),
-                    _ => current.WithContextWindow(selected.Window)
-                };
-                break;
-        }
-
-        try
-        {
-            SaveSettings(settings => settings.WithPursueModel(next));
-        }
-        catch (InvalidOperationException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        PublishOptions();
-        ShowPursueStatus();
-    }
-
-    /// <summary>The catalog entry the pursue check uses: its own model, or the session model.</summary>
-    private ModelSettings PursueCatalogModel()
-    {
-        var pursue = _settings.PursueModel;
-        return pursue.UsesSessionModel
-            ? _settings.ActiveModel
-            : _settings.Catalog.GetModel(new ProviderName(pursue.Provider!), pursue.Model!);
     }
 
     private ChatMessage BuildPursueContinuation(PursueState state, int remainingContinuations, bool resumed)
@@ -11341,7 +10048,7 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private sealed class ReviewerHostAdapter(CodingSession session) : IReviewerHost
+    private sealed class SettingsHostAdapter(CodingSession session) : IReviewerHost, ICompactionHost, IResourceModelHost, ITopicHost, IPursueSettingsHost
     {
         public HarnessSettings Settings
         {
@@ -11363,6 +10070,12 @@ public sealed class CodingSession : ITurnObserver
 
         public void SavePersisted() => session._settingsStore.Save(session._persisted);
 
+        public void Persist(HarnessSettings persisted)
+        {
+            session._settingsStore.Save(persisted);
+            session._persisted = persisted;
+        }
+
         public void SaveSettings(Func<HarnessSettings, HarnessSettings> change) => session.SaveSettings(change);
 
         public void Note(string text) => session.Note(text);
@@ -11379,6 +10092,8 @@ public sealed class CodingSession : ITurnObserver
 
         public void RefreshChrome() => session.RefreshChrome();
 
+        public void PublishOptions() => session.PublishOptions();
+
         public bool TryPrepareClient(
             ApprovalModelSettings settings,
             out IStreamingChatClient? client,
@@ -11387,6 +10102,29 @@ public sealed class CodingSession : ITurnObserver
 
         public void ReplaceClient(bool extended, ApprovalModelSettings settings, IStreamingChatClient? client) =>
             session.ReplaceReviewerClient(extended, settings, client);
+
+        public bool TryPrepareCompactionClient(
+            CompactionModelSettings settings,
+            out IStreamingChatClient? client,
+            out string error) =>
+            session.TryPrepareCompactionClient(settings, out client, out error);
+
+        public void ReplaceCompactionClient(CompactionModelSettings settings, IStreamingChatClient? client) =>
+            session.ReplaceCompactionClient(settings, client);
+
+        public void EnsureCompactionClient() => session.EnsureCompactionClient();
+
+        void IResourceModelHost.ReleaseDescriptionClient(ResourceKind kind) => session.ReleaseDescriptionClient(kind);
+
+        public void StartNaming(bool announce) => session.StartTopic(announce);
+
+        public void ShowStatus() => session.ShowPursueStatus();
+
+        public void SaveTopicChange() => session.SaveTopicChange();
+
+        public void Refuse(string command) => session.RefuseCommand(command);
+
+        public void RefreshCompactor() => session._compactor = session.CreateCompactor(session.CompactionReasoning());
 
         public void DiscardClient(IStreamingChatClient? client)
         {
