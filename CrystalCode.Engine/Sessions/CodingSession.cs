@@ -1269,10 +1269,7 @@ public sealed class CodingSession : ITurnObserver
     private ThinkingSelection? _pendingThinking;
     private string? _pendingMode;
     private ApprovalMode? _pendingApproval;
-    private ThinkingSelection? _pendingApprovalThinking;
-    private ThinkingSelection? _pendingExtendedApprovalThinking;
-    private ReviewRiskLevel? _pendingExtendedApprovalTrigger;
-    private bool? _pendingExtendedApprovalPrimary;
+    private readonly ReviewerCommands _reviewers;
     private readonly AsyncLocal<SessionInputCapture?> _inputCapture = new();
     private List<ChatItem> _transcript;
     private readonly object _archiveGate = new();
@@ -1349,6 +1346,7 @@ public sealed class CodingSession : ITurnObserver
         _exporter = new SessionExporter(home, _sessionStore);
         _sideQuestions.Changed += OnSideQuestionChanged;
         _topicNaming = new TopicNaming();
+        _reviewers = new ReviewerCommands(new ReviewerHostAdapter(this));
         _topicNaming.ActivityChanged += OnTopicActivityChanged;
         _topicNaming.Completed += OnTopicCompleted;
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
@@ -2492,8 +2490,10 @@ public sealed class CodingSession : ITurnObserver
         _pendingSpeed = null;
     }
 
-    private SessionPendingSettings CurrentPending() =>
-        new(
+    private SessionPendingSettings CurrentPending()
+    {
+        var reviewers = _reviewers.Pending;
+        return new(
             _pendingModel?.Provider.Value,
             _pendingModel?.Model,
             _pendingContext,
@@ -2502,10 +2502,11 @@ public sealed class CodingSession : ITurnObserver
             _pendingThinking?.Value,
             _pendingMode,
             _pendingApproval?.Value,
-            _pendingApprovalThinking?.Value,
-            _pendingExtendedApprovalThinking?.Value,
-            _pendingExtendedApprovalTrigger?.Value,
-            _pendingExtendedApprovalPrimary);
+            reviewers.ApprovalThinking?.Value,
+            reviewers.ExtendedThinking?.Value,
+            reviewers.ExtendedTrigger?.Value,
+            reviewers.ExtendedPrimary);
+    }
 
     /// <summary>
     /// Applies the settings chosen during the turn or compaction that just
@@ -2528,19 +2529,12 @@ public sealed class CodingSession : ITurnObserver
         var thinking = _pendingThinking;
         var mode = _pendingMode;
         var approval = _pendingApproval;
-        var approvalThinking = _pendingApprovalThinking;
-        var extendedThinking = _pendingExtendedApprovalThinking;
-        var extendedTrigger = _pendingExtendedApprovalTrigger;
-        var extendedPrimary = _pendingExtendedApprovalPrimary;
+        var reviewerPending = _reviewers.TakePending();
         _pendingModel = null;
         ClearPendingModelSlots();
         _pendingThinking = null;
         _pendingMode = null;
         _pendingApproval = null;
-        _pendingApprovalThinking = null;
-        _pendingExtendedApprovalThinking = null;
-        _pendingExtendedApprovalTrigger = null;
-        _pendingExtendedApprovalPrimary = null;
 
         // The values were chosen earlier, perhaps by another client, so what
         // applying them writes goes to everyone and fails no current request.
@@ -2591,25 +2585,7 @@ public sealed class CodingSession : ITurnObserver
                 ChangeApproval(approval.Value);
             }
 
-            if (approvalThinking is not null)
-            {
-                ChangeReviewerThinking(extended: false, approvalThinking.Value);
-            }
-
-            if (extendedThinking is not null)
-            {
-                ChangeReviewerThinking(extended: true, extendedThinking.Value);
-            }
-
-            if (extendedTrigger is not null)
-            {
-                ChangeExtendedApprovalTrigger(extendedTrigger);
-            }
-
-            if (extendedPrimary is bool include)
-            {
-                ChangeExtendedApprovalPrimary(include);
-            }
+            _reviewers.ApplyPending(reviewerPending);
 
             RefreshChrome();
         }
@@ -3603,39 +3579,8 @@ public sealed class CodingSession : ITurnObserver
 
     private void ChangeApproval(string argument)
     {
-        if (ExtendedApprovalArguments.IsExtendedCommand(argument))
+        if (_reviewers.TryHandle(argument))
         {
-            if (!ExtendedApprovalArguments.TryParse(argument, out var extended, out var extendedError))
-            {
-                Error(extendedError);
-                return;
-            }
-
-            ChangeExtendedApproval(extended);
-            return;
-        }
-
-        if (ApprovalModelArguments.IsModelCommand(argument))
-        {
-            if (!ApprovalModelArguments.TryParse(argument, out var request, out var parseError))
-            {
-                Error(parseError);
-                return;
-            }
-
-            ChangeReviewerModel(extended: false, request.Show, request.Enabled, request.Selection);
-            return;
-        }
-
-        if (ApprovalThinkingArguments.IsThinkingCommand(argument))
-        {
-            ChangeReviewerThinking(extended: false, ApprovalThinkingArguments.Parse(argument).Effort);
-            return;
-        }
-
-        if (ApprovalSlotArguments.TryParse(argument, out var slot))
-        {
-            ChangeReviewerSlot(extended: false, slot);
             return;
         }
 
@@ -3679,376 +3624,6 @@ public sealed class CodingSession : ITurnObserver
         Note("Approval  " + ApprovalLabel.For(_approval));
     }
 
-    private void ChangeExtendedApproval(ExtendedApprovalArguments.Request request)
-    {
-        switch (request.Kind)
-        {
-            case ExtendedApprovalArguments.Kind.Show:
-                ChangeReviewerModel(extended: true, show: true, enabled: null, selection: null);
-                return;
-            case ExtendedApprovalArguments.Kind.Switch:
-                ChangeReviewerModel(extended: true, show: false, request.Enabled, selection: null);
-                return;
-            case ExtendedApprovalArguments.Kind.Model:
-                ChangeReviewerModel(extended: true, show: false, enabled: null, request.Value);
-                return;
-            case ExtendedApprovalArguments.Kind.Thinking:
-                ChangeReviewerThinking(extended: true, request.Value);
-                return;
-            case ExtendedApprovalArguments.Kind.Slot:
-                ChangeReviewerSlot(extended: true, request.Slot);
-                return;
-            case ExtendedApprovalArguments.Kind.Trigger:
-                if (!ReviewRiskLevel.TryParse(request.Value, out var trigger))
-                {
-                    Error("Extended approval trigger is low, medium, or high.");
-                    return;
-                }
-
-                ChangeExtendedApprovalTrigger(trigger);
-                return;
-            case ExtendedApprovalArguments.Kind.Primary:
-                ChangeExtendedApprovalPrimary(request.Enabled == true);
-                return;
-            default:
-                Error("Unknown extended approval command.");
-                return;
-        }
-    }
-
-    private void ChangeExtendedApprovalTrigger(ReviewRiskLevel trigger)
-    {
-        var note = "Extended approval trigger  " + DisplayCase.Token(trigger.Value);
-        if (SettingsBusy)
-        {
-            _pendingExtendedApprovalTrigger = trigger == _settings.ExtendedApproval.Trigger ? null : trigger;
-            ReportPendingReviewerSetting(_pendingExtendedApprovalTrigger is not null, note);
-            return;
-        }
-
-        SaveSettings(current => current.WithExtendedApproval(current.ExtendedApproval.WithTrigger(trigger)));
-        RebuildExecutors();
-        RefreshChrome();
-        Note(note);
-    }
-
-    private void ChangeExtendedApprovalPrimary(bool include)
-    {
-        var note = "Extended approval primary review  " + (include ? "On" : "Off");
-        if (SettingsBusy)
-        {
-            _pendingExtendedApprovalPrimary = include == _settings.ExtendedApproval.IncludePrimaryReview ? null : include;
-            ReportPendingReviewerSetting(_pendingExtendedApprovalPrimary.HasValue, note);
-            return;
-        }
-
-        SaveSettings(current => current.WithExtendedApproval(current.ExtendedApproval.WithIncludePrimaryReview(include)));
-        RebuildExecutors();
-        RefreshChrome();
-        Note(note);
-    }
-
-    private void ReportPendingReviewerSetting(bool pending, string note)
-    {
-        if (pending)
-        {
-            Deferred(note);
-        }
-        else
-        {
-            KeepActive(note);
-        }
-    }
-
-    private ApprovalModelSettings Reviewer(bool extended) => ReviewerOf(_settings, extended);
-
-    private static ApprovalModelSettings ReviewerOf(HarnessSettings settings, bool extended) =>
-        extended ? settings.ExtendedApproval.Reviewer : settings.ApprovalModel;
-
-    private static HarnessSettings WithReviewer(
-        HarnessSettings settings,
-        bool extended,
-        ApprovalModelSettings reviewer) =>
-        extended
-            ? settings.WithExtendedApproval(settings.ExtendedApproval.WithReviewer(reviewer))
-            : settings.WithApprovalModel(reviewer);
-
-    private static string ReviewerNoun(bool extended) =>
-        extended ? "extended approval model" : "approval model";
-
-    private static string ReviewerTitle(bool extended) =>
-        extended ? "Extended approval" : "Approval";
-
-    private string DescribeReviewer(bool extended) =>
-        extended ? _settings.ExtendedApproval.Describe() : _settings.ApprovalModel.Describe();
-
-    /// <summary>
-    /// Takes the saved gear, and the saved tier and speed when the saved
-    /// selection names the same model. A launch gear or slot stays process-only.
-    /// </summary>
-    private static ApprovalModelSettings Retune(ApprovalModelSettings next, ApprovalModelSettings saved)
-    {
-        var sameModel = string.Equals(next.Provider, saved.Provider, StringComparison.Ordinal)
-            && string.Equals(next.Model, saved.Model, StringComparison.Ordinal);
-        return sameModel
-            ? next.WithTuningFrom(saved)
-            : next.WithThinkingEffort(saved.ThinkingEffort);
-    }
-
-    private static bool TakeSideModelSelectionFlag(ref string selection)
-    {
-        var flag = SessionOptionCatalog.SideModelSelectionFlag;
-        if (!selection.StartsWith(flag, StringComparison.OrdinalIgnoreCase)
-            || (selection.Length > flag.Length && !char.IsWhiteSpace(selection[flag.Length])))
-        {
-            return false;
-        }
-
-        selection = selection[flag.Length..].TrimStart();
-        return true;
-    }
-
-    private void ChangeReviewerModel(bool extended, bool show, bool? enabled, string? selection)
-    {
-        if (show)
-        {
-            Note(DescribeReviewer(extended));
-            return;
-        }
-
-        if (_turnActive)
-        {
-            Error("Finish the current turn before changing the " + ReviewerNoun(extended) + ".");
-            return;
-        }
-
-        var current = Reviewer(extended);
-        var saved = ReviewerOf(_persisted, extended);
-        var selectionText = selection ?? string.Empty;
-        var selectionOnly = TakeSideModelSelectionFlag(ref selectionText);
-        ApprovalModelSettings next;
-        if (enabled is bool on)
-        {
-            if (on && !current.HasSelection)
-            {
-                Error("Set an " + ReviewerNoun(extended) + " before turning it on.");
-                return;
-            }
-
-            next = on ? current.EnabledCopy() : current.DisabledCopy();
-        }
-        else if (!TrySelectReviewerModel(extended, selectionText, !selectionOnly || current.Enabled, out next, out var selectError))
-        {
-            Error(selectError);
-            return;
-        }
-
-        if (!TryPrepareReviewerClient(next, out var client, out var prepareError))
-        {
-            Error(prepareError);
-            return;
-        }
-
-        // A launch gear or slot is process-only. This command changes the
-        // switch or the selection, so the saved tuning stays what config.json held.
-        var persistedNext = Retune(next, saved);
-        if (selectionOnly)
-        {
-            persistedNext = saved.Enabled ? persistedNext.EnabledCopy() : persistedNext.DisabledCopy();
-        }
-
-        HarnessSettings updated;
-        HarnessSettings persisted;
-        try
-        {
-            updated = WithReviewer(_settings, extended, next);
-            persisted = WithReviewer(_persisted, extended, persistedNext);
-        }
-        catch (InvalidOperationException exception)
-        {
-            if (client is not null && !ReferenceEquals(client, _client))
-            {
-                DisposeClient(client);
-            }
-
-            Error(exception.Message);
-            return;
-        }
-
-        _settings = updated;
-        _persisted = persisted;
-        _settingsStore.Save(_persisted);
-        ReplaceReviewerClient(extended, next, client);
-        RebuildExecutors();
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note(DescribeReviewer(extended));
-    }
-
-    private bool TryReviewerModel(bool extended, out ModelSettings model)
-    {
-        model = null!;
-        var reviewer = Reviewer(extended);
-        try
-        {
-            model = _settings.Catalog.GetModel(
-                new ProviderName(reviewer.Provider!),
-                reviewer.Model!);
-            return true;
-        }
-        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException)
-        {
-            Error(exception.Message);
-            return false;
-        }
-    }
-
-    private void ChangeReviewerThinking(bool extended, string? effort)
-    {
-        var reviewer = Reviewer(extended);
-        var noun = ReviewerNoun(extended);
-        if (!reviewer.HasSelection)
-        {
-            Error("Set an " + noun + " before changing its thinking gear.");
-            return;
-        }
-
-        if (!TryReviewerModel(extended, out var model))
-        {
-            return;
-        }
-
-        if (!model.Thinking)
-        {
-            Error("The " + noun + " does not support thinking.");
-            return;
-        }
-
-        ref var pending = ref (extended ? ref _pendingExtendedApprovalThinking : ref _pendingApprovalThinking);
-        var selection = pending ?? reviewer.ThinkingEffort;
-        if (effort is null)
-        {
-            selection = ThinkingSelection.Next(selection, model);
-        }
-        else
-        {
-            ThinkingSelection parsed;
-            try
-            {
-                parsed = ThinkingSelection.Parse(effort);
-            }
-            catch (ArgumentException exception)
-            {
-                Error(exception.Message);
-                return;
-            }
-
-            if (parsed == ThinkingSelection.Off && !model.ThinkingCanDisable)
-            {
-                Error("The " + noun + " cannot disable thinking.");
-                return;
-            }
-
-            if (parsed != ThinkingSelection.Default
-                && parsed != ThinkingSelection.Off
-                && !model.AllowsEffort(parsed.Value))
-            {
-                Error(
-                    $"Thinking effort '{parsed.Value}' is not available for the {noun}.");
-                return;
-            }
-
-            selection = parsed;
-        }
-
-        var note = ReviewerTitle(extended) + " thinking  " + ThinkingLabel.For(selection);
-        if (SettingsBusy)
-        {
-            pending = selection == reviewer.ThinkingEffort ? null : selection;
-            ReportPendingReviewerSetting(pending is not null, note);
-            return;
-        }
-
-        SaveSettings(current => WithReviewer(
-            current,
-            extended,
-            ReviewerOf(current, extended).WithThinkingEffort(selection)));
-        RebuildExecutors();
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note(note);
-    }
-
-    private void ChangeReviewerSlot(bool extended, ApprovalSlotArguments.Request request)
-    {
-        var reviewer = Reviewer(extended);
-        var noun = ReviewerNoun(extended);
-        var label = SlotLabel(request.Slot);
-        if (!reviewer.HasSelection)
-        {
-            Error("Set an " + noun + " before changing its " + label.ToLowerInvariant() + ".");
-            return;
-        }
-
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before switching the " + noun + " " + label.ToLowerInvariant() + ".");
-            return;
-        }
-
-        if (!TryReviewerModel(extended, out var model))
-        {
-            return;
-        }
-
-        if (!TrySelectSlot(request, model, reviewer.ServiceTier, reviewer.Speed, reviewer.ContextWindow, noun, out var selected))
-        {
-            return;
-        }
-
-        ApprovalModelSettings Apply(ApprovalModelSettings value) => request.Slot switch
-        {
-            SideModelSlot.ServiceTier => value.WithServiceTier(selected.Token),
-            SideModelSlot.Speed => value.WithSpeed(selected.Token),
-            _ => value.WithContextWindow(selected.Window)
-        };
-
-        _settings = WithReviewer(_settings, extended, Apply(reviewer));
-        // A launch selection of another model keeps this slot process-only.
-        var saved = ReviewerOf(_persisted, extended);
-        if (string.Equals(saved.Provider, reviewer.Provider, StringComparison.Ordinal)
-            && string.Equals(saved.Model, reviewer.Model, StringComparison.Ordinal))
-        {
-            _persisted = WithReviewer(_persisted, extended, Apply(saved));
-            _settingsStore.Save(_persisted);
-        }
-
-        RebuildExecutors();
-        RefreshSlashCommands();
-        RefreshChrome();
-        Note(ReviewerTitle(extended) + " " + SlotNote(request.Slot, selected));
-    }
-
-    private static string SlotLabel(SideModelSlot slot) => slot switch
-    {
-        SideModelSlot.ServiceTier => "Service tier",
-        SideModelSlot.Speed => "Speed",
-        _ => "Context window"
-    };
-
-    private static string SlotNote(SideModelSlot slot, (string? Token, int? Window) selected) => slot switch
-    {
-        SideModelSlot.ServiceTier => "tier  " + (selected.Token is null ? "not set" : DisplayCase.Token(selected.Token)),
-        SideModelSlot.Speed => "speed  " + (selected.Token is null ? "not set" : DisplayCase.Token(selected.Token)),
-        _ => "context  " + (selected.Window is int window ? ContextWindowSelection.Format(window) : "not set")
-    };
-
-    /// <summary>
-    /// Resolves a side model's tier, speed, or context command. A bare word
-    /// cycles through the model's values and back to unset; a value must be
-    /// one the model lists. Unset sends no tier or speed and uses the model's
-    /// first declared context budget.
-    /// </summary>
     private bool TrySelectSlot(
         ApprovalSlotArguments.Request request,
         ModelSettings model,
@@ -4058,117 +3633,13 @@ public sealed class CodingSession : ITurnObserver
         string noun,
         out (string? Token, int? Window) selected)
     {
-        selected = default;
-        var label = SlotLabel(request.Slot);
-        if (request.Slot == SideModelSlot.Context)
-        {
-            var windows = model.ContextWindows;
-            if (windows.Count < 2)
-            {
-                Error("The " + noun + " has one context budget.");
-                return false;
-            }
-
-            if (request.Token is null)
-            {
-                // Unset is the first budget, so cycling past the last budget returns to unset.
-                var index = IndexOf(windows, contextWindow ?? windows[0]);
-                var next = windows[(index + 1) % windows.Count];
-                selected = (null, next == windows[0] ? null : next);
-                return true;
-            }
-
-            if (!ContextWindowSelection.TryParse(request.Token, out var window) || !windows.Contains(window))
-            {
-                Error(label + " is not available for the " + noun + ". Available: "
-                    + string.Join(", ", windows.Select(ContextWindowSelection.Format)));
-                return false;
-            }
-
-            selected = (null, window);
-            return true;
-        }
-
-        var tokens = request.ServiceTier ? model.ServiceTiers : model.Speeds;
-        if (tokens.Count == 0)
-        {
-            Error(label + " is not available for the " + noun + ".");
-            return false;
-        }
-
-        if (request.Token is null)
-        {
-            selected = (CatalogSlots.Next(request.ServiceTier ? serviceTier : speed, tokens), null);
-            return true;
-        }
-
-        if (CatalogToken.IsUnset(request.Token))
+        if (SlotSelection.TryResolve(request, model, serviceTier, speed, contextWindow, noun, out selected, out var error))
         {
             return true;
         }
 
-        if (!CatalogToken.TryNormalize(request.Token, out var token) || !CatalogSlots.Contains(tokens, token))
-        {
-            Error(label + " is not available for the " + noun + ". Available: unset, " + string.Join(", ", tokens));
-            return false;
-        }
-
-        selected = (token, null);
-        return true;
-    }
-
-    private static int IndexOf(IReadOnlyList<int> windows, int window)
-    {
-        for (var index = 0; index < windows.Count; index++)
-        {
-            if (windows[index] == window)
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
-    private bool TrySelectReviewerModel(
-        bool extended,
-        string selectionText,
-        bool enabled,
-        out ApprovalModelSettings settings,
-        out string error)
-    {
-        settings = ApprovalModelSettings.Off;
-        var current = Reviewer(extended);
-        var currentProvider = current.Provider is string stored
-            ? new ProviderName(stored)
-            : _settings.Provider;
-        if (!ModelSelection.TryResolve(
-                _settings.Catalog,
-                currentProvider,
-                selectionText,
-                out var selection,
-                out error)
-            || selection is null)
-        {
-            error = (error ?? string.Empty).Replace(
-                "/model",
-                extended ? "/approval extended" : "/approval model",
-                StringComparison.Ordinal);
-            return false;
-        }
-
-        var sameModel = string.Equals(current.Provider, selection.Provider.Value, StringComparison.Ordinal)
-            && string.Equals(current.Model, selection.Model, StringComparison.Ordinal);
-        settings = new ApprovalModelSettings(
-            enabled,
-            selection.Provider.Value,
-            selection.Model,
-            current.ThinkingEffort,
-            sameModel ? current.ServiceTier : null,
-            sameModel ? current.Speed : null,
-            sameModel ? current.ContextWindow : null);
-        error = string.Empty;
-        return true;
+        Error(error);
+        return false;
     }
 
     private bool TryPrepareReviewerClient(
@@ -5959,10 +5430,10 @@ public sealed class CodingSession : ITurnObserver
                 CumulativeUsage: _ledger.CumulativeUsage,
                 CustomStatusLineEnabled: _settings.StatusLine.Enabled,
                 ApprovalModel: _settings.ApprovalModel.Enabled
-                    ? ReviewerStatus(_settings.ApprovalModel)
+                    ? ReviewerStatus.Model(_settings, _settings.ApprovalModel)
                     : null,
                 ApprovalThinking: _settings.ApprovalModel.Enabled
-                    ? ReviewerThinkingStatus(_settings.ApprovalModel)
+                    ? ReviewerStatus.Thinking(_settings, _settings.ApprovalModel)
                     : null,
                 Retry: DescribeRetry(_settings.Retry),
                 ApprovalRetry: DescribeRetry(_settings.ApprovalRetry),
@@ -5976,10 +5447,10 @@ public sealed class CodingSession : ITurnObserver
                 McpServers: _mcp.Servers.Count(server => server.Status == McpConnectionStatus.Connected),
                 McpTools: _mcp.Tools.Count,
                 ExtendedApprovalModel: _settings.ExtendedApproval.Enabled
-                    ? ReviewerStatus(_settings.ExtendedApproval.Reviewer)
+                    ? ReviewerStatus.Model(_settings, _settings.ExtendedApproval.Reviewer)
                     : null,
                 ExtendedApprovalThinking: _settings.ExtendedApproval.Enabled
-                    ? ReviewerThinkingStatus(_settings.ExtendedApproval.Reviewer)
+                    ? ReviewerStatus.Thinking(_settings, _settings.ExtendedApproval.Reviewer)
                     : null,
                 ExtendedApprovalTrigger: _settings.ExtendedApproval.Enabled
                     ? DisplayCase.Token(_settings.ExtendedApproval.Trigger.Value)
@@ -9007,7 +8478,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var selection = request.Selection ?? string.Empty;
-        var selectionOnly = TakeSideModelSelectionFlag(ref selection);
+        var selectionOnly = SideModelSelectionFlag.Take(ref selection);
         CompactionModelSettings next;
         if (request.Enabled is bool enabled)
         {
@@ -9290,7 +8761,7 @@ public sealed class CodingSession : ITurnObserver
                 break;
             case ResourceModelArguments.Action.Model:
                 var selection = request.Value!;
-                selectionOnly = TakeSideModelSelectionFlag(ref selection);
+                selectionOnly = SideModelSelectionFlag.Take(ref selection);
                 if (!TrySelectResourceModel(request.Kind, current, selection, !selectionOnly || current.Enabled, out next))
                 {
                     return;
@@ -9788,7 +9259,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void ChangeCompactionSlot(ApprovalSlotArguments.Request request)
     {
-        var label = SlotLabel(request.Slot);
+        var label = SlotSelection.Label(request.Slot);
         if (_turnActive || _compactSource is not null)
         {
             Error("Finish the current turn before changing the compaction model " + label.ToLowerInvariant() + ".");
@@ -9851,7 +9322,7 @@ public sealed class CodingSession : ITurnObserver
 
         RefreshSlashCommands();
         RefreshChrome();
-        Note("Compaction " + SlotNote(request.Slot, selected));
+        Note("Compaction " + SlotSelection.Note(request.Slot, selected));
     }
 
     private bool TrySelectCompactionModel(
@@ -10117,7 +9588,7 @@ public sealed class CodingSession : ITurnObserver
                      {
                          CatalogSlotStatus.For("Tier", selected.ServiceTier),
                          CatalogSlotStatus.For("Speed", selected.Speed),
-                         ContextStatus(compaction.ContextWindow)
+                         ContextStatus.For(compaction.ContextWindow)
                      })
             {
                 if (slot.Length > 0)
@@ -10151,37 +9622,6 @@ public sealed class CodingSession : ITurnObserver
     private string CurrentThinkingStatus() =>
         ThinkingStatus.For(_settings.ActiveModel, _thinkingEffort);
 
-    private string ReviewerThinkingStatus(ApprovalModelSettings reviewer)
-    {
-        var model = _settings.Catalog.GetModel(
-            new ProviderName(reviewer.Provider!),
-            reviewer.Model!);
-        return ThinkingStatus.For(model, reviewer.ThinkingEffort);
-    }
-
-    /// <summary>
-    /// Provider and model, plus the effective tier and speed when either is set.
-    /// </summary>
-    private string ReviewerStatus(ApprovalModelSettings reviewer)
-    {
-        var text = reviewer.Provider + " / " + reviewer.Model;
-        var selected = _settings.ForReviewer(reviewer);
-        foreach (var slot in new[]
-                 {
-                     CatalogSlotStatus.For("Tier", selected.ServiceTier),
-                     CatalogSlotStatus.For("Speed", selected.Speed),
-                     ContextStatus(reviewer.ContextWindow)
-                 })
-        {
-            if (slot.Length > 0)
-            {
-                text += "  ·  " + slot;
-            }
-        }
-
-        return text;
-    }
-
     private string CurrentPromptStatus() =>
         string.Equals(
             _promptResolution.PromptSet,
@@ -10208,19 +9648,19 @@ public sealed class CodingSession : ITurnObserver
             PromptAttachmentCompletions.For(_promptResolution),
             ToolCompletions.All,
             ExportCompletions.All,
-            ReviewerModelCompletions(extended: false),
-            ReviewerThinkingCompletions(_settings.ApprovalModel),
+            ReviewerCompletions.Model(_settings, _settings.ApprovalModel, extended: false),
+            ReviewerCompletions.Thinking(_settings, _settings.ApprovalModel),
             ContextWindowSelection.Completions(_settings.ActiveModel),
             CompactionModelCompletions(),
             CompactionThinkingCompletions(),
             CatalogSlotCompletions.For(_settings.ActiveModel.ServiceTiers),
             CatalogSlotCompletions.For(_settings.ActiveModel.Speeds),
-            ReviewerSlotCompletions(_settings.ApprovalModel, serviceTier: true),
-            ReviewerSlotCompletions(_settings.ApprovalModel, serviceTier: false),
-            ExtendedApprovalCompletions(),
+            ReviewerCompletions.Slot(_settings, _settings.ApprovalModel, serviceTier: true),
+            ReviewerCompletions.Slot(_settings, _settings.ApprovalModel, serviceTier: false),
+            ReviewerCompletions.Extended(_settings),
             CompactionSlotCompletions(serviceTier: true),
             CompactionSlotCompletions(serviceTier: false),
-            ReviewerContextCompletions(_settings.ApprovalModel),
+            ReviewerCompletions.Context(_settings, _settings.ApprovalModel),
             CompactionContextCompletions(),
             ResourceCompletions(),
             TopicCompletions());
@@ -10246,60 +9686,6 @@ public sealed class CodingSession : ITurnObserver
         return new SlashCompletion(entry.Command, help, [entry.Command]);
     }
 
-    private IReadOnlyList<SlashCompletion> ReviewerModelCompletions(bool extended)
-    {
-        var noun = extended ? "extended approval" : "the approval model";
-        var options = new List<SlashCompletion>
-        {
-            new("on", "Turn " + noun + " on", ["on"]),
-            new("off", "Turn " + noun + " off", ["off"])
-        };
-        var provider = _settings.Provider;
-        if (Reviewer(extended).Provider is string stored)
-        {
-            try
-            {
-                var parsed = ProviderName.Parse(stored);
-                _ = _settings.Catalog.Get(parsed);
-                provider = parsed;
-            }
-            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-            {
-                provider = _settings.Provider;
-            }
-        }
-
-        options.AddRange(ModelCompletions.For(_settings.Catalog, provider));
-        return options;
-    }
-
-    private IReadOnlyList<SlashCompletion> ReviewerThinkingCompletions(ApprovalModelSettings reviewer)
-    {
-        if (ReviewerCatalogModel(reviewer) is not { } model)
-        {
-            return [];
-        }
-
-        return ThinkingCompletions.For(model);
-    }
-
-    private IReadOnlyList<SlashCompletion> ReviewerSlotCompletions(
-        ApprovalModelSettings reviewer,
-        bool serviceTier)
-    {
-        if (ReviewerCatalogModel(reviewer) is not { } model)
-        {
-            return [];
-        }
-
-        return CatalogSlotCompletions.For(serviceTier ? model.ServiceTiers : model.Speeds);
-    }
-
-    private IReadOnlyList<SlashCompletion> ReviewerContextCompletions(ApprovalModelSettings reviewer) =>
-        ReviewerCatalogModel(reviewer) is { ContextWindows.Count: > 1 } model
-            ? ContextWindowSelection.Completions(model)
-            : [];
-
     private IReadOnlyList<SlashCompletion> CompactionContextCompletions()
     {
         var compaction = _settings.CompactionModel;
@@ -10317,54 +9703,6 @@ public sealed class CodingSession : ITurnObserver
         {
             return [];
         }
-    }
-
-    private ModelSettings? ReviewerCatalogModel(ApprovalModelSettings reviewer)
-    {
-        if (reviewer.Provider is null || reviewer.Model is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            return _settings.Catalog.GetModel(new ProviderName(reviewer.Provider), reviewer.Model);
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            return null;
-        }
-    }
-
-    private IReadOnlyList<SlashCompletion> ExtendedApprovalCompletions()
-    {
-        var reviewer = _settings.ExtendedApproval.Reviewer;
-        var options = new List<SlashCompletion>(ReviewerModelCompletions(extended: true));
-        options.Add(Nested("thinking", "Cycle or set the extended reviewer thinking gear",
-            ReviewerThinkingCompletions(reviewer)));
-        options.Add(Nested("tier", "Cycle or set the extended reviewer service tier",
-            ReviewerSlotCompletions(reviewer, serviceTier: true)));
-        options.Add(Nested("speed", "Cycle or set the extended reviewer speed",
-            ReviewerSlotCompletions(reviewer, serviceTier: false)));
-        options.Add(Nested("context", "Cycle or set the extended reviewer context budget",
-            ReviewerContextCompletions(reviewer)));
-        options.Add(Nested("trigger", "Lowest primary risk level that runs the extended check",
-        [
-            new("low", "Every review allow", ["low"]),
-            new("medium", "Primary risk medium or high", ["medium"]),
-            new("high", "Primary risk high only", ["high"])
-        ]));
-        options.Add(Nested("primary", "Show the primary verdict to the extended reviewer",
-        [
-            new("on", "Include the primary verdict", ["on"]),
-            new("off", "Judge the action on its own", ["off"])
-        ]));
-        return options;
-
-        static SlashCompletion Nested(string name, string help, IReadOnlyList<SlashCompletion> arguments) =>
-            arguments.Count > 0
-                ? new SlashCompletion(name, help, [name], arguments, ArgumentsOptional: name is "thinking" or "tier" or "speed" or "context")
-                : new SlashCompletion(name, help, [name]);
     }
 
     /// <summary>
@@ -10598,10 +9936,10 @@ public sealed class CodingSession : ITurnObserver
             _settings.Provider.Value,
             _sessionId,
             CurrentPending(),
-            ReviewerChromeOf(_settings.ApprovalModel),
+            ReviewerStatus.Chrome(_settings.ApprovalModel),
             _settings.ExtendedApproval.Enabled
                 ? new ExtendedApprovalChrome(
-                    ReviewerChromeOf(_settings.ExtendedApproval.Reviewer)!,
+                    ReviewerStatus.Chrome(_settings.ExtendedApproval.Reviewer)!,
                     DisplayCase.Token(_settings.ExtendedApproval.Trigger.Value),
                     _settings.ExtendedApproval.IncludePrimaryReview)
                 : null,
@@ -10644,23 +9982,7 @@ public sealed class CodingSession : ITurnObserver
             thinking == ThinkingSelection.Default ? string.Empty : "Think " + ThinkingLabel.For(thinking),
             CatalogSlotStatus.For("Tier", serviceTier),
             CatalogSlotStatus.For("Speed", speed),
-            ContextStatus(contextWindow));
-
-    private static string ContextStatus(int? contextWindow) =>
-        contextWindow is int window ? "Context " + ContextWindowSelection.Format(window) : string.Empty;
-
-    private static ReviewerChrome? ReviewerChromeOf(ApprovalModelSettings reviewer) =>
-        reviewer.Enabled
-            ? new ReviewerChrome(
-                reviewer.Provider!,
-                reviewer.Model!,
-                reviewer.ThinkingEffort == ThinkingSelection.Default
-                    ? string.Empty
-                    : "Think " + ThinkingLabel.For(reviewer.ThinkingEffort),
-                CatalogSlotStatus.For("Tier", reviewer.ServiceTier),
-                CatalogSlotStatus.For("Speed", reviewer.Speed),
-                ContextStatus(reviewer.ContextWindow))
-            : null;
+            ContextStatus.For(contextWindow));
 
     private void RefreshChrome()
     {
@@ -12016,6 +11338,62 @@ public sealed class CodingSession : ITurnObserver
         finally
         {
             DisposeClient(summaryClient);
+        }
+    }
+
+    private sealed class ReviewerHostAdapter(CodingSession session) : IReviewerHost
+    {
+        public HarnessSettings Settings
+        {
+            get => session._settings;
+            set => session._settings = value;
+        }
+
+        public HarnessSettings Persisted
+        {
+            get => session._persisted;
+            set => session._persisted = value;
+        }
+
+        public bool TurnActive => session._turnActive;
+
+        public bool CompactionRunning => session._compactSource is not null;
+
+        public bool SettingsBusy => session.SettingsBusy;
+
+        public void SavePersisted() => session._settingsStore.Save(session._persisted);
+
+        public void SaveSettings(Func<HarnessSettings, HarnessSettings> change) => session.SaveSettings(change);
+
+        public void Note(string text) => session.Note(text);
+
+        public void Error(string text) => session.Error(text);
+
+        public void Deferred(string note) => session.Deferred(note);
+
+        public void KeepActive(string note) => session.KeepActive(note);
+
+        public void RebuildExecutors() => session.RebuildExecutors();
+
+        public void RefreshSlashCommands() => session.RefreshSlashCommands();
+
+        public void RefreshChrome() => session.RefreshChrome();
+
+        public bool TryPrepareClient(
+            ApprovalModelSettings settings,
+            out IStreamingChatClient? client,
+            out string error) =>
+            session.TryPrepareReviewerClient(settings, out client, out error);
+
+        public void ReplaceClient(bool extended, ApprovalModelSettings settings, IStreamingChatClient? client) =>
+            session.ReplaceReviewerClient(extended, settings, client);
+
+        public void DiscardClient(IStreamingChatClient? client)
+        {
+            if (client is not null && !ReferenceEquals(client, session._client))
+            {
+                DisposeClient(client);
+            }
         }
     }
 
