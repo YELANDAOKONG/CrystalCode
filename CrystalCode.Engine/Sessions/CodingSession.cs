@@ -8266,6 +8266,7 @@ public sealed class CodingSession : ITurnObserver
             "agents" => command with { Arguments = AgentCompletions() },
             "mode" => command with { Arguments = ModeCompletions() },
             "theme" => command with { Arguments = ThemeCompletions() },
+            "web" => command with { Arguments = WebCompletions.For(WebBackendNames()) },
             "login" => command with { Arguments = AccountCompletions.ForLogin(_settings.Catalog, _credentials) },
             "logout" => command with { Arguments = AccountCompletions.ForLogout(_settings.Catalog, _credentials) },
             _ => command
