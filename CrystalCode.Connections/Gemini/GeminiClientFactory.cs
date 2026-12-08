@@ -13,15 +13,19 @@ namespace CrystalCode.Connections.Gemini;
 public sealed class GeminiClientFactory : IChatClientFactory
 {
     private readonly Func<TimeSpan, HttpClient> _createFilesTransport;
+    private readonly int _inlineRequestLimit;
 
     public GeminiClientFactory()
         : this(timeout => new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = timeout })
     {
     }
 
-    internal GeminiClientFactory(Func<TimeSpan, HttpClient> createFilesTransport)
+    internal GeminiClientFactory(
+        Func<TimeSpan, HttpClient> createFilesTransport,
+        int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit)
     {
         _createFilesTransport = createFilesTransport;
+        _inlineRequestLimit = inlineRequestLimit;
     }
 
     public bool CanCreate(ProviderProtocol protocol)
@@ -84,7 +88,7 @@ public sealed class GeminiClientFactory : IChatClientFactory
         {
             var provider = new GeminiMultimodalProvider(options, transport, settings.EffectiveHttpHeaders);
             var files = new GeminiFilesClient(filesTransport, credential.ApiKey, options.RequestTimeout);
-            return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport, filesTransport);
+            return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport, filesTransport, _inlineRequestLimit);
         }
         catch
         {

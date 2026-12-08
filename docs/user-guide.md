@@ -1249,10 +1249,11 @@ add a `gemini` entry with `"protocol": "gemini"` in one of these files. Use
 `https://generativelanguage.googleapis.com/v1/` for `baseUri`, then restart
 and select an eligible Gemini model with `/describe`.
 
-`describe_audio`, `describe_video`, and `describe_document` upload files
-larger than 20 MiB and wait for Gemini to make them available before requesting
-a description. Audio and video also upload when the complete JSON request
-exceeds 20 MB, including base64 data and prompts. Sizes are limited to 2 GB
+`describe_audio`, `describe_video`, and `describe_document` accept files larger
+than 20 MiB. Gemini takes up to 100 MB of inline data per request, so CrystalCode
+sends the file inline when the complete JSON request, including base64 data and
+prompts, fits. Otherwise it uploads the file and waits for Gemini to make it
+available before requesting a description. Sizes are limited to 2 GB
 for audio and video and 50 MB for documents, before Gemini's model-specific
 limits.
 

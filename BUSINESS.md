@@ -1268,8 +1268,9 @@ The host's inline file limit is 20 MiB. An in-process description client can exp
 support larger inputs by declaring an upload limit for the selected model
 and modality. For the official API-key Gemini endpoint, set
 `options.filesApi` to `true` in the provider catalog to enable this path.
-Gemini audio and video also use this path when the encoded request exceeds 20 MB,
-including base64 data, prompts, and other JSON fields.
+Gemini sends a file inline while the complete JSON request, including base64
+data, prompts, and other JSON fields, stays within its 100 MB inline limit, so a
+file above 20 MiB uploads only when that request would exceed it.
 The file is uploaded to Gemini for the side request and deleted when the
 request ends, or when its upload fails. If the delete fails, Gemini removes it
 under its own Files API lifecycle. The upload path accepts up to 2 GB

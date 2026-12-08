@@ -984,9 +984,12 @@ through `IAttachmentContent` and the request's replayable media stream. The
 client uses `MultimodalFileRequests` to prepare the upload before sending
 inference. The snapshot lives through the call and any retry. The official
 Gemini Developer API client can opt in to this upload capability through
-`options.filesApi`. It measures the final JSON body for inline audio and video,
-including base64, prompts and request overrides. If it exceeds 20 MB,
-it uploads the already validated buffer before inference. Audio accepts
+`options.filesApi`. It measures the final JSON body for inline audio, video,
+and documents, including base64, prompts and request overrides, against
+Gemini's 100 MB inline request limit. A file above the host's 20 MiB limit is
+first tried inline when its base64 size can fit, and uploaded only when the
+measured body exceeds the limit. A body at or under it is sent inline, and the
+already validated buffer is uploaded before inference otherwise. Audio accepts
 WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
 AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8 plain text, the
 two formats every file-capable adapter accepts. Text must be valid UTF-8

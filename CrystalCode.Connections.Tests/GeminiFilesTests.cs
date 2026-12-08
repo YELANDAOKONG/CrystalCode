@@ -29,6 +29,8 @@ namespace CrystalCode.Connections.Tests;
 public sealed class GeminiFilesTests
 {
     private const string Key = "test-key";
+    // Below any real attachment, so the upload path runs for the tiny test attachment.
+    private const int ForceUpload = 1;
     private const string Host = "https://generativelanguage.googleapis.com";
     private const string UploadPath = "/upload/v1beta/files";
     private const string UploadUri = Host + UploadPath + "?upload_id=private-upload-token";
@@ -283,7 +285,7 @@ public sealed class GeminiFilesTests
                 return Json(Result);
             },
             ExpectDelete());
-        var client = CreateClient(home.Root, transport);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
         var upload = Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client);
@@ -389,6 +391,105 @@ public sealed class GeminiFilesTests
         Assert.Equal(0, transport.Pending);
     }
 
+    [Theory]
+    [InlineData(ResourceKind.Video, "clip.mp4", "video/mp4", "0000ftypisom", 21_000_000, false)]
+    [InlineData(ResourceKind.Audio, "track.wav", "audio/wav", "RIFF0000WAVE", 21_000_000, false)]
+    [InlineData(ResourceKind.Document, "report.pdf", "application/pdf", "%PDF-1.7\n", 21_000_000, false)]
+    [InlineData(ResourceKind.Video, "clip.mp4", "video/mp4", "0000ftypisom", 80_000_000, true)]
+    public async Task DescribeMedia_UsesGeminisInlineLimitForFilesAboveTheHostLimit(
+        ResourceKind kind, string fileName, string mimeType, string signature, int length, bool upload)
+    {
+        using var home = new TemporaryDirectory();
+        var path = Path.Combine(home.Root, fileName);
+        await using (var stream = File.Create(path))
+        {
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(signature));
+            stream.SetLength(length);
+        }
+
+        var steps = new List<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>>();
+        if (upload)
+        {
+            steps.Add((_, _) => Completed(UploadStarted()));
+            steps.Add(async (request, token) =>
+            {
+                await using var sent = await request.Content!.ReadAsStreamAsync(token);
+                Assert.Equal(length, await CountAsync(sent, token));
+                return Json(UploadFile(Active));
+            });
+        }
+
+        steps.Add(async (request, token) =>
+        {
+            Assert.EndsWith(":generateContent", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+            var body = await request.Content!.ReadAsStringAsync(token);
+            using var payload = JsonDocument.Parse(body);
+            var part = payload.RootElement.GetProperty("contents")[0].GetProperty("parts")[1];
+            if (upload)
+            {
+                Assert.Equal(FileUri, part.GetProperty("fileData").GetProperty("fileUri").GetString());
+            }
+            else
+            {
+                Assert.Equal(mimeType, part.GetProperty("inlineData").GetProperty("mimeType").GetString());
+                Assert.InRange(body.Length, length / 3 * 4, 100_000_000);
+            }
+
+            return Json(Result);
+        });
+        if (upload)
+        {
+            steps.Add(ExpectDelete());
+        }
+
+        var transport = new ScriptedTransport(steps.ToArray());
+        // An 80 MB file encodes to about 107 MB, which exceeds the limit, so it must upload.
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: 100_000_000);
+        using var lifetime = (IDisposable)client;
+        var describer = new ResourceDescriber(() => client, "system", null, _ => "describe");
+
+        Assert.Equal("done", await describer.DescribeFileAsync(kind, path, null, default));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task DescribeMedia_CountsPromptAndOverridesWhenDecidingToUpload()
+    {
+        using var home = new TemporaryDirectory();
+        var path = Path.Combine(home.Root, "clip.mp4");
+        await using (var stream = File.Create(path))
+        {
+            await stream.WriteAsync("0000ftypisom"u8.ToArray());
+            stream.SetLength(21_000_000);
+        }
+
+        // 21,000,000 bytes encode to 28,000,000 characters, so the prompt tips it over a 28.5 MB limit.
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Active))),
+            (_, _) => Completed(Json(Result)),
+            ExpectDelete());
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: 28_500_000);
+        using var lifetime = (IDisposable)client;
+        var describer = new ResourceDescriber(() => client, "system", null, _ => new string('x', 600_000));
+
+        Assert.Equal("done", await describer.DescribeFileAsync(ResourceKind.Video, path, null, default));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    private static async Task<long> CountAsync(Stream stream, CancellationToken token)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, token)) > 0)
+        {
+            total += read;
+        }
+
+        return total;
+    }
+
     [Fact]
     public async Task Factory_ProcessingFailureStopsBeforeInference()
     {
@@ -397,7 +498,7 @@ public sealed class GeminiFilesTests
             (_, _) => Completed(UploadStarted()),
             (_, _) => Completed(Json("""{"file":{"name":"files/first-file","state":"FAILED","error":{"message":"private details"}}}""")),
             ExpectDelete());
-        var client = CreateClient(home.Root, transport);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
 
@@ -415,7 +516,7 @@ public sealed class GeminiFilesTests
         var transport = new ScriptedTransport(
             (_, _) => Completed(UploadStarted()),
             (_, _) => Task.FromException<HttpResponseMessage>(new TimeoutException("private-upload-detail")));
-        var client = CreateClient(home.Root, transport);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
 
@@ -460,7 +561,7 @@ public sealed class GeminiFilesTests
         }
 
         var transport = new ScriptedTransport(steps.ToArray());
-        var client = CreateClient(home.Root, transport);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
         var upload = Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client);
@@ -593,7 +694,7 @@ public sealed class GeminiFilesTests
             (_, _) => Completed(Json(UploadFile(Active.Replace("first-file", "second-file", StringComparison.Ordinal)))),
             (_, _) => Completed(Json(Result)),
             ExpectDelete("second-file"));
-        var client = CreateClient(home.Root, transport);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
 
@@ -632,9 +733,10 @@ public sealed class GeminiFilesTests
         Assert.IsNotAssignableFrom<IMultimodalFileUploadClient>(client);
     }
 
-    private static IStreamingMultimodalChatClient CreateClient(string root, ScriptedTransport transport)
+    private static IStreamingMultimodalChatClient CreateClient(
+        string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000)
     {
-        var factory = new GeminiClientFactory(timeout => new HttpClient(transport) { Timeout = timeout });
+        var factory = new GeminiClientFactory(timeout => new HttpClient(transport) { Timeout = timeout }, inlineRequestLimit);
         return factory.CreateMultimodal(Settings(filesApi: true), new ProviderCredential(Key),
             () => new ProviderRequestContext("test", null, _ => { }), new MultimodalFileRequests(root));
     }

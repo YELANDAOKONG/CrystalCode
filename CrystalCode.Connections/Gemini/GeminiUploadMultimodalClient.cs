@@ -17,9 +17,13 @@ internal sealed class GeminiUploadMultimodalClient(
     GeminiFilesClient files,
     MultimodalFileRequests requests,
     HttpClient transport,
-    HttpClient filesTransport) : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
+    HttpClient filesTransport,
+    int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit)
+    : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
 {
-    private const int InlineMediaRequestLimit = 20_000_000;
+    // Gemini accepts up to 100 MB of inline data per request. The limit applies to the whole request,
+    // so the measured JSON body (base64, prompts, request overrides) is compared with it, not the file size.
+    internal const int DefaultInlineRequestLimit = 100_000_000;
     private const long MediaLimit = 2_000_000_000;
     private const long DocumentLimit = 50_000_000;
 
@@ -49,12 +53,13 @@ internal sealed class GeminiUploadMultimodalClient(
         ArgumentNullException.ThrowIfNull(getContent);
         if (request.Items.LastOrDefault() is not MultimodalMessage user
             || !user.Contents.Any(static part => part is
-                AudioContent { Audio.Source: InlineMediaSource } or VideoContent { Video.Source: InlineMediaSource }))
+                AudioContent { Audio.Source: InlineMediaSource } or VideoContent { Video.Source: InlineMediaSource }
+                or FileContent { File.Source: InlineMediaSource }))
         {
             return await model.CompleteAsync(request, cancellationToken);
         }
 
-        var response = await model.CompleteIfRequestFitsAsync(request, InlineMediaRequestLimit, cancellationToken);
+        var response = await model.CompleteIfRequestFitsAsync(request, inlineRequestLimit, cancellationToken);
         if (response is not null)
         {
             return response;
@@ -92,14 +97,40 @@ internal sealed class GeminiUploadMultimodalClient(
         }
 
         var mime = UploadMimeType(media);
-        var attachment = FileRequestAttachment<GeminiUploadedFile>.Upload(
-            content, scope: null, decode: static (_, _) => ValueTask.FromResult<GeminiUploadedFile?>(null),
-            upload: async (stream, token) =>
+        return Base64Length(content.Length) <= inlineRequestLimit
+            ? CompleteInlineOrUploadAsync()
+            : UploadAndCompleteAsync();
+
+        async Task<MultimodalChatResponse> CompleteInlineOrUploadAsync()
+        {
+            // The file is over the host's inline limit but may fit Gemini's. Only the measured body,
+            // with the prompt and request overrides, decides.
+            var bytes = new byte[content.Length];
+            await using (var stream = content.OpenRead())
             {
-                var file = await files.UploadAsync(stream, content.Length, mime.Value, token);
-                return new FileUploadResult<GeminiUploadedFile>(file, RemoteExpiresUtc: file.ExpiresAt);
-            });
-        return requests.CompleteAsync([attachment], SendAsync, cancellationToken);
+                await stream.ReadExactlyAsync(bytes, cancellationToken);
+            }
+
+            var inlineBlocks = (MultimodalContent[])blocks.Clone();
+            inlineBlocks[slot] = WithReference(media, new InlineMediaSource(bytes), mime);
+            var inlineItems = request.Items.ToArray();
+            inlineItems[^1] = new MultimodalMessage(user.Role, inlineBlocks);
+            var inline = new MultimodalChatRequest(inlineItems, request.Tools, request.Reasoning, request.JsonOutput);
+            return await model.CompleteIfRequestFitsAsync(inline, inlineRequestLimit, cancellationToken)
+                ?? await UploadAndCompleteAsync();
+        }
+
+        Task<MultimodalChatResponse> UploadAndCompleteAsync()
+        {
+            var attachment = FileRequestAttachment<GeminiUploadedFile>.Upload(
+                content, scope: null, decode: static (_, _) => ValueTask.FromResult<GeminiUploadedFile?>(null),
+                upload: async (stream, token) =>
+                {
+                    var file = await files.UploadAsync(stream, content.Length, mime.Value, token);
+                    return new FileUploadResult<GeminiUploadedFile>(file, RemoteExpiresUtc: file.ExpiresAt);
+                });
+            return requests.CompleteAsync([attachment], SendAsync, cancellationToken);
+        }
 
         async Task<MultimodalChatResponse> SendAsync(ImmutableArray<GeminiUploadedFile> references, CancellationToken token)
         {
@@ -139,6 +170,8 @@ internal sealed class GeminiUploadMultimodalClient(
             }
         }
     }
+
+    private static long Base64Length(long length) => (length + 2) / 3 * 4;
 
     public void Dispose()
     {
@@ -189,7 +222,7 @@ internal sealed class GeminiUploadMultimodalClient(
         _ => throw new ArgumentException("Gemini cannot upload this type of media.", nameof(block))
     };
 
-    private static MultimodalContent WithReference(MultimodalContent block, UriMediaSource source, MediaMimeType mime) => block switch
+    private static MultimodalContent WithReference(MultimodalContent block, MediaSource source, MediaMimeType mime) => block switch
     {
         AudioContent audio => new AudioContent(new AudioMedia(
             source, mime, audio.Audio.Codec, audio.Audio.Duration, audio.Audio.SampleRate, audio.Audio.ChannelCount)),
