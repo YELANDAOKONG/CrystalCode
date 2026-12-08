@@ -20,6 +20,9 @@ internal sealed class SideQuestionThread
     private string _sideLive = string.Empty;
     private string? _sideFailure;
     private bool _sideThinking;
+    private readonly object _publishGate = new();
+    private long _version;
+    private long _published;
 
     public Task Completion
     {
@@ -43,6 +46,8 @@ internal sealed class SideQuestionThread
     public SideQuestionTurn Begin(string question)
     {
         SideQuestionTurn turn;
+        SideQuestionSnapshot snapshot;
+        long version;
         lock (_sideGate)
         {
             _sideSource?.Cancel();
@@ -54,29 +59,28 @@ internal sealed class SideQuestionThread
             _sideThinking = false;
             _sideRunning = true;
             turn = new SideQuestionTurn(++_sideGeneration, question, [.. _sideExchanges], _sideSource.Token);
+            snapshot = CaptureSide(announce: true, out version);
         }
 
-        Publish(CaptureSide(announce: true));
+        Publish(snapshot, version);
         return turn;
     }
 
     public bool TryShow()
     {
-        var occupied = false;
+        SideQuestionSnapshot snapshot;
+        long version;
         lock (_sideGate)
         {
-            occupied = _sideRunning
-                || _sideExchanges.Count > 0
-                || _sidePending is not null
-                || _sideFailure is not null;
+            if (!Occupied())
+            {
+                return false;
+            }
+
+            snapshot = CaptureSide(announce: true, out version);
         }
 
-        if (!occupied)
-        {
-            return false;
-        }
-
-        Publish(CaptureSide(announce: true));
+        Publish(snapshot, version);
         return true;
     }
 
@@ -147,47 +151,72 @@ internal sealed class SideQuestionThread
 
     public void Fail(SideQuestionTurn turn, string message) => FailSide(turn.Generation, message);
 
-    private void Publish(SideQuestionSnapshot snapshot) => Changed?.Invoke(this, snapshot);
+    // Snapshots are taken under _sideGate but delivered outside it, so two
+    // threads can deliver out of order. A snapshot older than the last
+    // delivered one is dropped, which keeps a stale update from covering a clear.
+    private void Publish(SideQuestionSnapshot? snapshot, long version)
+    {
+        lock (_publishGate)
+        {
+            if (version < _published)
+            {
+                return;
+            }
+
+            _published = version;
+            if (snapshot is not null)
+            {
+                Changed?.Invoke(this, snapshot);
+            }
+        }
+    }
+
+    private bool Occupied() =>
+        _sideRunning
+        || _sideExchanges.Count > 0
+        || _sidePending is not null
+        || _sideFailure is not null;
 
     private void NoteSideThinking(long generation)
     {
-        var publish = false;
+        SideQuestionSnapshot snapshot;
+        long version;
         lock (_sideGate)
         {
-            if (generation == _sideGeneration && _sideRunning && !_sideThinking)
+            if (generation != _sideGeneration || !_sideRunning || _sideThinking)
             {
-                _sideThinking = true;
-                publish = true;
+                return;
             }
+
+            _sideThinking = true;
+            snapshot = CaptureSide(announce: false, out version);
         }
 
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
+        Publish(snapshot, version);
     }
 
     private void NoteSideLive(long generation, string live)
     {
-        var publish = false;
+        SideQuestionSnapshot snapshot;
+        long version;
         lock (_sideGate)
         {
-            if (generation == _sideGeneration && _sideRunning)
+            if (generation != _sideGeneration || !_sideRunning)
             {
-                _sideLive = live;
-                publish = true;
+                return;
             }
+
+            _sideLive = live;
+            snapshot = CaptureSide(announce: false, out version);
         }
 
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
+        Publish(snapshot, version);
     }
 
     private void RememberSide(long generation, string question, string answer)
     {
-        var publish = false;
+        SideQuestionSnapshot snapshot;
+        long version;
         lock (_sideGate)
         {
             if (generation != _sideGeneration)
@@ -206,18 +235,16 @@ internal sealed class SideQuestionThread
             _sideFailure = null;
             _sideThinking = false;
             _sideRunning = false;
-            publish = true;
+            snapshot = CaptureSide(announce: false, out version);
         }
 
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
+        Publish(snapshot, version);
     }
 
     private void FailSide(long generation, string message)
     {
-        var publish = false;
+        SideQuestionSnapshot snapshot;
+        long version;
         lock (_sideGate)
         {
             if (generation != _sideGeneration)
@@ -228,39 +255,34 @@ internal sealed class SideQuestionThread
             _sideFailure = message;
             _sideThinking = false;
             _sideRunning = false;
-            publish = true;
+            snapshot = CaptureSide(announce: false, out version);
         }
 
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
+        Publish(snapshot, version);
     }
 
-    private SideQuestionSnapshot CaptureSide(bool announce)
+    // Callers hold _sideGate.
+    private SideQuestionSnapshot CaptureSide(bool announce, out long version)
     {
-        lock (_sideGate)
-        {
-            return new SideQuestionSnapshot(
-                announce,
-                [.. _sideExchanges],
-                _sideRunning,
-                _sidePending ?? string.Empty,
-                _sideLive,
-                _sideRunning ? null : _sideFailure,
-                _sideThinking);
-        }
+        version = ++_version;
+        return new SideQuestionSnapshot(
+            announce,
+            [.. _sideExchanges],
+            _sideRunning,
+            _sidePending ?? string.Empty,
+            _sideLive,
+            _sideRunning ? null : _sideFailure,
+            _sideThinking);
     }
 
     public void Clear(bool announce)
     {
-        var publish = false;
+        bool publish;
+        long version;
         lock (_sideGate)
         {
-            var occupied = _sideRunning
-                || _sideExchanges.Count > 0
-                || _sidePending is not null
-                || _sideFailure is not null;
+            var occupied = Occupied();
+            version = ++_version;
             _sideSource?.Cancel();
             _sideSource?.Dispose();
             _sideSource = null;
@@ -274,9 +296,7 @@ internal sealed class SideQuestionThread
             publish = announce && occupied;
         }
 
-        if (publish)
-        {
-            Publish(SideQuestionSnapshot.Empty);
-        }
+        // A silent clear still retires every snapshot taken before it.
+        Publish(publish ? SideQuestionSnapshot.Empty : null, version);
     }
 }

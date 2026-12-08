@@ -4937,7 +4937,7 @@ public sealed class CodingSession : ITurnObserver
             ArchiveSnapshot(),
             _todos.Snapshot(),
             target.IncludeSystem ? CurrentSystemText() : null,
-            target.Format == "json" ? CreateDocument() : null);
+            CreateDocument);
 
     private SessionExportMetadata CreateExportMetadata() =>
         new(
@@ -9519,27 +9519,19 @@ public sealed class CodingSession : ITurnObserver
             [new ChatMessage(ChatRole.System, system), new ChatMessage(ChatRole.User, TopicNamingPrompt.UserText(conversation))],
             [],
             _settings.TopicModel.ThinkingEffort.ToReasoningOptions(selected.ActiveModel));
+        // Naming events belong to the session and cannot fail the initiating input.
+        var capture = _inputCapture.Value;
+        _inputCapture.Value = null;
         try
         {
-            var opened = OpenAuxiliaryClient(selected);
-            // Naming events belong to the session and cannot fail the initiating input.
-            var capture = _inputCapture.Value;
-            _inputCapture.Value = null;
-            try
+            using (BeginOrigin(null))
             {
-                using (BeginOrigin(null))
-                {
-                    _topicNaming.Start(opened.Client, opened.Lifetime, request, announce);
-                }
-            }
-            finally
-            {
-                _inputCapture.Value = capture;
+                _topicNaming.Start(() => OpenAuxiliaryClient(selected), request, announce);
             }
         }
-        catch (Exception exception)
+        finally
         {
-            Note("Topic naming failed: " + ModelRequestFailure.Describe(exception));
+            _inputCapture.Value = capture;
         }
     }
 

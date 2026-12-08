@@ -97,8 +97,7 @@ internal sealed class SessionExporter(CrystalHome home, SessionStore sessionStor
 
     private string RenderJson(SessionExportData data)
     {
-        var document = data.Document
-            ?? throw new ArgumentException("JSON export requires a session document.", nameof(data));
+        var document = data.CreateDocument();
         document.Items = TranscriptCodec.Write(TranscriptExport.ConversationItems(data.Archive));
         document.UpdatedUtc = DateTimeOffset.UtcNow;
         document.Children = document.Children.Select(child =>

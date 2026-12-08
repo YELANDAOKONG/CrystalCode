@@ -10,4 +10,4 @@ internal sealed record SessionExportData(
     IReadOnlyList<ChatItem> Archive,
     IReadOnlyList<TodoItem> Todos,
     string? SystemText,
-    SessionDocument? Document);
+    Func<SessionDocument> CreateDocument);

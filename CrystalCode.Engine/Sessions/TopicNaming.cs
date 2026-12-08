@@ -93,7 +93,14 @@ internal sealed class TopicNaming
         }
     }
 
-    public void Start(IStreamingChatClient client, IDisposable? lifetime, ChatRequest request, bool announce)
+    /// <summary>
+    /// Starts naming. <paramref name="open"/> runs on the naming task, so a slow
+    /// or failing client setup neither blocks the caller nor fails its input.
+    /// </summary>
+    public void Start(
+        Func<(IStreamingChatClient Client, IDisposable? Lifetime)> open,
+        ChatRequest request,
+        bool announce)
     {
         lock (_gate)
         {
@@ -108,21 +115,24 @@ internal sealed class TopicNaming
             }
 
             ActivityChanged?.Invoke(this, EventArgs.Empty);
-            _task = Task.Run(() => RunAsync(client, lifetime, request, generation, announce, cancellationToken));
+            _task = Task.Run(() => RunAsync(open, request, generation, announce, cancellationToken));
         }
     }
 
     private async Task RunAsync(
-        IStreamingChatClient client,
-        IDisposable? lifetime,
+        Func<(IStreamingChatClient Client, IDisposable? Lifetime)> open,
         ChatRequest request,
         long generation,
         bool announce,
         CancellationToken cancellationToken)
     {
         ChatResponse response;
+        IDisposable? lifetime = null;
         try
         {
+            var opened = open();
+            lifetime = opened.Lifetime;
+            var client = opened.Client;
             // Naming keeps a separate client and the model's own output cap.
             // The next turn may start while it runs, and reasoning counts against that cap.
             var assembler = new ChatStreamAssembler();
