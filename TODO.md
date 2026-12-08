@@ -219,15 +219,6 @@ behavior stands until a specific change defines otherwise.
   a configuration field, command, public type, event, wire field, or tool-set
   format. It does not authorize changes under `../Crystal`, and approval,
   trust, the workspace fence, and `ToolInvocationPolicy` stay as they are.
-- A built-in web search tool. A host-executed tool that lets the model search
-  the web and read the results. The search backend, whether a separate page
-  fetch tool exists, how approval and network access are classified, result
-  size bounds, and failure behavior are not defined. It is not a provider's
-  server-side web search, not an MCP server, and not a plugin or tool set.
-  Results are untrusted data, not instructions. Do not reserve a
-  configuration field, command, public type, or backend name, and do not
-  store a search key in source, logs, or on a command line. Approval, trust,
-  the workspace fence, and `ToolInvocationPolicy` stay as they are.
 - Native text-input questions: support a free-form question input directly,
   without making the operator select “Type your own answer” first. The question
   shape, multiline and empty-answer behavior, and how Terminal, Server, and

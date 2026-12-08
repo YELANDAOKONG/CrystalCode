@@ -107,6 +107,8 @@ internal sealed class SettingsDocument
 
     public WebHostDocument? Web { get; set; }
 
+    public WebToolsDocument? WebTools { get; set; }
+
     public CompactionModelDocument? CompactionModel { get; set; }
 
     public MicroCompactionDocument? MicroCompaction { get; set; }

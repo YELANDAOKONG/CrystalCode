@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="CrystalCode.Searching.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../Crystal/Crystal.Tools/Crystal.Tools.csproj" />
+        <ProjectReference Include="..\CrystalCode.Engine\CrystalCode.Engine.csproj" />
+    </ItemGroup>
+
+</Project>

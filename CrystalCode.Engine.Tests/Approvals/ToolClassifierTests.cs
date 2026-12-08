@@ -9,6 +9,7 @@ using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Shell;
+using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Tools;
 using CrystalCode.Tools.Interfaces;
 
@@ -699,5 +700,44 @@ public sealed class ToolClassifierTests
                 "Echo tool");
             return true;
         }
+    }
+    [Fact]
+    public void Classify_WebSearch_IsReadWithNetworkAuthority()
+    {
+        using var root = new TemporaryWorkspace();
+        var classifier = new ToolClassifier(new Workspace(root.Path));
+
+        var classification = classifier.Classify(
+            JsonToolCall("1", WebSearchTool.ToolName, """{"query":"crystal"}"""));
+
+        Assert.Equal(Risk.Read, classification.Risk);
+        Assert.Equal(Authority.Network, classification.Authority);
+        Assert.False(classification.RequirePrompt);
+    }
+
+    [Fact]
+    public void Classify_WebFetch_IsReadWithNetworkAuthority()
+    {
+        using var root = new TemporaryWorkspace();
+        var classifier = new ToolClassifier(new Workspace(root.Path));
+
+        var classification = classifier.Classify(
+            JsonToolCall("1", WebFetchTool.ToolName, """{"url":"https://example.com/a"}"""));
+
+        Assert.Equal(Risk.Read, classification.Risk);
+        Assert.Equal(Authority.Network, classification.Authority);
+        Assert.False(classification.RequirePrompt);
+    }
+
+    [Fact]
+    public void Classify_WebFetchWithCredentialsInTheUrl_RequiresAPrompt()
+    {
+        using var root = new TemporaryWorkspace();
+        var classifier = new ToolClassifier(new Workspace(root.Path));
+
+        var classification = classifier.Classify(
+            JsonToolCall("1", WebFetchTool.ToolName, """{"url":"https://user:pass@example.com/"}"""));
+
+        Assert.True(classification.RequirePrompt);
     }
 }

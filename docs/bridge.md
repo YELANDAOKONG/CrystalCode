@@ -546,10 +546,12 @@ in this order. Each value names the slash command that selects it, and
 `session/set_config_option` and `session/set_mode` run that command, so
 validation and `config.json` writes match the terminal exactly. While a
 turn or compaction runs, a mode, approval level, work or reviewer thinking,
-context, tier, speed, model, extended trigger, or primary review inclusion
-choice applies on the next turn. Options keep showing the active value,
+context, tier, speed, model, extended trigger, primary review inclusion, or
+web tool (`/web`) choice applies on the next turn. Options keep showing the active value,
 and `config_option_update` lists the waiting values under
-`_meta.crystal.pending` (the same keys as `pending` in `_crystal/chrome`).
+`_meta.crystal.pending` (the same keys as `pending` in `_crystal/chrome`;
+`webTools` holds `enabled`, `provider` when one is chosen, `fallback`, and
+`fallbackOrder`).
 That update is sent again when only the pending list changes. The
 `_crystal/chrome` object also carries `reviewer` and `extendedApproval`, which
 are `null` while that reviewer is off; otherwise each holds `provider`,

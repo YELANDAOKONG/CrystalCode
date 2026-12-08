@@ -108,6 +108,8 @@ public static class ServerScopes
             SessionVerb.Tools => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Plugins => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Skills => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
+            // A bare command shows the choices; every other form writes config.json.
+            SessionVerb.Web => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Mcp => IsListing(argument) ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Verbose => ServerScope.Admin,
             SessionVerb.Quit => ServerScope.Admin,

@@ -3,6 +3,7 @@ using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
+using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Tools;
@@ -39,7 +40,9 @@ public static class BuiltInToolSelection
         BackgroundBashLogsTool.ToolName,
         BackgroundBashStopTool.ToolName,
         SkillTool.ToolName,
-        TaskTool.ToolName
+        TaskTool.ToolName,
+        WebSearchTool.ToolName,
+        WebFetchTool.ToolName
     ];
 
     public static IReadOnlyList<string> Normalize(IReadOnlyList<string>? requested)

@@ -243,7 +243,7 @@ and the `server.state` event.
     `/compact` and `/compact full`, `/todos`, `/pursue` with no argument or `status`, `start`, `pause`, `resume`, or `clear`, `/attach`, `/quick` (alias
     `/shortcuts`, including `list` and `send <name>`), `/export`, `/tools`,
     `/plugins`, `/skills`, `/notify`, `/formatters`, and `/mcp` without arguments, `/mcp list|show`,
-    `/cd` without a path, `/plan`, `/mode`, and plugin or MCP prompt commands.
+    `/cd` without a path, `/web` without an argument, `/plan`, `/mode`, and plugin or MCP prompt commands.
   - `admin`: shutdown, token management, answering a `trust` or `login` interaction,
     and slash commands that change trust, directory access, approval, the
     model or its slots, prompt sets, rules, agents, the workspace, saved
@@ -251,7 +251,7 @@ and the `server.state` event.
     `/tier`, `/speed`, `/tokens`, `/model`, `/promptset`, `/promptattach`,
     `/statusline`, `/title <text>`, `/cd <path>`, `/space`, `/trust`, `/rules`, `/access`,
     `/resume`, `/agents`, `/verbose`, `/login`, `/logout`, `/quit`, and the argument forms of
-    `/compact`, `/todos`, `/tools`, `/skills`, `/plugins`, `/notify`, `/formatters`, and `/mcp`, and `/pursue model|thinking|tier|speed|context|limit`, which write `config.json`).
+    `/compact`, `/todos`, `/tools`, `/skills`, `/plugins`, `/notify`, `/formatters`, `/web`, and `/mcp`, and `/pursue model|thinking|tier|speed|context|limit`, which write `config.json`).
     `/notify test` runs the operator's `operatorNotify` command on the server
     host, so it needs `admin`.
     `ServerScopes.ForVerb` throws for a verb it does not classify, and a test
@@ -484,8 +484,9 @@ thinking, prompt set, context window, service tier, and speed. Its `pending`
 object lists settings chosen during a turn that apply on the next turn:
 `provider` and `model` together, `contextWindow`, `serviceTier`, `speed`
 (`unset` clears the slot), `thinking`, `mode`, `approval`, `approvalThinking`,
-`extendedApprovalThinking`, `extendedApprovalTrigger`, and the boolean
-`extendedApprovalPrimary`. A key appears only while that setting waits.
+`extendedApprovalThinking`, `extendedApprovalTrigger`, the boolean
+`extendedApprovalPrimary`, and `webTools` (`enabled`, `provider` when one is
+chosen, `fallback`, and `fallbackOrder`). A key appears only while that setting waits.
 `report.status` carries the same `pending`.
 `reviewer` and `extendedApproval` are `null` while that reviewer is off.
 Otherwise each holds the reviewer's `provider`, `model`, and display labels

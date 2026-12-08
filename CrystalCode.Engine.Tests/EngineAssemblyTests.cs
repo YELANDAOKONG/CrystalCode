@@ -22,6 +22,7 @@ public sealed class EngineAssemblyTests
     [InlineData("CrystalCode.Providers")]
     [InlineData("CrystalCode.Connections")]
     [InlineData("CrystalCode.Authentication")]
+    [InlineData("CrystalCode.Searching")]
     public void Engine_DoesNotReferenceFrontEndAssembly(string assemblyName)
     {
         var referenced = ReferencedAssemblyNames();

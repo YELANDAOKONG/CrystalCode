@@ -44,6 +44,7 @@ using CrystalCode.Engine.Sessions.Pursue.Interfaces;
 using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
@@ -146,7 +147,7 @@ public sealed class CodingSession : ITurnObserver
         var planNames = plan
             ? WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), _questions, _plugins, _skills, _external,
                 _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
-                McpPlanTools(), CreateResourceDescribers()).Definitions.Select(tool => tool.Name)
+                McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions.Select(tool => tool.Name)
                 .Append("view_image").ToHashSet(StringComparer.Ordinal)
             : null;
         foreach (var definition in catalog.Definitions)
@@ -290,11 +291,11 @@ public sealed class CodingSession : ITurnObserver
     private ToolCatalog ChildCatalog(TodoList todos) => EffectiveChildPlanMode
         ? WorkspaceCatalog.CreatePlan(_workspace, todos, _questions, _plugins, _skills, _external,
             _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
-            McpPlanTools(), CreateResourceDescribers())
+            McpPlanTools(), CreateResourceDescribers(), WebTools())
         : WorkspaceCatalog.CreateWork(_workspace, todos, _questions, _plugins, _skills, _external,
             _settings.BashTimeoutSeconds, _loadedPlugins, CreateImageDescriber(),
             disabledBuiltInTools: _settings.DisabledBuiltInTools.For(false),
-            mcpTools: McpWorkTools(), describers: CreateResourceDescribers());
+            mcpTools: McpWorkTools(), describers: CreateResourceDescribers(), webTools: WebTools());
 
     private IReadOnlyList<Crystal.Multimodal.Tools.IMultimodalTool> ChildImageTools(TodoList todos)
     {
@@ -1269,6 +1270,7 @@ public sealed class CodingSession : ITurnObserver
     private ThinkingSelection? _pendingThinking;
     private string? _pendingMode;
     private ApprovalMode? _pendingApproval;
+    private WebToolSettings? _pendingWeb;
     private readonly SettingsHostAdapter _settingsHost;
     private readonly ReviewerCommands _reviewers;
     private readonly CompactionCommands _compaction;
@@ -2521,7 +2523,14 @@ public sealed class CodingSession : ITurnObserver
             reviewers.ApprovalThinking?.Value,
             reviewers.ExtendedThinking?.Value,
             reviewers.ExtendedTrigger?.Value,
-            reviewers.ExtendedPrimary);
+            reviewers.ExtendedPrimary,
+            _pendingWeb is null
+                ? null
+                : new PendingWebTools(
+                    _pendingWeb.Enabled,
+                    _pendingWeb.Provider,
+                    _pendingWeb.Fallback,
+                    _pendingWeb.FallbackOrder));
     }
 
     /// <summary>
@@ -2545,8 +2554,10 @@ public sealed class CodingSession : ITurnObserver
         var thinking = _pendingThinking;
         var mode = _pendingMode;
         var approval = _pendingApproval;
+        var web = _pendingWeb;
         var reviewerPending = _reviewers.TakePending();
         _pendingModel = null;
+        _pendingWeb = null;
         ClearPendingModelSlots();
         _pendingThinking = null;
         _pendingMode = null;
@@ -2599,6 +2610,11 @@ public sealed class CodingSession : ITurnObserver
             if (approval is not null)
             {
                 ChangeApproval(approval.Value);
+            }
+
+            if (web is not null)
+            {
+                ApplyWebTools(web);
             }
 
             _reviewers.ApplyPending(reviewerPending);
@@ -3140,6 +3156,9 @@ public sealed class CodingSession : ITurnObserver
                 return (true, false);
             case SessionVerb.Skills:
                 ChangeSkills(command.Argument);
+                return (true, false);
+            case SessionVerb.Web:
+                ChangeWeb(command.Argument);
                 return (true, false);
             case SessionVerb.Mcp:
                 await ChangeMcpAsync(command.Argument, cancellationToken);
@@ -6798,7 +6817,7 @@ public sealed class CodingSession : ITurnObserver
         var options = new ToolExecutionOptions(ToolExecutionMode.Serial, 1);
         var childPlanTools = WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), question, _plugins, _skills,
             _external, _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.Plan,
-            McpPlanTools(), CreateResourceDescribers()).Definitions
+            McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions
             .Select(tool => tool.Name).Append(ViewImageTool.ToolName).ToHashSet(StringComparer.Ordinal);
         async ValueTask<ToolInvocationDecision> DecideAsync(ToolCall call, CancellationToken token)
         {
@@ -6843,7 +6862,8 @@ public sealed class CodingSession : ITurnObserver
                 _backgroundTasks,
                 _settings.DisabledBuiltInTools.Work,
                 McpWorkTools(),
-                describers), planMode: false),
+                describers,
+                WebTools()), planMode: false),
             options,
             DecideAsync,
             HarnessExceptionMapper.MapAsync));
@@ -6859,7 +6879,8 @@ public sealed class CodingSession : ITurnObserver
                 imageDescriber,
                 _settings.DisabledBuiltInTools.Plan,
                 McpPlanTools(),
-                describers), planMode: true),
+                describers,
+                WebTools()), planMode: true),
             options,
             DecideAsync,
             HarnessExceptionMapper.MapAsync));
@@ -6909,9 +6930,9 @@ public sealed class CodingSession : ITurnObserver
         var disabled = _settings.DisabledBuiltInTools.Work;
         var baseCatalog = mode.HasWriteTools
             ? WorkspaceCatalog.CreateWork(_workspace, _todos, question, _plugins, _skills, _external,
-                _settings.BashTimeoutSeconds, _loadedPlugins, imageDescriber, _backgroundTasks, disabled, McpWorkTools(), describers)
+                _settings.BashTimeoutSeconds, _loadedPlugins, imageDescriber, _backgroundTasks, disabled, McpWorkTools(), describers, WebTools())
             : WorkspaceCatalog.CreatePlan(_workspace, _todos, question, _plugins, _skills, _external,
-                _loadedPlugins, imageDescriber, disabled, McpPlanTools(), describers);
+                _loadedPlugins, imageDescriber, disabled, McpPlanTools(), describers, WebTools());
         var catalog = new ToolCatalog(mode.Select(baseCatalog));
         return mode.Lists(TaskTool.ToolName)
             ? WithTask(catalog, planMode: true, disabled)
@@ -7016,6 +7037,107 @@ public sealed class CodingSession : ITurnObserver
         RebuildExecutors();
         ReplaceLiveSystem();
         Note(command == "reload" ? "Skills reloaded" : "Skills  " + Title(command));
+    }
+
+    private IReadOnlyList<string> WebBackendNames() =>
+        [.. WebBackendRegistry.Backends.Select(static backend => backend.Name)];
+
+    private void ShowWeb() =>
+        Note(WebToolArguments.Format(_settings.WebTools, WebBackendNames()));
+
+    /// <summary>
+    /// <c>/web</c>. A choice made during a turn waits for the next one: the
+    /// running turn keeps the tools it started with, and the new choice builds
+    /// a new tool catalog when the turn is collected.
+    /// </summary>
+    private void ChangeWeb(string argument)
+    {
+        if (!WebToolArguments.TryParse(argument, out var action, out var names, out var error))
+        {
+            Error(error);
+            return;
+        }
+
+        if (action == WebToolArguments.Action.Show)
+        {
+            ShowWeb();
+            return;
+        }
+
+        var available = WebBackendNames();
+        var unknown = names.FirstOrDefault(name => !available.Contains(name, StringComparer.Ordinal));
+        if (unknown is not null)
+        {
+            Error($"Unknown web search provider '{unknown}'. Available: {string.Join(", ", available)}.");
+            return;
+        }
+
+        var current = _pendingWeb ?? _settings.WebTools;
+        var next = action switch
+        {
+            WebToolArguments.Action.On => current.WithEnabled(true),
+            WebToolArguments.Action.Off => current.WithEnabled(false),
+            WebToolArguments.Action.Provider => current.WithProvider(names[0]),
+            WebToolArguments.Action.FallbackOn => current.WithFallback(true),
+            WebToolArguments.Action.FallbackOff => current.WithFallback(false),
+            _ => current.WithFallbackOrder(names)
+        };
+
+        if (SettingsBusy)
+        {
+            if (next == _settings.WebTools)
+            {
+                _pendingWeb = null;
+                KeepActive("Web tools  unchanged");
+                return;
+            }
+
+            _pendingWeb = next;
+            Deferred("Web tools  " + DescribeWebChange(action, names));
+            return;
+        }
+
+        ApplyWebTools(next);
+        Note("Web tools  " + DescribeWebChange(action, names));
+    }
+
+    private void ApplyWebTools(WebToolSettings next)
+    {
+        SaveSettings(current => current.WithWebTools(next));
+        RebuildExecutors();
+        ReplaceLiveSystem();
+        RefreshChrome();
+    }
+
+    private static string DescribeWebChange(WebToolArguments.Action action, IReadOnlyList<string> names) =>
+        action switch
+        {
+            WebToolArguments.Action.On => "on",
+            WebToolArguments.Action.Off => "off",
+            WebToolArguments.Action.Provider => "provider " + names[0],
+            WebToolArguments.Action.FallbackOn => "fallback on",
+            WebToolArguments.Action.FallbackOff => "fallback off",
+            _ => "fallback order " + string.Join(", ", names)
+        };
+
+    /// <summary>
+    /// The web tools for a new catalog. They capture the settings in force
+    /// now, so a call that already started is not changed by a later choice.
+    /// </summary>
+    private IReadOnlyList<ITool> WebTools()
+    {
+        var backends = WebBackendRegistry.Backends;
+        if (!_settings.WebTools.Enabled || backends.Count == 0)
+        {
+            return [];
+        }
+
+        var credentials = new WebCredentialStore(_home);
+        return
+        [
+            new WebSearchTool(backends, _settings.WebTools, backend => credentials.Find(backend.Name)),
+            new WebFetchTool()
+        ];
     }
 
     private void ShowSkills()
@@ -8483,6 +8605,7 @@ public sealed class CodingSession : ITurnObserver
         {
             SessionVerb.Plan or SessionVerb.Mode or SessionVerb.Thinking or SessionVerb.Tier
                 or SessionVerb.Speed or SessionVerb.Context or SessionVerb.Model => true,
+            SessionVerb.Web => !string.IsNullOrWhiteSpace(command.Argument),
             SessionVerb.Approval => ExtendedApprovalArguments.IsExtendedCommand(command.Argument)
                 ? ExtendedApprovalArguments.AppliesNextTurn(command.Argument)
                 : !ApprovalModelArguments.IsModelCommand(command.Argument)
@@ -8523,6 +8646,9 @@ public sealed class CodingSession : ITurnObserver
                 break;
             case SessionVerb.Model:
                 ChangeModel(command.Argument);
+                break;
+            case SessionVerb.Web:
+                ChangeWeb(command.Argument);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.Verb, "The command does not apply next turn.");
@@ -8568,6 +8694,7 @@ public sealed class CodingSession : ITurnObserver
             SessionVerb.Cd or SessionVerb.Trust or SessionVerb.Notify or SessionVerb.Formatters or SessionVerb.Topic
                 or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
                 or SessionVerb.PromptSet or SessionVerb.PromptAttachment => string.IsNullOrWhiteSpace(command.Argument),
+            SessionVerb.Web => string.IsNullOrWhiteSpace(command.Argument),
             SessionVerb.Access => string.IsNullOrWhiteSpace(command.Argument) || command.Argument.Trim() == "default",
             SessionVerb.Describe => ResourceModelArguments.TryParse(command.Argument, out var resource, out _)
                 && resource.Action is ResourceModelArguments.Action.List or ResourceModelArguments.Action.Show,
@@ -8651,6 +8778,9 @@ public sealed class CodingSession : ITurnObserver
                 return true;
             case SessionVerb.Skills:
                 ShowSkills();
+                return true;
+            case SessionVerb.Web:
+                ShowWeb();
                 return true;
             case SessionVerb.Rules:
                 _operator.ChangeRules(command.Argument);

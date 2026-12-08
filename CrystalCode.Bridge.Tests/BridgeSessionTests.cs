@@ -107,11 +107,23 @@ public sealed class BridgeSessionTests
             update.TryGetProperty("_meta", out var meta)
             && meta.GetProperty("crystal").TryGetProperty("pending", out var pending)
             && pending.TryGetProperty("extendedApprovalPrimary", out _));
+        var setWeb = await fixture.RequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new[] { new { type = "text", text = "/web off" } }
+        });
+        var webUpdate = await fixture.WaitForUpdateAsync("config_option_update", static update =>
+            update.TryGetProperty("_meta", out var meta)
+            && meta.GetProperty("crystal").TryGetProperty("pending", out var pending)
+            && pending.TryGetProperty("webTools", out _));
         await fixture.NotifyAsync("session/cancel", new { sessionId = id });
         await prompt.WaitAsync(BridgeFixture.Wait);
 
         Assert.False(set.TryGetProperty("error", out _));
         Assert.False(setPrimary.TryGetProperty("error", out _));
+        Assert.False(setWeb.TryGetProperty("error", out _));
+        var webPending = webUpdate.GetProperty("params").GetProperty("update").GetProperty("_meta").GetProperty("crystal").GetProperty("pending");
+        Assert.False(webPending.GetProperty("webTools").GetProperty("enabled").GetBoolean());
         var approval = set.GetProperty("result").GetProperty("configOptions").EnumerateArray()
             .Single(static option => option.GetProperty("id").GetString() == "approval");
         Assert.Equal("default", approval.GetProperty("currentValue").GetString());

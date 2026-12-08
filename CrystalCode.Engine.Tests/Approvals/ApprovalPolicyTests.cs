@@ -10,6 +10,7 @@ using CrystalCode.Engine.Tests.Home;
 using CrystalCode.Engine.Tests.Tools;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Shell;
+using CrystalCode.Engine.Tools.Web;
 
 using Xunit;
 
@@ -33,6 +34,59 @@ public sealed class ApprovalPolicyTests
         Assert.Equal(ApprovalPassReason.Policy, prompt.LastPassReason);
         Assert.Equal(Risk.Read, prompt.LastClassification?.Risk);
         Assert.Equal(Authority.Workspace, prompt.LastClassification?.Authority);
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("edit")]
+    [InlineData("review")]
+    [InlineData("audit")]
+    public async Task DecideAsync_WebSearch_PassesWithoutAPromptInEveryMode(string mode)
+    {
+        using var context = new ApprovalContext(new ApprovalMode(mode));
+        var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
+        var policy = context.CreatePolicy(prompt);
+
+        var search = await policy.DecideAsync(
+            JsonToolCall("1", WebSearchTool.ToolName, """{"query":"crystal"}"""));
+        var fetch = await policy.DecideAsync(
+            JsonToolCall("2", WebFetchTool.ToolName, """{"url":"https://example.com"}"""));
+
+        Assert.Equal(ToolInvocationAction.Execute, search.Action);
+        Assert.Equal(ToolInvocationAction.Execute, fetch.Action);
+        Assert.Equal(0, prompt.Count);
+    }
+
+    [Fact]
+    public async Task DecideAsync_WebFetchWithCredentialsInTheUrl_StillAsks()
+    {
+        using var context = new ApprovalContext(ApprovalMode.Default);
+        var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
+        var policy = context.CreatePolicy(prompt);
+
+        var decision = await policy.DecideAsync(
+            JsonToolCall("1", WebFetchTool.ToolName, """{"url":"https://user:pass@example.com/"}"""));
+
+        Assert.NotEqual(ToolInvocationAction.Execute, decision.Action);
+        Assert.Equal(1, prompt.Count);
+    }
+
+    [Fact]
+    public async Task DecideAsync_OtherNetworkTool_StillAsks()
+    {
+        using var context = new ApprovalContext(ApprovalMode.Default);
+        var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
+        var policy = context.CreatePolicy(
+            prompt,
+            advise: static (call, classification) => call.Name == ReadTool.ToolName
+                ? new ToolClassification(Risk.Read, Authority.Network, "network")
+                : classification);
+
+        var decision = await policy.DecideAsync(
+            JsonToolCall("1", ReadTool.ToolName, """{"path":"a.txt"}"""));
+
+        Assert.NotEqual(ToolInvocationAction.Execute, decision.Action);
+        Assert.Equal(1, prompt.Count);
     }
 
     [Fact]
@@ -278,12 +332,12 @@ public sealed class ApprovalPolicyTests
         using var context = new ApprovalContext(ApprovalMode.Default);
         var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
         var classifier = new FixedApprovalClassifier(
-            "websearch",
-            new ToolClassification(Risk.Read, Authority.Network, "Web search"));
+            "lookup",
+            new ToolClassification(Risk.Read, Authority.Network, "Lookup"));
         var policy = context.CreatePolicy(prompt, classifiers: [classifier]);
 
         var decision = await policy.DecideAsync(
-            JsonToolCall("1", "websearch", """{"query":"Crystal"}"""));
+            JsonToolCall("1", "lookup", """{"query":"Crystal"}"""));
 
         Assert.Equal(ToolInvocationAction.Reject, decision.Action);
         Assert.Equal(1, prompt.Count);
@@ -302,15 +356,15 @@ public sealed class ApprovalPolicyTests
         using var context = new ApprovalContext(ApprovalMode.Default);
         var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
         var classifier = new FixedApprovalClassifier(
-            "websearch",
-            new ToolClassification(new Risk(risk), new Authority(authority), "Web search", requirePrompt));
+            "lookup",
+            new ToolClassification(new Risk(risk), new Authority(authority), "Lookup", requirePrompt));
         var policy = context.CreatePolicy(
             prompt,
             classifiers: [classifier],
-            readOnlyNetworkTools: new HashSet<string>(StringComparer.Ordinal) { "websearch" });
+            readOnlyNetworkTools: new HashSet<string>(StringComparer.Ordinal) { "lookup" });
 
         var decision = await policy.DecideAsync(
-            JsonToolCall("1", "websearch", """{"query":"Crystal"}"""));
+            JsonToolCall("1", "lookup", """{"query":"Crystal"}"""));
 
         Assert.Equal(ToolInvocationAction.Reject, decision.Action);
         Assert.Equal(1, prompt.Count);

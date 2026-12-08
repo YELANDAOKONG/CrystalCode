@@ -6,6 +6,7 @@ using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Shell;
+using CrystalCode.Engine.Tools.Web;
 
 namespace CrystalCode.Engine.Approvals;
 
@@ -270,7 +271,7 @@ public sealed class ApprovalPolicy
         // no prompt. Any other risk or authority still goes to review.
         if (classification.Risk == Risk.Read
             && classification.Authority == Authority.Network
-            && _readOnlyNetworkTools.Contains(toolName))
+            && (_readOnlyNetworkTools.Contains(toolName) || IsBuiltInWebTool(toolName)))
         {
             return true;
         }
@@ -318,6 +319,11 @@ public sealed class ApprovalPolicy
     private bool IsReadOnlyPath(string path) =>
         _workspace.TryGetFullPath(path, out var fullPath, out _)
         && _workspace.IsReadOnly(fullPath);
+
+    // The built-in web tools read; the operator turns them off with /web off
+    // rather than approving each search.
+    private static bool IsBuiltInWebTool(string toolName) =>
+        toolName is WebSearchTool.ToolName or WebFetchTool.ToolName;
 
     private static bool IsSideEffect(string toolName) =>
         toolName is EditTool.ToolName

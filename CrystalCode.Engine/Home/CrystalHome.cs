@@ -29,6 +29,8 @@ public sealed class CrystalHome
 
     public string CredentialsPath => Path.Combine(Root, "credentials.json");
 
+    public string WebCredentialsPath => Path.Combine(Root, "web-credentials.json");
+
     public string AuthenticationCredentialsPath => Path.Combine(Root, "authentication-credentials.json");
 
     public string AuthenticationCredentialsLockPath => Path.Combine(Root, "authentication-credentials.lock");

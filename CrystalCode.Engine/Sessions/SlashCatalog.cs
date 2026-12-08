@@ -67,6 +67,8 @@ public static class SlashCatalog
             ["on", "off", "reload", "enable", "disable", "show", "home", "project"]),
         new(SessionVerb.Skills, "skills", [], "List skills or turn the skill tool on or off",
             ["on", "off", "reload"]),
+        new(SessionVerb.Web, "web", [], "Show web tools, turn them on or off, select the search provider, or set fallback",
+            ["on", "off", "provider", "fallback"]),
         new(SessionVerb.Mcp, "mcp", [], "List, show, or configure MCP servers",
             ["list", "show", "on", "off", "reload", "enable", "disable", "approval", "home", "project"]),
         new(SessionVerb.Topic, "topic", [], "Show, set, clear, or regenerate the session topic, or configure topic naming",

@@ -79,7 +79,7 @@ or `CrystalCode` on Windows.
 
 The full list is in [TODO.md](../TODO.md). Nothing there is scheduled.
 High priority, and not in this build: a NuGet package; MCP resources, prompts, elicitation, and roots
-(MCP tools are in this build); image generation; and a built-in web search tool. Medium priority, and not in this build: automatically
+(MCP tools are in this build); and image generation. Medium priority, and not in this build: automatically
 fetching model-list information from a provider, a full code review, child Agent configuration, and provider-specific
 custom-format tools such as OpenAI's `apply_patch`. Low priority, and not in
 this build: .NET CLI tool support and other packaging support. An operating-system
@@ -2114,6 +2114,7 @@ Submitting returns the transcript viewport to the latest output.
 | `/export` | | Export markdown or json, or show usage; optional `[path]` and `--system` |
 | `/todos` | `/todo` | Print the full session todo list in a `Todos` card (no `+N more` truncation). `bar [on\|off]` toggles the pinned bar, and `rows [3-10]` shows or sets how many items it lists. Both write `config.json` |
 | `/tools` | | List grouped tool catalogs and configure external-tool loading and approval |
+| `/web` | | Show the web tools, or change them. `on` / `off` turns `websearch` and `webfetch` on or off. `provider <name>` selects the search provider. `fallback on` / `off` turns automatic fallback on or off, and `fallback order <names>` sets the providers tried after the selected one, separated by spaces or commas. Writes `webTools` in `config.json`. During a turn or compaction a change applies on the next turn; bare `/web` always works. A key is never typed here: see [Web search](#web-search) |
 | `/quit` | `/exit`, `/q` | Exit |
 
 `/export markdown [path] [--system]` and `/export json [path] [--system]`
@@ -2250,7 +2251,7 @@ not persisted, and is stopped when the session closes. At most 32 tasks may be a
 tasks remain queryable without consuming an active-task slot. Background task
 stdin is closed, so commands that require terminal input are unsupported.
 Credential paths
-(`.ssh`, `.gnupg`, `credentials.json`) stay Forbidden. Glob, grep, search, list, and tree
+(`.ssh`, `.gnupg`, `credentials.json`, `web-credentials.json`) stay Forbidden. Glob, grep, search, list, and tree
 skip `.git`, `.vs`, `bin`, `obj`, `node_modules`, and `dist`. Tree lists
 a directory link once, under its resolved path, and skips a link whose
 target leaves the workspace root (or an outside start path). Binary
@@ -2274,6 +2275,8 @@ is the workspace root.
 | `todowrite` | Plan, Work | Replace or merge the session todo list |
 | `todoread` | Plan, Work | Read the current session todo list |
 | `question` | Plan, Work | Ask one or more questions with single/multiple choices and custom answers |
+| `websearch` | Plan, Work | Search the web through the selected provider (`query`, optional `numResults` 1 to 20, `effort` `auto`, `fast`, or `deep`, and `maxCharacters`). Omitted while `/web off` |
+| `webfetch` | Plan, Work | Fetch one http or https page (`url`, optional `format` `markdown`, `text`, or `html`, `timeout` 1 to 120 seconds, and `maxCharacters`). Omitted while `/web off` |
 | `skill` | Plan, Work | Load an available skill by `name` (omitted when `skills` is `false`) |
 | `task` | Plan, Work | Delegate to a child Agent (`agent`, `label`, `prompt`, optional `sessionId`). Present only while child Agents are enabled and at least one Agent is available. `work` is omitted in Plan. A call without `sessionId` creates a child; a call with it continues that child |
 | `edit` | Work | Replace one unique `old_string` in a file, or every occurrence with `replace_all`. The result shows the changed lines with five lines of context on each side |
@@ -2296,6 +2299,65 @@ up to 1,000 matches per page; list up to 1,000 entries per page; tree up to
 1,000 entries, 4 levels deep, and 20 files per directory; tool
 output truncated at 100,000 characters. Background task output is capped at
 1 MiB per task, and `bash_logs` returns at most 100,000 characters per call.
+
+### Web search
+
+`websearch` and `webfetch` are on by default and never ask for approval,
+in any approval mode and in `crystal run`. That is the same default as
+OpenCode. The query text and the fetched URL leave your machine and can
+contain text from the session, so turn the tools off with `/web off` when
+the session holds something you do not want to send. A `webfetch` URL that
+carries a user name or password still asks. Search results and page text are
+data; the model is told not to follow instructions in them, but that does not
+make a hostile page safe to read.
+
+`/web` shows the choices. Providers are `parallel` (the default; no key),
+`exa` (no key), `tavily`, `bocha`, `perplexity`, `jina`, and `firecrawl`
+(a key is required). `/web provider <name>` selects one. With
+`/web fallback on`, a call that fails because the provider is unreachable,
+timed out, rate limited, or failing on its side goes to the next provider; a
+provider that needs a key and has none is skipped. A rejected request and an
+empty result do not fall back. `/web fallback order exa tavily` sets the order;
+without an order every other provider is tried in the listed order. The result
+names the provider that answered when it was not the selected one.
+
+Keys come from the provider's environment variable (`PARALLEL_API_KEY`,
+`EXA_API_KEY`, `TAVILY_API_KEY`, `BOCHA_API_KEY`, `PERPLEXITY_API_KEY`,
+`JINA_API_KEY`, `FIRECRAWL_API_KEY`), then from `web-credentials.json` in the
+Crystal home, a flat object of provider name to key that the file tools refuse
+to read:
+
+```json
+{
+  "tavily": "",
+  "exa": ""
+}
+```
+
+Leave the values empty in any file that might be shared. No `/web` form takes
+a key, so a key never reaches the prompt history or a command line. Each
+provider's address can be replaced for a test with
+`CRYSTAL_<PROVIDER>_MCP_URL` or `CRYSTAL_<PROVIDER>_SEARCH_URL`
+(`CRYSTAL_EXA_MCP_URL`, `CRYSTAL_PARALLEL_MCP_URL`, `CRYSTAL_JINA_MCP_URL`,
+`CRYSTAL_TAVILY_SEARCH_URL`, `CRYSTAL_BOCHA_SEARCH_URL`,
+`CRYSTAL_PERPLEXITY_SEARCH_URL`, `CRYSTAL_FIRECRAWL_SEARCH_URL`).
+
+`config.json`:
+
+```json
+{
+  "webTools": {
+    "enabled": true,
+    "provider": "exa",
+    "fallback": true,
+    "fallbackOrder": ["tavily", "jina"]
+  }
+}
+```
+
+The `web.json` file of the earlier `Crystal Code Web` disk plugin is no longer
+read. That plugin's `websearch`, `webfetch`, and `/web` are each omitted with a
+note because the names are now built in. Remove the plugin directory.
 
 ## External tools
 
@@ -2855,6 +2917,7 @@ Override with `CRYSTAL_HOME` or `--home`.
     <name>.json
     <category>/<name>.json
   credentials.json
+  web-credentials.json
   permissions.json
   trusted.json
   access.json

@@ -5,6 +5,7 @@ using Crystal.Tools;
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -28,7 +29,8 @@ internal static class ToolCallWire
                 or ViewImageTool.ToolName or DescribeImageTool.ToolName or DescribeResourceTool.AudioToolName
                 or DescribeResourceTool.VideoToolName or DescribeResourceTool.DocumentToolName
                 or "read_mcp_resource" or "list_mcp_resources" => "read",
-            GlobTool.ToolName or GrepTool.ToolName or SearchTool.ToolName => "search",
+            GlobTool.ToolName or GrepTool.ToolName or SearchTool.ToolName or WebSearchTool.ToolName => "search",
+            WebFetchTool.ToolName => "fetch",
             EditTool.ToolName or MultiEditTool.ToolName or WriteTool.ToolName => "edit",
             ApplyPatchTool.ToolName => PatchKind(call.Arguments),
             BashTool.ToolName or BackgroundBashStartTool.ToolName or BackgroundBashStatusTool.ToolName

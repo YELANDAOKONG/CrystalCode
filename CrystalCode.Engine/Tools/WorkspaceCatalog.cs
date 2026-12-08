@@ -28,7 +28,8 @@ public static class WorkspaceCatalog
         ResourceDescriber? imageDescriber = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
-        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null)
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null,
+        IReadOnlyList<ITool>? webTools = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(todos);
@@ -46,7 +47,8 @@ public static class WorkspaceCatalog
                 imageDescriber: imageDescriber,
                 disabledBuiltInTools: disabledBuiltInTools,
                 mcpTools: mcpTools,
-                describers: describers));
+                describers: describers,
+                webTools: webTools));
     }
 
     public static ToolCatalog CreateWork(
@@ -62,7 +64,8 @@ public static class WorkspaceCatalog
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
-        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null)
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null,
+        IReadOnlyList<ITool>? webTools = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(todos);
@@ -90,7 +93,8 @@ public static class WorkspaceCatalog
                 backgroundTasks,
                 disabledBuiltInTools,
                 mcpTools,
-                describers));
+                describers,
+                webTools));
     }
 
     private static IReadOnlyList<ITool> CreateTools(
@@ -107,7 +111,8 @@ public static class WorkspaceCatalog
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
-        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null)
+        IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null,
+        IReadOnlyList<ITool>? webTools = null)
     {
         var tools = new List<ITool>(
             (registry ?? PluginRegistry.CreateBuiltIn())
@@ -122,6 +127,11 @@ public static class WorkspaceCatalog
                 tools.Add(new BackgroundBashLogsTool(backgroundTasks));
                 tools.Add(new BackgroundBashStopTool(backgroundTasks));
             }
+        }
+
+        if (webTools is not null)
+        {
+            tools.AddRange(webTools);
         }
 
         if (disk is not null)

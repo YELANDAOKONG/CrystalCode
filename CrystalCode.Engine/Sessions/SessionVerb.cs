@@ -46,6 +46,7 @@ public enum SessionVerb
     Tools,
     Plugins,
     Skills,
+    Web,
     Mcp,
     Attach,
     Quick,

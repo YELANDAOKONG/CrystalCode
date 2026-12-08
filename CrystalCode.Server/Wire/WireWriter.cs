@@ -331,6 +331,25 @@ public static class WireWriter
             PendingValue(writer, "approvalThinking", pending.ApprovalThinking);
             PendingValue(writer, "extendedApprovalThinking", pending.ExtendedApprovalThinking);
             PendingValue(writer, "extendedApprovalTrigger", pending.ExtendedApprovalTrigger);
+            if (pending.WebTools is { } web)
+            {
+                writer.WriteStartObject("webTools");
+                writer.WriteBoolean("enabled", web.Enabled);
+                if (web.Provider is { } webProvider)
+                {
+                    writer.WriteString("provider", webProvider);
+                }
+
+                writer.WriteBoolean("fallback", web.Fallback);
+                writer.WriteStartArray("fallbackOrder");
+                foreach (var fallbackName in web.FallbackOrder)
+                {
+                    writer.WriteStringValue(fallbackName);
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
             if (pending.ExtendedApprovalPrimary is bool primary)
             {
                 writer.WriteBoolean("extendedApprovalPrimary", primary);

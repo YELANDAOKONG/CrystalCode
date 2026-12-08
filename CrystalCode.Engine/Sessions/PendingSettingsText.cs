@@ -73,6 +73,11 @@ public static class PendingSettingsText
             rows.Add(("Extended primary review", primary ? "On" : "Off"));
         }
 
+        if (pending.WebTools is { } web)
+        {
+            rows.Add(("Web", web.Enabled ? "On" : "Off"));
+        }
+
         return rows;
     }
 

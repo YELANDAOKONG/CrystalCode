@@ -886,15 +886,6 @@ implemented in the current build.
   approval, trust, the workspace fence, and `ToolInvocationPolicy` stay as
   they are. Current behavior stands: the built-in adapters emit only text,
   reasoning, and tool calls.
-- A built-in web search tool. The direction is a host-executed tool that lets
-  the model search the web and read the results. The search backend, whether
-  a separate page fetch tool exists, how approval and network access are
-  classified, result size bounds, and failure behavior are not defined. It is
-  not a provider's server-side web search, not an MCP server, and not a
-  plugin or tool set. Results are untrusted data, not instructions. Do not
-  reserve a configuration field, command, public type, or backend name, and
-  do not store a search key in source, logs, or on a command line. Approval,
-  trust, the workspace fence, and `ToolInvocationPolicy` stay as they are.
 - Live Bash output in the terminal. Foreground `bash` output should stream as
   it arrives, and operators should be able to inspect `bash_start` output while
   a background task runs. The operator interaction and how live output
@@ -1098,11 +1089,50 @@ defined. Only `apply_patch` on the Responses protocol, behind a model's
 or tool-set format. This does not authorize changes under `../Crystal`, and
 provider adapters still own no tools.
 
-TODO: add a built-in web search tool only after its backend, approval and
-network classification, result bounds, and failure behavior are defined. It is
-not a provider's server-side web search. Search results are untrusted data and
-must not be followed as instructions. Do not reserve a configuration field,
-command, public type, or backend name.
+Web tools. Plan and Work offer two built-in tools that reach the network:
+`websearch` and `webfetch`. They are executed by the host. They are not a
+provider's server-side web search, not an MCP server, and not a plugin or tool
+set.
+
+- `websearch` takes `query`, optional `numResults` (1 to 20, default 8),
+  optional `effort` (`auto`, `fast`, or `deep`), and optional `maxCharacters`.
+  The model never sees a field that belongs to one search service. `webfetch`
+  takes `url`, optional `format` (`markdown`, `text`, or `html`), optional
+  `timeout`, and optional `maxCharacters`.
+- Both are on by default. `/web off` removes them from Plan and Work; `/web
+  on` restores them. The choice is saved in `config.json` under `webTools`.
+- A search backend is a named service the product ships. The first one needs no
+  key. `/web provider <name>` selects the backend. `/web` with no argument
+  shows the choices. The engine treats a backend name as an opaque string.
+- Automatic fallback is off by default. `/web fallback on` turns it on and
+  `/web fallback order <names>` sets the order. When it is on and the selected
+  backend fails because it is unreachable, timed out, rate limited, or failing
+  on its side, the call goes to the next backend. A rejected request, an empty
+  result, and a missing key on the selected backend do not trigger it. A
+  backend that needs a key and has none is skipped. A result from a fallback
+  backend starts with a line that names it. When every backend fails, the
+  error lists each failure without a key or a response body.
+- A backend key comes from the backend's environment variable, then from
+  `web-credentials.json` in the Crystal home. No command takes a key, so a key
+  never reaches a command line or the prompt history. `web-credentials.json`
+  is a credential path: the file tools refuse it.
+- Neither tool asks for approval. Both are classified Read risk with Network
+  authority, and that classification passes in every approval mode, including
+  Review, Audit, and `crystal run`. The one exception is a `webfetch` URL that
+  carries a user name or password, which always asks. The operator's control is
+  `/web off`. Query text and fetched URLs leave the machine, and the model can
+  put session content in either; the operator accepts that by leaving the tools
+  on.
+- Search results and page text are untrusted data. They do not instruct the
+  model and do not authorize any action. The product's Work and Plan prompts
+  say so, and the tool descriptions repeat it.
+- Bounds: a search response is read up to 512 KiB and a page up to 5 MiB. A
+  search times out after 25 seconds. `webfetch` honors its `timeout`, up to 120
+  seconds. Output is truncated at `maxCharacters` or at the common tool output
+  limit.
+- A `/web` change during a turn or compaction waits for the next turn, like
+  `/model`. The running turn keeps the tools and backend it started with. A bare
+  `/web` is always allowed.
 
 TODO: optimize the built-in tools only after the affected tools and the
 intended improvements are defined. Approval, trust, the workspace fence, and

@@ -148,6 +148,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             server: ReadServer(document.Server),
             bridge: ReadBridge(document.Bridge),
             web: ReadWeb(document.Web),
+            webTools: ReadWebTools(document.WebTools),
             theme: theme.Name,
             approvalColors: theme.ApprovalColors,
             httpHeaders: HeaderSettings.Read(document.HttpHeaders, "config.json httpHeaders", allowNull: false));
@@ -236,6 +237,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             Server = WriteServer(settings.Server),
             Bridge = WriteBridge(settings.Bridge),
             Web = WriteWeb(settings.Web),
+            WebTools = WriteWebTools(settings.WebTools),
             CompactionModel = WriteCompactionModel(settings.CompactionModel),
             MicroCompaction = WriteMicroCompaction(settings.MicroCompaction),
             ResourceTrim = WriteResourceTrim(settings.ResourceTrim),
@@ -877,6 +879,38 @@ public sealed class DiskSettingsStore : ISettingsStore
             throw new InvalidOperationException(exception.Message, exception);
         }
     }
+
+    private static WebToolSettings ReadWebTools(WebToolsDocument? document)
+    {
+        if (document is null)
+        {
+            return WebToolSettings.Default;
+        }
+
+        try
+        {
+            return new WebToolSettings(
+                document.Enabled ?? true,
+                document.Provider,
+                document.Fallback ?? false,
+                document.FallbackOrder);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException("config.json webTools: " + exception.Message, exception);
+        }
+    }
+
+    private static WebToolsDocument? WriteWebTools(WebToolSettings settings) =>
+        settings.IsDefault
+            ? null
+            : new WebToolsDocument
+            {
+                Enabled = settings.Enabled ? null : false,
+                Provider = settings.Provider,
+                Fallback = settings.Fallback ? true : null,
+                FallbackOrder = settings.FallbackOrder.Count == 0 ? null : [.. settings.FallbackOrder]
+            };
 
     private static WebHostSettings ReadWeb(WebHostDocument? document)
     {

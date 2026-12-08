@@ -15,11 +15,13 @@ Crystal Code works in a local repository through a streaming terminal UI. Ask it
 > [!IMPORTANT]
 > **Crystal Code is looking for more maintainers.**
 >
-> Beyond the items listed in `TODO.md`, there are still many planned features to implement, improvements to make, and unresolved issues to address. As the project is currently maintained by a single developer, progress is relatively slow and development resources are limited.
+> Beyond the items listed in `TODO.md`, there are still many planned features to implement, improvements to make, and unresolved issues to address. As the project is currently maintained by a single developer, development resources are limited and progress is relatively slow.
 >
 > If you're interested in helping maintain the project, open a GitHub issue and tell us what you'd like to work on.
 >
 > For feature improvements and bug fixes, feel free to open a pull request directly.
+>
+> Please note that contributor-related agreements and policies have not yet been established. Preparation of these documents will begin once the first external pull request is opened.
 >
 > All contributions are greatly appreciated!
 
@@ -233,7 +235,7 @@ Branch roles: `master` is the main development branch. `release` is the release 
 
 ## 🗺️ Roadmap
 
-The full list is in [TODO.md](TODO.md); its priority buckets are not a schedule. Current MCP support includes tools, resources, prompts, elicitation, and roots; remaining gaps include sampling, remote-server OAuth, audio results, and URL-mode elicitation ([MCP guide](docs/mcp.md)). Child Agents and their current configuration are implemented; additional configuration work remains under evaluation. Other deferred work includes image generation, a built-in web search tool, provider model-list discovery, and .NET tool packaging. Audio and video input, an operating-system sandbox, and switchable thinking-chain compression also remain deferred. `crystal bridge` is the editor-facing front end on stdio, not an engine protocol; see [docs/bridge.md](docs/bridge.md). `crystal server` serves one session over HTTP to other front ends; see [docs/server.md](docs/server.md). Thinking-chain compression would, after each thinking pass, ask a model to compress and summarize that thinking according to a requirement. It is not context compaction. Image input is available for supported models and providers. A disk plugin may add fields to the custom status line; the default status bar stays adaptive. `/model` selects a configured provider and model; it does not edit the catalog. Plan and Work are built in; operators can add custom modes under `modes/`.
+The full list is in [TODO.md](TODO.md); its priority buckets are not a schedule. Current MCP support includes tools, resources, prompts, elicitation, and roots; remaining gaps include sampling, remote-server OAuth, audio results, and URL-mode elicitation ([MCP guide](docs/mcp.md)). Child Agents and their current configuration are implemented; additional configuration work remains under evaluation. Other deferred work includes image generation, provider model-list discovery, and .NET tool packaging. Audio and video input, an operating-system sandbox, and switchable thinking-chain compression also remain deferred. `crystal bridge` is the editor-facing front end on stdio, not an engine protocol; see [docs/bridge.md](docs/bridge.md). `crystal server` serves one session over HTTP to other front ends; see [docs/server.md](docs/server.md). Thinking-chain compression would, after each thinking pass, ask a model to compress and summarize that thinking according to a requirement. It is not context compaction. Image input is available for supported models and providers. A disk plugin may add fields to the custom status line; the default status bar stays adaptive. `/model` selects a configured provider and model; it does not edit the catalog. Plan and Work are built in; operators can add custom modes under `modes/`.
 
 ## 📄 License
 

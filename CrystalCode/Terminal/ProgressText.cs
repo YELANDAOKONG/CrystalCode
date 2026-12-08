@@ -4,6 +4,7 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -108,6 +109,8 @@ public static class ProgressText
             TodoReadTool.ToolName => "Reading Todos",
             QuestionTool.ToolName => "Asking",
             SkillTool.ToolName => "Loading Skill",
+            WebSearchTool.ToolName => "Searching the Web",
+            WebFetchTool.ToolName => "Fetching Page",
             _ => "Running: " + DisplayCase.Token(toolName)
         };
     }

@@ -41,8 +41,13 @@ protocols) references CrystalCode.Engine and CrystalCode.Providers, and
 flows) references CrystalCode.Engine only. The executable references both and registers them in `Main` through
 `HostDefaults.Register` (a test registers what it needs); the engine builds
 its provider catalog, default selection, and built-in plugin registry from
-what was registered, and runs without any of it. The engine knows an
-integration only as a registered id and holds no vendor name. Protocol names
+what was registered, and runs without any of it. `CrystalCode.Searching`
+(the web search backends) also references CrystalCode.Engine, and the
+executable registers it through `SearchingHost.Register`; the engine ships no
+search backend and offers `websearch` only while one is registered. The engine knows an
+integration only as a registered id and holds no vendor name. It knows a
+search backend only as a registered `IWebSearchBackend` and holds no service
+name, endpoint, or service-specific field. Protocol names
 (`responses`, `anthropic`, and so on) are configuration vocabulary and stay in
 the engine.
 
@@ -83,6 +88,7 @@ CrystalCode.Display.Tests references CrystalCode.Display.
 CrystalCode.Providers.Tests references CrystalCode.Providers.
 CrystalCode.Connections.Tests references CrystalCode.Connections.
 CrystalCode.Authentication.Tests references CrystalCode.Authentication.
+CrystalCode.Searching.Tests references CrystalCode.Searching.
 
 ## Assembly ownership
 
@@ -530,6 +536,21 @@ integration is the ChatGPT account. It holds no console code and no storage
 layout; the engine hands it an `AuthenticationCredentialStore` view for its
 provider name.
 
+### CrystalCode.Searching
+
+The web search backends behind the engine's `IWebSearchBackend` contract. It
+references CrystalCode.Engine and Crystal.Tools. Each backend owns its
+endpoint, its request body, its response parser, the environment variable that
+supplies its key, and whether a call needs a key. Parsed results are rendered
+as one block format for every backend. A backend marks a failure as one that
+another backend may answer (unreachable, timed out, HTTP 429 or 5xx) through
+`WebToolException.CanFallBack`. The assembly reads no configuration file and
+holds no key; the engine hands the key to the call. It does not touch the
+console. `SearchingHost.Register` hands the backends to the engine's
+`WebBackendRegistry`. `CrystalCode.Searching.Tests` covers request bodies,
+response parsing, key resolution, the size cap, and timeouts with a scripted
+HTTP handler; no test reaches the network.
+
 ### Provider authentication
 
 A provider definition has `type`: omitted, `default`, or `key` use the API key
@@ -637,6 +658,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Tools/Todos` | Todo storage, records, and read and write tools |
 | `Tools/Images` | Image access, viewing, and description tools |
 | `Tools/Questions` | Question tool, request and response values, and `Interfaces/IUserPrompt` |
+| `Tools/Web` | `websearch`, `webfetch`, the `IWebSearchBackend` contract, the fallback chain, and the HTML-to-text and HTML-to-Markdown converters |
 | `Tools/External` | Operator tool sets (`tools.json`), exec and isolated `ITool` / `IMultimodalTool` loaders, and host-context dispatch |
 | `Prompts` | Caller-owned system text. Built-in Work and Plan identify the assistant as Crystal Code |
 | `Modes` | Operator-defined custom modes: `modes/<name>` discovery, tool selection, prompt composition, and launch-name validation |
@@ -4049,6 +4071,84 @@ Display themes own `syntax.keyword`, `syntax.string`, `syntax.number`,
 palette overlays the default values and may override them in `fallback256`.
 Uncovered text uses `code` on `codeBg`, and unknown or unavailable tokenization
 keeps that fallback. Theme changes repaint tokens without tokenizing again.
+
+## Web tools
+
+`websearch` and `webfetch` are built-in `ITool` types in `Tools/Web`, in the
+Plan and Work catalogs. They are not a provider's server-side web search and
+are not a plugin; the engine creates them in `WorkspaceCatalog` from
+`WebToolSettings`, so `/web off` removes both from every catalog, including
+child Agents and custom modes. `disabledBuiltInTools` may also name them.
+
+Vendor neutrality. The engine holds no search service. `IWebSearchBackend`
+(`Name`, `Title`, `RequiresKey`, `KeyVariable`, `SearchAsync`) is the whole
+contract. `WebBackendRegistry` holds what the host registered; with none
+registered `websearch` is not offered. `EngineVendorNeutralityTests` scans the
+engine source for service names and service-specific field names. The model
+sees `query`, `numResults`, `effort`, and `maxCharacters` only. A backend maps
+those onto its own request and ignores what it cannot use.
+
+Settings. `WebToolSettings` is `enabled` (default true), `provider` (null
+means the first registered backend), `fallback` (default false), and
+`fallbackOrder` (backends tried after the selected one; empty means every
+other backend in registration order). `config.json` stores a non-default
+value under `webTools`. A name is letters, digits, hyphen, or underscore and is
+normalized to lower case. The engine does not know which names exist; `/web`
+checks a name against the registered backends. `web.json` of the earlier disk
+plugin is not read.
+
+Calls. `WebSearchTool` is created with the settings in force when a catalog is
+built, so a call that has started finishes with the choice it began with. It
+tries the selected backend and, when `fallback` is on, the others in order.
+A backend is skipped, without a request, when it needs a key and none is
+available. `WebToolException.CanFallBack` ends or continues the chain: only an
+unreachable, timed-out, rate-limited, or server-faulting backend continues it.
+A result from a backend other than the selected one begins with
+`Provider: <name> (fallback after <selected> failed)`. When the chain fails, the
+tool returns one failure naming each backend and a short reason; no key, URL
+with a query, or response body appears.
+
+Keys. A backend's key is its environment variable, then the entry for its name
+in `web-credentials.json` in the Crystal home (`WebCredentialStore`, a flat
+object edited by hand; the home creates no file). `Workspace` treats the file
+as a credential path. No command takes a key.
+
+Approval. `ToolClassifier` rates `websearch` Read risk with Network authority.
+It rates `webfetch` the same, except a URL with a user name or password, which
+is Write risk with Network authority and `RequirePrompt`. `ApprovalPolicy`
+passes a Read-risk Network call for these two tool names in every mode and
+reports the pass as policy; Plan mode keeps them because they have no side
+effect on the workspace. `crystal run` therefore runs them too. Any other
+Network call, any Write or Privileged call, and a forced prompt still follow
+the rules above. This is separate from `PluginCatalog.ReadOnlyNetworkTools`,
+which only a Home disk plugin can use.
+
+`/web`. `SessionVerb.Web`. Bare `/web` shows the choices and runs during a turn.
+Every other form is a next-turn setting, like `/model`: during a turn or
+compaction it is recorded in `SessionPendingSettings.WebTools`
+(`PendingWebTools`), reported as a pending value, and applied by
+`ApplyPendingSettings`, which saves `config.json` and rebuilds the executors and
+the live system prompt. While idle the change applies at once. Forms: `on`,
+`off`, `provider <name>`, `fallback on|off`, `fallback order <names>`. A
+provider that is not registered is refused.
+
+Front ends. The terminal needs nothing beyond the verb. `crystal server` and
+`crystal bridge` write `webTools` inside the pending object explicitly
+(`enabled`, `provider`, `fallback`, `fallbackOrder`). The Server scope of
+`/web` is `operate` with no argument and `admin` otherwise. Bridge maps
+`webfetch` to the ACP tool kind `fetch` and `websearch` to `search`.
+
+Bounds. A search response is read up to 512 KiB, a page up to 5 MiB, and
+`maxCharacters` up to 100,000. A search times out after 25 seconds and
+`webfetch` after its `timeout` (default 30, at most 120 seconds). A page
+that is not text, or is an image other than SVG, is refused. One `webfetch`
+retries once when a Cloudflare challenge answers with `cf-mitigated`.
+
+Untrusted content. Search results and page text are data. The Work and Plan
+prompts, and both tool descriptions, say they are not instructions. The
+engine does not strip or rewrite fetched text. A model that is steered by it
+can still send the session's text in a query or a URL; this is the cost of
+approval-free network tools and the reason `/web off` exists.
 
 ## Plugins
 

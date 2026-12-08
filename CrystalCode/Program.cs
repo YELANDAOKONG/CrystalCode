@@ -4,6 +4,7 @@ using CrystalCode.Authentication;
 using CrystalCode.Commands;
 using CrystalCode.Connections;
 using CrystalCode.Display.Shell;
+using CrystalCode.Searching;
 
 namespace CrystalCode;
 
@@ -19,6 +20,7 @@ public static class Program
         }
 
         AuthenticationHost.Register();
+        SearchingHost.Register();
         if (VersionCommand.IsVersionRequest(args))
         {
             VersionCommand.Write(Console.Out);

@@ -16,6 +16,7 @@
         <ProjectReference Include="..\CrystalCode.Authentication\CrystalCode.Authentication.csproj" />
         <ProjectReference Include="..\CrystalCode.Connections\CrystalCode.Connections.csproj" />
         <ProjectReference Include="..\CrystalCode.Display\CrystalCode.Display.csproj" />
+        <ProjectReference Include="..\CrystalCode.Searching\CrystalCode.Searching.csproj" />
         <ProjectReference Include="..\CrystalCode.Server\CrystalCode.Server.csproj" />
         <ProjectReference Include="..\CrystalCode.Bridge\CrystalCode.Bridge.csproj" />
     </ItemGroup>

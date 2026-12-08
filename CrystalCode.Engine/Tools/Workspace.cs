@@ -215,6 +215,7 @@ public sealed class Workspace
 
     private static bool IsCredentialFileName(string name) =>
         name.Equals("credentials.json", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("web-credentials.json", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("authentication-credentials.", StringComparison.OrdinalIgnoreCase);
 
     public IEnumerable<string> EnumerateFiles(string directoryFullPath)

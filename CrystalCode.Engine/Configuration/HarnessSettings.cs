@@ -123,6 +123,7 @@ public sealed record HarnessSettings
         ServerHostSettings? server = null,
         BridgeHostSettings? bridge = null,
         WebHostSettings? web = null,
+        WebToolSettings? webTools = null,
         string theme = ThemeCatalog.DefaultName,
         bool approvalColors = DefaultApprovalColors,
         PursueModelSettings? pursueModel = null,
@@ -237,6 +238,7 @@ public sealed record HarnessSettings
         Server = server ?? ServerHostSettings.Default;
         Bridge = bridge ?? BridgeHostSettings.Default;
         Web = web ?? WebHostSettings.Default;
+        WebTools = webTools ?? WebToolSettings.Default;
         Theme = ThemeCatalog.Canonical(theme);
         ApprovalColors = approvalColors;
         CompactionModel = compactionModel ?? CompactionModelSettings.Off;
@@ -558,6 +560,9 @@ public sealed record HarnessSettings
     /// <summary>Defaults for <c>crystal web</c> beyond <see cref="Server"/>. The terminal ignores them.</summary>
     public WebHostSettings Web { get; }
 
+    /// <summary>Whether the web tools are offered, which search backend answers, and fallback.</summary>
+    public WebToolSettings WebTools { get; }
+
     public CompactionModelSettings CompactionModel { get; }
 
     public MicroCompactionSettings MicroCompaction { get; }
@@ -776,6 +781,12 @@ public sealed record HarnessSettings
     {
         ArgumentNullException.ThrowIfNull(approval);
         return Copy(externalToolApproval: approval);
+    }
+
+    public HarnessSettings WithWebTools(WebToolSettings webTools)
+    {
+        ArgumentNullException.ThrowIfNull(webTools);
+        return Copy(webTools: webTools);
     }
 
     public HarnessSettings WithMcpToolApproval(McpToolApprovalSettings approval)
@@ -1061,6 +1072,7 @@ public sealed record HarnessSettings
         ServerHostSettings? server = null,
         BridgeHostSettings? bridge = null,
         WebHostSettings? web = null,
+        WebToolSettings? webTools = null,
         string? theme = null,
         bool? approvalColors = null,
         PursueModelSettings? pursueModel = null,
@@ -1125,6 +1137,7 @@ public sealed record HarnessSettings
             server ?? Server,
             bridge ?? Bridge,
             web ?? Web,
+            webTools ?? WebTools,
             theme ?? Theme,
             approvalColors ?? ApprovalColors,
             pursueModel ?? PursueModel,
