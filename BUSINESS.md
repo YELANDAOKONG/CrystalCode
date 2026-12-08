@@ -1103,7 +1103,8 @@ set.
   on` restores them. The choice is saved in `config.json` under `webTools`.
 - A search backend is a named service the product ships. The first one needs no
   key. `/web provider <name>` selects the backend. `/web` with no argument
-  shows the choices. The engine treats a backend name as an opaque string.
+  shows the choices. `/web provider` with no name lists every provider as a
+  table with the selected one, its fallback place, and whether a key is set. The engine treats a backend name as an opaque string.
 - Automatic fallback is off by default. `/web fallback on` turns it on and
   `/web fallback order <names>` sets the order. When it is on and the selected
   backend fails because it is unreachable, timed out, rate limited, or failing

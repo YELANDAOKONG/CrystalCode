@@ -1,4 +1,6 @@
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Sessions.Transcripts;
+using CrystalCode.Engine.Tools.Web.Interfaces;
 
 namespace CrystalCode.Engine.Configuration;
 
@@ -30,5 +32,60 @@ public static class WebCompletions
                     new("order", "Set the fallback order", ["order"], names)
                 ])
         ];
+    }
+
+    /// <summary>
+    /// The table a bare <c>/web provider</c> shows: each search provider, the
+    /// selected one, its place in the fallback order, and whether a key is set.
+    /// </summary>
+    public static TranscriptDocument Document(
+        WebToolSettings settings,
+        IReadOnlyList<IWebSearchBackend> backends,
+        Func<IWebSearchBackend, bool> hasKey)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(backends);
+        ArgumentNullException.ThrowIfNull(hasKey);
+        if (backends.Count == 0)
+        {
+            return new TranscriptDocument(
+                "Search providers",
+                [new("paragraph", [], [], ["No search providers are available."], 0)]);
+        }
+
+        var selected = settings.Provider ?? backends[0].Name;
+        var order = settings.FallbackOrder;
+        var rows = backends
+            .Select(backend => (IReadOnlyList<string>)
+            [
+                backend.Name,
+                backend.Title,
+                backend.Name == selected ? "Selected" : "",
+                !settings.Fallback ? "-" : FallbackPlace(backend.Name, selected, order),
+                !backend.RequiresKey ? "Not needed" : hasKey(backend) ? "Set" : "Missing"
+            ])
+            .ToArray();
+        return new TranscriptDocument(
+            $"Search providers  {backends.Count}",
+            [
+                new("table", ["Name", "Title", "Current", "Fallback", "Key"], rows, [], 0),
+                new("paragraph", [], [], ["Run /web provider <name> to select one."], 0)
+            ]);
+    }
+
+    private static string FallbackPlace(string name, string selected, IReadOnlyList<string> order)
+    {
+        if (name == selected)
+        {
+            return "-";
+        }
+
+        if (order.Count == 0)
+        {
+            return "Yes";
+        }
+
+        var index = order.ToList().IndexOf(name);
+        return index < 0 ? "No" : (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }

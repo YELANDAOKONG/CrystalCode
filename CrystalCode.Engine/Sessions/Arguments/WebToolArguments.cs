@@ -10,11 +10,12 @@ namespace CrystalCode.Engine.Sessions.Arguments;
 public static class WebToolArguments
 {
     public const string Usage =
-        "Web command must be /web, /web on|off, /web provider <name>, /web fallback on|off, or /web fallback order <names>.";
+        "Web command must be /web, /web on|off, /web provider [name], /web fallback on|off, or /web fallback order <names>.";
 
     public enum Action
     {
         Show,
+        Providers,
         On,
         Off,
         Provider,
@@ -22,6 +23,11 @@ public static class WebToolArguments
         FallbackOff,
         FallbackOrder
     }
+
+    /// <summary>Gets whether the command only reports: a bare <c>/web</c> or <c>/web provider</c>.</summary>
+    public static bool IsReport(string? argument) =>
+        string.IsNullOrWhiteSpace(argument)
+        || string.Equals(argument.Trim(), "provider", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Parses <paramref name="argument"/>. Provider names are checked against the registered backends by the caller.</summary>
     public static bool TryParse(
@@ -46,6 +52,9 @@ public static class WebToolArguments
                 return true;
             case "off" when words.Length == 1:
                 action = Action.Off;
+                return true;
+            case "provider" when words.Length == 1:
+                action = Action.Providers;
                 return true;
             case "provider" when words.Length == 2:
                 action = Action.Provider;

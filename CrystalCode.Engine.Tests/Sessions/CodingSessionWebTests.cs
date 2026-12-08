@@ -49,6 +49,22 @@ public sealed class CodingSessionWebTests
     }
 
     [Fact]
+    public async Task Provider_WithoutAName_ListsTheProvidersAndMarksTheSelectedOne()
+    {
+        using var headless = Create(new ScriptedStreamingClient());
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.Session.SubmitAsync("/web provider beta", CancellationToken.None);
+
+        await headless.Session.SubmitAsync("/web provider", CancellationToken.None);
+
+        var document = headless.Observer.Events.OfType<DocumentWritten>().Last().Document;
+        var table = Assert.Single(document.Blocks, block => block.Kind == "table");
+        Assert.Equal(["alpha", "beta"], table.Rows.Select(row => row[0]));
+        Assert.Equal("Selected", table.Rows.Single(row => row[0] == "beta")[2]);
+        Assert.Equal("", table.Rows.Single(row => row[0] == "alpha")[2]);
+    }
+
+    [Fact]
     public async Task Provider_SelectionPersistsAndRejectsAnUnknownName()
     {
         using var headless = Create(new ScriptedStreamingClient());

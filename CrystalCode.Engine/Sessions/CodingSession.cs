@@ -7045,6 +7045,17 @@ public sealed class CodingSession : ITurnObserver
     private void ShowWeb() =>
         Note(WebToolArguments.Format(_settings.WebTools, WebBackendNames()));
 
+    private void ShowWebProviders()
+    {
+        var credentials = new WebCredentialStore(_home);
+        Publish(new DocumentWritten(WebCompletions.Document(
+            _settings.WebTools,
+            _plugins.SearchBackends,
+            backend => backend.KeyVariable is { Length: > 0 } variable
+                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable))
+                || credentials.Find(backend.Name) is not null)));
+    }
+
     /// <summary>
     /// <c>/web</c>. A choice made during a turn waits for the next one: the
     /// running turn keeps the tools it started with, and the new choice builds
@@ -7061,6 +7072,12 @@ public sealed class CodingSession : ITurnObserver
         if (action == WebToolArguments.Action.Show)
         {
             ShowWeb();
+            return;
+        }
+
+        if (action == WebToolArguments.Action.Providers)
+        {
+            ShowWebProviders();
             return;
         }
 
@@ -8606,7 +8623,7 @@ public sealed class CodingSession : ITurnObserver
         {
             SessionVerb.Plan or SessionVerb.Mode or SessionVerb.Thinking or SessionVerb.Tier
                 or SessionVerb.Speed or SessionVerb.Context or SessionVerb.Model => true,
-            SessionVerb.Web => !string.IsNullOrWhiteSpace(command.Argument),
+            SessionVerb.Web => !WebToolArguments.IsReport(command.Argument),
             SessionVerb.Approval => ExtendedApprovalArguments.IsExtendedCommand(command.Argument)
                 ? ExtendedApprovalArguments.AppliesNextTurn(command.Argument)
                 : !ApprovalModelArguments.IsModelCommand(command.Argument)
@@ -8695,7 +8712,7 @@ public sealed class CodingSession : ITurnObserver
             SessionVerb.Cd or SessionVerb.Trust or SessionVerb.Notify or SessionVerb.Formatters or SessionVerb.Topic
                 or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
                 or SessionVerb.PromptSet or SessionVerb.PromptAttachment => string.IsNullOrWhiteSpace(command.Argument),
-            SessionVerb.Web => string.IsNullOrWhiteSpace(command.Argument),
+            SessionVerb.Web => WebToolArguments.IsReport(command.Argument),
             SessionVerb.Access => string.IsNullOrWhiteSpace(command.Argument) || command.Argument.Trim() == "default",
             SessionVerb.Describe => ResourceModelArguments.TryParse(command.Argument, out var resource, out _)
                 && resource.Action is ResourceModelArguments.Action.List or ResourceModelArguments.Action.Show,

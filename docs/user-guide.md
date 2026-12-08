@@ -2320,7 +2320,8 @@ make a hostile page safe to read.
 
 `/web` shows the choices. Providers are `parallel` (the default; no key),
 `exa` (no key), `tavily`, `bocha`, `perplexity`, `jina`, and `firecrawl`
-(a key is required). `/web provider <name>` selects one. With
+(a key is required). `/web provider <name>` selects one; `/web provider` alone lists them in a table
+with the selected one, its fallback place, and whether a key is set. With
 `/web fallback on`, a call that fails because the provider is unreachable,
 timed out, rate limited, or failing on its side goes to the next provider; a
 provider that needs a key and has none is skipped. A rejected request and an

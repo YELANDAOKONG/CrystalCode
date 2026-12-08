@@ -11,6 +11,7 @@ public sealed class WebToolArgumentsTests
     [InlineData("", WebToolArguments.Action.Show)]
     [InlineData("on", WebToolArguments.Action.On)]
     [InlineData("OFF", WebToolArguments.Action.Off)]
+    [InlineData("provider", WebToolArguments.Action.Providers)]
     [InlineData("fallback on", WebToolArguments.Action.FallbackOn)]
     [InlineData("fallback off", WebToolArguments.Action.FallbackOff)]
     public void TryParse_AcceptsTheSimpleForms(string argument, WebToolArguments.Action expected)
@@ -42,7 +43,6 @@ public sealed class WebToolArgumentsTests
 
     [Theory]
     [InlineData("on now")]
-    [InlineData("provider")]
     [InlineData("provider a b")]
     [InlineData("fallback")]
     [InlineData("fallback maybe")]
