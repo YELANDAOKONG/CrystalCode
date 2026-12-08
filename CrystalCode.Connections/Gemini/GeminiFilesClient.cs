@@ -21,47 +21,111 @@ internal sealed class GeminiFilesClient(
     private const string ApiKeyHeader = "x-goog-api-key";
     private const string UploadCommandHeader = "X-Goog-Upload-Command";
     private const string UploadUrlHeader = "X-Goog-Upload-URL";
+    private const string PermissionDenied = "PERMISSION_DENIED";
     private const string FilePrefix = "files/";
     private const int MaximumFileIdLength = 40;
     private const int MaximumMetadataBytes = 64 * 1024;
     private const int MaximumPollRetries = 3;
+    private const long MinimumUploadBytesPerSecond = 1024 * 1024;
+    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(30);
     private static readonly Uri UploadEndpoint = new($"https://{Host}{UploadPath}");
     private static readonly Uri FilesEndpoint = new($"https://{Host}/v1beta/");
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly TimeSpan _pollInterval = pollInterval ?? TimeSpan.FromSeconds(2);
 
+    /// <remarks>
+    /// Starting, sending the bytes, and waiting for processing each get their own deadline. The
+    /// byte transfer is allowed at least <see cref="MinimumUploadBytesPerSecond"/> on top of the
+    /// configured timeout, so a large file is not cut off by a budget sized for a small request.
+    /// </remarks>
     public async Task<GeminiUploadedFile> UploadAsync(
         Stream source, long length, string mimeType, CancellationToken cancellationToken)
     {
-        var startedAt = _clock.GetTimestamp();
+        var uploadUri = await RunPhaseAsync(
+            timeout, cancellationToken, token => StartAsync(length, mimeType, token));
+        var (name, ready) = await RunPhaseAsync(
+            UploadBudget(length), cancellationToken, token => FinalizeAsync(uploadUri, source, length, mimeType, token));
+        if (ready is not null)
+        {
+            return ready;
+        }
+
+        try
+        {
+            return await RunPhaseAsync(timeout, cancellationToken, token => WaitUntilReadyAsync(name, token));
+        }
+        catch
+        {
+            await DeleteQuietlyAsync(name);
+            throw;
+        }
+    }
+
+    /// <summary>Deletes an uploaded file. Gemini also removes it on its own after 48 hours.</summary>
+    public async Task DeleteAsync(string name, CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(CleanupBudget, _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
+        using var request = FileRequest(name, HttpMethod.Delete);
+        using var response = await SendAsync(request, linked.Token);
+    }
+
+    /// <summary>
+    /// Returns true when the file is gone. Gemini answers a deleted or expired file with 404 or with
+    /// 403 PERMISSION_DENIED. Temporary failures are retried within this call's own deadline, and the
+    /// last one is thrown when the answer stays unknown.
+    /// </summary>
+    public async Task<bool> IsMissingAsync(string name, CancellationToken cancellationToken)
+    {
         using var deadline = new CancellationTokenSource(timeout, _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
         var token = linked.Token;
+        var retries = 0;
+        while (true)
+        {
+            try
+            {
+                using var request = FileRequest(name);
+                using var response = await SendAsync(request, token);
+                return false;
+            }
+            catch (GeminiException exception) when (exception is { StatusCode: 404 }
+                or { StatusCode: 403, ErrorCode: PermissionDenied })
+            {
+                return true;
+            }
+            catch (Exception exception) when (IsTransientPollFailure(exception))
+            {
+                token.ThrowIfCancellationRequested();
+                if (retries == MaximumPollRetries)
+                {
+                    throw;
+                }
+
+                var delay = RetryDelay(retries, exception);
+                retries++;
+                await Task.Delay(delay, _clock, token);
+            }
+        }
+    }
+
+    private TimeSpan CleanupBudget => timeout < CleanupTimeout ? timeout : CleanupTimeout;
+
+    private TimeSpan UploadBudget(long length)
+    {
+        var transfer = TimeSpan.FromSeconds((double)length / MinimumUploadBytesPerSecond);
+        return transfer > timeout ? transfer : timeout;
+    }
+
+    private async Task<T> RunPhaseAsync<T>(
+        TimeSpan budget, CancellationToken cancellationToken, Func<CancellationToken, Task<T>> run)
+    {
+        using var deadline = new CancellationTokenSource(budget, _clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
         try
         {
-            var uploadUri = await StartAsync(length, mimeType, token);
-            using var finalize = new HttpRequestMessage(HttpMethod.Post, uploadUri)
-            {
-                Content = new StreamContent(source)
-            };
-            finalize.Content.Headers.ContentLength = length;
-            finalize.Content.Headers.ContentType = new MediaTypeHeaderValue(mimeType);
-            finalize.Headers.Add("X-Goog-Upload-Offset", "0");
-            finalize.Headers.Add(UploadCommandHeader, "upload, finalize");
-            // The capability URL authorizes this request. Do not attach the API key.
-            using var response = await SendAsync(finalize, token);
-            using var upload = await ReadJsonAsync(response, token);
-            if (upload.RootElement.ValueKind != JsonValueKind.Object
-                || !upload.RootElement.TryGetProperty("file", out var file))
-            {
-                throw InvalidMetadata();
-            }
-
-            var name = ReadName(file);
-            var ready = ReadReadyFile(file, name) ?? await WaitUntilReadyAsync(name, startedAt, token);
-            token.ThrowIfCancellationRequested();
-            return ready;
+            return await run(linked.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -69,16 +133,45 @@ internal sealed class GeminiFilesClient(
         }
     }
 
-    private async Task<GeminiUploadedFile> WaitUntilReadyAsync(
-        string name, long startedAt, CancellationToken cancellationToken)
+    private async Task<(string Name, GeminiUploadedFile? Ready)> FinalizeAsync(
+        Uri uploadUri, Stream source, long length, string mimeType, CancellationToken cancellationToken)
+    {
+        using var finalize = new HttpRequestMessage(HttpMethod.Post, uploadUri)
+        {
+            Content = new StreamContent(source)
+        };
+        finalize.Content.Headers.ContentLength = length;
+        finalize.Content.Headers.ContentType = new MediaTypeHeaderValue(mimeType);
+        finalize.Headers.Add("X-Goog-Upload-Offset", "0");
+        finalize.Headers.Add(UploadCommandHeader, "upload, finalize");
+        // The capability URL authorizes this request. Do not attach the API key.
+        using var response = await SendAsync(finalize, cancellationToken);
+        using var upload = await ReadJsonAsync(response, cancellationToken);
+        if (upload.RootElement.ValueKind != JsonValueKind.Object
+            || !upload.RootElement.TryGetProperty("file", out var file))
+        {
+            throw InvalidMetadata();
+        }
+
+        var name = ReadName(file);
+        try
+        {
+            return (name, ReadReadyFile(file, name));
+        }
+        catch
+        {
+            await DeleteQuietlyAsync(name);
+            throw;
+        }
+    }
+
+    private async Task<GeminiUploadedFile> WaitUntilReadyAsync(string name, CancellationToken cancellationToken)
     {
         var delay = _pollInterval;
         var retries = 0;
         while (true)
         {
-            var remaining = timeout - _clock.GetElapsedTime(startedAt);
-            // If the next poll falls outside the budget, wait for the existing deadline.
-            await Task.Delay(delay < remaining ? delay : Timeout.InfiniteTimeSpan, _clock, cancellationToken);
+            await Task.Delay(delay, _clock, cancellationToken);
             try
             {
                 using var poll = FileRequest(name);
@@ -100,26 +193,34 @@ internal sealed class GeminiFilesClient(
                     throw;
                 }
 
-                var backoff = _pollInterval * (1 << retries);
+                delay = RetryDelay(retries, exception);
                 retries++;
-                delay = exception is GeminiException { RetryAfter: { } retryAfter } && retryAfter > backoff
-                    ? retryAfter
-                    : backoff;
             }
         }
+    }
+
+    private TimeSpan RetryDelay(int retries, Exception exception)
+    {
+        var backoff = _pollInterval * (1 << retries);
+        return exception is GeminiException { RetryAfter: { } retryAfter } && retryAfter > backoff
+            ? retryAfter
+            : backoff;
     }
 
     private static bool IsTransientPollFailure(Exception exception) => exception is
         HttpRequestException or IOException or TimeoutException or OperationCanceledException
         or GeminiException { StatusCode: 408 or 429 or >= 500 and <= 599 };
 
-    public async Task<bool> IsMissingAsync(string name, CancellationToken cancellationToken)
+    private async Task DeleteQuietlyAsync(string name)
     {
-        using var deadline = new CancellationTokenSource(timeout, _clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
-        using var request = FileRequest(name);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-        return response.StatusCode == HttpStatusCode.NotFound;
+        try
+        {
+            await DeleteAsync(name, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Cleanup is best effort. The file expires on its own, and this must not replace the real failure.
+        }
     }
 
     private async Task<Uri> StartAsync(long length, string mimeType, CancellationToken cancellationToken)
@@ -160,9 +261,12 @@ internal sealed class GeminiFilesClient(
             var status = (int)response.StatusCode;
             var retryAfter = response.Headers.RetryAfter;
             var delay = retryAfter?.Delta ?? retryAfter?.Date - _clock.GetUtcNow();
-            var code = response.StatusCode == HttpStatusCode.BadRequest
-                ? await ReadCredentialErrorAsync(response, cancellationToken)
-                : null;
+            var code = response.StatusCode switch
+            {
+                HttpStatusCode.BadRequest => await ReadCredentialErrorAsync(response, cancellationToken),
+                HttpStatusCode.Forbidden => await ReadPermissionDeniedAsync(response, cancellationToken),
+                _ => null
+            };
             throw new GeminiException(
                 FormattableString.Invariant($"Gemini Files API request failed (HTTP {status})."), status,
                 errorCode: code, retryAfter: delay);
@@ -199,9 +303,30 @@ internal sealed class GeminiFilesClient(
         return null;
     }
 
-    private HttpRequestMessage FileRequest(string name)
+    private static async Task<string?> ReadPermissionDeniedAsync(
+        HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(FilesEndpoint, name));
+        try
+        {
+            using var body = await ReadJsonAsync(response, cancellationToken);
+            if (body.RootElement.ValueKind == JsonValueKind.Object
+                && body.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
+                && GetString(error, "status") == PermissionDenied)
+            {
+                return PermissionDenied;
+            }
+        }
+        catch (Exception exception) when (exception is GeminiException or HttpRequestException or IOException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return null;
+    }
+
+    private HttpRequestMessage FileRequest(string name, HttpMethod? method = null)
+    {
+        var request = new HttpRequestMessage(method ?? HttpMethod.Get, new Uri(FilesEndpoint, name));
         request.Headers.Add(ApiKeyHeader, apiKey);
         return request;
     }

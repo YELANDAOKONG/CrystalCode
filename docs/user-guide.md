@@ -1258,9 +1258,14 @@ limits.
 
 The Gemini Files API has a shared **20 GB storage quota per project**.
 Gemini automatically deletes uploaded files after **48 hours**. Each
-description that uses the Files API uploads a fresh copy, so repeated large
-uploads can fill the project quota before earlier files expire. Gemini also
-supports [deleting uploaded files before they expire](https://aistudio.google.com/docs/files#delete-uploaded).
+description that uses the Files API uploads a fresh copy. CrystalCode deletes
+that copy once the description finishes or the upload fails, so repeated large
+uploads do not fill the quota. If the delete itself fails, the file stays
+until Gemini expires it.
+
+Starting the upload, sending the file, and waiting for Gemini to process it
+each have their own time limit, which is the provider's request timeout. Sending
+also gets time for the file size at 1 MiB per second when that is longer.
 
 CrystalCode retries temporary failures when checking whether the uploaded
 file is ready. If preparation fails, the tool distinguishes credential or

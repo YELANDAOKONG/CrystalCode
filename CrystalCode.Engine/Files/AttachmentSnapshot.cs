@@ -10,6 +10,11 @@ namespace CrystalCode.Engine.Files;
 internal sealed class AttachmentSnapshot : IAttachmentContent, IDisposable
 {
     private const int BufferBytes = 64 * 1024;
+    private const string FilePrefix = "crystal-attachment-";
+    private const string FilePattern = FilePrefix + "*.tmp";
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromHours(24);
+
+    private static int _swept;
 
     private readonly string _path;
     private bool _disposed;
@@ -33,7 +38,12 @@ internal sealed class AttachmentSnapshot : IAttachmentContent, IDisposable
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
         cancellationToken.ThrowIfCancellationRequested();
-        var path = Path.Combine(Path.GetTempPath(), $"crystal-attachment-{Guid.NewGuid():N}.tmp");
+        if (Interlocked.Exchange(ref _swept, 1) == 0)
+        {
+            SweepStale(Path.GetTempPath(), StaleAfter, DateTime.UtcNow);
+        }
+
+        var path = Path.Combine(Path.GetTempPath(), $"{FilePrefix}{Guid.NewGuid():N}.tmp");
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
@@ -60,6 +70,35 @@ internal sealed class AttachmentSnapshot : IAttachmentContent, IDisposable
         {
             File.Delete(path);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Removes snapshots a crashed process left behind. A live request holds its snapshot for far less
+    /// than the age limit, and readers share delete access, so removal never breaks an open stream.
+    /// </summary>
+    internal static void SweepStale(string directory, TimeSpan olderThan, DateTime nowUtc)
+    {
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(directory, FilePattern))
+            {
+                try
+                {
+                    if (nowUtc - File.GetLastWriteTimeUtc(path) >= olderThan)
+                    {
+                        File.Delete(path);
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Another process may own or still be using this file. Leave it for a later sweep.
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable temporary directory must not fail an attachment.
         }
     }
 

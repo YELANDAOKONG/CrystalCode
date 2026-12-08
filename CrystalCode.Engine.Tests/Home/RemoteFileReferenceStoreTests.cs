@@ -207,6 +207,25 @@ public sealed class RemoteFileReferenceStoreTests
     }
 
     [Fact]
+    public async Task Open_RemovesExpiredEntriesAndLeasesLeftByEarlierProcesses()
+    {
+        using var home = new TemporaryHome();
+        var clock = new TestClock();
+        var store = await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
+        var entry = Assert.IsType<RemoteFileUploadLease>(await store.TryAcquireAsync(CreateKey(content: "entry"), LeaseDuration));
+        Assert.NotNull(await store.TryPublishAsync(entry, 42, Handle, null, clock.Now + LeaseDuration));
+        Assert.NotNull(await store.TryAcquireAsync(CreateKey(content: "lease"), LeaseDuration));
+
+        clock.Now += LeaseDuration;
+        await RemoteFileReferenceStore.OpenAsync(home.Root, clock);
+
+        await using var connection = OpenDatabase(home);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT (SELECT count(*) FROM RemoteFileReferences) + (SELECT count(*) FROM RemoteFileUploadLeases);";
+        Assert.Equal(0L, await command.ExecuteScalarAsync());
+    }
+
+    [Fact]
     public async Task Open_RebuildsMismatchedCacheSchemaWithoutAVersionAndPreservesForeignTables()
     {
         using var home = new TemporaryHome();

@@ -20,6 +20,43 @@ public sealed class FileReferencePreparationTests
     private static readonly FileReferenceScope Scope = new("test-files", "test-endpoint", "test-scope", Profile);
 
     [Fact]
+    public void SweepStale_RemovesOnlyOldSnapshotFilesLeftByAnEarlierProcess()
+    {
+        var directory = Directory.CreateTempSubdirectory("crystal-sweep-");
+        try
+        {
+            SweepAndAssert(directory.FullName);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void SweepAndAssert(string root)
+    {
+        var now = DateTime.UtcNow;
+        string Create(string name, TimeSpan age)
+        {
+            var path = Path.Combine(root, name);
+            File.WriteAllText(path, "x");
+            File.SetLastWriteTimeUtc(path, now - age);
+            return path;
+        }
+
+        var stale = Create("crystal-attachment-old.tmp", TimeSpan.FromDays(2));
+        var fresh = Create("crystal-attachment-new.tmp", TimeSpan.FromMinutes(5));
+        var unrelated = Create("other-old.tmp", TimeSpan.FromDays(2));
+
+        AttachmentSnapshot.SweepStale(root, TimeSpan.FromHours(24), now);
+
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(fresh));
+        Assert.True(File.Exists(unrelated));
+        AttachmentSnapshot.SweepStale(Path.Combine(root, "missing"), TimeSpan.FromHours(24), now);
+    }
+
+    [Fact]
     public async Task Snapshot_UsesFixedBytesAndEnforcesTheByteLimit()
     {
         var bytes = new byte[] { 1, 2, 3 };
@@ -237,6 +274,87 @@ public sealed class FileReferencePreparationTests
         Assert.Equal(2, sends);
         Assert.Equal(2, uploads);
         Assert.Null(await store.FindAsync(CreateKey(snapshot)));
+    }
+
+    [Fact]
+    public async Task Send_ReplacesAnEarlierReferenceThatExpiredWhileALaterOneUploaded()
+    {
+        using var home = new TemporaryHome();
+        using var first = await CreateSnapshotAsync();
+        using var secondSource = new MemoryStream("other bytes"u8.ToArray());
+        using var second = await AttachmentSnapshot.CreateAsync(secondSource, 1024);
+        var clock = new TestClock();
+        var prepare = new FileReferencePreparation(await RemoteFileReferenceStore.OpenAsync(home.Root, clock), clock);
+        var firstUploads = 0;
+        string? sent = null;
+
+        Task<FileUploadResult<string>> UploadFirstAsync(Stream file, CancellationToken token)
+        {
+            var id = $"first-{++firstUploads}";
+            return Task.FromResult(new FileUploadResult<string>(
+                id, Encoding.UTF8.GetBytes(id).ToImmutableArray(), clock.Now.AddMinutes(5), clock.Now.AddMinutes(10)));
+        }
+
+        Task<FileUploadResult<string>> UploadSecondAsync(Stream file, CancellationToken token)
+        {
+            // The slow upload outlasts the first reference. Later calls to the first slot get a fresh one.
+            if (firstUploads == 1)
+            {
+                clock.Now += TimeSpan.FromMinutes(11);
+            }
+
+            return Task.FromResult(Ready("second", "second", clock.Now.AddHours(1)));
+        }
+
+        await prepare.SendAsync<string, string>(
+            [
+                token => prepare.PrepareAsync(first, Scope, DecodeId, UploadFirstAsync, token),
+                token => prepare.PrepareAsync(second, Scope, DecodeId, UploadSecondAsync, token)
+            ],
+            (files, _) =>
+            {
+                sent = files[0];
+                return Task.FromResult("done");
+            },
+            _ => null);
+
+        Assert.Equal("first-2", sent);
+        Assert.Equal(2, firstUploads);
+    }
+
+    [Fact]
+    public async Task Send_FailsPreparationWhenAReplacementIsAlreadyExpired()
+    {
+        using var home = new TemporaryHome();
+        using var snapshot = await CreateSnapshotAsync();
+        var clock = new TestClock();
+        var prepare = new FileReferencePreparation(await RemoteFileReferenceStore.OpenAsync(home.Root, clock), clock);
+        var sends = 0;
+
+        Task<FileUploadResult<string>> UploadAsync(Stream file, CancellationToken token)
+        {
+            // Each upload reports an expiry that passes before the send.
+            var expires = clock.Now.AddSeconds(1);
+            return Task.FromResult(new FileUploadResult<string>("file", default, null, expires));
+        }
+
+        var failure = await Assert.ThrowsAsync<FileAttachmentPreparationException>(() => prepare.SendAsync<string, string>(
+            [
+                async token =>
+                {
+                    var prepared = await prepare.PrepareAsync(snapshot, null, DecodeId, UploadAsync, token);
+                    clock.Now += TimeSpan.FromSeconds(2);
+                    return prepared;
+                }
+            ],
+            (_, _) =>
+            {
+                sends++;
+                return Task.FromResult("done");
+            },
+            _ => null));
+        Assert.Equal(0, failure.AttachmentIndex);
+        Assert.Equal(0, sends);
     }
 
     [Fact]

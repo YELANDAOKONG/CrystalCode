@@ -1270,8 +1270,9 @@ and modality. For the official API-key Gemini endpoint, set
 `options.filesApi` to `true` in the provider catalog to enable this path.
 Gemini audio and video also use this path when the encoded request exceeds 20 MB,
 including base64 data, prompts, and other JSON fields.
-The file is uploaded to Gemini for the side request and retained according
-to the provider's Files API lifecycle. The upload path accepts up to 2 GB
+The file is uploaded to Gemini for the side request and deleted when the
+request ends, or when its upload fails. If the delete fails, Gemini removes it
+under its own Files API lifecycle. The upload path accepts up to 2 GB
 for audio and video and 50 MB for documents, subject to Gemini model limits.
 Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
 MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8

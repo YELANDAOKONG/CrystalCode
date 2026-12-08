@@ -43,7 +43,7 @@ internal sealed class FileReferencePreparation(
             var uploaded = await upload(stream, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             CheckExpiration(uploaded.RemoteExpiresUtc);
-            return new PreparedFileReference<T>(uploaded.Reference, IsRemote: true);
+            return new PreparedFileReference<T>(uploaded.Reference, IsRemote: true, RemoteExpiresUtc: uploaded.RemoteExpiresUtc);
         }
 
         var store = await openStore(cancellationToken);
@@ -59,7 +59,8 @@ internal sealed class FileReferencePreparation(
                 cancellationToken.ThrowIfCancellationRequested();
                 if (reference is not null && cached.ReuseUntilUtc > _clock.GetUtcNow())
                 {
-                    return new PreparedFileReference<T>(reference, key, cached.EntryToken, IsRemote: true);
+                    return new PreparedFileReference<T>(
+                        reference, key, cached.EntryToken, IsRemote: true, RemoteExpiresUtc: cached.RemoteExpiresUtc);
                 }
 
                 await store.InvalidateAsync(key, cached.EntryToken, cancellationToken);
@@ -256,19 +257,44 @@ internal sealed class FileReferencePreparation(
         }
     }
 
-    private static async Task<ImmutableArray<PreparedFileReference<T>>> PrepareAllAsync<T>(
+    /// <summary>
+    /// Prepares every slot in order. A later upload can take long enough for an earlier reference to
+    /// lapse, so each remote reference is checked again just before the send and replaced once.
+    /// </summary>
+    private async Task<ImmutableArray<PreparedFileReference<T>>> PrepareAllAsync<T>(
         IReadOnlyList<Func<CancellationToken, Task<PreparedFileReference<T>>>> prepare,
         CancellationToken cancellationToken) where T : class
     {
-        var attachments = ImmutableArray.CreateBuilder<PreparedFileReference<T>>(prepare.Count);
-        foreach (var attachment in prepare)
+        var attachments = new PreparedFileReference<T>[prepare.Count];
+        for (var index = 0; index < prepare.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            attachments.Add(await attachment(cancellationToken));
+            attachments[index] = await prepare[index](cancellationToken);
         }
 
-        return attachments.MoveToImmutable();
+        for (var index = 0; index < attachments.Length; index++)
+        {
+            if (!HasExpired(attachments[index]))
+            {
+                continue;
+            }
+
+            await InvalidateAsync(attachments[index], cancellationToken);
+            var replacement = await prepare[index](cancellationToken);
+            if (HasExpired(replacement))
+            {
+                throw new FileAttachmentPreparationException(
+                    index, new IOException("The remote file reference expired before the request was sent."));
+            }
+
+            attachments[index] = replacement;
+        }
+
+        return [.. attachments];
     }
+
+    private bool HasExpired<T>(PreparedFileReference<T> attachment) where T : class =>
+        attachment.RemoteExpiresUtc is { } expiration && expiration <= _clock.GetUtcNow();
 
     private static Task<TResult> SendPreparedAsync<TFile, TResult>(
         ImmutableArray<PreparedFileReference<TFile>> attachments,
@@ -320,13 +346,15 @@ internal sealed class FileReferencePreparation(
                 || uploaded.ReuseUntilUtc is not { } reuseUntil
                 || reuseUntil <= _clock.GetUtcNow())
             {
-                return new PreparedFileReference<T>(uploaded.Reference, IsRemote: true);
+                return new PreparedFileReference<T>(uploaded.Reference, IsRemote: true, RemoteExpiresUtc: uploaded.RemoteExpiresUtc);
             }
 
             var stored = await store.TryPublishAsync(
                 lease, content.Length, uploaded.CacheHandle, uploaded.RemoteExpiresUtc, reuseUntil, cancellationToken);
             published = stored is not null;
-            return new PreparedFileReference<T>(uploaded.Reference, published ? lease.Key : null, stored?.EntryToken, IsRemote: true);
+            return new PreparedFileReference<T>(
+                uploaded.Reference, published ? lease.Key : null, stored?.EntryToken, IsRemote: true,
+                RemoteExpiresUtc: uploaded.RemoteExpiresUtc);
         }
         catch
         {

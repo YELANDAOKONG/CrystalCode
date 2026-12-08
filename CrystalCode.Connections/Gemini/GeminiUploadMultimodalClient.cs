@@ -16,7 +16,8 @@ internal sealed class GeminiUploadMultimodalClient(
     GeminiMultimodalProvider model,
     GeminiFilesClient files,
     MultimodalFileRequests requests,
-    HttpClient transport) : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
+    HttpClient transport,
+    HttpClient filesTransport) : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
 {
     private const int InlineMediaRequestLimit = 20_000_000;
     private const long MediaLimit = 2_000_000_000;
@@ -118,7 +119,8 @@ internal sealed class GeminiUploadMultimodalClient(
             catch (GeminiException exception)
             {
                 token.ThrowIfCancellationRequested();
-                if (exception.StatusCode == 404 && await ConfirmMissingAsync(file.Name, token))
+                // Gemini reports a deleted or expired file as 403 as often as 404, so the metadata lookup decides.
+                if (exception.StatusCode is 403 or 404 && await ConfirmMissingAsync(file.Name, token))
                 {
                     throw new RemoteFileReferenceMissingException(0);
                 }
@@ -129,6 +131,12 @@ internal sealed class GeminiUploadMultimodalClient(
                     : "Gemini description request failed.";
                 throw new GeminiException(message, exception.StatusCode, retryAfter: exception.RetryAfter);
             }
+            finally
+            {
+                // Without a persistence scope this reference serves only this request, so do not
+                // leave it in the project's Files API quota until it expires.
+                await DeleteQuietlyAsync(file.Name);
+            }
         }
     }
 
@@ -136,6 +144,19 @@ internal sealed class GeminiUploadMultimodalClient(
     {
         model.Dispose();
         transport.Dispose();
+        filesTransport.Dispose();
+    }
+
+    private async Task DeleteQuietlyAsync(string name)
+    {
+        try
+        {
+            await files.DeleteAsync(name, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // Best effort: the file expires on its own, and cleanup must not replace the request outcome.
+        }
     }
 
     private async Task<bool> ConfirmMissingAsync(string name, CancellationToken cancellationToken)

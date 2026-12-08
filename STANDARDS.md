@@ -73,7 +73,9 @@
   validation, digesting, upload, and replay. Check the client-declared
   limit before snapshotting a large description input. Validate plain text
   to EOF without allocating the full file. Finish preparation before
-  sending. Report a confirmed missing or expired remote attachment by its
+  sending, and recheck known remote expiration just before the send. Prune
+  expired cache rows when the cache opens, and remove stale snapshot files
+  left by a crashed process. Report a confirmed missing or expired remote attachment by its
   request slot and invalidate the observed cache entry even after streaming
   has begun. Replay once only before any response event is exposed. Treat
   caller cancellation as cancellation when preparation also fails. Keep
@@ -81,7 +83,12 @@
 - Only send Gemini Files API traffic to the official service. Keep API keys
   and chat header overrides off the resumable upload URL. Disable redirects
   for this transport and report upload errors without remote response bodies.
-  Retry transient metadata reads within the original upload deadline. Use
+  Give starting, sending, and processing each their own deadline, and size the
+  byte transfer by file length. Retry transient metadata reads, including the
+  missing-file confirmation, within the deadline of their phase. Treat 403
+  `PERMISSION_DENIED` like 404 only after the metadata lookup confirms the
+  file is gone. Delete request-only remote files after use and after a
+  failed upload, without letting cleanup replace the real result. Use
   HTTP status and allowlisted structured error codes for upload failure text.
   Measure serialized Gemini audio and video requests before choosing inline delivery.
 - Events carry plain data that a front end may serialize. Do not put

@@ -281,7 +281,8 @@ public sealed class GeminiFilesTests
                 Assert.Equal(FileUri, media.GetProperty("fileUri").GetString());
                 Assert.Equal("video/quicktime", media.GetProperty("mimeType").GetString());
                 return Json(Result);
-            });
+            },
+            ExpectDelete());
         var client = CreateClient(home.Root, transport);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
@@ -394,7 +395,8 @@ public sealed class GeminiFilesTests
         using var home = new TemporaryDirectory();
         var transport = new ScriptedTransport(
             (_, _) => Completed(UploadStarted()),
-            (_, _) => Completed(Json("""{"file":{"name":"files/first-file","state":"FAILED","error":{"message":"private details"}}}""")));
+            (_, _) => Completed(Json("""{"file":{"name":"files/first-file","state":"FAILED","error":{"message":"private details"}}}""")),
+            ExpectDelete());
         var client = CreateClient(home.Root, transport);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
@@ -403,7 +405,7 @@ public sealed class GeminiFilesTests
             Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client).CompleteWithUploadAsync(Request(content), content));
 
         Assert.Equal("Gemini could not process the uploaded file.", exception.InnerException!.Message);
-        Assert.Equal(2, transport.Sends);
+        Assert.Equal(3, transport.Sends);
     }
 
     [Fact]
@@ -441,7 +443,8 @@ public sealed class GeminiFilesTests
                 Assert.Equal(HttpMethod.Get, request.Method);
                 Assert.Equal(FileUri, request.RequestUri!.AbsoluteUri);
                 return Completed(Json(Active, missing ? HttpStatusCode.NotFound : HttpStatusCode.OK));
-            }
+            },
+            ExpectDelete()
         };
         if (missing)
         {
@@ -453,6 +456,7 @@ public sealed class GeminiFilesTests
                 Assert.Contains(nextUri, await request.Content!.ReadAsStringAsync(token), StringComparison.Ordinal);
                 return Json(Result);
             });
+            steps.Add(ExpectDelete("second-file"));
         }
 
         var transport = new ScriptedTransport(steps.ToArray());
@@ -472,7 +476,148 @@ public sealed class GeminiFilesTests
         }
 
         Assert.Equal(0, transport.Pending);
-        Assert.Equal(missing ? 7 : 4, transport.Sends);
+        Assert.Equal(missing ? 9 : 5, transport.Sends);
+    }
+
+    [Theory]
+    [InlineData(1024L, false)]
+    [InlineData(3L * 1024 * 1024, true)]
+    public async Task Files_GiveTheUploadItsOwnDeadlineScaledToTheFileSize(long length, bool succeeds)
+    {
+        var transport = new ScriptedTransport(
+            async (_, token) =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(600), token);
+                return UploadStarted();
+            },
+            async (_, token) =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(1500), token);
+                return Json(UploadFile(Active));
+            },
+            ExpectDelete());
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(1), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        if (succeeds)
+        {
+            var file = await files.UploadAsync(source, length, "audio/wav", CancellationToken.None);
+            Assert.Equal(FileUri, file.Uri.AbsoluteUri);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                files.UploadAsync(source, length, "audio/wav", CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public async Task Files_ProcessingTimeoutRemovesTheUploadedFile()
+    {
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Processing))),
+            async (_, token) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                throw new InvalidOperationException();
+            },
+            ExpectDelete());
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromMilliseconds(300), pollInterval: TimeSpan.Zero);
+        using var source = new MemoryStream("wav"u8.ToArray());
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            files.UploadAsync(source, source.Length, "audio/wav", CancellationToken.None));
+
+        Assert.Equal(4, transport.Sends);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "")]
+    [InlineData(HttpStatusCode.Forbidden, "PERMISSION_DENIED")]
+    public async Task Files_ConfirmsAFileIsMissingAfterTransientFailures(HttpStatusCode status, string reason)
+    {
+        var transport = new ScriptedTransport(
+            (request, _) =>
+            {
+                AssertPoll(request);
+                return Task.FromException<HttpResponseMessage>(new HttpRequestException("connection interrupted"));
+            },
+            (request, _) =>
+            {
+                AssertPoll(request);
+                return Completed(Json("private provider details", HttpStatusCode.ServiceUnavailable));
+            },
+            (request, _) =>
+            {
+                AssertPoll(request);
+                return Completed(Json($$$"""{"error":{"status":"{{{reason}}}","message":"private provider details"}}""", status));
+            });
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.Zero);
+
+        Assert.True(await files.IsMissingAsync("files/first-file", CancellationToken.None));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task Files_DoesNotTreatAnUnknownOutcomeAsMissing()
+    {
+        var steps = Enumerable.Repeat<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>>(
+            (_, _) => Completed(Json("private provider details", HttpStatusCode.ServiceUnavailable)), 4).ToArray();
+        var transport = new ScriptedTransport(steps);
+        using var http = new HttpClient(transport);
+        var files = new GeminiFilesClient(http, Key, TimeSpan.FromSeconds(10), pollInterval: TimeSpan.Zero);
+
+        var failure = await Assert.ThrowsAsync<GeminiException>(() =>
+            files.IsMissingAsync("files/first-file", CancellationToken.None));
+
+        Assert.Equal(503, failure.StatusCode);
+        Assert.Equal(4, transport.Sends);
+    }
+
+    [Fact]
+    public async Task Factory_ReplaysWhenGeminiRejectsAMissingFileWithPermissionDenied()
+    {
+        using var home = new TemporaryDirectory();
+        const string denied = """{"error":{"status":"PERMISSION_DENIED","message":"private provider details"}}""";
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Active))),
+            (_, _) => Completed(Json(denied, HttpStatusCode.Forbidden)),
+            (_, _) => Completed(Json(denied, HttpStatusCode.Forbidden)),
+            ExpectDelete(),
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Active.Replace("first-file", "second-file", StringComparison.Ordinal)))),
+            (_, _) => Completed(Json(Result)),
+            ExpectDelete("second-file"));
+        var client = CreateClient(home.Root, transport);
+        using var lifetime = (IDisposable)client;
+        var content = new Attachment();
+
+        await Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client).CompleteWithUploadAsync(Request(content), content);
+
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public void Factory_UploadsUseATransportWithoutAClientWideTimeout()
+    {
+        using var home = new TemporaryDirectory();
+        var timeouts = new List<TimeSpan>();
+        var factory = new GeminiClientFactory(timeout =>
+        {
+            timeouts.Add(timeout);
+            return new HttpClient(new ScriptedTransport()) { Timeout = timeout };
+        });
+
+        using var client = (IDisposable)factory.CreateMultimodal(Settings(filesApi: true), new ProviderCredential(Key),
+            () => new ProviderRequestContext("test", null, _ => { }), new MultimodalFileRequests(home.Root));
+
+        Assert.Contains(Timeout.InfiniteTimeSpan, timeouts);
+        Assert.Contains(TimeSpan.FromMinutes(10), timeouts);
     }
 
     [Fact]
@@ -520,6 +665,16 @@ public sealed class GeminiFilesTests
         Assert.Equal(FileUri, request.RequestUri!.AbsoluteUri);
         AssertHeader(request, "x-goog-api-key", Key);
     }
+
+    private static Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> ExpectDelete(
+        string id = "first-file") =>
+        (request, _) =>
+        {
+            Assert.Equal(HttpMethod.Delete, request.Method);
+            Assert.Equal($"{Host}/v1beta/files/{id}", request.RequestUri!.AbsoluteUri);
+            AssertHeader(request, "x-goog-api-key", Key);
+            return Completed(Json("{}"));
+        };
 
     private static HttpResponseMessage UploadStarted(string location = UploadUri)
     {

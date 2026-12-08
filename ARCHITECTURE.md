@@ -257,7 +257,8 @@ deadline, and invalidation compares the observed entry token.
 Claiming a lease checks for an existing reusable entry. Publishing checks
 the live lease and replaces the reference and releases the lease in one
 transaction. Renew and release compare the lease token. Expiration cleanup
-removes local cache records and leases.
+removes local cache records and leases, and opening the cache runs it, so
+expired rows from earlier processes do not accumulate.
 
 EF Core maps the cache tables and generates their schema. The cache uses
 the current schema with no version or migration history. Opening compares
@@ -280,6 +281,8 @@ the authorized stream to a bounded temporary file with owner-only permissions
 where supported and hashes the copied bytes. The caller validates the format
 against that same content and disposes the snapshot after the request and any
 replay. Upload callbacks receive a read-only stream and a cancellation token.
+The first snapshot in a process also deletes `crystal-attachment-*.tmp` files
+older than 24 hours that a crashed process left in the temporary directory.
 
 `FileReferencePreparation` accepts ordered attachment preparations and
 sends only after all have succeeded. A caller can supply inline content or
@@ -291,7 +294,10 @@ decode failure invalidates the observed entry. When a provider identifies a
 missing or expired remote reference, invalidation targets only the observed
 entry token, including after a stream has exposed its first event. A send
 can replay once before any response is exposed. The replay prepares
-attachments again. Preparation failures stop the send. Caller cancellation
+attachments again. Before sending, preparation checks each remote reference's
+known expiration, since a later slot's upload can outlast an earlier slot's
+reference. An expired slot is invalidated and prepared again once, and a
+replacement that is already expired fails preparation. Preparation failures stop the send. Caller cancellation
 takes precedence over a concurrent preparation failure.
 
 The in-process `IChatClientFactory.CreateMultimodal` overload receives a
@@ -456,17 +462,25 @@ resumable upload against the official Files API and sends the authorized
 snapshot to the official HTTPS upload URL with known length and MIME type.
 Only start and metadata requests receive the API key. The transport
 disables redirects and keeps chat header overrides off upload requests.
-Finalize and metadata responses are bounded. The transport polls until
-`ACTIVE` within the configured request timeout, then the chat adapter
-encodes the URI in `fileData`. A temporary metadata GET failure is retried
+Finalize and metadata responses are bounded. Starting the upload,
+sending the bytes, and waiting for `ACTIVE` each get their own deadline of the
+configured request timeout. The byte transfer also gets time for the file at
+1 MiB per second when that is longer, and the transport has no client-wide
+timeout, so a large file is not cut off by a budget sized for a chat request.
+The chat adapter then encodes the URI in `fileData`. A temporary metadata GET failure is retried
 up to three times consecutively with backoff and any longer `Retry-After`
-delay, within the original deadline. A successful pending response resets
+delay, within the deadline of that phase. The same retry applies to the
+missing-file confirmation, which has its own deadline. A successful pending response resets
 the retry count. A processing failure or indeterminate upload outcome
 stops before inference. The description limit for this path
 is 2 GB for audio or video and 50 MB for documents. Gemini still enforces
-its model-specific duration, page and context limits. A generation 404
+its model-specific duration, page and context limits. A generation 403 or 404
 only replays when the authoritative file metadata endpoint also reports that
-the specific upload is missing. Description tools use fixed messages for
+the specific upload is missing: Gemini answers a deleted or expired file with
+403 `PERMISSION_DENIED` as often as 404. An upload that fails while waiting
+for processing, and every uploaded file after its description request
+finishes, is deleted on a best-effort basis, because these references are valid
+for one request only and would otherwise hold project quota for 48 hours. Description tools use fixed messages for
 credential or permission rejection, quota or rate limiting, and upload or
 processing timeouts. The provider response body and raw exception details
 are kept out of those tool results.

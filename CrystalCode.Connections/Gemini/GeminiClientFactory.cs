@@ -77,15 +77,19 @@ public sealed class GeminiClientFactory : IChatClientFactory
         }
 
         var transport = _createFilesTransport(options.RequestTimeout);
+        // Upload and processing deadlines belong to GeminiFilesClient. A client-wide timeout
+        // would cap a large upload at the chat request budget.
+        var filesTransport = _createFilesTransport(Timeout.InfiniteTimeSpan);
         try
         {
             var provider = new GeminiMultimodalProvider(options, transport, settings.EffectiveHttpHeaders);
-            var files = new GeminiFilesClient(transport, credential.ApiKey, options.RequestTimeout);
-            return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport);
+            var files = new GeminiFilesClient(filesTransport, credential.ApiKey, options.RequestTimeout);
+            return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport, filesTransport);
         }
         catch
         {
             transport.Dispose();
+            filesTransport.Dispose();
             throw;
         }
     }

@@ -42,7 +42,10 @@ internal sealed class RemoteFileReferenceStore
         await using var db = new RemoteFileDbContext(options);
         await RemoteFileSchema.EnsureAsync(db, cancellationToken).ConfigureAwait(false);
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL;", cancellationToken).ConfigureAwait(false);
-        return new RemoteFileReferenceStore(options, clock ?? TimeProvider.System);
+        var store = new RemoteFileReferenceStore(options, clock ?? TimeProvider.System);
+        // Lookups ignore expired rows but never delete them, so clear them on each open.
+        await store.PruneExpiredAsync(cancellationToken).ConfigureAwait(false);
+        return store;
     }
 
     public async Task<RemoteFileReference?> FindAsync(
