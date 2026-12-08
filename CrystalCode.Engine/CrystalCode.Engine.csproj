@@ -23,7 +23,7 @@
 
     <ItemGroup>
         <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
-        <PackageReference Include="ModelContextProtocol.Core" Version="2.4.0" />
+        <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
         <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
         <PackageReference Include="Newtonsoft.Json.Bson" Version="1.0.3" />
         <PackageReference Include="System.Text.Json" Version="11.0.0" />
