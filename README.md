@@ -12,6 +12,11 @@ Crystal Code works in a local repository through a streaming terminal UI. Ask it
 
 [Official site](https://crystalcode.ink) · [Get started](#get-started) · [Features](#features) · [Command line](#command-line) · [Configuration](#configuration) · [User guide](docs/user-guide.md)
 
+> [!IMPORTANT]
+> **Crystal Code is looking for more maintainers.** If you're interested in helping maintain the project, open a GitHub issue and tell us what you'd like to work on.
+>
+> For feature improvements and bug fixes, feel free to open a pull request directly.
+
 ![Crystal Code terminal session in Work mode](docs/terminal.png)
 
 <a name="features"></a>
