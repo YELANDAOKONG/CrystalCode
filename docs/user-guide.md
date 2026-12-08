@@ -2306,8 +2306,15 @@ output truncated at 100,000 characters. Background task output is capped at
 in any approval mode and in `crystal run`. That is the same default as
 OpenCode. The query text and the fetched URL leave your machine and can
 contain text from the session, so turn the tools off with `/web off` when
-the session holds something you do not want to send. A `webfetch` URL that
-carries a user name or password still asks. Search results and page text are
+the session holds something you do not want to send. `webfetch` reaches public web servers
+only: loopback, private, link-local, and cloud metadata addresses are refused,
+including through a redirect. It honors the system proxy and the usual proxy
+environment variables. Through a proxy the proxy resolves the host name, so
+only a private address written out in the URL is refused, not a name that
+points to one. On a machine that uses fake-IP DNS (Clash, sing-box, Surge, and
+similar), the default fake ranges 198.18.0.0/15 and fdfe:dcba:9876::/48 are
+allowed; a different fake range, such as 10.x.x.x, is refused and needs a
+proxy setting for the process. A URL with a user name or password is refused. Search results and page text are
 data; the model is told not to follow instructions in them, but that does not
 make a hostile page safe to read.
 
@@ -2325,7 +2332,8 @@ Keys come from the provider's environment variable (`PARALLEL_API_KEY`,
 `EXA_API_KEY`, `TAVILY_API_KEY`, `BOCHA_API_KEY`, `PERPLEXITY_API_KEY`,
 `JINA_API_KEY`, `FIRECRAWL_API_KEY`), then from `web-credentials.json` in the
 Crystal home, a flat object of provider name to key that the file tools refuse
-to read:
+to read. On Linux and macOS run `chmod 600` on it: a file that group or other
+users can read is ignored, and a search then fails with a message that says so:
 
 ```json
 {

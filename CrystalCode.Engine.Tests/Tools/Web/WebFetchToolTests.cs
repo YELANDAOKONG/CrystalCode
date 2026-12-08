@@ -8,6 +8,9 @@ namespace CrystalCode.Engine.Tests.Tools.Web;
 
 public sealed class WebFetchToolTests
 {
+    // A proxy resolves names itself, so these tests need no name lookup of their own.
+    private static readonly System.Net.IWebProxy ProxyThatResolvesNames = new System.Net.WebProxy("http://127.0.0.1:9");
+
     [Fact]
     public void ExposesTheWebfetchDefinition()
     {
@@ -27,7 +30,7 @@ public sealed class WebFetchToolTests
     public async Task RejectsANonHttpUrl()
     {
         using var http = new HttpClient(new FakeHttpMessageHandler());
-        var tool = new WebFetchTool(http);
+        var tool = new WebFetchTool(http, ProxyThatResolvesNames);
 
         var output = await tool.InvokeAsync(
             new ToolCall("1", "webfetch", """{"url":"ftp://example.com"}""", ToolInputKind.Json));
@@ -42,7 +45,7 @@ public sealed class WebFetchToolTests
         var handler = new FakeHttpMessageHandler().Respond(
             _ => TestResponses.Html("<h1>Title</h1><p>Body</p>"));
         using var http = new HttpClient(handler);
-        var tool = new WebFetchTool(http);
+        var tool = new WebFetchTool(http, ProxyThatResolvesNames);
 
         var output = await tool.InvokeAsync(
             new ToolCall("1", "webfetch", """{"url":"https://example.com/"}""", ToolInputKind.Json));
@@ -57,7 +60,7 @@ public sealed class WebFetchToolTests
         var handler = new FakeHttpMessageHandler().Respond(
             _ => TestResponses.Text("binary", "image/png"));
         using var http = new HttpClient(handler);
-        var tool = new WebFetchTool(http);
+        var tool = new WebFetchTool(http, ProxyThatResolvesNames);
 
         var output = await tool.InvokeAsync(
             new ToolCall("1", "webfetch", """{"url":"https://example.com/"}""", ToolInputKind.Json));

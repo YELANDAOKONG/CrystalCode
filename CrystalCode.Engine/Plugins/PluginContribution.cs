@@ -1,11 +1,12 @@
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Plugins.Interfaces;
+using CrystalCode.Engine.Tools.Web.Interfaces;
 
 namespace CrystalCode.Engine.Plugins;
 
 /// <summary>
-/// Tools, client factories, classifiers, slash commands, and authentication
-/// integrations from one plugin.
+/// Tools, client factories, classifiers, slash commands, authentication
+/// integrations, and web search backends from one plugin.
 /// </summary>
 public sealed record PluginContribution
 {
@@ -14,16 +15,20 @@ public sealed record PluginContribution
         IEnumerable<IChatClientFactory>? clients = null,
         IEnumerable<IApprovalClassifier>? classifiers = null,
         IEnumerable<ISlashCommand>? commands = null,
-        IEnumerable<IAuthenticationIntegration>? integrations = null)
+        IEnumerable<IAuthenticationIntegration>? integrations = null,
+        IEnumerable<IWebSearchBackend>? searchBackends = null)
     {
         Tools = [.. tools ?? []];
         Clients = [.. clients ?? []];
         Classifiers = [.. classifiers ?? []];
         Commands = [.. commands ?? []];
         Integrations = [.. integrations ?? []];
+        SearchBackends = [.. searchBackends ?? []];
     }
 
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; }
+
+    public IReadOnlyList<IWebSearchBackend> SearchBackends { get; }
 
     public IReadOnlyList<IToolContribution> Tools { get; }
 

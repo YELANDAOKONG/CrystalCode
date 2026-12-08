@@ -11,6 +11,7 @@ using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.External;
+using CrystalCode.Engine.Tools.Web.Interfaces;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Todos;
 using CrystalCode.Plugins.Clients;
@@ -27,6 +28,7 @@ public sealed class PluginRegistry
     private readonly IReadOnlyDictionary<string, IToolContribution> _replacementView;
     private readonly List<IChatClientFactory> _clients = [];
     private readonly List<IAuthenticationIntegration> _integrations = [];
+    private readonly List<IWebSearchBackend> _searchBackends = [];
     private readonly List<IApprovalClassifier> _classifiers = [];
     private readonly List<ISlashCommand> _commands = [];
     private readonly HashSet<string> _toolNames = new(StringComparer.Ordinal);
@@ -54,6 +56,12 @@ public sealed class PluginRegistry
     /// Gets the registered authentication integrations.
     /// </summary>
     public IReadOnlyList<IAuthenticationIntegration> Integrations => _integrations;
+
+    /// <summary>
+    /// Gets the registered web search backends. The first one answers until the
+    /// operator selects another; with none, <c>websearch</c> is not offered.
+    /// </summary>
+    public IReadOnlyList<IWebSearchBackend> SearchBackends => _searchBackends;
 
     public IAuthenticationIntegration? FindIntegration(string id)
     {
@@ -136,6 +144,20 @@ public sealed class PluginRegistry
             }
 
             _integrations.Add(integration);
+        }
+
+        foreach (var backend in contribution.SearchBackends)
+        {
+            ArgumentNullException.ThrowIfNull(backend);
+            if (!WebToolSettings.IsValidName(backend.Name)
+                || backend.Name != backend.Name.ToLowerInvariant()
+                || _searchBackends.Any(existing => existing.Name == backend.Name))
+            {
+                throw new InvalidOperationException(
+                    $"Plugin '{name}' contributed a duplicate or invalid web search backend '{backend.Name}'.");
+            }
+
+            _searchBackends.Add(backend);
         }
 
         foreach (var classifier in contribution.Classifiers)

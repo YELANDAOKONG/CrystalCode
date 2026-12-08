@@ -75,7 +75,7 @@ public static class PendingSettingsText
 
         if (pending.WebTools is { } web)
         {
-            rows.Add(("Web", web.Enabled ? "On" : "Off"));
+            rows.Add(("Web", DescribeWeb(web)));
         }
 
         return rows;
@@ -88,6 +88,24 @@ public static class PendingSettingsText
         return rows.Count == 0
             ? string.Empty
             : "Next: " + string.Join(", ", rows.Select(static row => row.Label == "Mode" ? row.Value : row.Label + " " + row.Value));
+    }
+
+    private static string DescribeWeb(PendingWebTools web)
+    {
+        var parts = new List<string> { web.Enabled ? "On" : "Off" };
+        if (web.Provider is { } provider)
+        {
+            parts.Add(provider);
+        }
+
+        if (web.Fallback)
+        {
+            parts.Add(web.FallbackOrder.Count == 0
+                ? "fallback"
+                : "fallback " + string.Join(">", web.FallbackOrder));
+        }
+
+        return string.Join(", ", parts);
     }
 
     private static string Slot(string token) =>

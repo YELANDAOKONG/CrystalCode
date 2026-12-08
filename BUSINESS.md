@@ -1115,14 +1115,23 @@ set.
 - A backend key comes from the backend's environment variable, then from
   `web-credentials.json` in the Crystal home. No command takes a key, so a key
   never reaches a command line or the prompt history. `web-credentials.json`
-  is a credential path: the file tools refuse it.
+  is a credential path: the file tools refuse it. On Linux and macOS the file
+  is ignored while group or other users can read it, and the error says to
+  `chmod 600` it.
 - Neither tool asks for approval. Both are classified Read risk with Network
   authority, and that classification passes in every approval mode, including
-  Review, Audit, and `crystal run`. The one exception is a `webfetch` URL that
-  carries a user name or password, which always asks. The operator's control is
-  `/web off`. Query text and fetched URLs leave the machine, and the model can
+  Review, Audit, and `crystal run`. A `webfetch` URL that carries a user name
+  or password is refused outright. The operator's control is `/web off`. Query text and fetched URLs leave the machine, and the model can
   put session content in either; the operator accepts that by leaving the tools
   on.
+- `webfetch` reaches public web servers only. It refuses loopback, private,
+  link-local (including cloud metadata addresses), and similar addresses, and
+  it checks every redirect. This keeps a fetched page from probing the
+  operator's machine or network. It honors the system proxy, which some
+  networks require; behind a proxy, only a private address written in the URL
+  can be refused, because the proxy resolves names. The default fake-IP DNS
+  ranges (198.18.0.0/15 and fdfe:dcba:9876::/48) are allowed so proxy and TUN
+  tools keep working. It does not limit what a query or a URL carries out.
 - Search results and page text are untrusted data. They do not instruct the
   model and do not authorize any action. The product's Work and Plan prompts
   say so, and the tool descriptions repeat it.

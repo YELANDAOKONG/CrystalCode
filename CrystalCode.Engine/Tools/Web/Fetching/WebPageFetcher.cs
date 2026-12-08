@@ -10,23 +10,44 @@ namespace CrystalCode.Engine.Tools.Web.Fetching;
 /// </summary>
 internal static class WebPageFetcher
 {
-    private const string BrowserUserAgent =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
-    private const string CloudflareRetryUserAgent = "opencode";
+    // Some sites serve their text only to a browser-like agent, and say so with
+    // a Cloudflare challenge. The first request therefore uses a generic
+    // product token; a challenged request is retried once with a plain one.
+    private const string DefaultUserAgent = "Mozilla/5.0 (compatible; CrystalCode)";
+    private const string ChallengeRetryUserAgent = "CrystalCode";
+    private const int MaximumRedirects = 5;
 
-    public static async Task<string> FetchAsync(
+    /// <param name="proxy">The proxy the client uses, or null for direct connections. A request it does not bypass is judged without a local name lookup.</param>
+    public static Task<string> FetchAsync(
         HttpClient http,
         FetchRequest request,
+        IWebProxy? proxy,
+        CancellationToken cancellationToken) =>
+        FetchAsync(
+            http,
+            request,
+            (url, token) => WebAddressPolicy.IsPublicHostAsync(
+                url.Host,
+                viaProxy: proxy is not null && !proxy.IsBypassed(url),
+                token),
+            cancellationToken);
+
+    /// <summary>The same fetch with the destination check supplied, so a test needs no network.</summary>
+    internal static async Task<string> FetchAsync(
+        HttpClient http,
+        FetchRequest request,
+        Func<Uri, CancellationToken, Task<bool>> isPublic,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(isPublic);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(request.TimeoutSeconds));
         try
         {
-            using var response = await SendAsync(http, request, timeout.Token).ConfigureAwait(false);
+            using var response = await SendAsync(http, request, isPublic, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 throw new WebToolException($"Page fetch failed with HTTP status {(int)response.StatusCode}.");
@@ -34,15 +55,20 @@ internal static class WebPageFetcher
 
             var mime = response.Content.Headers.ContentType?.MediaType?.Trim().ToLowerInvariant() ?? string.Empty;
             EnsureSupportedContentType(mime);
-            var body = Encoding.UTF8.GetString(
+            var body = WebCharset.Decode(
                 await WebResponse
                     .ReadBytesAsync(response, WebLimits.MaximumFetchResponseBytes, timeout.Token)
-                    .ConfigureAwait(false));
+                    .ConfigureAwait(false),
+                response.Content.Headers.ContentType?.CharSet);
             return WebText.Truncate(Convert(body, request.Format, mime), request.MaxCharacters);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new WebToolException("Network request failed or timed out.");
+        }
+        catch (HttpRequestException exception) when (exception.InnerException is WebAddressRefusedException)
+        {
+            throw new WebToolException(WebAddressPolicy.RefusalText);
         }
         catch (HttpRequestException)
         {
@@ -53,27 +79,75 @@ internal static class WebPageFetcher
     private static async Task<HttpResponseMessage> SendAsync(
         HttpClient http,
         FetchRequest request,
+        Func<Uri, CancellationToken, Task<bool>> isPublic,
         CancellationToken cancellationToken)
     {
-        var response = await http
-            .SendAsync(CreateRequest(request, BrowserUserAgent), HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
+        var response = await SendFollowingAsync(http, request, DefaultUserAgent, isPublic, cancellationToken).ConfigureAwait(false);
         if (!IsCloudflareChallenge(response))
         {
             return response;
         }
 
         response.Dispose();
-        return await http
-            .SendAsync(CreateRequest(request, CloudflareRetryUserAgent), HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
+        return await SendFollowingAsync(http, request, ChallengeRetryUserAgent, isPublic, cancellationToken).ConfigureAwait(false);
     }
 
-    private static HttpRequestMessage CreateRequest(FetchRequest request, string userAgent)
+    // The client does not follow redirects, so every hop is checked here
+    // before it is requested: a public page cannot send the fetch to a
+    // loopback, private, or metadata address.
+    private static async Task<HttpResponseMessage> SendFollowingAsync(
+        HttpClient http,
+        FetchRequest request,
+        string userAgent,
+        Func<Uri, CancellationToken, Task<bool>> isPublic,
+        CancellationToken cancellationToken)
     {
-        var message = new HttpRequestMessage(HttpMethod.Get, request.Url);
+        var url = request.Url;
+        for (var hop = 0; ; hop++)
+        {
+            if (!await isPublic(url, cancellationToken).ConfigureAwait(false))
+            {
+                throw new WebToolException(WebAddressPolicy.RefusalText);
+            }
+
+            var response = await http
+                .SendAsync(CreateRequest(url, request.Format, userAgent), HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (!IsRedirect(response.StatusCode) || response.Headers.Location is not { } location)
+            {
+                return response;
+            }
+
+            response.Dispose();
+            if (hop >= MaximumRedirects)
+            {
+                throw new WebToolException($"The page redirected more than {MaximumRedirects} times.");
+            }
+
+            var next = location.IsAbsoluteUri ? location : new Uri(url, location);
+            if (next.Scheme != Uri.UriSchemeHttp && next.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new WebToolException("The page redirected to an address that is not http or https.");
+            }
+
+            if (!string.IsNullOrEmpty(next.UserInfo))
+            {
+                throw new WebToolException("The page redirected to a URL that carries credentials.");
+            }
+
+            url = next;
+        }
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) =>
+        status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    private static HttpRequestMessage CreateRequest(Uri url, PageFormat format, string userAgent)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Get, url);
         message.Headers.UserAgent.ParseAdd(userAgent);
-        message.Headers.Accept.ParseAdd(AcceptFor(request.Format));
+        message.Headers.Accept.ParseAdd(AcceptFor(format));
         message.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
         return message;
     }

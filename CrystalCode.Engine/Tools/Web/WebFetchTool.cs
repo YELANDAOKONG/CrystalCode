@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 
 using Crystal.Tools;
@@ -49,19 +50,21 @@ public sealed class WebFetchTool : ITool
     private static readonly ToolDefinition Tool = CreateTool();
 
     private readonly HttpClient _http;
+    private readonly IWebProxy? _proxy;
 
     /// <summary>
     /// Initializes the tool with the shared HTTP client.
     /// </summary>
     public WebFetchTool()
-        : this(WebHttp.Shared)
+        : this(WebHttp.Public, WebHttp.PublicProxy)
     {
     }
 
-    internal WebFetchTool(HttpClient http)
+    internal WebFetchTool(HttpClient http, IWebProxy? proxy)
     {
         ArgumentNullException.ThrowIfNull(http);
         _http = http;
+        _proxy = proxy;
     }
 
     /// <inheritdoc />
@@ -81,7 +84,7 @@ public sealed class WebFetchTool : ITool
         try
         {
             var text = await WebPageFetcher
-                .FetchAsync(_http, request, cancellationToken)
+                .FetchAsync(_http, request, _proxy, cancellationToken)
                 .ConfigureAwait(false);
             return new ToolOutput(text);
         }

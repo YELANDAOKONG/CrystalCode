@@ -58,20 +58,6 @@ public sealed class ApprovalPolicyTests
     }
 
     [Fact]
-    public async Task DecideAsync_WebFetchWithCredentialsInTheUrl_StillAsks()
-    {
-        using var context = new ApprovalContext(ApprovalMode.Default);
-        var prompt = new RecordingApprovalPrompt(ApprovalChoice.Deny);
-        var policy = context.CreatePolicy(prompt);
-
-        var decision = await policy.DecideAsync(
-            JsonToolCall("1", WebFetchTool.ToolName, """{"url":"https://user:pass@example.com/"}"""));
-
-        Assert.NotEqual(ToolInvocationAction.Execute, decision.Action);
-        Assert.Equal(1, prompt.Count);
-    }
-
-    [Fact]
     public async Task DecideAsync_OtherNetworkTool_StillAsks()
     {
         using var context = new ApprovalContext(ApprovalMode.Default);

@@ -1,4 +1,4 @@
-using CrystalCode.Engine.Tools.Web;
+using CrystalCode.Engine.Plugins;
 
 namespace CrystalCode.Searching;
 
@@ -7,5 +7,11 @@ namespace CrystalCode.Searching;
 /// </summary>
 public static class SearchingHost
 {
-    public static void Register() => WebBackendRegistry.Register(SearchBackends.Create());
+    public const string Key = "searching";
+
+    public static HostContribution CreateContribution() => new(
+        Key,
+        plugins: [static () => new SearchingPlugin()]);
+
+    public static void Register() => HostDefaults.Register(CreateContribution());
 }

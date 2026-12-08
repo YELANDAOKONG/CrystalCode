@@ -7040,7 +7040,7 @@ public sealed class CodingSession : ITurnObserver
     }
 
     private IReadOnlyList<string> WebBackendNames() =>
-        [.. WebBackendRegistry.Backends.Select(static backend => backend.Name)];
+        [.. _plugins.SearchBackends.Select(static backend => backend.Name)];
 
     private void ShowWeb() =>
         Note(WebToolArguments.Format(_settings.WebTools, WebBackendNames()));
@@ -7126,7 +7126,7 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     private IReadOnlyList<ITool> WebTools()
     {
-        var backends = WebBackendRegistry.Backends;
+        var backends = _plugins.SearchBackends;
         if (!_settings.WebTools.Enabled || backends.Count == 0)
         {
             return [];
@@ -7135,7 +7135,7 @@ public sealed class CodingSession : ITurnObserver
         var credentials = new WebCredentialStore(_home);
         return
         [
-            new WebSearchTool(backends, _settings.WebTools, backend => credentials.Find(backend.Name)),
+            new WebSearchTool(backends, _settings.WebTools, backend => credentials.Find(backend.Name), () => credentials.Problem),
             new WebFetchTool()
         ];
     }

@@ -105,7 +105,7 @@ public sealed class ToolClassifier
             SearchTool.ToolName => ClassifyRead(call.Arguments, "Search", pathRequired: false),
             TaskTool.ToolName => new ToolClassification(Risk.Read, Authority.Workspace, "Delegate child task"),
             WebSearchTool.ToolName => new ToolClassification(Risk.Read, Authority.Network, "Search the web"),
-            WebFetchTool.ToolName => ClassifyWebFetch(call.Arguments),
+            WebFetchTool.ToolName => new ToolClassification(Risk.Read, Authority.Network, "Fetch a web page"),
             TodoWriteTool.ToolName or TodoReadTool.ToolName or QuestionTool.ToolName or SkillTool.ToolName =>
                 new ToolClassification(Risk.Read, Authority.Workspace, "Read-only tool"),
             WriteTool.ToolName => ClassifyWrite(call.Arguments),
@@ -120,20 +120,6 @@ public sealed class ToolClassifier
                 new ToolClassification(Risk.Write, Authority.Workspace, "Stop background shell task"),
             _ => null
         };
-
-    // A URL that embeds credentials sends them to the named host, so that call
-    // is not a plain read and is never passed without a prompt.
-    private static ToolClassification ClassifyWebFetch(string arguments)
-    {
-        if (ToolArguments.TryReadRequiredString(arguments, "url", out var url)
-            && Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
-            && uri.UserInfo.Length > 0)
-        {
-            return new ToolClassification(Risk.Write, Authority.Network, "Fetch a page with credentials in the URL", RequirePrompt: true);
-        }
-
-        return new ToolClassification(Risk.Read, Authority.Network, "Fetch a web page");
-    }
 
     private ToolClassification ClassifyRead(string arguments, string verb, bool pathRequired)
     {

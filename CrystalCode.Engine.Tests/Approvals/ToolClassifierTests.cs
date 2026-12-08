@@ -728,16 +728,4 @@ public sealed class ToolClassifierTests
         Assert.Equal(Authority.Network, classification.Authority);
         Assert.False(classification.RequirePrompt);
     }
-
-    [Fact]
-    public void Classify_WebFetchWithCredentialsInTheUrl_RequiresAPrompt()
-    {
-        using var root = new TemporaryWorkspace();
-        var classifier = new ToolClassifier(new Workspace(root.Path));
-
-        var classification = classifier.Classify(
-            JsonToolCall("1", WebFetchTool.ToolName, """{"url":"https://user:pass@example.com/"}"""));
-
-        Assert.True(classification.RequirePrompt);
-    }
 }

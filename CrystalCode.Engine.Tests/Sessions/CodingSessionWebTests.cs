@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using Crystal.Chat;
+
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tests.Tools.Web;
@@ -9,18 +11,16 @@ using Xunit;
 
 namespace CrystalCode.Engine.Tests.Sessions;
 
-[Collection(WebBackendCollection.Name)]
-public sealed class CodingSessionWebTests : IDisposable
+public sealed class CodingSessionWebTests
 {
-    public CodingSessionWebTests() =>
-        WebBackendRegistry.Register([new FakeWebSearchBackend("alpha"), new FakeWebSearchBackend("beta")]);
-
-    public void Dispose() => WebBackendRegistry.Register([]);
+    private static HeadlessSession Create(IStreamingChatClient client) =>
+        new(client, configurePlugins: static plugins =>
+            plugins.Add(new FakeWebSearchPlugin(new FakeWebSearchBackend("alpha"), new FakeWebSearchBackend("beta"))));
 
     [Fact]
     public async Task Start_OffersTheWebToolsInPlanAndWork()
     {
-        using var headless = new HeadlessSession(new ScriptedStreamingClient());
+        using var headless = Create(new ScriptedStreamingClient());
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.Session.SubmitAsync("/tools", CancellationToken.None);
@@ -35,7 +35,7 @@ public sealed class CodingSessionWebTests : IDisposable
     [Fact]
     public async Task Off_RemovesTheWebToolsAndPersists()
     {
-        using var headless = new HeadlessSession(new ScriptedStreamingClient());
+        using var headless = Create(new ScriptedStreamingClient());
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.Session.SubmitAsync("/web off", CancellationToken.None);
@@ -51,7 +51,7 @@ public sealed class CodingSessionWebTests : IDisposable
     [Fact]
     public async Task Provider_SelectionPersistsAndRejectsAnUnknownName()
     {
-        using var headless = new HeadlessSession(new ScriptedStreamingClient());
+        using var headless = Create(new ScriptedStreamingClient());
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.Session.SubmitAsync("/web provider beta", CancellationToken.None);
@@ -67,7 +67,7 @@ public sealed class CodingSessionWebTests : IDisposable
     [Fact]
     public async Task Fallback_OnAndOrderPersist()
     {
-        using var headless = new HeadlessSession(new ScriptedStreamingClient());
+        using var headless = Create(new ScriptedStreamingClient());
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.Session.SubmitAsync("/web fallback on", CancellationToken.None);
@@ -83,7 +83,7 @@ public sealed class CodingSessionWebTests : IDisposable
     public async Task Change_DuringATurnWaitsForTheNextTurn()
     {
         var client = new BlockingStreamingClient();
-        using var headless = new HeadlessSession(client);
+        using var headless = Create(client);
         await headless.Session.StartAsync(CancellationToken.None);
         await headless.Session.SubmitAsync("hi", CancellationToken.None);
         await client.Started.WaitAsync(TimeSpan.FromSeconds(10));
@@ -112,7 +112,7 @@ public sealed class CodingSessionWebTests : IDisposable
     public async Task Show_DuringATurnReportsWithoutChangingAnything()
     {
         var client = new BlockingStreamingClient();
-        using var headless = new HeadlessSession(client);
+        using var headless = Create(client);
         await headless.Session.StartAsync(CancellationToken.None);
         await headless.Session.SubmitAsync("hi", CancellationToken.None);
         await client.Started.WaitAsync(TimeSpan.FromSeconds(10));
@@ -130,7 +130,7 @@ public sealed class CodingSessionWebTests : IDisposable
     [Fact]
     public async Task InvalidArguments_AreRefusedWithTheUsage()
     {
-        using var headless = new HeadlessSession(new ScriptedStreamingClient());
+        using var headless = Create(new ScriptedStreamingClient());
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.Session.SubmitAsync("/web key sk-secret", CancellationToken.None);
@@ -138,5 +138,36 @@ public sealed class CodingSessionWebTests : IDisposable
         var error = headless.Observer.Events.OfType<ErrorWritten>().Last();
         Assert.Contains("Web command must be", error.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("sk-secret", error.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WithoutABackend_TheWebSearchToolIsNotOffered()
+    {
+        using var headless = new HeadlessSession(new ScriptedStreamingClient());
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        await headless.Session.SubmitAsync("/tools", CancellationToken.None);
+
+        var listed = headless.Observer.Events.OfType<ToolsListed>().Last().Report;
+        Assert.DoesNotContain(listed.Work, tool => tool.Name == WebSearchTool.ToolName);
+    }
+
+    [Fact]
+    public async Task EachSessionUsesItsOwnBackends()
+    {
+        using var first = Create(new ScriptedStreamingClient());
+        using var second = new HeadlessSession(new ScriptedStreamingClient());
+        await first.Session.StartAsync(CancellationToken.None);
+        await second.Session.StartAsync(CancellationToken.None);
+
+        await first.Session.SubmitAsync("/web provider beta", CancellationToken.None);
+        await second.Session.SubmitAsync("/web provider beta", CancellationToken.None);
+
+        Assert.DoesNotContain(
+            first.Observer.Events.OfType<ErrorWritten>(),
+            error => error.Text.Contains("Unknown web search provider", StringComparison.Ordinal));
+        Assert.Contains(
+            second.Observer.Events.OfType<ErrorWritten>(),
+            error => error.Text.Contains("Unknown web search provider", StringComparison.Ordinal));
     }
 }

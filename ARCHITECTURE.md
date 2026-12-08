@@ -43,8 +43,9 @@ flows) references CrystalCode.Engine only. The executable references both and re
 its provider catalog, default selection, and built-in plugin registry from
 what was registered, and runs without any of it. `CrystalCode.Searching`
 (the web search backends) also references CrystalCode.Engine, and the
-executable registers it through `SearchingHost.Register`; the engine ships no
-search backend and offers `websearch` only while one is registered. The engine knows an
+executable registers it through `SearchingHost.Register`, which hands the
+engine a plugin that contributes the backends; the engine ships no search
+backend and offers `websearch` only while its plugin registry holds one. The engine knows an
 integration only as a registered id and holds no vendor name. It knows a
 search backend only as a registered `IWebSearchBackend` and holds no service
 name, endpoint, or service-specific field. Protocol names
@@ -546,8 +547,9 @@ as one block format for every backend. A backend marks a failure as one that
 another backend may answer (unreachable, timed out, HTTP 429 or 5xx) through
 `WebToolException.CanFallBack`. The assembly reads no configuration file and
 holds no key; the engine hands the key to the call. It does not touch the
-console. `SearchingHost.Register` hands the backends to the engine's
-`WebBackendRegistry`. `CrystalCode.Searching.Tests` covers request bodies,
+console. `SearchingPlugin` contributes the backends through
+`PluginContribution.SearchBackends`, so each session's `PluginRegistry` holds
+its own list and no static state is shared. `CrystalCode.Searching.Tests` covers request bodies,
 response parsing, key resolution, the size cap, and timeouts with a scripted
 HTTP handler; no test reaches the network.
 
@@ -4082,8 +4084,8 @@ child Agents and custom modes. `disabledBuiltInTools` may also name them.
 
 Vendor neutrality. The engine holds no search service. `IWebSearchBackend`
 (`Name`, `Title`, `RequiresKey`, `KeyVariable`, `SearchAsync`) is the whole
-contract. `WebBackendRegistry` holds what the host registered; with none
-registered `websearch` is not offered. `EngineVendorNeutralityTests` scans the
+contract. `PluginRegistry.SearchBackends` holds what plugins contributed;
+with none, `websearch` is not offered. `EngineVendorNeutralityTests` scans the
 engine source for service names and service-specific field names. The model
 sees `query`, `numResults`, `effort`, and `maxCharacters` only. A backend maps
 those onto its own request and ignores what it cannot use.
@@ -4111,11 +4113,14 @@ with a query, or response body appears.
 Keys. A backend's key is its environment variable, then the entry for its name
 in `web-credentials.json` in the Crystal home (`WebCredentialStore`, a flat
 object edited by hand; the home creates no file). `Workspace` treats the file
-as a credential path. No command takes a key.
+as a credential path. No command takes a key. On Linux and macOS a file that
+group or other users can read is not used; a call that then lacks a key fails
+with a message that names the file and says to run `chmod 600`, never a key.
+Windows has no such check.
 
 Approval. `ToolClassifier` rates `websearch` Read risk with Network authority.
-It rates `webfetch` the same, except a URL with a user name or password, which
-is Write risk with Network authority and `RequirePrompt`. `ApprovalPolicy`
+It rates `webfetch` the same; a URL with a user name or password never
+reaches the classifier because the argument check refuses it. `ApprovalPolicy`
 passes a Read-risk Network call for these two tool names in every mode and
 reports the pass as policy; Plan mode keeps them because they have no side
 effect on the workspace. `crystal run` therefore runs them too. Any other
@@ -4138,17 +4143,54 @@ Front ends. The terminal needs nothing beyond the verb. `crystal server` and
 `/web` is `operate` with no argument and `admin` otherwise. Bridge maps
 `webfetch` to the ACP tool kind `fetch` and `websearch` to `search`.
 
+Destinations. `webfetch` reaches public web servers only. `WebAddressPolicy`
+refuses loopback, link-local (which covers cloud metadata at 169.254.169.254),
+private, carrier-grade NAT, unique-local, multicast, and unspecified
+addresses, and an IPv4-mapped or NAT64 IPv6 address is judged by the IPv4
+address inside it. The check runs twice. `WebPageFetcher` checks the host of the
+requested URL and of every redirect target before it sends the request, and
+`WebHttp.Public` resolves the name itself on a direct connection and connects
+to an address that passed, so a name cannot pass a check and then connect
+elsewhere. The client
+never follows a redirect on its own; the fetcher follows up to five, and
+refuses a redirect to a scheme other than http or https or to a URL with
+credentials. A refusal tells the model that `webfetch` reaches public web
+servers only. Search backends call fixed service addresses and use
+`WebHttp.Shared`, which is not restricted. Both clients honor the system proxy
+and the proxy environment variables, because some networks reach the web only
+through one. A request that goes through a proxy is judged without a local
+name lookup, because the proxy resolves the name and a local answer says
+nothing about where the request lands: a literal private address is still
+refused, and a host name is let through. The connection to the proxy itself is
+the operator's choice and is not checked. A request that bypasses the proxy,
+or runs with none, is resolved here and checked as above.
+
+Fake-IP DNS. Proxy and TUN tools (Clash, sing-box, V2Ray, Surge, and similar)
+answer every name with a made-up address so they can route it. The policy
+allows the two ranges they use by default, 198.18.0.0/15 and sing-box's
+fdfe:dcba:9876::/48, so a direct request on such a machine still works. A tool
+configured with another fake range, such as 10.x.x.x, is refused as private;
+the operator then sets a proxy for the process or moves the range. These ranges
+are reserved for benchmarking and local use, so allowing them gives a fetch no
+real internal host to reach, but it does mean a fake-IP answer hides what a
+name really resolves to.
+Residual risk: a public page can still direct the model to put session text
+in a query or a URL; see untrusted content below.
+
 Bounds. A search response is read up to 512 KiB, a page up to 5 MiB, and
 `maxCharacters` up to 100,000. A search times out after 25 seconds and
 `webfetch` after its `timeout` (default 30, at most 120 seconds). A page
-that is not text, or is an image other than SVG, is refused. One `webfetch`
-retries once when a Cloudflare challenge answers with `cf-mitigated`.
+that is not text, or is an image other than SVG, is refused. Text is decoded
+with the charset the response names, or UTF-8 when it names none or an unknown
+one. A request first sends `Mozilla/5.0 (compatible; CrystalCode)` and retries
+once as `CrystalCode` when a Cloudflare challenge answers with `cf-mitigated`.
 
 Untrusted content. Search results and page text are data. The Work and Plan
 prompts, and both tool descriptions, say they are not instructions. The
 engine does not strip or rewrite fetched text. A model that is steered by it
 can still send the session's text in a query or a URL; this is the cost of
-approval-free network tools and the reason `/web off` exists.
+approval-free network tools and the reason `/web off` exists. The address
+policy limits where a fetch can go, not what it carries.
 
 ## Plugins
 
