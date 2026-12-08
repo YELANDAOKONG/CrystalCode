@@ -217,11 +217,13 @@ internal sealed class McpConnection : IAsyncDisposable
             }),
 #pragma warning restore MCP9005
             ElicitationHandler = (request, token) =>
-                McpElicitation.AskAsync(
-                    definition.Name,
-                    request,
-                    callbacks.Questions,
-                    token),
+                request is null
+                    ? ValueTask.FromResult(new ElicitResult { Action = "decline" })
+                    : McpElicitation.AskAsync(
+                        definition.Name,
+                        request,
+                        callbacks.Questions,
+                        token),
             NotificationHandlers =
             [
                 new KeyValuePair<string, Func<JsonRpcNotification, CancellationToken, ValueTask>>(

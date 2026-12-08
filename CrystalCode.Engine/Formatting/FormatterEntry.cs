@@ -68,9 +68,9 @@ public sealed record FormatterEntry
             return $"Formatter '{name}' must set exactly one of command and plugin.";
         }
 
-        if (isCommand)
+        if (command is { Count: > 0 })
         {
-            if (command!.Any(string.IsNullOrWhiteSpace))
+            if (command.Any(string.IsNullOrWhiteSpace))
             {
                 return $"Formatter '{name}' command entries cannot be empty.";
             }

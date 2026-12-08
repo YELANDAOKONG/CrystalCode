@@ -114,11 +114,13 @@ internal static class McpElicitation
             case ElicitRequestParams.StringSchema:
                 field = new Field(name, title, description, required, FieldKind.Text, []);
                 return true;
-            case ElicitRequestParams.UntitledSingleSelectEnumSchema single when single.Enum is { Count: > 0 }:
+            case ElicitRequestParams.UntitledSingleSelectEnumSchema single
+                when single.Enum is { Count: > 0 }:
                 field = new Field(name, title, description, required, FieldKind.Choice, [.. single.Enum]);
                 return true;
-            case ElicitRequestParams.LegacyTitledEnumSchema legacy when legacy.Enum is { Count: > 0 }:
-                field = new Field(name, title, description, required, FieldKind.Choice, [.. legacy.Enum]);
+            case ElicitRequestParams.TitledSingleSelectEnumSchema titled
+                when titled.OneOf is { Count: > 0 }:
+                field = new Field(name, title, description, required, FieldKind.Choice, [.. titled.OneOf.Select(static option => option.Const)]);
                 return true;
             default:
                 return false;
