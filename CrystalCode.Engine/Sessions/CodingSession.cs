@@ -7135,7 +7135,7 @@ public sealed class CodingSession : ITurnObserver
         var credentials = new WebCredentialStore(_home);
         return
         [
-            new WebSearchTool(backends, _settings.WebTools, backend => credentials.Find(backend.Name), () => credentials.Problem),
+            new WebSearchTool(backends, _settings.WebTools, backend => credentials.Find(backend.Name)),
             new WebFetchTool()
         ];
     }

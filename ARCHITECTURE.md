@@ -4113,10 +4113,8 @@ with a query, or response body appears.
 Keys. A backend's key is its environment variable, then the entry for its name
 in `web-credentials.json` in the Crystal home (`WebCredentialStore`, a flat
 object edited by hand; the home creates no file). `Workspace` treats the file
-as a credential path. No command takes a key. On Linux and macOS a file that
-group or other users can read is not used; a call that then lacks a key fails
-with a message that names the file and says to run `chmod 600`, never a key.
-Windows has no such check.
+as a credential path. No command takes a key. Like `credentials.json`, the product
+never writes the file and does not judge its permissions.
 
 Approval. `ToolClassifier` rates `websearch` Read risk with Network authority.
 It rates `webfetch` the same; a URL with a user name or password never

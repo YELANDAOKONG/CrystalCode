@@ -172,19 +172,4 @@ public sealed class WebSearchToolTests
         new(backends, settings, _ => null);
 
     private static ToolCall Invoke(string json) => new("1", WebSearchTool.ToolName, json, ToolInputKind.Json);
-
-    [Fact]
-    public async Task Invoke_WithAMissingKey_AddsWhyTheSavedKeysWereNotUsed()
-    {
-        var keyed = new FakeWebSearchBackend("alpha", requiresKey: true);
-        var tool = new WebSearchTool(
-            [keyed],
-            WebToolSettings.Default,
-            _ => null,
-            () => "web-credentials.json is readable by other users, so its keys were not used.");
-
-        var output = await tool.InvokeAsync(Invoke(Call));
-
-        Assert.Contains("no API key is configured. web-credentials.json is readable by other users", output.Text, StringComparison.Ordinal);
-    }
 }

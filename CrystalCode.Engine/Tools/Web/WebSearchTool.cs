@@ -55,15 +55,12 @@ public sealed class WebSearchTool : ITool
     private readonly IReadOnlyList<IWebSearchBackend> _backends;
     private readonly WebToolSettings _settings;
     private readonly Func<IWebSearchBackend, string?> _key;
-    private readonly Func<string?> _keyProblem;
 
     /// <param name="key">Returns the key saved for a backend, or null.</param>
-    /// <param name="keyProblem">Returns why saved keys could not be used, or null. It names no key.</param>
     public WebSearchTool(
         IReadOnlyList<IWebSearchBackend> backends,
         WebToolSettings settings,
-        Func<IWebSearchBackend, string?> key,
-        Func<string?>? keyProblem = null)
+        Func<IWebSearchBackend, string?> key)
     {
         ArgumentNullException.ThrowIfNull(backends);
         ArgumentNullException.ThrowIfNull(settings);
@@ -76,7 +73,6 @@ public sealed class WebSearchTool : ITool
         _backends = backends;
         _settings = settings;
         _key = key;
-        _keyProblem = keyProblem ?? (() => null);
     }
 
     public ToolDefinition Definition => Tool;
@@ -104,8 +100,7 @@ public sealed class WebSearchTool : ITool
             var key = _key(backend);
             if (backend.RequiresKey && string.IsNullOrWhiteSpace(key))
             {
-                failures.Add($"{backend.Title}: no API key is configured."
-                    + (_keyProblem() is { } problem ? " " + problem : string.Empty));
+                failures.Add($"{backend.Title}: no API key is configured.");
                 if (backend == primary && !_settings.Fallback)
                 {
                     break;

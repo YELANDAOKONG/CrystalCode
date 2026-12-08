@@ -1115,9 +1115,8 @@ set.
 - A backend key comes from the backend's environment variable, then from
   `web-credentials.json` in the Crystal home. No command takes a key, so a key
   never reaches a command line or the prompt history. `web-credentials.json`
-  is a credential path: the file tools refuse it. On Linux and macOS the file
-  is ignored while group or other users can read it, and the error says to
-  `chmod 600` it.
+  is a credential path: the file tools refuse it. Like `credentials.json`, the
+  operator edits it and the product does not judge its permissions.
 - Neither tool asks for approval. Both are classified Read risk with Network
   authority, and that classification passes in every approval mode, including
   Review, Audit, and `crystal run`. A `webfetch` URL that carries a user name

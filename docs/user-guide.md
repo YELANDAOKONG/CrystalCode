@@ -2332,8 +2332,7 @@ Keys come from the provider's environment variable (`PARALLEL_API_KEY`,
 `EXA_API_KEY`, `TAVILY_API_KEY`, `BOCHA_API_KEY`, `PERPLEXITY_API_KEY`,
 `JINA_API_KEY`, `FIRECRAWL_API_KEY`), then from `web-credentials.json` in the
 Crystal home, a flat object of provider name to key that the file tools refuse
-to read. On Linux and macOS run `chmod 600` on it: a file that group or other
-users can read is ignored, and a search then fails with a message that says so:
+to read, like `credentials.json`. Keep it readable by you only::
 
 ```json
 {
