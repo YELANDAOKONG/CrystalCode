@@ -45,6 +45,7 @@ using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Web;
+using CrystalCode.Engine.Tools.Web.Interfaces;
 using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
@@ -7039,21 +7040,38 @@ public sealed class CodingSession : ITurnObserver
         Note(command == "reload" ? "Skills reloaded" : "Skills  " + Title(command));
     }
 
+    /// <summary>
+    /// The first-party search providers, then those from loaded plugins. A
+    /// plugin cannot replace a provider that already has its name.
+    /// </summary>
+    private IReadOnlyList<IWebSearchBackend> WebBackends() =>
+    [
+        .. _plugins.SearchBackends,
+        .. _loadedPlugins.SearchBackends.Where(
+            plugin => !_plugins.SearchBackends.Any(builtIn => builtIn.Name == plugin.Name))
+    ];
+
     private IReadOnlyList<string> WebBackendNames() =>
-        [.. _plugins.SearchBackends.Select(static backend => backend.Name)];
+        [.. WebBackends().Select(static backend => backend.Name)];
 
     private void ShowWeb() =>
         Note(WebToolArguments.Format(_settings.WebTools, WebBackendNames()));
+
+    /// <summary>The key variable wins over <c>web-credentials.json</c>, as it does inside the built-in providers.</summary>
+    private static string? WebKey(WebCredentialStore credentials, IWebSearchBackend backend) =>
+        backend.KeyVariable is { Length: > 0 } variable
+        && Environment.GetEnvironmentVariable(variable) is { } value
+        && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : credentials.Find(backend.Name);
 
     private void ShowWebProviders()
     {
         var credentials = new WebCredentialStore(_home);
         Publish(new DocumentWritten(WebCompletions.Document(
             _settings.WebTools,
-            _plugins.SearchBackends,
-            backend => backend.KeyVariable is { Length: > 0 } variable
-                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable))
-                || credentials.Find(backend.Name) is not null)));
+            WebBackends(),
+            backend => WebKey(credentials, backend) is not null)));
     }
 
     /// <summary>
@@ -7143,7 +7161,7 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     private IReadOnlyList<ITool> WebTools()
     {
-        var backends = _plugins.SearchBackends;
+        var backends = WebBackends();
         if (!_settings.WebTools.Enabled || backends.Count == 0)
         {
             return [];
@@ -7152,7 +7170,7 @@ public sealed class CodingSession : ITurnObserver
         var credentials = new WebCredentialStore(_home);
         return
         [
-            new WebSearchTool(backends, _settings.WebTools, backend => credentials.Find(backend.Name)),
+            new WebSearchTool(backends, _settings.WebTools, backend => WebKey(credentials, backend)),
             new WebFetchTool()
         ];
     }
@@ -7348,6 +7366,12 @@ public sealed class CodingSession : ITurnObserver
         _syntaxReady = false;
         _statusBoard.Retire();
         _loadedPlugins = loaded;
+        foreach (var backend in loaded.SearchBackends.Where(
+            plugin => _plugins.SearchBackends.Any(builtIn => builtIn.Name == plugin.Name)))
+        {
+            Note($"The search provider '{backend.Name}' from a plugin is ignored: a built-in provider has that name.");
+        }
+
         _hooks = new PluginHookPipeline(_loadedPlugins.Hooks, Note, _loadedPlugins.RawHooks);
         _placeholders = new PluginPlaceholderTable(_loadedPlugins.Placeholders, Note);
         _placeholders.SetModels(_modelView);

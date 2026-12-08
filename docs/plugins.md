@@ -4,8 +4,8 @@ Operators add in-process extensions as **plugins**. A plugin is one
 directory, one `plugin.json`, and one assembly in its own load context.
 It can contribute tools, a protocol client, approval classifiers, slash
 commands, process commands (admitted, not yet run), hooks, raw hooks, prompt
-placeholders, syntax tokenizers, file formatters, operator notifiers, and
-account logins. A
+placeholders, syntax tokenizers, file formatters, operator notifiers,
+account logins, and web search providers. A
 plugin is executable code the operator chose to install, so the contract does
 not fence what it replaces: it may take over built-in tools, slash verbs,
 and protocols. After the host has
@@ -102,8 +102,8 @@ a tool needs `ToolHostContext`. Do not reference `CrystalCode.Engine`,
 `CrystalCode`, `CrystalCode.Display`, or `CrystalCode.Providers`.
 
 `Contribute` returns tools, client factories, classifiers, commands,
-hooks, raw hooks, prompt placeholders, status fields, syntax tokenizers, and
-account logins. A null entry is omitted with a note. One bad plugin does not
+hooks, raw hooks, prompt placeholders, status fields, syntax tokenizers,
+account logins, and web search providers. A null entry is omitted with a note. One bad plugin does not
 stop the others.
 
 `Attach` runs after `Contribute`, once plugins, external tools, and skills
@@ -240,6 +240,27 @@ message. `crystal
 login` and `crystal logout` load only the operator's plugins under
 `~/.crystal/plugins`, and only when the integration is not first-party,
 because nothing has asked to trust the current directory.
+
+### Web search providers
+
+A plugin adds a search provider with `IPluginSearchBackend`, through
+`PluginContribution.WithSearchBackends`. The original constructor is unchanged
+and leaves `SearchBackends` empty. `/web provider` lists it, `/web provider
+<name>` selects it, and `web_search` calls it, including as a fallback.
+
+| Member | Meaning |
+| :--- | :--- |
+| `Name` | Lower-case letters, digits, hyphen, or underscore. A missing, invalid, or repeated name is omitted with a note. A built-in provider with the same name wins and the plugin's is ignored with a note |
+| `Title` | The name shown to the operator |
+| `RequiresKey` | When true, a search with no key fails before the plugin is called |
+| `KeyVariable` | The environment variable that supplies the key, or null. The key saved under `Name` in `web-credentials.json` is used when the variable is empty |
+| `SearchAsync(request, apiKey, token)` | Returns model-ready text for a `PluginSearchRequest` |
+
+Throw `PluginSearchException` for a failure the model may see. Its message is
+shown as written, and `canFallBack` says whether another provider may be tried.
+Any other exception reaches the model as "Plugin '<directory>' failed to
+search." with no detail. The plugin receives the search text and the key and
+runs in the host process, so keep both out of messages.
 
 ### Process commands
 

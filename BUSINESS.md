@@ -1101,7 +1101,8 @@ set.
   `timeout`, and optional `maxCharacters`.
 - Both are on by default. `/web off` removes them from Plan and Work; `/web
   on` restores them. The choice is saved in `config.json` under `webTools`.
-- A search backend is a named service the product ships. The first one needs no
+- A search backend is a named service the product ships, or one a plugin adds
+  through `IPluginSearchBackend`; a built-in name cannot be replaced. The first one needs no
   key. `/web provider <name>` selects the backend. `/web` with no argument
   shows the choices. `/web provider` with no name lists every provider as a
   table with the selected one, its fallback place, and whether a key is set. The engine treats a backend name as an opaque string.

@@ -8,6 +8,7 @@ using Crystal.Tools;
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Tools.Web.Interfaces;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Notifications;
@@ -64,6 +65,9 @@ public sealed class PluginCatalog
     internal IReadOnlyList<PluginFormatterRegistration> Formatters { get; private init; } = [];
 
     internal IReadOnlyList<PluginNotifierRegistration> Notifiers { get; private init; } = [];
+
+    /// <summary>Gets the web search providers that plugins contributed.</summary>
+    public IReadOnlyList<IWebSearchBackend> SearchBackends { get; private init; } = [];
 
     /// <summary>Gets the account logins that plugins contributed.</summary>
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; private init; } = [];
@@ -240,6 +244,7 @@ public sealed class PluginCatalog
         var notifiers = new List<PluginNotifierRegistration>();
         var integrations = new List<IAuthenticationIntegration>();
         var integrationIds = new HashSet<string>(StringComparer.Ordinal);
+        var searchBackends = new List<IWebSearchBackend>();
         var failures = new List<PluginActivationFailure>();
         var toolNames = new HashSet<string>(StringComparer.Ordinal);
         var readOnlyNetworkTools = new HashSet<string>(StringComparer.Ordinal);
@@ -294,6 +299,7 @@ public sealed class PluginCatalog
             var rawHookCount = AddRawHooks(item.DirectoryName, contribution, notes, rawHooks);
             AddCliCommands(item.DirectoryName, contribution, notes, cliCommands);
             AddAuthentications(item.DirectoryName, contribution, integrationIds, notes, integrations);
+            AddSearchBackends(item.DirectoryName, contribution, notes, searchBackends);
             PluginTokenizerAdmission.Add(item.DirectoryName, contribution.Tokenizers, tokenizers, notes);
             PluginFormatterAdmission.Add(item.DirectoryName, contribution.Formatters, formatters, notes);
             PluginNotifierAdmission.Add(item.DirectoryName, contribution.Notifiers, notifiers, notes);
@@ -352,7 +358,8 @@ public sealed class PluginCatalog
             Tokenizers = tokenizers.ToArray(),
             Formatters = formatters.ToArray(),
             Notifiers = notifiers.ToArray(),
-            Integrations = integrations
+            Integrations = integrations,
+            SearchBackends = searchBackends
         };
 
         void Skip(DiscoveredPlugin item, string reason)
@@ -1021,6 +1028,44 @@ public sealed class PluginCatalog
 
             integrations.Add(new DiskAuthenticationIntegration(directoryName, authentication));
             notes.Add($"Plugin '{directoryName}' registered the account login '{id}'.");
+        }
+    }
+
+    private static void AddSearchBackends(
+        string directoryName,
+        DiskContribution contribution,
+        IList<string> notes,
+        List<IWebSearchBackend> backends)
+    {
+        foreach (var backend in contribution.SearchBackends)
+        {
+            if (backend is null)
+            {
+                notes.Add($"Plugin '{directoryName}' omitted a missing search provider.");
+                continue;
+            }
+
+            string name;
+            try
+            {
+                name = backend.Name;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                notes.Add($"Plugin '{directoryName}' omitted a search provider whose name could not be read.");
+                continue;
+            }
+
+            if (!WebToolSettings.IsValidName(name)
+                || name != name.ToLowerInvariant()
+                || backends.Any(existing => existing.Name == name))
+            {
+                notes.Add($"Plugin '{directoryName}' omitted a search provider with a missing, invalid, or repeated name.");
+                continue;
+            }
+
+            backends.Add(new DiskSearchBackend(directoryName, backend));
+            notes.Add($"Plugin '{directoryName}' registered the search provider '{name}'.");
         }
     }
 

@@ -607,6 +607,14 @@ receives the handler in `PluginClientRequest.Handler` with an empty key.
 `crystal login` and `crystal logout` load only home plugins, and only for an
 integration that is not first-party.
 
+A disk plugin supplies a search provider with `IPluginSearchBackend`
+(`CrystalCode.Plugins.Search`), which the engine serves through
+`DiskSearchBackend` as an `IWebSearchBackend`. `CodingSession` lists the
+first-party backends, then the plugin's, and ignores a plugin backend whose
+name a first-party one already uses. A `PluginSearchException` message reaches
+the model; any other plugin exception becomes a generic failure naming the
+plugin.
+
 ### CrystalCode.Tests
 
 Terminal host tests: session renderer, event-to-slash-option mapping, status

@@ -13,6 +13,7 @@ using CrystalCode.Plugins.Hooks.Interfaces;
 using CrystalCode.Plugins.Notifications.Interfaces;
 using CrystalCode.Plugins.Placeholders;
 using CrystalCode.Plugins.Placeholders.Interfaces;
+using CrystalCode.Plugins.Search.Interfaces;
 using CrystalCode.Plugins.Status;
 using CrystalCode.Plugins.Status.Interfaces;
 using CrystalCode.Plugins.Syntax;
@@ -25,7 +26,7 @@ namespace CrystalCode.Plugins;
 /// <summary>
 /// Tools, protocol factories, classifiers, slash commands, hooks, raw hooks,
 /// prompt placeholders, custom status fields, process commands, syntax
-/// tokenizers, file formatters, operator notifiers, and account logins from one plugin.
+/// tokenizers, file formatters, operator notifiers, account logins, and web search providers from one plugin.
 /// </summary>
 public sealed record PluginContribution
 {
@@ -94,6 +95,18 @@ public sealed record PluginContribution
     /// <see cref="Tokenizers"/>, the original constructor leaves this empty.
     /// </summary>
     public IReadOnlyList<IPluginAuthentication> Authentications { get; init; } = [];
+
+    /// <summary>
+    /// Web search providers added with <see cref="WithSearchBackends"/>. Like
+    /// <see cref="Tokenizers"/>, the original constructor leaves this empty.
+    /// </summary>
+    public IReadOnlyList<IPluginSearchBackend> SearchBackends { get; init; } = [];
+
+    public PluginContribution WithSearchBackends(IEnumerable<IPluginSearchBackend> searchBackends)
+    {
+        ArgumentNullException.ThrowIfNull(searchBackends);
+        return this with { SearchBackends = searchBackends.ToArray() };
+    }
 
     public PluginContribution WithAuthentications(IEnumerable<IPluginAuthentication> authentications)
     {
