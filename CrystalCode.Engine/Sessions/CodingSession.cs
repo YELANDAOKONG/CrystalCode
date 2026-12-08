@@ -1313,23 +1313,8 @@ public sealed class CodingSession : ITurnObserver
     private string? _recallText;
     private string? _recallOrigin;
     private int _recallBaseline;
-    private readonly object _topicGate = new();
-    private string? _topic;
-    private bool _topicByOperator;
-    private bool _topicAttempted;
-    private CancellationTokenSource? _topicSource;
-    private Task? _topicTask;
-    private long _topicGeneration;
-    private readonly object _sideGate = new();
-    private readonly List<SideExchange> _sideExchanges = [];
-    private CancellationTokenSource? _sideSource;
-    private Task? _sideTask;
-    private long _sideGeneration;
-    private bool _sideRunning;
-    private string? _sidePending;
-    private string _sideLive = string.Empty;
-    private string? _sideFailure;
-    private bool _sideThinking;
+    private readonly TopicNaming _topicNaming;
+    private readonly SideQuestionThread _sideQuestions = new();
     private TokenUsage? _shownUsage;
     private TokenUsage? _shownCumulative;
     private TokenUsage? _turnCumulativeBaseline;
@@ -1361,14 +1346,11 @@ public sealed class CodingSession : ITurnObserver
         _credentials = credentials;
         _promptStore = new PromptStore(home);
         _sessionStore = new SessionStore(home, settings.SessionStorage);
-        _exporter = new SessionExporter(
-            home,
-            _sessionStore,
-            CreateExportMetadata,
-            ArchiveSnapshot,
-            _todos.Snapshot,
-            CreateDocument,
-            CurrentSystemText);
+        _exporter = new SessionExporter(home, _sessionStore);
+        _sideQuestions.Changed += OnSideQuestionChanged;
+        _topicNaming = new TopicNaming();
+        _topicNaming.ActivityChanged += OnTopicActivityChanged;
+        _topicNaming.Completed += OnTopicCompleted;
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
         _workspace = workspace;
         _formatter = new FileFormatter(workspace, () => _settings.Formatter, Note);
@@ -2800,8 +2782,8 @@ public sealed class CodingSession : ITurnObserver
         _syntaxService?.Retire();
         _formatter.Retire();
         _notifier.Cancel();
-        CancelAndClearSide(announce: false);
-        CancelTopic();
+        _sideQuestions.Clear(announce: false);
+        _topicNaming.Cancel();
         try
         {
             PruneDraftImages(string.Empty, includeQueue: false, allOrigins: true);
@@ -4904,7 +4886,14 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (_exporter.TryRunCommand(argument, _sessionId, _workspace.Root, _settings.ExportDirectory, out var message))
+        if (!_exporter.TryPrepareCommand(
+                argument, _sessionId, _workspace.Root, _settings.ExportDirectory, out var target, out var message))
+        {
+            Error(message);
+            return;
+        }
+
+        if (target is null || _exporter.TryWrite(target, CreateExportData(target), out message))
         {
             Note(message);
             return;
@@ -4932,8 +4921,23 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        return _exporter.TryRender(_sessionId, format, includeSystem, out content, out error);
+        content = null;
+        if (!SessionExporter.TryPrepare(_sessionId, format, includeSystem, out var target, out error))
+        {
+            return false;
+        }
+
+        content = _exporter.Render(target, CreateExportData(target));
+        return true;
     }
+
+    private SessionExportData CreateExportData(SessionExportTarget target) =>
+        new(
+            CreateExportMetadata(),
+            ArchiveSnapshot(),
+            _todos.Snapshot(),
+            target.IncludeSystem ? CurrentSystemText() : null,
+            target.Format == "json" ? CreateDocument() : null);
 
     private SessionExportMetadata CreateExportMetadata() =>
         new(
@@ -6260,6 +6264,12 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     private IStreamingChatClient CreateSideSessionClient() => CreateClient(_settings, auxiliary: true);
 
+    private (IStreamingChatClient Client, IDisposable? Lifetime) OpenAuxiliaryClient(HarnessSettings settings)
+    {
+        var client = CreateClient(settings, auxiliary: true);
+        return (client, ReferenceEquals(client, _client) ? null : client as IDisposable);
+    }
+
     private IStreamingMultimodalChatClient? CreateSideImageClient() =>
         CreateMultimodalClient(_settings, auxiliary: true);
 
@@ -7347,6 +7357,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var cache = Volatile.Read(ref _providerUsage).CacheSnapshot();
+        var (topic, topicSource) = _topicNaming.Snapshot();
         return new SessionDocument
         {
             Id = _sessionId,
@@ -7377,8 +7388,8 @@ public sealed class CodingSession : ITurnObserver
             CacheUsage = cache.Usage,
             CacheUsageSamples = cache.Samples,
             Children = _children.Snapshot().ToList(),
-            Topic = CurrentTopic(),
-            TopicSource = TopicSourceText(),
+            Topic = topic,
+            TopicSource = topicSource,
             Pursue = WritePursue()
         };
     }
@@ -7391,8 +7402,8 @@ public sealed class CodingSession : ITurnObserver
         var hadSessionDisablement = _settings.SessionDisabledBuiltInTools.All().Count > 0;
         _settings = _settings.WithSessionDisabledBuiltInTools(new BuiltInToolDisablement());
         DiscardQueue();
-        CancelAndClearSide(announce: true);
-        ResetTopic(null, byOperator: false);
+        _sideQuestions.Clear(announce: true);
+        _topicNaming.Reset(null, byOperator: false);
         Publish(new ImageHistoryInvalidated());
         _sessionId = nextSessionId;
         Volatile.Write(ref _providerUsage, new ProviderUsageLedger(_sessionId));
@@ -7714,7 +7725,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void ApplyResume(SessionDocument document)
     {
-        CancelAndClearSide(announce: true);
+        _sideQuestions.Clear(announce: true);
         ApplyDocument(document, preserveLiveCache: string.Equals(document.Id, _sessionId, StringComparison.Ordinal));
         DiscardQueue();
         PresentResume();
@@ -7750,7 +7761,7 @@ public sealed class CodingSession : ITurnObserver
         await RebindPluginSessionAsync(
             () =>
             {
-                CancelAndClearSide(announce: true);
+                _sideQuestions.Clear(announce: true);
                 ApplyDocument(SessionFork.Create(
                     source,
                     ClaimFreshSession(),
@@ -7864,7 +7875,7 @@ public sealed class CodingSession : ITurnObserver
             Volatile.Write(ref _savedCacheUsage, document.CacheUsage);
         }
         _sessionCreatedUtc = document.CreatedUtc ?? DateTimeOffset.UtcNow;
-        ResetTopic(
+        _topicNaming.Reset(
             SessionTopic.Normalize(document.Topic),
             string.Equals(document.TopicSource, "operator", StringComparison.Ordinal),
             attempted: !_settings.TopicModel.NameOnResume);
@@ -9477,88 +9488,7 @@ public sealed class CodingSession : ITurnObserver
         return true;
     }
 
-    internal Task TopicTask
-    {
-        get
-        {
-            lock (_topicGate)
-            {
-                return _topicTask ?? Task.CompletedTask;
-            }
-        }
-    }
-
-    private string? CurrentTopic()
-    {
-        lock (_topicGate)
-        {
-            return _topic;
-        }
-    }
-
-    private string? TopicSourceText()
-    {
-        lock (_topicGate)
-        {
-            return _topic is null ? null : _topicByOperator ? "operator" : "model";
-        }
-    }
-
-    private void CancelTopic()
-    {
-        bool running;
-        lock (_topicGate)
-        {
-            running = _topicSource is not null;
-            _topicGeneration++;
-            _topicSource?.Cancel();
-            _topicSource?.Dispose();
-            _topicSource = null;
-        }
-
-        if (running)
-        {
-            SetTopicActivity(naming: false);
-        }
-    }
-
-    private void ResetTopic(string? topic, bool byOperator, bool attempted = false)
-    {
-        CancelTopic();
-        lock (_topicGate)
-        {
-            _topic = topic;
-            _topicByOperator = topic is not null && byOperator;
-            _topicAttempted = attempted;
-        }
-    }
-
-    /// <summary>
-    /// Names the session once, after the first completed turn of this process
-    /// that finds it unnamed, while topic naming is on. It runs beside the
-    /// session and never blocks a turn. An existing topic is kept, and a
-    /// failed attempt is not retried, while an unclear one is asked again after
-    /// the next completed turn; <c>/topic regenerate</c> always asks.
-    /// </summary>
-    private void StartTopicIfNeeded()
-    {
-        if (!_settings.TopicModel.Enabled)
-        {
-            return;
-        }
-
-        lock (_topicGate)
-        {
-            if (_topic is not null || _topicAttempted || _topicSource is not null)
-            {
-                return;
-            }
-
-            _topicAttempted = true;
-        }
-
-        StartTopic(announce: false);
-    }
+    internal Task TopicTask => _topicNaming.Completion;
 
     private void StartTopic(bool announce)
     {
@@ -9589,125 +9519,35 @@ public sealed class CodingSession : ITurnObserver
             [new ChatMessage(ChatRole.System, system), new ChatMessage(ChatRole.User, TopicNamingPrompt.UserText(conversation))],
             [],
             _settings.TopicModel.ThinkingEffort.ToReasoningOptions(selected.ActiveModel));
-        CancellationTokenSource source;
-        long generation;
-        lock (_topicGate)
+        try
         {
-            _topicSource?.Cancel();
-            _topicSource?.Dispose();
-            source = new CancellationTokenSource();
-            _topicSource = source;
-            generation = ++_topicGeneration;
-            // The topic belongs to the session, so what naming writes goes to
-            // every client and fails no request, like a turn or a side question.
+            var opened = OpenAuxiliaryClient(selected);
+            // Naming events belong to the session and cannot fail the initiating input.
             var capture = _inputCapture.Value;
             _inputCapture.Value = null;
             try
             {
                 using (BeginOrigin(null))
                 {
-                    _topicTask = Task.Run(() => RunTopicAsync(selected, request, generation, announce, source.Token));
+                    _topicNaming.Start(opened.Client, opened.Lifetime, request, announce);
                 }
             }
             finally
             {
                 _inputCapture.Value = capture;
             }
-
-            SetTopicActivity(naming: true);
-        }
-    }
-
-    private async Task RunTopicAsync(
-        HarnessSettings selected,
-        ChatRequest request,
-        long generation,
-        bool announce,
-        CancellationToken cancellationToken)
-    {
-        ChatResponse response;
-        IStreamingChatClient? client = null;
-        var owned = false;
-        try
-        {
-            // A separate client, like a side question: the next turn may start
-            // on the session client while naming still runs. It keeps the
-            // model's own output cap, because reasoning tokens count against it.
-            client = CreateClient(selected, auxiliary: true);
-            owned = !ReferenceEquals(client, _client);
-            var assembler = new ChatStreamAssembler();
-            await foreach (var streamEvent in client.StreamAsync(request, cancellationToken))
-            {
-                assembler.Apply(streamEvent);
-            }
-
-            response = assembler.ToResponse();
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Cancelled by a new conversation, a resume, a manual topic, or close.
-            // That path already cleared the progress row and the running request.
-            return;
         }
         catch (Exception exception)
         {
-            // A provider timeout also arrives as a cancellation, but not ours: it is a failure.
-            FinishTopic(generation, null, "Topic naming failed: " + FailureText(exception));
-            return;
+            Note("Topic naming failed: " + ModelRequestFailure.Describe(exception));
         }
-        finally
-        {
-            if (owned)
-            {
-                DisposeClient(client);
-            }
-        }
-
-        // Outside the request's try: a save that fails here is not a naming failure.
-        var read = SideQuestion.TryReadAnswer(response, out var answer, out var ignoredToolCall);
-        var topic = SessionTopic.Normalize(answer);
-        // The prompt answers this when the intent is unclear; the session stays unnamed.
-        if (string.Equals(topic, SessionTopic.Unclear, StringComparison.OrdinalIgnoreCase))
-        {
-            FinishTopic(
-                generation,
-                null,
-                announce ? "The topic model could not tell what the session is about." : null,
-                retryLater: true);
-            return;
-        }
-
-        FinishTopic(generation, topic, topic is null ? TopicFailure(response, read, ignoredToolCall) : null);
     }
 
-    private static string FailureText(Exception exception) => exception switch
-    {
-        OperationCanceledException => "the model request timed out.",
-        _ when string.IsNullOrWhiteSpace(exception.Message) => "the model request failed.",
-        _ => exception.Message
-    };
+    private void OnTopicActivityChanged(object? sender, EventArgs args) =>
+        SetTopicActivity(_topicNaming.Running);
 
-    /// <summary>
-    /// Says why a topic reply had no usable text, so a retry can change
-    /// something: a reply cut at the output cap, a tool call, or an empty reply.
-    /// </summary>
-    private static string TopicFailure(ChatResponse response, bool read, bool ignoredToolCall)
-    {
-        if (ignoredToolCall)
-        {
-            return "Topic naming failed: the topic model asked for a tool instead of naming the session.";
-        }
-
-        var cut = response.Candidates.Count > 0
-            && response.Candidates[0].FinishReason == FinishReason.Length;
-        if (cut && !read)
-        {
-            return "Topic naming failed: the reply was cut at the model's output limit before any text. "
-                + "Lower /topic thinking or choose another /topic model.";
-        }
-
-        return "Topic naming failed: the topic model returned no text.";
-    }
+    private void OnTopicCompleted(object? sender, TopicNamingResult result) =>
+        ReportTopicResult(result.Topic, result.Error);
 
     /// <summary>
     /// Shows <c>Naming Topic</c> while the request runs. A turn has its own
@@ -9723,68 +9563,36 @@ public sealed class CodingSession : ITurnObserver
         SetActivity(naming ? SessionActivity.NamingTopic : SessionActivity.Idle);
     }
 
-    private void FinishTopic(long generation, string? topic, string? error, bool retryLater = false)
+    private void ReportTopicResult(string? topic, string? error)
     {
-        lock (_topicGate)
+        if (error is not null)
         {
-            if (generation != _topicGeneration)
+            Note(error);
+            return;
+        }
+
+        if (topic is null)
+        {
+            return;
+        }
+
+        if (HasConversation())
+        {
+            try
             {
+                SaveSession();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The topic is set for this process; the next save writes it.
+                Note("Topic  " + topic + "  ·  not saved: " + exception.Message);
+                RefreshChrome();
                 return;
-            }
-
-            _topicSource?.Dispose();
-            _topicSource = null;
-            if (topic is not null)
-            {
-                _topic = topic;
-                _topicByOperator = false;
-            }
-
-            // A greeting has nothing to name yet, so the next completed turn asks again.
-            // A failed or cut reply is not retried on its own.
-            if (retryLater)
-            {
-                _topicAttempted = false;
             }
         }
 
-        // Idle goes out last, so a client that reads the snapshot on Idle
-        // already sees the saved topic and the note.
-        try
-        {
-            if (error is not null)
-            {
-                Note(error);
-                return;
-            }
-
-            if (topic is null)
-            {
-                return;
-            }
-
-            if (HasConversation())
-            {
-                try
-                {
-                    SaveSession();
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // The topic is set for this process; the next save writes it.
-                    Note("Topic  " + topic + "  ·  not saved: " + exception.Message);
-                    RefreshChrome();
-                    return;
-                }
-            }
-
-            RefreshChrome();
-            Note("Topic  " + topic);
-        }
-        finally
-        {
-            SetTopicActivity(naming: false);
-        }
+        RefreshChrome();
+        Note("Topic  " + topic);
     }
 
     /// <summary>
@@ -9824,22 +9632,17 @@ public sealed class CodingSession : ITurnObserver
         switch (request.Action)
         {
             case TopicArguments.Action.Show:
-                Note("Topic  " + (CurrentTopic() ?? "not set"));
+                Note("Topic  " + (_topicNaming.Snapshot().Text ?? "not set"));
                 Note(_settings.TopicModel.Describe());
                 return;
             case TopicArguments.Action.Set:
-                ResetTopic(SessionTopic.Normalize(request.Value), byOperator: true);
+                _topicNaming.Reset(SessionTopic.Normalize(request.Value), byOperator: true);
                 SaveTopicChange();
-                Note("Topic  " + CurrentTopic());
+                Note("Topic  " + _topicNaming.Snapshot().Text);
                 return;
             case TopicArguments.Action.Clear:
-                ResetTopic(null, byOperator: false);
-                lock (_topicGate)
-                {
-                    // The operator removed the name on purpose; do not name it again unasked.
-                    _topicAttempted = true;
-                }
-
+                // The operator removed the name on purpose; do not name it again unasked.
+                _topicNaming.Reset(null, byOperator: false, attempted: true);
                 SaveTopicChange();
                 Note("Topic  not set");
                 return;
@@ -9850,16 +9653,12 @@ public sealed class CodingSession : ITurnObserver
                     return;
                 }
 
-                lock (_topicGate)
-                {
-                    _topicByOperator = false;
-                }
-
                 StartTopic(announce: true);
                 return;
+            default:
+                ChangeTopicModel(request);
+                return;
         }
-
-        ChangeTopicModel(request);
     }
 
     private void SaveTopicChange()
@@ -9978,7 +9777,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (!next.Enabled)
         {
-            CancelTopic();
+            _topicNaming.Cancel();
         }
 
         RefreshSlashCommands();
@@ -10826,7 +10625,7 @@ public sealed class CodingSession : ITurnObserver
             ResourceChromeOf(_settings.ResourceModels.Image),
             ResourceChromeOf(_settings.ResourceModels.Audio),
             ResourceChromeOf(_settings.ResourceModels.Video),
-            CurrentTopic() ?? string.Empty,
+            _topicNaming.Snapshot().Text ?? string.Empty,
             ResourceChromeOf(_settings.ResourceModels.Document));
 
     private static SideModelChrome? ResourceChromeOf(ResourceModelSettings resource) =>
@@ -10960,31 +10759,19 @@ public sealed class CodingSession : ITurnObserver
     /// <summary>
     /// The side question currently in flight, if one has been started.
     /// </summary>
-    internal Task SideQuestionTask => _sideTask ?? Task.CompletedTask;
+    internal Task SideQuestionTask => _sideQuestions.Completion;
 
     /// <summary>
     /// Cancels the side question without interrupting the main turn.
     /// </summary>
-    public bool TryCancelSideQuestion()
-    {
-        lock (_sideGate)
-        {
-            if (!_sideRunning || _sideSource is null)
-            {
-                return false;
-            }
-
-            _sideSource.Cancel();
-            return true;
-        }
-    }
+    public bool TryCancelSideQuestion() => _sideQuestions.TryCancel();
 
     /// <summary>
     /// Drops the in-memory side questions for this process.
     /// </summary>
     public void ClearSideQuestions()
     {
-        CancelAndClearSide(announce: true);
+        _sideQuestions.Clear(announce: true);
     }
 
     /// <summary>
@@ -12136,7 +11923,7 @@ public sealed class CodingSession : ITurnObserver
         }
         catch (Exception exception)
         {
-            return PursueCheck.Failed(PursueCheckFailure.Request, "The pursue check failed: " + FailureText(exception));
+            return PursueCheck.Failed(PursueCheckFailure.Request, "The pursue check failed: " + ModelRequestFailure.Describe(exception));
         }
         finally
         {
@@ -12231,7 +12018,7 @@ public sealed class CodingSession : ITurnObserver
         }
         catch (Exception exception)
         {
-            Note("The pursue summary failed, so older entries were dropped instead: " + FailureText(exception));
+            Note("The pursue summary failed, so older entries were dropped instead: " + ModelRequestFailure.Describe(exception));
             return null;
         }
         finally
@@ -12594,36 +12381,6 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private IReadOnlyList<ChatItem> SideConversation(IReadOnlyList<ChatItem> archive)
-    {
-        var body = archive;
-        if (body.Count > 0
-            && body[0] is ChatMessage system
-            && system.Role == ChatRole.System
-            && !CompactionSelection.IsSummary(system))
-        {
-            body = body.Skip(1).ToArray();
-        }
-
-        // The archive keeps the raw turns, so a summary recorded after them
-        // would only repeat what the side question already sees.
-        var seenTurn = false;
-        var kept = new List<ChatItem>(body.Count);
-        foreach (var item in body)
-        {
-            if (ErrorWritten.ArchivedTurnFailure(item) is not null
-                || (CompactionSelection.IsSummary(item) && seenTurn))
-            {
-                continue;
-            }
-
-            seenTurn |= !CompactionSelection.IsSummary(item);
-            kept.Add(item);
-        }
-
-        return [new ChatMessage(ChatRole.System, CurrentSystemText()), .. kept];
-    }
-
     private bool IsReferencedInTranscript(string marker, IReadOnlyList<ChatItem> archiveSnapshot) =>
         ContainsMarker(_transcript, marker) || ContainsMarker(archiveSnapshot, marker);
 
@@ -12665,26 +12422,6 @@ public sealed class CodingSession : ITurnObserver
                 markers.Add(match.Value);
             }
         }
-    }
-
-    private static IReadOnlyList<ChatItem> ReconcilePendingToolCalls(IReadOnlyList<ChatItem> items)
-    {
-        var completedToolCalls = new HashSet<string>(
-            items.OfType<ToolResult>().Select(static result => result.CallId),
-            StringComparer.Ordinal);
-        var reconciled = new List<ChatItem>(items);
-        foreach (var call in items.OfType<ToolCall>())
-        {
-            if (completedToolCalls.Contains(call.CallId))
-            {
-                continue;
-            }
-
-            reconciled.Add(new ToolResult(call.CallId, "Tool execution was interrupted by user.", ToolResultStatus.Failure));
-            completedToolCalls.Add(call.CallId);
-        }
-
-        return reconciled;
     }
 
     private int NextImageNumber() =>
@@ -12953,7 +12690,10 @@ public sealed class CodingSession : ITurnObserver
         // would otherwise hide Naming Topic as soon as it appears.
         if (result.StopReason == TurnStopReason.Completed)
         {
-            StartTopicIfNeeded();
+            if (_topicNaming.TryBeginAutomatic(_settings.TopicModel.Enabled))
+            {
+                StartTopic(announce: false);
+            }
         }
     }
 
@@ -13149,55 +12889,27 @@ public sealed class CodingSession : ITurnObserver
         ShowUsage(usage, cumulative, interim: true);
     }
 
+    private void OnSideQuestionChanged(object? sender, SideQuestionSnapshot snapshot) => Publish(snapshot);
+
     private void ShowSideQuestion()
     {
-        var occupied = false;
-        lock (_sideGate)
-        {
-            occupied = _sideRunning
-                || _sideExchanges.Count > 0
-                || _sidePending is not null
-                || _sideFailure is not null;
-        }
-
-        if (!occupied)
+        if (!_sideQuestions.TryShow())
         {
             Error(SideQuestion.NoneToShow);
-            return;
         }
-
-        Publish(CaptureSide(announce: true));
     }
 
     private void AskSide(string question)
     {
         var sideBase = SideBaseSnapshot();
-        IReadOnlyList<SideExchange> prior;
-        CancellationToken token;
-        long generation;
         var reasoning = CurrentReasoning();
-        lock (_sideGate)
-        {
-            _sideSource?.Cancel();
-            _sideSource?.Dispose();
-            _sideSource = new CancellationTokenSource();
-            token = _sideSource.Token;
-            generation = ++_sideGeneration;
-            _sidePending = question;
-            _sideLive = string.Empty;
-            _sideFailure = null;
-            _sideThinking = false;
-            _sideRunning = true;
-            prior = [.. _sideExchanges];
-        }
-
-        Publish(CaptureSide(announce: true));
+        var turn = _sideQuestions.Begin(question);
         // The side question reports through events, not the input that asked it.
         var capture = _inputCapture.Value;
         _inputCapture.Value = null;
         try
         {
-            _sideTask = RunSideAsync(sideBase, prior, question, reasoning, generation, token);
+            _sideQuestions.Track(RunSideAsync(sideBase, turn, reasoning));
         }
         finally
         {
@@ -13212,7 +12924,7 @@ public sealed class CodingSession : ITurnObserver
         ContextCompactor compactor,
         CancellationToken cancellationToken)
     {
-        var conversation = Microcompact(SideConversation(ReconcilePendingToolCalls(sideBase)));
+        var conversation = Microcompact(SideQuestion.Conversation(sideBase, CurrentSystemText()));
         var composed = SideQuestion.Compose(conversation, prior, question);
         if (!NeedsCompaction(composed, null))
         {
@@ -13235,12 +12947,10 @@ public sealed class CodingSession : ITurnObserver
 
     private async Task RunSideAsync(
         IReadOnlyList<ChatItem> sideBase,
-        IReadOnlyList<SideExchange> prior,
-        string question,
-        ReasoningOptions? reasoning,
-        long generation,
-        CancellationToken cancellationToken)
+        SideQuestionTurn turn,
+        ReasoningOptions? reasoning)
     {
+        var cancellationToken = turn.CancellationToken;
         IStreamingChatClient? client = null;
         IStreamingChatClient? summaryClient = null;
         var owned = false;
@@ -13264,13 +12974,13 @@ public sealed class CodingSession : ITurnObserver
                 CompactionReasoning());
             var conversation = await PrepareSideConversationAsync(
                 sideBase,
-                prior,
-                question,
+                turn.Prior,
+                turn.Question,
                 compactor,
                 cancellationToken);
             if (conversation is null)
             {
-                FailSide(generation, SideQuestion.TooLarge);
+                _sideQuestions.Fail(turn, SideQuestion.TooLarge);
                 return;
             }
 
@@ -13281,53 +12991,21 @@ public sealed class CodingSession : ITurnObserver
                 false,
                 cancellationToken);
             var request = new ChatRequest(ImageMarkerText.ForTextModel(prepared), [], reasoning);
-            var assembler = new ChatStreamAssembler();
-            var live = new StringBuilder();
-            await foreach (var streamEvent in client.StreamAsync(request, cancellationToken))
+            var response = await _sideQuestions.StreamAsync(turn, client, request);
+            if (response is not null)
             {
-                if (streamEvent is ChatReasoningTextDelta reasoningDelta && reasoningDelta.Text.Length > 0)
-                {
-                    NoteSideThinking(generation);
-                }
-                else if (streamEvent is ChatTextDelta text)
-                {
-                    live.Append(text.Text);
-                    NoteSideLive(generation, live.ToString());
-                }
-
-                assembler.Apply(streamEvent);
+                await ReportModelResponseAsync(PluginModelPurpose.Side, response, cancellationToken);
+                _sideQuestions.Complete(turn, response);
             }
-
-            ChatResponse response;
-            try
-            {
-                response = assembler.ToResponse();
-            }
-            catch (InvalidOperationException)
-            {
-                FailSide(generation, SideQuestion.NoAnswer);
-                return;
-            }
-
-            await ReportModelResponseAsync(PluginModelPurpose.Side, response, cancellationToken);
-            if (!SideQuestion.TryReadAnswer(response, out var answer, out var ignoredToolCall))
-            {
-                FailSide(
-                    generation,
-                    ignoredToolCall ? SideQuestion.CannotUseTools : SideQuestion.NoAnswer);
-                return;
-            }
-
-            RememberSide(generation, question, answer);
         }
         catch (OperationCanceledException)
         {
-            FailSide(generation, SideQuestion.Cancelled);
+            _sideQuestions.Fail(turn, SideQuestion.Cancelled);
         }
         catch (Exception exception)
         {
-            FailSide(
-                generation,
+            _sideQuestions.Fail(
+                turn,
                 string.IsNullOrWhiteSpace(exception.Message)
                     ? "Side question failed."
                     : exception.Message);
@@ -13343,137 +13021,6 @@ public sealed class CodingSession : ITurnObserver
             {
                 DisposeClient(client);
             }
-        }
-    }
-
-    private void NoteSideThinking(long generation)
-    {
-        var publish = false;
-        lock (_sideGate)
-        {
-            if (generation == _sideGeneration && _sideRunning && !_sideThinking)
-            {
-                _sideThinking = true;
-                publish = true;
-            }
-        }
-
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
-    }
-
-    private void NoteSideLive(long generation, string live)
-    {
-        var publish = false;
-        lock (_sideGate)
-        {
-            if (generation == _sideGeneration && _sideRunning)
-            {
-                _sideLive = live;
-                publish = true;
-            }
-        }
-
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
-    }
-
-    private void RememberSide(long generation, string question, string answer)
-    {
-        var publish = false;
-        lock (_sideGate)
-        {
-            if (generation != _sideGeneration)
-            {
-                return;
-            }
-
-            _sideExchanges.Add(new SideExchange(question, answer));
-            while (_sideExchanges.Count > SideQuestion.MemoryLimit)
-            {
-                _sideExchanges.RemoveAt(0);
-            }
-
-            _sidePending = null;
-            _sideLive = string.Empty;
-            _sideFailure = null;
-            _sideThinking = false;
-            _sideRunning = false;
-            publish = true;
-        }
-
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
-    }
-
-    private void FailSide(long generation, string message)
-    {
-        var publish = false;
-        lock (_sideGate)
-        {
-            if (generation != _sideGeneration)
-            {
-                return;
-            }
-
-            _sideFailure = message;
-            _sideThinking = false;
-            _sideRunning = false;
-            publish = true;
-        }
-
-        if (publish)
-        {
-            Publish(CaptureSide(announce: false));
-        }
-    }
-
-    private SideQuestionSnapshot CaptureSide(bool announce)
-    {
-        lock (_sideGate)
-        {
-            return new SideQuestionSnapshot(
-                announce,
-                [.. _sideExchanges],
-                _sideRunning,
-                _sidePending ?? string.Empty,
-                _sideLive,
-                _sideRunning ? null : _sideFailure,
-                _sideThinking);
-        }
-    }
-
-    private void CancelAndClearSide(bool announce)
-    {
-        var publish = false;
-        lock (_sideGate)
-        {
-            var occupied = _sideRunning
-                || _sideExchanges.Count > 0
-                || _sidePending is not null
-                || _sideFailure is not null;
-            _sideSource?.Cancel();
-            _sideSource?.Dispose();
-            _sideSource = null;
-            _sideGeneration++;
-            _sideExchanges.Clear();
-            _sidePending = null;
-            _sideLive = string.Empty;
-            _sideFailure = null;
-            _sideThinking = false;
-            _sideRunning = false;
-            publish = announce && occupied;
-        }
-
-        if (publish)
-        {
-            Publish(SideQuestionSnapshot.Empty);
         }
     }
 

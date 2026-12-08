@@ -607,7 +607,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Home/Settings` | `DiskSettingsStore`, `config.json` documents and mappers, and `Interfaces/ISettingsStore` |
 | `Home/Providers` | Provider catalog files, endpoint options, and provider and model documents |
 | `Launch` | Launch options a front end received (`SessionLaunchOptions`), in-memory overrides (`SessionLaunchOverrides`), `--allow-read` / `--allow-write` rules (`SessionLaunchAccess`), and `SessionLauncher`, which resolves the workspace, resume target, trust, prompt attachments, and mode before a session exists |
-| `Sessions` | Session (`CodingSession`), transcript, ledger, streaming turn, slash commands and completions, chat client lifetime, status, usage, and tool-list text, the input loop for front ends without a frame loop (`SessionRunner`), the front-end-neutral reducer (`SessionState`, `SessionSnapshot`, `LiveRound`, `ChildSessionFold` in `Children`), front-end contract (`SessionFrontEnd`, `ISessionChooser`) |
+| `Sessions` | Session (`CodingSession`), topic naming (`TopicNaming`), side-question state and streaming (`SideQuestionThread`), transcript, ledger, streaming turn, slash commands and completions, chat client lifetime, status, usage, and tool-list text, the input loop for front ends without a frame loop (`SessionRunner`), the front-end-neutral reducer (`SessionState`, `SessionSnapshot`, `LiveRound`, `ChildSessionFold` in `Children`), front-end contract (`SessionFrontEnd`, `ISessionChooser`) |
 | `Sessions/Interfaces` | Session contracts such as `ISessionChooser` |
 | `Sessions/Arguments` | Slash-command argument parsers (`*Arguments`) |
 | `Sessions/Catalogs` | Catalog entry and report records for agents, MCP servers, models, plugins, skills, and tools |
@@ -1322,6 +1322,13 @@ when a close or shutdown handler returns. A second signal uses the default
 termination. SIGKILL and power loss cannot be handled; the turn checkpoints
 cover them. This handling lives in the executable. The engine has no signal
 code.
+
+`SideQuestionThread` owns the in-memory exchanges, running question, cancellation,
+generation checks, streamed answer and thinking state, and tracked completion.
+Its `Changed` event carries a `SideQuestionSnapshot` that `CodingSession`
+publishes. `CodingSession` prepares the conversation and model request, opens
+the answer and optional summary clients, and releases the clients after the
+request. `SideQuestion` normalizes the private transcript and composes the question.
 
 `/btw` (alias `/side`) asks one side question from the archive
 and the newest 20 side exchanges in this process. The request uses the work
@@ -2337,9 +2344,13 @@ the switch, an optional own provider and model, the thinking gear, and own
 tier, speed, and context. `HarnessSettings.ForTopic` returns the session
 settings unchanged when there is no own model, so the session tier, speed,
 and context apply; with an own model it uses the same `ForModel` path as the
-side models. `CodingSession` keeps the topic and whether the operator set it
-under `_topicGate`. After a completed turn, `StartTopicIfNeeded` runs one
-background request (`Task.Run`, cancelled by `/clear`, resume, a manual
+side models. `TopicNaming` owns the topic, its source, the attempted flag,
+lock, cancellation source, generation counter, and background task.
+`CodingSession` supplies a prepared chat request and an auxiliary client.
+The `ActivityChanged` and `Completed` events let the session coordinate the
+progress row, persistence, and chrome. After a completed turn, the session
+checks `TryBeginAutomatic` and starts one background request
+(`Task.Run`, cancelled by `/clear`, resume, a manual
 topic, and close) on a separate client that keeps the model's own output
 cap, because reasoning tokens count against it, the
 `topic.md` system text, and `CompactionText` of the archive cut to 8000
@@ -3197,7 +3208,10 @@ Server facts a reconnecting client depends on:
 another machine) to the draft with the same signature and size checks as a
 clipboard paste, and returns the image with its trusted marker. `TryGetImage`
 returns a held session image by number. `CodingSession` checks whether a turn
-is active and gives `SessionExporter` access to the session data on demand.
+is active and prepares a `SessionExportData` snapshot for `SessionExporter`.
+The exporter validates the format and destination as a `SessionExportTarget`
+before the session captures data. Only JSON export creates a session document,
+and system text is captured when requested.
 `TryExport` returns Markdown or JSON in memory as `SessionExportContent`.
 `/export` uses the same renderers, writes the file, and reports the outcome
 through the session. JSON export inlines available child image data when

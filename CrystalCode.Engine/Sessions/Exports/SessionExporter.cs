@@ -1,49 +1,40 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
-
-using Crystal.Chat;
 
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions.Arguments;
 using CrystalCode.Engine.Sessions.Transcripts;
-using CrystalCode.Engine.Tools.Todos;
 
 namespace CrystalCode.Engine.Sessions.Exports;
 
-internal sealed class SessionExporter(
-    CrystalHome home,
-    SessionStore sessionStore,
-    Func<SessionExportMetadata> createMetadata,
-    Func<IReadOnlyList<ChatItem>> readArchive,
-    Func<IReadOnlyList<TodoItem>> readTodos,
-    Func<SessionDocument> createDocument,
-    Func<string> readSystemText)
+internal sealed class SessionExporter(CrystalHome home, SessionStore sessionStore)
 {
-    public bool TryRender(
+    public static bool TryPrepare(
         string sessionId,
         string format,
         bool includeSystem,
-        out SessionExportContent? content,
+        [NotNullWhen(true)] out SessionExportTarget? target,
         out string error)
     {
-        if (FindFormat(format.Trim().ToLowerInvariant()) is not { } target)
+        target = format.Trim().ToLowerInvariant() switch
         {
-            content = null;
-            error = "Export format must be markdown or json.";
-            return false;
-        }
-
-        content = new SessionExportContent(sessionId + target.Extension, target.MediaType, target.Render(includeSystem));
-        error = string.Empty;
-        return true;
+            "markdown" => new SessionExportTarget("markdown", includeSystem, sessionId + ".md", "text/markdown"),
+            "json" => new SessionExportTarget("json", includeSystem, sessionId + ".json", "application/json"),
+            _ => null
+        };
+        error = target is null ? "Export format must be markdown or json." : string.Empty;
+        return target is not null;
     }
 
-    public bool TryRunCommand(
+    public bool TryPrepareCommand(
         string argument,
         string sessionId,
         string workspaceRoot,
         string? configuredDirectory,
+        out SessionExportTarget? target,
         out string message)
     {
+        target = null;
         IReadOnlyList<string> tokens;
         try
         {
@@ -60,7 +51,7 @@ internal sealed class SessionExporter(
             return false;
         }
 
-        if (FindFormat(options.Format) is not { } target)
+        if (options.Format.Length == 0)
         {
             if (!ExportDirectory.TryResolve(configuredDirectory, home, workspaceRoot, out var directory, out message))
             {
@@ -71,35 +62,44 @@ internal sealed class SessionExporter(
             return true;
         }
 
-        if (!TryResolveOutputPath(
-                options.Path, target.Extension, sessionId, workspaceRoot, configuredDirectory, out var path, out message))
+        if (!TryPrepare(sessionId, options.Format, options.IncludeSystem, out target, out message))
         {
             return false;
         }
 
-        return TryWriteFile(path, target.Render(options.IncludeSystem), out message);
+        if (!TryResolveOutputPath(
+                options.Path, target.FileName, workspaceRoot, configuredDirectory, out var path, out message))
+        {
+            return false;
+        }
+
+        target = target with { OutputPath = path };
+        return true;
     }
 
-    private (string Extension, string MediaType, Func<bool, string> Render)? FindFormat(string format) =>
-        format switch
-        {
-            "markdown" => (".md", "text/markdown", RenderMarkdown),
-            "json" => (".json", "application/json", RenderJson),
-            _ => null
-        };
-
-    private string RenderMarkdown(bool includeSystem) =>
-        TranscriptExport.RenderMarkdown(
-            createMetadata(),
-            TranscriptExport.ConversationItems(readArchive()),
-            readTodos(),
-            includeSystem ? readSystemText() : null);
-
-    private string RenderJson(bool includeSystem)
+    public SessionExportContent Render(SessionExportTarget target, SessionExportData data)
     {
-        var metadata = createMetadata();
-        var document = createDocument();
-        document.Items = TranscriptCodec.Write(TranscriptExport.ConversationItems(readArchive()));
+        var text = target.Format switch
+        {
+            "markdown" => TranscriptExport.RenderMarkdown(
+                data.Metadata, TranscriptExport.ConversationItems(data.Archive), data.Todos, data.SystemText),
+            "json" => RenderJson(data),
+            _ => throw new ArgumentException("Export format must be markdown or json.", nameof(target))
+        };
+        return new SessionExportContent(target.FileName, target.MediaType, text);
+    }
+
+    public bool TryWrite(SessionExportTarget target, SessionExportData data, out string message) =>
+        TryWriteFile(
+            target.OutputPath ?? throw new ArgumentException("Export output path is required.", nameof(target)),
+            Render(target, data).Text,
+            out message);
+
+    private string RenderJson(SessionExportData data)
+    {
+        var document = data.Document
+            ?? throw new ArgumentException("JSON export requires a session document.", nameof(data));
+        document.Items = TranscriptCodec.Write(TranscriptExport.ConversationItems(data.Archive));
         document.UpdatedUtc = DateTimeOffset.UtcNow;
         document.Children = document.Children.Select(child =>
         {
@@ -113,13 +113,12 @@ internal sealed class SessionExporter(
                 ]
             };
         }).ToList();
-        return SessionJsonExport.Render(metadata, document, includeSystem ? readSystemText() : null);
+        return SessionJsonExport.Render(data.Metadata, document, data.SystemText);
     }
 
     private bool TryResolveOutputPath(
         string? explicitPath,
-        string extension,
-        string sessionId,
+        string fileName,
         string workspaceRoot,
         string? configuredDirectory,
         out string fullPath,
@@ -134,7 +133,7 @@ internal sealed class SessionExporter(
                 return false;
             }
 
-            fullPath = Path.Combine(exportRoot, sessionId + extension);
+            fullPath = Path.Combine(exportRoot, fileName);
             return true;
         }
 
@@ -150,7 +149,7 @@ internal sealed class SessionExporter(
                 return false;
             }
 
-            fullPath = Path.Combine(fullPath, sessionId + extension);
+            fullPath = Path.Combine(fullPath, fileName);
         }
 
         return true;
