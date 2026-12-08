@@ -1197,6 +1197,7 @@ public sealed class CodingSession : ITurnObserver
     private readonly CredentialStore _credentials;
     private readonly PromptStore _promptStore;
     private readonly SessionStore _sessionStore;
+    private readonly SessionExporter _exporter;
     private readonly PromptHistoryStore _promptHistoryStore;
     private ContextCompactor _compactor;
     private readonly PluginRegistry _plugins;
@@ -1360,6 +1361,14 @@ public sealed class CodingSession : ITurnObserver
         _credentials = credentials;
         _promptStore = new PromptStore(home);
         _sessionStore = new SessionStore(home, settings.SessionStorage);
+        _exporter = new SessionExporter(
+            home,
+            _sessionStore,
+            CreateExportMetadata,
+            ArchiveSnapshot,
+            _todos.Snapshot,
+            CreateDocument,
+            CurrentSystemText);
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
         _workspace = workspace;
         _formatter = new FileFormatter(workspace, () => _settings.Formatter, Note);
@@ -4895,71 +4904,13 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        IReadOnlyList<string> tokens;
-        try
+        if (_exporter.TryRunCommand(argument, _sessionId, _workspace.Root, _settings.ExportDirectory, out var message))
         {
-            tokens = string.IsNullOrWhiteSpace(argument)
-                ? []
-                : CommandArguments.Split(argument);
-        }
-        catch (ArgumentException exception)
-        {
-            Error(exception.Message);
+            Note(message);
             return;
         }
 
-        if (tokens.Count == 0)
-        {
-            WriteExportUsage();
-            return;
-        }
-
-        if (!ExportSessionArguments.TryParse(tokens, out var options, out var parseError))
-        {
-            if (parseError.Length > 0)
-            {
-                Error(parseError);
-                return;
-            }
-
-            WriteExportUsage();
-            return;
-        }
-
-        switch (options.Format)
-        {
-            case "markdown":
-                ExportMarkdown(options.Path, options.IncludeSystem);
-                return;
-            case "json":
-                ExportJson(options.Path, options.IncludeSystem);
-                return;
-            default:
-                WriteExportUsage();
-                return;
-        }
-    }
-
-    private void ExportMarkdown(string? explicitPath, bool includeSystem)
-    {
-        if (!TryResolveExportOutputPath(explicitPath, ".md", out var path, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        WriteExportFile(path, RenderMarkdownExport(includeSystem));
-    }
-
-    private void ExportJson(string? explicitPath, bool includeSystem)
-    {
-        if (!TryResolveExportOutputPath(explicitPath, ".json", out var path, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        WriteExportFile(path, RenderJsonExport(includeSystem));
+        Error(message);
     }
 
     /// <summary>
@@ -4974,40 +4925,26 @@ public sealed class CodingSession : ITurnObserver
         out string error)
     {
         ArgumentNullException.ThrowIfNull(format);
-        content = null;
-        error = string.Empty;
         if (_turnActive)
         {
+            content = null;
             error = "Finish the current turn before exporting.";
             return false;
         }
 
-        switch (format.Trim().ToLowerInvariant())
-        {
-            case "markdown":
-                content = new SessionExportContent(_sessionId + ".md", "text/markdown", RenderMarkdownExport(includeSystem));
-                return true;
-            case "json":
-                content = new SessionExportContent(_sessionId + ".json", "application/json", RenderJsonExport(includeSystem));
-                return true;
-            default:
-                error = "Export format must be markdown or json.";
-                return false;
-        }
+        return _exporter.TryRender(_sessionId, format, includeSystem, out content, out error);
     }
 
-    private string RenderMarkdownExport(bool includeSystem) =>
-        TranscriptExport.RenderMarkdown(
-            CreateExportMetadata(),
-            TranscriptExport.ConversationItems(ArchiveSnapshot()),
-            _todos.Snapshot(),
-            includeSystem ? CurrentSystemText() : null);
-
-    private string RenderJsonExport(bool includeSystem) =>
-        SessionJsonExport.Render(
-            CreateExportMetadata(),
-            CreateExportDocument(),
-            includeSystem ? CurrentSystemText() : null);
+    private SessionExportMetadata CreateExportMetadata() =>
+        new(
+            _sessionId,
+            _workspace.Root,
+            _settings.Provider.Value,
+            _settings.Model,
+            _promptResolution.PromptSet,
+            _planMode,
+            DateTimeOffset.UtcNow,
+            _customMode);
 
     private void ExportPromptTemplates(string? explicitDirectory)
     {
@@ -5020,7 +4957,8 @@ public sealed class CodingSession : ITurnObserver
         string directory;
         if (string.IsNullOrWhiteSpace(explicitDirectory))
         {
-            if (!TryResolveExportDirectory(out var exportRoot, out var resolveError))
+            if (!ExportDirectory.TryResolve(_settings.ExportDirectory, _home, _workspace.Root,
+                    out var exportRoot, out var resolveError))
             {
                 Error(resolveError);
                 return;
@@ -5051,111 +4989,6 @@ public sealed class CodingSession : ITurnObserver
             Note("Exported prompts  " + directory);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            Error("Export failed  " + exception.Message);
-        }
-    }
-
-    private void WriteExportUsage()
-    {
-        if (!TryResolveExportDirectory(out var directory, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        Note(ExportText.Usage(_sessionId, directory));
-    }
-
-    private bool TryResolveExportDirectory(out string directory, out string error) =>
-        ExportDirectory.TryResolve(_settings.ExportDirectory, _home, _workspace.Root, out directory, out error);
-
-    private bool TryResolveExportOutputPath(
-        string? explicitPath,
-        string extension,
-        out string fullPath,
-        out string error)
-    {
-        fullPath = string.Empty;
-        error = string.Empty;
-        if (string.IsNullOrWhiteSpace(explicitPath))
-        {
-            if (!TryResolveExportDirectory(out var exportRoot, out error))
-            {
-                return false;
-            }
-
-            if (!ExportFilesystem.TryEnsureDirectory(exportRoot, out error))
-            {
-                return false;
-            }
-
-            fullPath = Path.Combine(exportRoot, _sessionId + extension);
-            return true;
-        }
-
-        if (!ExportPath.TryResolveOutputPath(explicitPath, _workspace.Root, _home, out fullPath, out error))
-        {
-            return false;
-        }
-
-        if (Directory.Exists(fullPath)
-            || explicitPath.EndsWith('/')
-            || explicitPath.EndsWith('\\'))
-        {
-            if (!ExportFilesystem.TryEnsureDirectory(fullPath, out error))
-            {
-                return false;
-            }
-
-            fullPath = Path.Combine(fullPath, _sessionId + extension);
-        }
-
-        return true;
-    }
-
-    private SessionExportMetadata CreateExportMetadata() =>
-        new(
-            _sessionId,
-            _workspace.Root,
-            _settings.Provider.Value,
-            _settings.Model,
-            _promptResolution.PromptSet,
-            _planMode,
-            DateTimeOffset.UtcNow,
-            _customMode);
-
-    private SessionDocument CreateExportDocument()
-    {
-        var document = CreateDocument();
-        document.Items = TranscriptCodec.Write(TranscriptExport.ConversationItems(ArchiveSnapshot()));
-        document.UpdatedUtc = DateTimeOffset.UtcNow;
-        document.Children = document.Children.Select(child => child with
-        {
-            Images = [.. SessionMapper.WriteImages(_sessionStore.ReadImages(child.Images).Values),
-                .. child.Images.Where(image => !_sessionStore.ReadImages(child.Images).ContainsKey(image.Number))]
-        }).ToList();
-        return document;
-    }
-    private void WriteExportFile(string path, string contents)
-    {
-        try
-        {
-            var directory = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directory)
-                && !ExportFilesystem.TryEnsureDirectory(directory, out var ensureError))
-            {
-                Error(ensureError);
-                return;
-            }
-
-            File.WriteAllText(path, contents, Encoding.UTF8);
-            Note("Exported  " + path);
-        }
-        catch (Exception exception) when (exception is IOException
-            or UnauthorizedAccessException
-            or ArgumentException
-            or NotSupportedException)
         {
             Error("Export failed  " + exception.Message);
         }

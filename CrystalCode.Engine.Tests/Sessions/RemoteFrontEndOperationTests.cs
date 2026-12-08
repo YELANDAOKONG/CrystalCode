@@ -89,12 +89,56 @@ public sealed class RemoteFrontEndOperationTests
 
         Assert.Equal(headless.Session.SessionId + ".md", markdown!.FileName);
         Assert.Contains("Hello there.", markdown.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("## System", markdown.Text, StringComparison.Ordinal);
         Assert.Equal("application/json", json!.MediaType);
         using var document = JsonDocument.Parse(json.Text);
         Assert.Equal(JsonValueKind.Object, document.RootElement.ValueKind);
         Assert.False(Directory.Exists(exports));
         Assert.False(headless.Session.TryExport("yaml", false, out _, out var formatError));
         Assert.Equal("Export format must be markdown or json.", formatError);
+        Assert.False(headless.Session.TryExport("md", false, out _, out _));
+    }
+
+    [Fact]
+    public async Task ExportCommand_MarkdownAliasWritesSystemToDefaultPath()
+    {
+        using var headless = new HeadlessSession(new ScriptedStreamingClient(TextRound("Hello there.")));
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.RunTurnAsync("hi");
+        var file = Path.Combine(headless.Home.Root, "exports", headless.Session.SessionId + ".md");
+
+        await headless.Session.SubmitAsync("/export md --system", CancellationToken.None);
+
+        var text = await File.ReadAllTextAsync(file);
+        Assert.Contains("## System", text, StringComparison.Ordinal);
+        Assert.Contains("Hello there.", text, StringComparison.Ordinal);
+        Assert.Contains(headless.Observer.Events.OfType<NoteWritten>(), note => note.Text == "Exported  " + file);
+    }
+
+    [Fact]
+    public async Task Export_DuringTurnRefusesBothEntryPoints()
+    {
+        var client = new BlockingStreamingClient();
+        using var headless = new HeadlessSession(client);
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.Session.SubmitAsync("hi", CancellationToken.None);
+        try
+        {
+            await client.Started.WaitAsync(TimeSpan.FromSeconds(5));
+            await headless.Session.SubmitAsync("/export markdown", CancellationToken.None);
+
+            Assert.False(headless.Session.TryExport("markdown", false, out var content, out var error));
+            Assert.Null(content);
+            Assert.Equal("Finish the current turn before exporting.", error);
+            Assert.Contains(headless.Observer.Events.OfType<ErrorWritten>(),
+                item => item.Text == "Finish the current turn before using /export.");
+            Assert.False(Directory.Exists(Path.Combine(headless.Home.Root, "exports")));
+        }
+        finally
+        {
+            headless.Session.TryInterrupt();
+            await headless.Session.FinishTurnAsync();
+        }
     }
 
     [Fact]

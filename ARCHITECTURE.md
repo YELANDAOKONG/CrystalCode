@@ -612,7 +612,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Sessions/Arguments` | Slash-command argument parsers (`*Arguments`) |
 | `Sessions/Catalogs` | Catalog entry and report records for agents, MCP servers, models, plugins, skills, and tools |
 | `Sessions/Children` | Child Agent execution and the child session store and fold |
-| `Sessions/Exports` | Session and transcript export |
+| `Sessions/Exports` | `SessionExporter` (shared format selection and rendering, slash-command arguments, path resolution, and file output), transcript and JSON renderers, and prompt template export |
 | `Sessions/Transcripts` | Transcript document, codec, and multimodal transcript |
 | `Approvals` | Risk, authority, grants, policy, review transcript |
 | `Approvals/Interfaces` | Prompt and reviewer contracts |
@@ -3196,10 +3196,13 @@ Server facts a reconnecting client depends on:
 `TryAttachImage` attaches bytes a front end received (an upload, or a paste on
 another machine) to the draft with the same signature and size checks as a
 clipboard paste, and returns the image with its trusted marker. `TryGetImage`
-returns a held session image by number. `TryExport` renders the Markdown or
-JSON export in memory as `SessionExportContent`; `/export` still writes a
-file. `CloseAsync` returns a `SessionClosure` with the session id, whether it
-was saved, and the plain-text resume hint the terminal prints. Without a
+returns a held session image by number. `CodingSession` checks whether a turn
+is active and gives `SessionExporter` access to the session data on demand.
+`TryExport` returns Markdown or JSON in memory as `SessionExportContent`.
+`/export` uses the same renderers, writes the file, and reports the outcome
+through the session. JSON export inlines available child image data when
+preparing the document. `CloseAsync` returns a `SessionClosure` with the
+session id, whether it was saved, and the plain-text resume hint the terminal prints. Without a
 `ChooseChildAsync`, `/child` reports that child inspection is not available in
 this front end.
 
