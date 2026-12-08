@@ -2415,6 +2415,14 @@ public sealed class SessionRenderer : IDisposable
             return null;
         }
 
+        // A slash command with no completion left is not a place to switch mode.
+        if (_picker is null
+            && key.Key == ConsoleKey.Tab
+            && _composer.Text.StartsWith('/'))
+        {
+            return null;
+        }
+
         if (_picker is not null
             && key.Key == ConsoleKey.Enter
             && !_picker.IsExact(_composer.Text))
