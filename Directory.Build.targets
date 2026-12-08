@@ -9,5 +9,13 @@
   <ItemGroup Condition="'$(NETCoreSdkVersion)' != ''">
     <AssemblyMetadata Include="NETCoreSdkVersion" Value="$(NETCoreSdkVersion)" />
   </ItemGroup>
+  
+  <!--
+    Temporarily suppress NU1510. Explicit package references are intentional
+    and do not cause any issues in this repository.
+  -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);NU1510</NoWarn>
+  </PropertyGroup>
 
 </Project>
