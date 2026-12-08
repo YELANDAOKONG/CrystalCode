@@ -1275,6 +1275,9 @@ public sealed class CodingSession : ITurnObserver
     private readonly ResourceModelCommands _resourceModels;
     private readonly TopicCommands _topic;
     private readonly PursueSettingsCommands _pursueSettings;
+    private readonly PreferenceCommands _preferences;
+    private readonly OperatorSettingsCommands _operator;
+    private readonly AccessCommands _access;
     private readonly AsyncLocal<SessionInputCapture?> _inputCapture = new();
     private List<ChatItem> _transcript;
     private readonly object _archiveGate = new();
@@ -1357,6 +1360,9 @@ public sealed class CodingSession : ITurnObserver
         _resourceModels = new ResourceModelCommands(_settingsHost);
         _topic = new TopicCommands(_settingsHost, _topicNaming);
         _pursueSettings = new PursueSettingsCommands(_settingsHost);
+        _preferences = new PreferenceCommands(_settingsHost);
+        _operator = new OperatorSettingsCommands(_settingsHost);
+        _access = new AccessCommands(_settingsHost);
         _topicNaming.ActivityChanged += OnTopicActivityChanged;
         _topicNaming.Completed += OnTopicCompleted;
         _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
@@ -3006,7 +3012,7 @@ public sealed class CodingSession : ITurnObserver
                 ChangeCatalogSlot(command.Argument, serviceTier: true);
                 return (true, false);
             case SessionVerb.Trim:
-                ChangeResourceTrim(command.Argument);
+                _operator.ChangeResourceTrim(command.Argument);
                 return (true, false);
             case SessionVerb.Speed:
                 ChangeCatalogSlot(command.Argument, serviceTier: false);
@@ -3015,10 +3021,10 @@ public sealed class CodingSession : ITurnObserver
                 ChangeThinking(command.Argument);
                 return (true, false);
             case SessionVerb.Tokens:
-                ChangeEstimatedTokens(command.Argument);
+                _preferences.ChangeEstimatedTokens(command.Argument);
                 return (true, false);
             case SessionVerb.Verbose:
-                ChangeVerbose(command.Argument);
+                _preferences.ChangeVerbose(command.Argument);
                 return (true, false);
             case SessionVerb.Model:
                 ChangeModel(command.Argument);
@@ -3047,7 +3053,7 @@ public sealed class CodingSession : ITurnObserver
 
                 return (true, false);
             case SessionVerb.StatusLine:
-                ChangeStatusLine(command.Argument);
+                _preferences.ChangeStatusLine(command.Argument);
                 return (true, false);
             case SessionVerb.Clear:
                 await RebindPluginSessionAsync(BeginNewSession, cancellationToken);
@@ -3060,7 +3066,7 @@ public sealed class CodingSession : ITurnObserver
                 Note("New conversation");
                 return (true, false);
             case SessionVerb.Access:
-                ChangeAccess(command.Argument);
+                _access.Change(command.Argument);
                 return (true, false);
             case SessionVerb.Cd:
                 await ChangeDirectoryAsync(command.Argument, cancellationToken);
@@ -3071,7 +3077,7 @@ public sealed class CodingSession : ITurnObserver
             case SessionVerb.Trust:
                 return (true, await ChangeTrustAsync(command.Argument, cancellationToken));
             case SessionVerb.Rules:
-                ChangeRules(command.Argument);
+                _operator.ChangeRules(command.Argument);
                 return (true, false);
             case SessionVerb.Theme:
                 await ChangeThemeAsync(command.Argument, cancellationToken);
@@ -3080,10 +3086,10 @@ public sealed class CodingSession : ITurnObserver
                 await RetryFailedRequestAsync(command.Argument, cancellationToken);
                 return (true, false);
             case SessionVerb.Notify:
-                await ChangeNotifyAsync(command.Argument, cancellationToken);
+                await _operator.ChangeNotifyAsync(command.Argument, cancellationToken);
                 return (true, false);
             case SessionVerb.Formatters:
-                ChangeFormatters(command.Argument);
+                _operator.ChangeFormatters(command.Argument);
                 return (true, false);
             case SessionVerb.Login:
                 await SignInAsync(command.Argument, cancellationToken);
@@ -3124,7 +3130,7 @@ public sealed class CodingSession : ITurnObserver
                 await ChangePursueAsync(command.Argument, cancellationToken);
                 return (true, false);
             case SessionVerb.Todos:
-                ChangeTodos(command.Argument);
+                _preferences.ChangeTodos(command.Argument);
                 return (true, false);
             case SessionVerb.Tools:
                 await ChangeToolsAsync(command.Argument, cancellationToken);
@@ -3322,225 +3328,6 @@ public sealed class CodingSession : ITurnObserver
             Path.TrimEndingDirectorySeparator(fullPath),
             Path.TrimEndingDirectorySeparator(_workspace.Root),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
-    private const string AccessUsage =
-        "Use /access, /access add <path> read|write, /access remove <path>, /access default, /access default add <path> read|write, or /access default remove <path>.";
-
-    private void ChangeAccess(string argument)
-    {
-        var text = argument.Trim();
-        if (text.Length == 0)
-        {
-            Note("Workspace  " + _workspace.Access.ModeFor(_workspace.Root, _workspace.Root) + "  " + _workspace.Root);
-            foreach (var rule in _workspace.Access.Snapshot())
-            {
-                Note("Access  " + rule.Mode + "  " + rule.Path);
-            }
-
-            Note("Directory access applies to built-in file tools, not shell or extension process isolation.");
-            return;
-        }
-
-        if (text.Equals("default", StringComparison.Ordinal)
-            || text.StartsWith("default ", StringComparison.Ordinal))
-        {
-            var rest = text.Length == "default".Length
-                ? string.Empty
-                : text["default".Length..].Trim();
-            ChangeDefaultAccess(rest);
-            return;
-        }
-
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing directory access.");
-            return;
-        }
-
-        if (text.StartsWith("add ", StringComparison.Ordinal))
-        {
-            if (!TrySplitAccessAdd(text, out var path, out var mode))
-            {
-                Error(AccessUsage);
-                return;
-            }
-
-            if (!TrySetDirectoryAccess(path, mode, out var error))
-            {
-                Error(error);
-                return;
-            }
-
-            Note("Access updated  " + mode + "  " + path);
-            return;
-        }
-
-        if (text.StartsWith("remove ", StringComparison.Ordinal))
-        {
-            var path = UnquoteAccessPath(text[7..]);
-            if (!_workspace.TryGetEntryPath(path, out var entryPath, out var error))
-            {
-                Error(error);
-                return;
-            }
-
-            var removed = _workspace.Access.RemoveByEntryPath(Path.TrimEndingDirectorySeparator(entryPath));
-            if (!removed)
-            {
-                if (!_workspace.TryGetFullPath(path, out var fullPath, out error))
-                {
-                    Error(error);
-                    return;
-                }
-
-                removed = _workspace.Access.Remove(Path.TrimEndingDirectorySeparator(fullPath));
-            }
-
-            if (!removed)
-            {
-                Error("No session access rule for that directory.");
-                return;
-            }
-
-            ReplaceLiveSystem();
-            SaveSession();
-            Note("Access removed  " + entryPath);
-            return;
-        }
-
-        Error(AccessUsage);
-    }
-
-    private void ChangeDefaultAccess(string text)
-    {
-        var store = new WorkspaceAccessStore(_home);
-        if (text.Length == 0)
-        {
-            if (!store.TryList(_workspace.Root, out var rules, out var listError))
-            {
-                Error(listError);
-                return;
-            }
-
-            if (rules.Count == 0)
-            {
-                Note("No default directories for this workspace.");
-                return;
-            }
-
-            foreach (var rule in rules)
-            {
-                Note("Default  " + rule.Mode + "  " + rule.Path);
-            }
-
-            return;
-        }
-
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing directory access.");
-            return;
-        }
-
-        if (text.StartsWith("add ", StringComparison.Ordinal))
-        {
-            if (!TrySplitAccessAdd(text, out var path, out var mode))
-            {
-                Error(AccessUsage);
-                return;
-            }
-
-            if (!TryResolveDirectoryAccess(path, mode, out var rule, out var resolveError))
-            {
-                Error(resolveError);
-                return;
-            }
-
-            if (!store.TrySet(_workspace.Root, rule, out var saveError))
-            {
-                Error(saveError);
-                return;
-            }
-
-            if (!TrySetDirectoryAccess(path, mode, out var sessionError))
-            {
-                Error(sessionError);
-                return;
-            }
-
-            Note("Default access updated  " + mode + "  " + path);
-            return;
-        }
-
-        if (text.StartsWith("remove ", StringComparison.Ordinal))
-        {
-            var path = UnquoteAccessPath(text[7..]);
-            if (!_workspace.TryGetEntryPath(path, out var entryPath, out var pathError))
-            {
-                Error(pathError);
-                return;
-            }
-
-            entryPath = Path.TrimEndingDirectorySeparator(entryPath);
-            string? canonical = null;
-            if (_workspace.TryGetFullPath(path, out var fullPath, out _))
-            {
-                canonical = Path.TrimEndingDirectorySeparator(fullPath);
-            }
-
-            if (!store.TryRemove(_workspace.Root, entryPath, canonical, out var removed, out var removeError))
-            {
-                Error(removeError);
-                return;
-            }
-
-            if (!removed)
-            {
-                Error("No default access rule for that directory.");
-                return;
-            }
-
-            var sessionRemoved = _workspace.Access.RemoveByEntryPath(entryPath);
-            if (!sessionRemoved && canonical is not null)
-            {
-                sessionRemoved = _workspace.Access.Remove(canonical);
-            }
-
-            if (sessionRemoved)
-            {
-                ReplaceLiveSystem();
-                SaveSession();
-            }
-
-            Note("Default access removed  " + entryPath);
-            return;
-        }
-
-        Error(AccessUsage);
-    }
-
-    private static bool TrySplitAccessAdd(string text, out string path, out string mode)
-    {
-        path = string.Empty;
-        mode = string.Empty;
-        var split = text.LastIndexOf(' ');
-        if (split <= "add ".Length)
-        {
-            return false;
-        }
-
-        path = UnquoteAccessPath(text[4..split]);
-        mode = text[(split + 1)..];
-        return true;
-    }
-
-    private static string UnquoteAccessPath(string path)
-    {
-        var trimmed = path.Trim();
-        return trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"'
-            ? trimmed[1..^1]
-            : trimmed;
-    }
 
     private void ChangeApproval(string argument)
     {
@@ -4026,176 +3813,6 @@ public sealed class CodingSession : ITurnObserver
         RebuildExecutors();
         RefreshChrome();
         Note("Thinking  " + ThinkingLabel.For(_thinkingEffort));
-    }
-
-    private void ChangeEstimatedTokens(string argument)
-    {
-        bool enabled;
-        if (string.IsNullOrWhiteSpace(argument))
-        {
-            enabled = !_settings.EstimatedTokens;
-        }
-        else if (!TryParseToggle(argument, out enabled))
-        {
-            Error("Estimated tokens is on or off.");
-            return;
-        }
-
-        SaveSettings(current => current.WithEstimatedTokens(enabled));
-        PublishPreferences();
-        Note(
-            "Estimated tokens  " + (_settings.EstimatedTokens ? "On" : "Off"));
-    }
-
-    private void ChangeTodos(string argument)
-    {
-        var parts = argument.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-        {
-            ShowTodoList();
-            return;
-        }
-
-        var value = parts.Length > 1 ? parts[1] : string.Empty;
-        if (parts[0].Equals("bar", StringComparison.OrdinalIgnoreCase))
-        {
-            bool enabled;
-            if (value.Length == 0)
-            {
-                enabled = !_settings.TodoBar;
-            }
-            else if (!TryParseToggle(value, out enabled))
-            {
-                Error("Todo bar is on or off.");
-                return;
-            }
-
-            SaveSettings(current => current.WithTodoBar(enabled));
-            PublishPreferences();
-            Note("Todo bar  " + (_settings.TodoBar ? "On" : "Off"));
-            return;
-        }
-
-        if (parts[0].Equals("rows", StringComparison.OrdinalIgnoreCase))
-        {
-            if (value.Length == 0)
-            {
-                Note($"Todo bar rows  {_settings.TodoBarRows}");
-                return;
-            }
-
-            if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var rows)
-                || rows is < HarnessSettings.MinimumTodoBarRows or > HarnessSettings.MaximumTodoBarRows)
-            {
-                Error(
-                    $"Todo bar rows is a number from {HarnessSettings.MinimumTodoBarRows} "
-                    + $"to {HarnessSettings.MaximumTodoBarRows}.");
-                return;
-            }
-
-            SaveSettings(current => current.WithTodoBarRows(rows));
-            PublishPreferences();
-            Note($"Todo bar rows  {_settings.TodoBarRows}");
-            return;
-        }
-
-        Error("Usage: /todos, /todos bar [on|off], or /todos rows [3-10].");
-    }
-
-    private void ChangeVerbose(string argument)
-    {
-        if (!VerboseChangeArguments.TryParse(argument, out var target, out var enabled, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        if (target is null)
-        {
-            Note(
-                "Verbose tools  " + (_settings.VerboseTools ? "On" : "Off")
-                + "  ·  Verbose commands  "
-                + (_settings.VerboseCommands ? "On" : "Off")
-                + "  ·  Verbose results  "
-                + (_settings.VerboseResults ? "On" : "Off")
-                + "  ·  Verbose calls  "
-                + (_settings.VerboseCalls ? "On" : "Off")
-                + "  ·  Verbose approvals  "
-                + (_settings.VerboseApprovals ? "On" : "Off")
-                + "  ·  Verbose review  "
-                + (_settings.VerboseReview ? "On" : "Off")
-                + "  ·  Verbose thinking  "
-                + (_settings.VerboseThinking ? "On" : "Off"));
-            return;
-        }
-
-        switch (target.Value)
-        {
-            case VerboseTarget.Tools:
-                SetVerbose(
-                    VerboseTarget.Tools,
-                    enabled is bool toolsEnabled ? toolsEnabled : !_settings.VerboseTools);
-                Note("Verbose tools  " + (_settings.VerboseTools ? "On" : "Off"));
-                break;
-            case VerboseTarget.Commands:
-                SetVerbose(
-                    VerboseTarget.Commands,
-                    enabled is bool commandsEnabled ? commandsEnabled : !_settings.VerboseCommands);
-                Note("Verbose commands  " + (_settings.VerboseCommands ? "On" : "Off"));
-                break;
-            case VerboseTarget.Results:
-                SetVerbose(
-                    VerboseTarget.Results,
-                    enabled is bool resultsEnabled ? resultsEnabled : !_settings.VerboseResults);
-                Note("Verbose results  " + (_settings.VerboseResults ? "On" : "Off"));
-                break;
-            case VerboseTarget.Calls:
-                SetVerbose(
-                    VerboseTarget.Calls,
-                    enabled is bool callsEnabled ? callsEnabled : !_settings.VerboseCalls);
-                Note("Verbose calls  " + (_settings.VerboseCalls ? "On" : "Off"));
-                break;
-            case VerboseTarget.Approvals:
-                SetVerbose(
-                    VerboseTarget.Approvals,
-                    enabled is bool approvalsEnabled ? approvalsEnabled : !_settings.VerboseApprovals);
-                Note("Verbose approvals  " + (_settings.VerboseApprovals ? "On" : "Off"));
-                break;
-            case VerboseTarget.Review:
-                SetVerbose(
-                    VerboseTarget.Review,
-                    enabled is bool reviewEnabled ? reviewEnabled : !_settings.VerboseReview);
-                Note("Verbose review  " + (_settings.VerboseReview ? "On" : "Off"));
-                break;
-            case VerboseTarget.Thinking:
-                SetVerbose(
-                    VerboseTarget.Thinking,
-                    enabled is bool thinkingEnabled ? thinkingEnabled : !_settings.VerboseThinking);
-                Note("Verbose thinking  " + (_settings.VerboseThinking ? "On" : "Off"));
-                break;
-            default:
-                return;
-        }
-    }
-
-    private static bool TryParseToggle(string argument, out bool enabled)
-    {
-        enabled = false;
-        var value = argument.Trim();
-        if (value.Equals("on", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            enabled = true;
-            return true;
-        }
-
-        if (value.Equals("off", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("false", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return false;
     }
 
     private void ChangeModel(string argument)
@@ -5450,109 +5067,6 @@ public sealed class CodingSession : ITurnObserver
             + settings.MinimumTokens;
     }
 
-    private void ChangeStatusLine(string argument)
-    {
-        IReadOnlyList<string> tokens;
-        try
-        {
-            tokens = string.IsNullOrWhiteSpace(argument) ? [] : CommandArguments.Split(argument);
-        }
-        catch (ArgumentException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        if (tokens.Count == 0)
-        {
-            Note(DescribeStatusLine());
-            return;
-        }
-
-        StatusLineSettings statusLine;
-        try
-        {
-            statusLine = tokens[0].ToLowerInvariant() switch
-            {
-                "on" when tokens.Count == 1 => _settings.StatusLine.WithEnabled(true),
-                "off" when tokens.Count == 1 => _settings.StatusLine.WithEnabled(false),
-                "reset" when tokens.Count == 1 => new StatusLineSettings(true, titleCase: _settings.StatusLine.TitleCase),
-                "on" or "off" or "reset" => throw new ArgumentException(
-                    "Status line on, off, and reset do not accept additional fields."),
-                _ => _settings.StatusLine.WithFields(tokens, _loadedPlugins.StatusFieldNames)
-            };
-        }
-        catch (ArgumentException exception)
-        {
-            Error(exception.Message);
-            return;
-        }
-
-        SaveSettings(current => current.WithStatusLine(statusLine));
-        PublishPreferences();
-        Note("Custom status line  " + (statusLine.Enabled ? "On" : "Off"));
-    }
-
-    private string DescribeStatusLine()
-    {
-        var text = new StringBuilder();
-        text.Append("Custom status line  ");
-        text.Append(_settings.StatusLine.Enabled ? "On" : "Off");
-        text.Append("\nTitle case  ");
-        text.Append(_settings.StatusLine.TitleCase ? "On" : "Off");
-        text.Append("\nFields  ");
-        text.Append(string.Join(' ', _settings.StatusLine.Fields));
-        if (_settings.StatusLine.Rules.Count > 0)
-        {
-            text.Append("\nRules  ");
-            text.Append(string.Join(' ', _settings.StatusLine.Rules.Select(rule =>
-                rule.Keep ? rule.Field + " keep" : $"{rule.Field} hideBelow {rule.HideBelow}")));
-        }
-
-        if (_settings.StatusLine.DropOrder.Count > 0)
-        {
-            text.Append("\nHide first  ");
-            text.Append(string.Join(' ', _settings.StatusLine.DropOrder));
-        }
-
-        text.Append("\nAvailable  ");
-        text.Append(string.Join(' ', StatusLineSettings.AvailableFields));
-        if (_loadedPlugins.StatusFields.Count > 0)
-        {
-            text.Append("\nPlugins");
-            foreach (var field in _loadedPlugins.StatusFields)
-            {
-                text.Append('\n');
-                text.Append(field.Name);
-                text.Append("  ");
-                text.Append(field.DirectoryName);
-                if (!string.IsNullOrWhiteSpace(field.Description))
-                {
-                    text.Append("  ");
-                    text.Append(field.Description);
-                }
-            }
-        }
-
-        var unavailable = new List<string>();
-        foreach (var field in _settings.StatusLine.Fields)
-        {
-            if (!StatusLineSettings.AvailableFields.Contains(field, StringComparer.Ordinal)
-                && !_loadedPlugins.StatusFieldNames.Contains(field))
-            {
-                unavailable.Add(field);
-            }
-        }
-
-        if (unavailable.Count > 0)
-        {
-            text.Append("\nUnavailable  ");
-            text.Append(string.Join(' ', unavailable));
-        }
-
-        return text.ToString();
-    }
-
     private void WriteToolsUsage()
     {
         Error(
@@ -6089,175 +5603,6 @@ public sealed class CodingSession : ITurnObserver
 
         _trust.Remember(workspaceRoot);
         return true;
-    }
-
-    private async Task ChangeNotifyAsync(string argument, CancellationToken cancellationToken)
-    {
-        if (!OperatorNotifyArguments.TryParse(argument, out var action, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        var current = _settings.OperatorNotify;
-        switch (action)
-        {
-            case OperatorNotifyArguments.Action.Show:
-                Note(OperatorNotifyArguments.Format(current));
-                return;
-            case OperatorNotifyArguments.Action.Test:
-                Note(current.HasPlugin
-                    ? "Running the operator notification plugin."
-                    : "Running the operator notification command.");
-                var failure = await _notifier.TestAsync(cancellationToken);
-                if (failure is null)
-                {
-                    Note(current.HasPlugin
-                        ? "Operator notification plugin returned."
-                        : "Operator notification command exited with code 0.");
-                }
-                else
-                {
-                    Error("Operator notification test failed: " + failure);
-                }
-
-                return;
-            case OperatorNotifyArguments.Action.On or OperatorNotifyArguments.Action.Off:
-                var enabled = action == OperatorNotifyArguments.Action.On;
-                if (enabled && !current.HasTarget)
-                {
-                    Error("Set operatorNotify.command or operatorNotify.plugin in config.json before turning notification on.");
-                    return;
-                }
-
-                SaveSettings(settings => settings.WithOperatorNotify(settings.OperatorNotify.WithEnabled(enabled)));
-                Note("Operator notification  " + (enabled ? "on" : "off"));
-                return;
-            default:
-                Error(OperatorNotifyArguments.Usage);
-                return;
-        }
-    }
-
-    private void ChangeFormatters(string argument)
-    {
-        if (!FormatterArguments.TryParse(argument, out var action, out var value, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        var current = _settings.Formatter;
-        FormatterSettings? next;
-        switch (action)
-        {
-            case FormatterArguments.Action.Show:
-                Note(FormatterArguments.Format(current, _formatter.Status()));
-                return;
-            case FormatterArguments.Action.On:
-                if (current.Entries.Count == 0)
-                {
-                    Error("Set formatter.entries in config.json before turning formatters on.");
-                    return;
-                }
-
-                next = current.WithEnabled(true);
-                break;
-            case FormatterArguments.Action.Off:
-                next = current.WithEnabled(false);
-                break;
-            case FormatterArguments.Action.EnableEntry or FormatterArguments.Action.DisableEntry:
-                next = current.WithEntryEnabled(value, action == FormatterArguments.Action.EnableEntry);
-                if (next is null)
-                {
-                    Error($"No formatter entry is named '{value}'. Entries are written in config.json.");
-                    return;
-                }
-
-                break;
-            case FormatterArguments.Action.Scope:
-                next = current.WithScope(Enum.Parse<FormatterScope>(value, ignoreCase: true));
-                break;
-            case FormatterArguments.Action.LineEndings:
-                next = current.WithLineEndings(Enum.Parse<FormatterLineEndings>(value, ignoreCase: true));
-                break;
-            case FormatterArguments.Action.Failures:
-                next = current.WithReportFailures(value.Equals("on", StringComparison.OrdinalIgnoreCase));
-                break;
-            default:
-                Error(FormatterArguments.Usage);
-                return;
-        }
-
-        SaveSettings(settings => settings.WithFormatter(MergeFormatter(settings.Formatter, current, next)));
-        Note(FormatterArguments.Format(_settings.Formatter, _formatter.Status()));
-    }
-
-    /// <summary>
-    /// Applies the one change the operator made to a stored copy of the
-    /// settings, which may differ from the session copy in other fields.
-    /// </summary>
-    private static FormatterSettings MergeFormatter(
-        FormatterSettings stored,
-        FormatterSettings before,
-        FormatterSettings after)
-    {
-        var merged = stored;
-        if (before.Enabled != after.Enabled)
-        {
-            merged = merged.WithEnabled(after.Enabled);
-        }
-
-        if (before.Scope != after.Scope)
-        {
-            merged = merged.WithScope(after.Scope);
-        }
-
-        if (before.LineEndings != after.LineEndings)
-        {
-            merged = merged.WithLineEndings(after.LineEndings);
-        }
-
-        if (before.ReportFailures != after.ReportFailures)
-        {
-            merged = merged.WithReportFailures(after.ReportFailures);
-        }
-
-        foreach (var entry in after.Entries)
-        {
-            var old = before.Entries.FirstOrDefault(item => item.Name == entry.Name);
-            if (old is not null && old.Enabled != entry.Enabled)
-            {
-                merged = merged.WithEntryEnabled(entry.Name, entry.Enabled) ?? merged;
-            }
-        }
-
-        return merged;
-    }
-
-    private void ChangeRules(string argument)
-    {
-        if (!RuleFileArguments.TryParse(argument, out var change, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        if (change is null)
-        {
-            Note(RuleFileArguments.Format(_settings.RuleFiles));
-            return;
-        }
-
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before changing rule files.");
-            return;
-        }
-
-        SaveSettings(current => current.WithRuleFiles(change.Apply(current.RuleFiles)));
-        ReloadPrompts();
-        Note(RuleFileArguments.Format(_settings.RuleFiles));
     }
 
     private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(5);
@@ -8428,40 +7773,6 @@ public sealed class CodingSession : ITurnObserver
             : transcript;
     }
 
-    private void ChangeResourceTrim(string? argument)
-    {
-        if (!ResourceTrimArguments.TryParse(argument, out var request, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        if (_turnActive || _compactSource is not null)
-        {
-            Error("Finish the current turn before trimming resources.");
-            return;
-        }
-
-        if (request.Enabled is bool enabled)
-        {
-            SaveSettings(current => current.WithResourceTrim(current.ResourceTrim.WithEnabled(enabled)));
-            Note("Resource trim  " + (enabled ? "On" : "Off"));
-            return;
-        }
-
-        var settings = _settings.EffectiveResourceTrim;
-        var result = _resourceTrimmer.Trim(
-            _transcript,
-            ImageSnapshot(),
-            request.Keep ?? settings.KeepRecent,
-            settings.IncludeUserResources);
-        Note(result.Resources == 0
-            ? "No resources to trim"
-            : string.Create(
-                CultureInfo.InvariantCulture,
-                $"Left {result.Resources} resource(s), {result.Bytes / 1024.0 / 1024.0:0.0} MiB, out of model requests"));
-    }
-
     internal Task TopicTask => _topicNaming.Completion;
 
     private void StartTopic(bool announce)
@@ -9289,7 +8600,7 @@ public sealed class CodingSession : ITurnObserver
                 ShowStats(command.Argument);
                 return true;
             case SessionVerb.Todos:
-                ChangeTodos(command.Argument);
+                _preferences.ChangeTodos(command.Argument);
                 return true;
             case SessionVerb.Sessions:
                 ShowSessions(command.Argument);
@@ -9298,13 +8609,13 @@ public sealed class CodingSession : ITurnObserver
                 ChangeAgents(command.Argument);
                 return true;
             case SessionVerb.Tokens:
-                ChangeEstimatedTokens(command.Argument);
+                _preferences.ChangeEstimatedTokens(command.Argument);
                 return true;
             case SessionVerb.Verbose:
-                ChangeVerbose(command.Argument);
+                _preferences.ChangeVerbose(command.Argument);
                 return true;
             case SessionVerb.StatusLine:
-                ChangeStatusLine(command.Argument);
+                _preferences.ChangeStatusLine(command.Argument);
                 return true;
             case SessionVerb.Btw:
                 if (string.IsNullOrWhiteSpace(command.Argument))
@@ -9342,7 +8653,7 @@ public sealed class CodingSession : ITurnObserver
                 ShowSkills();
                 return true;
             case SessionVerb.Rules:
-                ChangeRules(command.Argument);
+                _operator.ChangeRules(command.Argument);
                 return true;
             case SessionVerb.PromptSet:
                 ChangePromptSet(command.Argument);
@@ -9351,7 +8662,7 @@ public sealed class CodingSession : ITurnObserver
                 ChangePromptAttachments(command.Argument);
                 return true;
             case SessionVerb.Access:
-                ChangeAccess(command.Argument);
+                _access.Change(command.Argument);
                 return true;
             case SessionVerb.Describe:
                 _resourceModels.Handle(command.Argument);
@@ -10048,7 +9359,7 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private sealed class SettingsHostAdapter(CodingSession session) : IReviewerHost, ICompactionHost, IResourceModelHost, ITopicHost, IPursueSettingsHost
+    private sealed class SettingsHostAdapter(CodingSession session) : IReviewerHost, ICompactionHost, IResourceModelHost, ITopicHost, IPursueSettingsHost, IPreferencesHost, IOperatorSettingsHost, IAccessHost
     {
         public HarnessSettings Settings
         {
@@ -10093,6 +9404,42 @@ public sealed class CodingSession : ITurnObserver
         public void RefreshChrome() => session.RefreshChrome();
 
         public void PublishOptions() => session.PublishOptions();
+
+        public void PublishPreferences() => session.PublishPreferences();
+
+        public void SetVerbose(VerboseTarget target, bool enabled) => session.SetVerbose(target, enabled);
+
+        public void ShowTodoList() => session.ShowTodoList();
+
+        public Workspace Workspace => session._workspace;
+
+        public CrystalHome Home => session._home;
+
+        public bool TurnOrCompactionRunning => session._turnActive || session._compactSource is not null;
+
+        public bool TrySetDirectoryAccess(string path, string mode, out string error) =>
+            session.TrySetDirectoryAccess(path, mode, out error);
+
+        public bool TryResolveDirectoryAccess(string path, string mode, out DirectoryAccess rule, out string error) =>
+            session.TryResolveDirectoryAccess(path, mode, out rule, out error);
+
+        public void AccessRemoved()
+        {
+            session.ReplaceLiveSystem();
+            session.SaveSession();
+        }
+
+        public IReadOnlyList<FormatterEntryStatus> FormatterStatus() => session._formatter.Status();
+
+        public Task<string?> TestNotificationAsync(CancellationToken cancellationToken) =>
+            session._notifier.TestAsync(cancellationToken);
+
+        public void ReloadPrompts() => session.ReloadPrompts();
+
+        public ResourceTrimResult TrimResources(int keep, bool includeUserResources) =>
+            session._resourceTrimmer.Trim(session._transcript, session.ImageSnapshot(), keep, includeUserResources);
+
+        public IReadOnlyList<PluginStatusFieldRegistration> PluginStatusFields => session._loadedPlugins.StatusFields;
 
         public bool TryPrepareClient(
             ApprovalModelSettings settings,

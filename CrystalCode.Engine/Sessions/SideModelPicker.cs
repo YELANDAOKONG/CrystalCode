@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Crystal;
 
 using CrystalCode.Engine.Configuration;
@@ -16,7 +18,7 @@ internal static class SideModelPicker
         string? currentProvider,
         string selectionText,
         string command,
-        out ModelSelection? selection,
+        [NotNullWhen(true)] out ModelSelection? selection,
         out string error)
     {
         var provider = currentProvider is null ? settings.Provider : new ProviderName(currentProvider);
@@ -25,6 +27,8 @@ internal static class SideModelPicker
         {
             return true;
         }
+
+        selection = null;
 
         error = (error ?? string.Empty).Replace("/model", command, StringComparison.Ordinal);
         return false;

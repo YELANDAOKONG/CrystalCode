@@ -50,7 +50,7 @@ internal sealed class PursueSettingsCommands(IPursueSettingsHost host)
                     return;
                 }
 
-                next = new CompactionModelSettings(true, selection!.Provider.Value, selection.Model, current.ThinkingEffort);
+                next = new CompactionModelSettings(true, selection.Provider.Value, selection.Model, current.ThinkingEffort);
                 break;
             case 1:
                 if (!current.HasSelection)
@@ -119,7 +119,7 @@ internal sealed class PursueSettingsCommands(IPursueSettingsHost host)
                     return;
                 }
 
-                next = current.WithModel(selection!.Provider.Value, selection.Model);
+                next = current.WithModel(selection.Provider.Value, selection.Model);
                 break;
             case PursueArguments.Action.Thinking:
                 if (!host.TrySelectThinking(SideModelCatalog.Pursue(host.Settings), current.ThinkingEffort, request.Value, "pursue model", out var gear))

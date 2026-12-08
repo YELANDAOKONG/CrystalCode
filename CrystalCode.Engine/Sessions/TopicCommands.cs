@@ -100,7 +100,7 @@ internal sealed class TopicCommands(ITopicHost host, TopicNaming naming)
                     return;
                 }
 
-                next = current.WithModel(selection!.Provider.Value, selection.Model);
+                next = current.WithModel(selection.Provider.Value, selection.Model);
                 break;
             case TopicArguments.Action.Thinking:
                 if (!host.TrySelectThinking(SideModelCatalog.Topic(host.Settings), current.ThinkingEffort, request.Value, "topic model", out var gear))

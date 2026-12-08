@@ -45,6 +45,9 @@ internal interface ISettingsHost
 
     void PublishOptions();
 
+    /// <summary>Publishes the display preferences to every front end.</summary>
+    void PublishPreferences();
+
     /// <summary>Disposes a prepared client that was never installed.</summary>
     void DiscardClient(IStreamingChatClient? client);
 }

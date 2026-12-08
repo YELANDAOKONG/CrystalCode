@@ -1,13 +1,16 @@
 using Crystal.Chat;
 
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Formatting;
+using CrystalCode.Engine.Plugins;
+using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Interfaces;
 
 namespace CrystalCode.Engine.Tests.Sessions;
 
 /// <summary>Records what a settings command asks of its session.</summary>
 internal sealed class FakeSettingsHost(HarnessSettings settings)
-    : IReviewerHost, ICompactionHost, IResourceModelHost, ITopicHost, IPursueSettingsHost
+    : IReviewerHost, ICompactionHost, IResourceModelHost, ITopicHost, IPursueSettingsHost, IPreferencesHost, IOperatorSettingsHost
 {
     public HarnessSettings Settings { get; set; } = settings;
 
@@ -71,6 +74,70 @@ internal sealed class FakeSettingsHost(HarnessSettings settings)
     }
 
     public void PublishOptions() => OptionPublishes++;
+
+    public void PublishPreferences() => PreferencePublishes++;
+
+    public void SetVerbose(VerboseTarget target, bool enabled)
+    {
+        VerboseChanges.Add((target, enabled));
+        Settings = target switch
+        {
+            VerboseTarget.Tools => Settings.WithVerboseTools(enabled),
+            VerboseTarget.Commands => Settings.WithVerboseCommands(enabled),
+            VerboseTarget.Results => Settings.WithVerboseResults(enabled),
+            VerboseTarget.Calls => Settings.WithVerboseCalls(enabled),
+            VerboseTarget.Approvals => Settings.WithVerboseApprovals(enabled),
+            VerboseTarget.Review => Settings.WithVerboseReview(enabled),
+            _ => Settings.WithVerboseThinking(enabled)
+        };
+    }
+
+    public void ShowTodoList() => TodoListings++;
+
+    public bool VerboseState(VerboseTarget target) => target switch
+    {
+        VerboseTarget.Tools => Settings.VerboseTools,
+        VerboseTarget.Commands => Settings.VerboseCommands,
+        VerboseTarget.Results => Settings.VerboseResults,
+        VerboseTarget.Calls => Settings.VerboseCalls,
+        VerboseTarget.Approvals => Settings.VerboseApprovals,
+        VerboseTarget.Review => Settings.VerboseReview,
+        _ => Settings.VerboseThinking
+    };
+
+    public IReadOnlyList<PluginStatusFieldRegistration> PluginStatusFields { get; set; } = [];
+
+    public IReadOnlyList<FormatterEntryStatus> FormatterStatus() => [];
+
+    public string? NotificationFailure { get; set; }
+
+    public int NotificationTests { get; private set; }
+
+    public Task<string?> TestNotificationAsync(CancellationToken cancellationToken)
+    {
+        NotificationTests++;
+        return Task.FromResult(NotificationFailure);
+    }
+
+    public int PromptReloads { get; private set; }
+
+    public void ReloadPrompts() => PromptReloads++;
+
+    public List<(int Keep, bool IncludeUser)> Trims { get; } = [];
+
+    public int TrimmedResources { get; set; }
+
+    public ResourceTrimResult TrimResources(int keep, bool includeUserResources)
+    {
+        Trims.Add((keep, includeUserResources));
+        return new ResourceTrimResult(TrimmedResources, TrimmedResources * 1024L * 1024L);
+    }
+
+    public int PreferencePublishes { get; private set; }
+
+    public List<(VerboseTarget Target, bool Enabled)> VerboseChanges { get; } = [];
+
+    public int TodoListings { get; private set; }
 
     public bool TryPrepareClient(ApprovalModelSettings settings, out IStreamingChatClient? client, out string error)
     {

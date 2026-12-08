@@ -13,7 +13,7 @@ namespace CrystalCode.Engine.Sessions;
 internal sealed class CompactionCommands(ICompactionHost host)
 {
     /// <summary>Runs a <c>/compact</c> argument that changes a setting.</summary>
-    public void Handle(string? argument)
+    public void Handle(string argument)
     {
         if (CompactionModelArguments.IsModelCommand(argument))
         {
@@ -61,7 +61,7 @@ internal sealed class CompactionCommands(ICompactionHost host)
         host.Error("Compact accepts no argument, or full, model, thinking, tier, speed, context, summary, auto, and micro.");
     }
 
-    public void ChangeSummary(string? argument)
+    public void ChangeSummary(string argument)
     {
         var automatic = CompactionSummaryArguments.IsAutomaticCommand(argument);
         if (!CompactionSummaryArguments.TryParse(argument, automatic, out var request, out var error))
