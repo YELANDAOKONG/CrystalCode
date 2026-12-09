@@ -29,7 +29,7 @@ public sealed class SearchResultFormatterTests
             """;
 
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: First
             URL: https://example.com/a
             Published: 2026-10-13
@@ -43,7 +43,7 @@ public sealed class SearchResultFormatterTests
             Published: N/A
             Highlights:
             three
-            """,
+            """),
             SearchResultFormatter.Format(text));
     }
 
@@ -92,11 +92,11 @@ public sealed class SearchResultFormatterTests
             """;
 
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Warnings:
             - query was adjusted
             - results were capped
-            """,
+            """),
             SearchResultFormatter.Format(text));
     }
 
@@ -113,11 +113,11 @@ public sealed class SearchResultFormatterTests
             """;
 
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Kept
             URL: https://example.com
             Published: N/A
-            """,
+            """),
             SearchResultFormatter.Format(text));
     }
 

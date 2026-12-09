@@ -23,13 +23,13 @@ public sealed class RestSearchResponseTests
         Assert.True(RestSearchResponse.TryRead(SearchProvider.Tavily, body, out var text, out var error));
         Assert.Null(error);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: 2026-10-13
             Highlights:
             a useful excerpt
-            """,
+            """),
             text);
     }
 
@@ -59,14 +59,14 @@ public sealed class RestSearchResponseTests
         Assert.True(RestSearchResponse.TryRead(SearchProvider.Bocha, body, out var text, out var error));
         Assert.Null(error);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: 2026-10-13T00:00:00+08:00
             Site: Example Site
             Highlights:
             a detailed summary
-            """,
+            """),
             text);
     }
 
@@ -91,14 +91,14 @@ public sealed class RestSearchResponseTests
         Assert.True(RestSearchResponse.TryRead(SearchProvider.Perplexity, body, out var text, out var error));
         Assert.Null(error);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: 2026-10-13
             Updated: 2026-10-14
             Highlights:
             a useful excerpt
-            """,
+            """),
             text);
     }
 
@@ -123,13 +123,13 @@ public sealed class RestSearchResponseTests
         Assert.True(RestSearchResponse.TryRead(SearchProvider.Firecrawl, body, out var text, out var error));
         Assert.Null(error);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: N/A
             Highlights:
             a useful excerpt
-            """,
+            """),
             text);
     }
 

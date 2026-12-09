@@ -42,13 +42,13 @@ public sealed class WebSearchClientTests
         var text = await SearchAsync(handler, """{"query":"crystal"}""");
 
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: N/A
             Highlights:
             hello
-            """,
+            """),
             text);
     }
 
@@ -186,13 +186,13 @@ public sealed class WebSearchClientTests
         Assert.Contains("\"search_depth\":\"advanced\"", request.Body, StringComparison.Ordinal);
         Assert.Contains("\"max_results\":5", request.Body, StringComparison.Ordinal);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: N/A
             Highlights:
             hello
-            """,
+            """),
             text);
     }
 
@@ -227,14 +227,14 @@ public sealed class WebSearchClientTests
         Assert.Contains("\"count\":8", request.Body, StringComparison.Ordinal);
         Assert.Contains("\"summary\":true", request.Body, StringComparison.Ordinal);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: N/A
             Site: Example
             Highlights:
             hello
-            """,
+            """),
             text);
     }
 
@@ -252,13 +252,13 @@ public sealed class WebSearchClientTests
         Assert.Equal("Bearer secret", request.Header("Authorization"));
         Assert.Contains("\"search_type\":\"fast\"", request.Body, StringComparison.Ordinal);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: N/A
             Highlights:
             hello
-            """,
+            """),
             text);
     }
 
@@ -295,13 +295,13 @@ public sealed class WebSearchClientTests
         Assert.Equal("Bearer secret", request.Header("Authorization"));
         Assert.Contains("\"sources\":[\"web\"]", request.Body, StringComparison.Ordinal);
         Assert.Equal(
-            """
+            TestText.NormalizeLineEndings("""
             Title: Example
             URL: https://example.com
             Published: N/A
             Highlights:
             hello
-            """,
+            """),
             text);
     }
 
