@@ -2560,8 +2560,10 @@ The next preference save omits them. There is no migration tool. Add
 Prompt attachments append after the matching template is resolved and bound.
 Each attachment is a directory with `prompt.json` and any of `work.md`,
 `plan.md`, `review.md`, `pursue.system.md`, the built-in child Agent files in
-`agents/`, and the audio, video, and document `.system.md` and `.user.md` files.
-For example, `audio.system.md` adds system instructions and `audio.user.md`
+`agents/`, and the `image.system.md`, `image.user.md`, `audio.system.md`,
+`audio.user.md`, `video.system.md`, `video.user.md`, `document.system.md`,
+and `document.user.md` files.
+For example, `image.system.md` adds system instructions and `image.user.md`
 adds to the description request. The same stems accept `.txt`.
 Empty files are treated as missing. A trailing newline at the end of an
 attachment file is kept. Directory names are 1-64 lowercase
@@ -2576,6 +2578,14 @@ The workspace scan is the current workspace root only. Parent directories are
 not walked. When the same name exists in both places, the workspace
 `prompt.json` replaces the Home file, including `enabled` and `order`.
 Discovery does not enable a directory by itself.
+
+Upgrade note: `image.system.md` and `image.user.md` files inside attachment
+directories used to be ignored and now append like the other resource
+description stems, so an image attachment file that did nothing before
+changes image descriptions once its directory is enabled or forced. A
+workspace attachment directory that contains only image prompt files was
+previously skipped and is now discovered; when the same name also exists in
+Home, the workspace directory wins, including its `prompt.json`.
 
 Many attachments may be enabled. They append in `order`, then by directory
 name. A missing `order` sorts last. Enabling a name places it last and

@@ -397,8 +397,8 @@ separate library with no terminal code. The product can:
   Review, the Review user turn, extended approval system and user text, topic
   naming, compaction, and image, audio, video, and document description;
 - enable an ordered list of prompt attachments that append to the resolved
-  Work, Plan, Review, Pursue system, built-in child Agent, and audio, video,
-  and document description templates. Directories are discovered in Home and in the
+  Work, Plan, Review, Pursue system, built-in child Agent, and image, audio,
+  video, and document description templates. Directories are discovered in Home and in the
   current workspace, and the workspace copy wins when both exist. A repeated
   `--prompt-attachment <name>` flag appends those names for the process after
   the enabled set, even when a manifest says `enabled` false, and does not
