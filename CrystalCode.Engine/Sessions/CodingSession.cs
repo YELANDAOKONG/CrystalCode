@@ -5272,9 +5272,7 @@ public sealed class CodingSession : ITurnObserver
             }
 
             var selected = _settings.ForResource(resource);
-            var prompt = kind == ResourceKind.Image
-                ? new ResourceDescriptionPrompt(kind, _prompts.ImageSystem, _prompts.ImageUser)
-                : _prompts.ResourceDescriptions.Single(item => item.Kind == kind);
+            var prompt = _prompts.ResourceDescriptions.Single(item => item.Kind == kind);
             var system = prompt.ComposeSystem(DescriptionContext(selected, ResourceKinds.Word(kind)), _placeholders);
             describers[kind] = new ResourceDescriber(
                 () => OpenDescriptionClient(kind),

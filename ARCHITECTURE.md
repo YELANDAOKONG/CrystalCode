@@ -1718,7 +1718,8 @@ The complete named-prompt precedence is built-in, selected prompt set, direct
 `~/.crystal/prompts` override, then direct workspace `.crystal/prompts`
 override. That order covers Work, Plan, Review, the Review user turn, topic
 naming, extended approval system and user text, compaction system and user
-text, Pursue, and resource description system and user text. Instructions, skill
+text, Pursue, and resource description system and user text. The Engine uses
+`ResourceDescriptionPrompt` for all four resource kinds. Instructions, skill
 guidance, and the environment block are not
 prompt-set members. Compaction's required output format stays inside
 `{{output_template}}`; replacing `compaction.user.md` can omit that slot.
@@ -1737,7 +1738,8 @@ Each attachment is a directory with `prompt.json` and any of `work.md`,
 `plan.md`, `review.md`, `pursue.system.md`, the built-in child Agent files
 in `agents/`, and the audio, video, and document `.system.md` and `.user.md`
 files. A resource description attachment appends to its matching system or
-user message. The same stems accept `.txt`. A missing or empty file contributes
+user message. The image system and user files participate in named overrides
+only. The same stems accept `.txt`. A missing or empty file contributes
 nothing to that template. A trailing newline at the end of an
 attachment file is kept. Directory names use the same 1-64 character
 hyphenated form as prompt sets. `default` is a valid attachment name.

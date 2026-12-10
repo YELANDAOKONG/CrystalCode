@@ -1,5 +1,4 @@
 using CrystalCode.Engine.Configuration;
-using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tests.Tools.Questions;
 using CrystalCode.Engine.Tools;
@@ -158,7 +157,7 @@ public sealed class WorkspaceCatalogTests
         var prompt = new FixedUserPrompt("ok");
         var describer = new ResourceDescriber(
             () => throw new InvalidOperationException("The image client is not used by catalog construction."),
-            ImageDescriptionPrompt.SystemText,
+            "system",
             reasoning: null,
             question => question ?? string.Empty);
         var describers = new Dictionary<ResourceKind, ResourceDescriber> { [ResourceKind.Image] = describer };

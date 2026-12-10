@@ -6,9 +6,7 @@ internal sealed record ResourceDescriptionContext(ResourceKind Kind, string Ques
 {
     public string KindName => ResourceKinds.Word(Kind);
 
-    public string DefaultRequest => Kind == ResourceKind.Image
-        ? ImageDescriptionPrompt.DescribeRequest
-        : $"Describe this {KindName}.";
+    public string DefaultRequest => $"Describe this {KindName}.";
 
     public string Request => Question.Length == 0 ? DefaultRequest : "Question: " + Question;
 }

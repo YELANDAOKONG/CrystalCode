@@ -24,8 +24,6 @@ public static class PromptTemplateExport
             ("review.extended.user.md", ExtendedApprovalPrompt.UserTemplate),
             ("compaction.system.md", CompactionPrompt.SystemText),
             ("compaction.user.md", CompactionPrompt.UserTemplate),
-            ("image.system.md", ImageDescriptionPrompt.SystemText),
-            ("image.user.md", ImageDescriptionPrompt.UserTemplate),
             .. ResourceDescriptionPrompt.BuiltIns.SelectMany(prompt => new[]
             {
                 (prompt.SystemName + ".md", prompt.SystemTemplate),

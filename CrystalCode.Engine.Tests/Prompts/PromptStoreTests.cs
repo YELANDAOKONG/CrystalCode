@@ -221,7 +221,10 @@ public sealed class PromptStoreTests
         Assert.Equal(PromptSource.BuiltIn, resolution.PlanSource);
         Assert.Equal(PromptSource.BuiltIn, resolution.ReviewSource);
         Assert.Equal(CompactionPrompt.SystemText, resolution.Prompts.CompactionSystem);
-        Assert.Equal(ImageDescriptionPrompt.SystemText, resolution.Prompts.ImageSystem);
+        var imageDefault = ResourceDescriptionPrompt.BuiltIns.Single(prompt => prompt.Kind == ResourceKind.Image);
+        var image = resolution.Prompts.ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
+        Assert.Equal(imageDefault.SystemTemplate, image.SystemTemplate);
+        Assert.Equal(imageDefault.UserTemplate, image.UserTemplate);
         Assert.Equal(["concise"], resolution.AvailableSets);
     }
 
@@ -692,11 +695,58 @@ public sealed class PromptStoreTests
 
         Assert.Equal("set compaction", prompts.CompactionSystem);
         Assert.Equal("project compaction user", prompts.CompactionUser);
-        Assert.Equal("home image", prompts.ImageSystem);
-        Assert.Equal("set question {{question}}", prompts.ImageUser);
+        var image = prompts.ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
+        Assert.Equal("home image", image.SystemTemplate);
+        Assert.Equal("set question {{question}}", image.UserTemplate);
         Assert.Equal("set review {{tool_name}}", prompts.ReviewUser);
         Assert.Equal("set topic", prompts.Topic);
         Assert.Equal(WorkPrompt.Text, prompts.Work);
+    }
+
+    [Fact]
+    public void Resolve_ImageDescriptionFilesAreOverlaysAndStayOutsidePromptAttachments()
+    {
+        using var home = new TemporaryHome();
+        using var workspace = new TemporaryWorkspace();
+        var project = new CrystalHome(Path.Combine(workspace.Path, PromptStore.ProjectDirectoryName));
+        var store = CreateStore(home);
+        var set = Path.Combine(home.Home.PromptSetsDirectory, "image-only");
+        WritePrompt(set, "image.system.md", "Set {{mode}}");
+        WritePrompt(set, "image.user.txt", "Set {{question}}");
+        WriteManifest(set, enabled: true);
+        Assert.True(store.ContainsSet("image-only"));
+        var selected = store.Load(workspace.Path).ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
+        Assert.Equal("Set {{mode}}", selected.SystemTemplate);
+        Assert.Equal("Set {{question}}", selected.UserTemplate);
+
+        WritePrompt(home.Home.PromptsDirectory, "image.system.md", "Home {{mode}}");
+        WritePrompt(home.Home.PromptsDirectory, "image.user.md", "Home {{question}}");
+        WritePrompt(home.Home.PromptsDirectory, "image.user.txt", "Lower priority text file");
+        var homeOverride = store.Load(workspace.Path).ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
+        Assert.Equal("Home {{mode}}", homeOverride.SystemTemplate);
+        Assert.Equal("Home {{question}}", homeOverride.UserTemplate);
+        WritePrompt(project.PromptsDirectory, "image.system.txt", "Project {{mode}}");
+        WritePrompt(project.PromptsDirectory, "image.user.md", "Project {{question}}");
+
+        var only = AttachmentDirectory(home.Home, "image-only");
+        WritePrompt(only, "image.system.md", "Image-only attachment");
+        WriteManifest(only, enabled: true);
+        Assert.False(store.ContainsAttachment(workspace.Path, "image-only"));
+
+        var mixed = AttachmentDirectory(project, "mixed");
+        WritePrompt(mixed, "work.md", "Work attachment");
+        WritePrompt(mixed, "image.system.md", "Ignored system attachment");
+        WritePrompt(mixed, "image.user.txt", "Ignored user attachment");
+        WriteManifest(mixed, enabled: false);
+        Assert.True(store.ContainsAttachment(workspace.Path, "mixed"));
+
+        var resolution = store.Resolve(workspace.Path, forcedAttachments: ["image-only", "mixed"]);
+        Assert.Equal("Work attachment", Assert.Single(resolution.Prompts.WorkAttachments));
+        var image = resolution.Prompts.ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
+        Assert.Empty(image.SystemAttachments);
+        Assert.Empty(image.UserAttachments);
+        Assert.Equal("Project image", image.ComposeSystem(PromptContext.InstructionsOnly(string.Empty)));
+        Assert.Equal("Project Question: details", image.ComposeUser("details"));
     }
 
     [Theory]

@@ -204,9 +204,8 @@ public sealed class PromptBinderTests
             AgentWorkPrompt.Text,
             AgentPlanPrompt.Text,
             ApprovalReviewPrompt.SystemText,
-            CompactionPrompt.SystemText,
-            ImageDescriptionPrompt.SystemText
-        })
+            CompactionPrompt.SystemText
+        }.Concat(ResourceDescriptionPrompt.BuiltIns.Select(prompt => prompt.SystemTemplate)))
         {
             Assert.DoesNotContain("{{model_info}}", builtIn, StringComparison.Ordinal);
             Assert.DoesNotContain("Provider: deepseek", PromptBinder.Apply(builtIn, context), StringComparison.Ordinal);

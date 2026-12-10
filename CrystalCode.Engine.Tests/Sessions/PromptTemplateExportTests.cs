@@ -18,7 +18,7 @@ public sealed class PromptTemplateExportTests
         var written = PromptTemplateExport.Write(directory);
 
         Assert.Equal(24, written.Count);
-        foreach (var name in new[] { "audio", "video", "document" })
+        foreach (var name in new[] { "image", "audio", "video", "document" })
         {
             var system = Path.Combine(directory, name + ".system.md");
             var user = Path.Combine(directory, name + ".user.md");

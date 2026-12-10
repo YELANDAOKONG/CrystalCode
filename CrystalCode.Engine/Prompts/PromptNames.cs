@@ -29,10 +29,6 @@ public static class PromptNames
 
     public const string CompactionUser = "compaction.user";
 
-    public const string ImageSystem = "image.system";
-
-    public const string ImageUser = "image.user";
-
     public const string AgentsDirectory = "agents";
 
     public const string AgentGeneral = "general";
@@ -62,8 +58,6 @@ public static class PromptNames
         PursueContinue,
         CompactionSystem,
         CompactionUser,
-        ImageSystem,
-        ImageUser,
         .. ResourceDescriptionPrompt.BuiltIns.SelectMany(prompt => new[] { prompt.SystemName, prompt.UserName })
     ];
 }

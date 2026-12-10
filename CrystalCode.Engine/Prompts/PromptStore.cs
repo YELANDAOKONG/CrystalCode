@@ -150,16 +150,6 @@ public sealed class PromptStore
             CompactionPrompt.UserTemplate,
             selection.Selected,
             project);
-        var imageSystem = ResolveNamed(
-            PromptNames.ImageSystem,
-            ImageDescriptionPrompt.SystemText,
-            selection.Selected,
-            project);
-        var imageUser = ResolveNamed(
-            PromptNames.ImageUser,
-            ImageDescriptionPrompt.UserTemplate,
-            selection.Selected,
-            project);
         var agentGeneral = ResolveAgent(
             PromptNames.AgentGeneral,
             AgentGeneralPrompt.Text,
@@ -194,8 +184,6 @@ public sealed class PromptStore
                 reviewUser.Text,
                 compactionSystem.Text,
                 compactionUser.Text,
-                imageSystem.Text,
-                imageUser.Text,
                 agentGeneral.Text,
                 agentWork.Text,
                 agentPlan.Text,
@@ -234,10 +222,13 @@ public sealed class PromptStore
             var user = ResolveNamed(prompt.UserName, prompt.UserTemplate, selected, project);
             var systemAttachments = new List<string>();
             var userAttachments = new List<string>();
-            foreach (var attachment in active)
+            if (prompt.SupportsAttachments)
             {
-                AddNamed(systemAttachments, attachment.Directory, prompt.SystemName);
-                AddNamed(userAttachments, attachment.Directory, prompt.UserName);
+                foreach (var attachment in active)
+                {
+                    AddNamed(systemAttachments, attachment.Directory, prompt.SystemName);
+                    AddNamed(userAttachments, attachment.Directory, prompt.UserName);
+                }
             }
 
             descriptions.Add(prompt with

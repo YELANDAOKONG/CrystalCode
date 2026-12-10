@@ -34,7 +34,8 @@ public sealed class DescribeResourceToolTests
         File.WriteAllBytes(path, Png);
         var client = new ScriptedDescriptionClient("a red square");
         var reasoning = new ReasoningOptions(ReasoningMode.Enabled, ReasoningEffort.Low);
-        var system = ImageDescriptionPrompt.ComposeSystem(
+        var prompt = ResourceDescriptionPrompt.BuiltIns.Single(item => item.Kind == ResourceKind.Image);
+        var system = prompt.ComposeSystem(
             PromptContext.Create(root.Path, "openai", "gpt-6-sol", "image", string.Empty, string.Empty));
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
@@ -43,7 +44,7 @@ public sealed class DescribeResourceToolTests
                 () => client,
                 system,
                 reasoning,
-                question => ImageDescriptionPrompt.UserText(question)));
+                question => prompt.ComposeUser(question)));
 
         var output = await tool.InvokeAsync(
             JsonToolCall("1", DescribeResourceTool.ImageToolName, """{"path":"shot.png","question":"what color"}"""));

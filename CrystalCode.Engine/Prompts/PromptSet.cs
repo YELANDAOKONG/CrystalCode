@@ -21,8 +21,6 @@ public sealed record PromptSet
         string? reviewUser = null,
         string? compactionSystem = null,
         string? compactionUser = null,
-        string? imageSystem = null,
-        string? imageUser = null,
         string? agentGeneral = null,
         string? agentWork = null,
         string? agentPlan = null,
@@ -58,8 +56,6 @@ public sealed record PromptSet
         ReviewExtendedUser = TextOrBuiltIn(reviewExtendedUser, ExtendedApprovalPrompt.UserTemplate);
         CompactionSystem = TextOrBuiltIn(compactionSystem, CompactionPrompt.SystemText);
         CompactionUser = TextOrBuiltIn(compactionUser, CompactionPrompt.UserTemplate);
-        ImageSystem = TextOrBuiltIn(imageSystem, ImageDescriptionPrompt.SystemText);
-        ImageUser = TextOrBuiltIn(imageUser, ImageDescriptionPrompt.UserTemplate);
         AgentGeneral = TextOrBuiltIn(agentGeneral, AgentGeneralPrompt.Text);
         AgentWork = TextOrBuiltIn(agentWork, AgentWorkPrompt.Text);
         AgentPlan = TextOrBuiltIn(agentPlan, AgentPlanPrompt.Text);
@@ -107,10 +103,6 @@ public sealed record PromptSet
     public string CompactionSystem { get; }
 
     public string CompactionUser { get; }
-
-    public string ImageSystem { get; }
-
-    public string ImageUser { get; }
 
     internal ImmutableArray<ResourceDescriptionPrompt> ResourceDescriptions { get; init; } =
         ResourceDescriptionPrompt.BuiltIns;
