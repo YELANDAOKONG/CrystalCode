@@ -1,5 +1,8 @@
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Prompts;
+using CrystalCode.Plugins.Placeholders;
+using CrystalCode.Plugins.Placeholders.Interfaces;
 
 using Xunit;
 
@@ -56,13 +59,31 @@ public sealed class ResourceDescriptionPromptTests
     }
 
     [Theory]
-    [InlineData("  what color  ", "what color|image|Describe this image.|Question: what color")]
-    [InlineData("  ", "|image|Describe this image.|Describe this image.")]
-    public void ComposeUser_BindsResourceQuestionAndDefaultRequestSeparately(string question, string expected)
+    [InlineData(ResourceKind.Image, "image")]
+    [InlineData(ResourceKind.Audio, "audio")]
+    [InlineData(ResourceKind.Video, "video")]
+    [InlineData(ResourceKind.Document, "document")]
+    public void ComposeUser_BindsResourcePlaceholdersAndMode(ResourceKind kind, string name)
     {
-        const string template = "{{resource_question}}|{{resource_kind}}|{{resource_default_request}}|{{question}}";
+        const string template = "{{resource_question}}|{{resource_kind}}|{{resource_default_request}}|{{question}}|{{description_mode}}";
+        var table = new PluginPlaceholderTable(
+            [new PluginPlaceholderRegistration("description_mode", "test", new DescriptionModePlaceholder())],
+            _ => { });
+        var builtIn = ResourceDescriptionPrompt.BuiltIns.Single(prompt => prompt.Kind == kind);
+        var prompt = builtIn with { UserTemplate = template };
 
-        var prompt = Image with { UserTemplate = template };
-        Assert.Equal(expected, prompt.ComposeUser(question));
+        const string question = "what is {{resource_kind}}";
+        var defaultRequest = $"Describe this {name}.";
+        Assert.Equal(defaultRequest, builtIn.ComposeUser(null));
+        Assert.Equal($"|{name}|{defaultRequest}|{defaultRequest}|{name}", prompt.ComposeUser("  ", table));
+        Assert.Equal($"{question}|{name}|{defaultRequest}|Question: {question}|{name}",
+            prompt.ComposeUser($"  {question}  ", table));
+    }
+
+    private sealed class DescriptionModePlaceholder : IPluginPlaceholder
+    {
+        public string Name => "description_mode";
+
+        public string Resolve(PluginPlaceholderContext context) => context.Mode;
     }
 }

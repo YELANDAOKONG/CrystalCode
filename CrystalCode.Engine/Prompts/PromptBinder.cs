@@ -55,11 +55,6 @@ public static partial class PromptBinder
             return compactionValue;
         }
 
-        if (binding.Image is not null && TryGetImageValue(name, binding.Image, out var imageValue))
-        {
-            return imageValue;
-        }
-
         if (binding.ResourceDescription is { } description
             && TryGetResourceValue(name, description, out var resourceValue))
         {
@@ -91,10 +86,6 @@ public static partial class PromptBinder
         else if (mode.Length == 0 && binding.Compaction is not null)
         {
             mode = "compaction";
-        }
-        else if (mode.Length == 0 && binding.Image is not null)
-        {
-            mode = "image";
         }
         else if (mode.Length == 0 && binding.ResourceDescription is { } description)
         {
@@ -313,18 +304,6 @@ public static partial class PromptBinder
                 value = string.Empty;
                 return false;
         }
-    }
-
-    private static bool TryGetImageValue(string name, ImagePromptContext context, out string value)
-    {
-        if (name == PromptPlaceholder.Question)
-        {
-            value = context.Question;
-            return true;
-        }
-
-        value = string.Empty;
-        return false;
     }
 
     private static bool TryGetResourceValue(string name, ResourceDescriptionContext context, out string value)

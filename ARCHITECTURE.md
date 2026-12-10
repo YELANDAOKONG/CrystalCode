@@ -1661,9 +1661,10 @@ short note that it is not shown. The same disclosed verdict supplies
 `{{primary_review_user_authorization}}`, and `{{primary_review_rationale}}`.
 Those fields are empty when no verdict is attached. Compaction user templates add
 `{{conversation}}`, `{{prior_summary_section}}`, `{{summary_task}}`,
-`{{output_template}}`, and `{{todos_section}}`. Resource description user
-templates and their user attachments bind `{{question}}` to the default
-description request or the labeled question. `{{resource_question}}` holds
+`{{output_template}}`, and `{{todos_section}}`. All four resource description
+user templates and their user attachments use `ResourceDescriptionContext`.
+They bind `{{question}}` to the default description request or the labeled
+question. `{{resource_question}}` holds
 the supplied question text or an empty string, `{{resource_kind}}` holds
 the resource type, and `{{resource_default_request}}` holds the default
 description request for that type. A disk plugin may add further
@@ -1719,7 +1720,8 @@ The complete named-prompt precedence is built-in, selected prompt set, direct
 override. That order covers Work, Plan, Review, the Review user turn, topic
 naming, extended approval system and user text, compaction system and user
 text, Pursue, and resource description system and user text. The Engine uses
-`ResourceDescriptionPrompt` for all four resource kinds. Instructions, skill
+the built-in definitions in `ResourceDescriptionPrompt` for all four resource
+kinds. Instructions, skill
 guidance, and the environment block are not
 prompt-set members. Compaction's required output format stays inside
 `{{output_template}}`; replacing `compaction.user.md` can omit that slot.
