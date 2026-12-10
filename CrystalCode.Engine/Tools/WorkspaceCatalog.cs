@@ -4,7 +4,6 @@ using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Plugins.Disk;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools.External;
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -25,7 +24,6 @@ public static class WorkspaceCatalog
         SkillCatalog? skills = null,
         ExternalCatalog? external = null,
         PluginCatalog? disk = null,
-        ResourceDescriber? imageDescriber = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
         IReadOnlyDictionary<ResourceKind, ResourceDescriber>? describers = null,
@@ -44,7 +42,6 @@ public static class WorkspaceCatalog
                 external,
                 HostToolCatalog.Plan,
                 disk: disk,
-                imageDescriber: imageDescriber,
                 disabledBuiltInTools: disabledBuiltInTools,
                 mcpTools: mcpTools,
                 describers: describers,
@@ -60,7 +57,6 @@ public static class WorkspaceCatalog
         ExternalCatalog? external = null,
         int? bashTimeoutSeconds = WorkspaceLimits.BashTimeoutSeconds,
         PluginCatalog? disk = null,
-        ResourceDescriber? imageDescriber = null,
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
@@ -89,7 +85,6 @@ public static class WorkspaceCatalog
                 HostToolCatalog.Work,
                 bashTimeoutSeconds,
                 disk,
-                imageDescriber,
                 backgroundTasks,
                 disabledBuiltInTools,
                 mcpTools,
@@ -107,7 +102,6 @@ public static class WorkspaceCatalog
         HostToolCatalog catalog,
         int? bashTimeoutSeconds = WorkspaceLimits.BashTimeoutSeconds,
         PluginCatalog? disk = null,
-        ResourceDescriber? imageDescriber = null,
         BackgroundTaskRegistry? backgroundTasks = null,
         IReadOnlyList<string>? disabledBuiltInTools = null,
         IReadOnlyList<ITool>? mcpTools = null,
@@ -152,11 +146,6 @@ public static class WorkspaceCatalog
         if (skills is not null)
         {
             tools.Add(new SkillTool(skills));
-        }
-
-        if (imageDescriber is not null)
-        {
-            tools.Add(new DescribeImageTool(workspace, imageDescriber));
         }
 
         if (describers is not null)

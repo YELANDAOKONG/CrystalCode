@@ -1,5 +1,4 @@
 using CrystalCode.Engine.Tools.External;
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -17,7 +16,7 @@ public static class BuiltInToolSelection
     [
         ReadTool.ToolName,
         MultiReadTool.ToolName,
-        DescribeImageTool.ToolName,
+        DescribeResourceTool.ImageToolName,
         .. ViewResourceTool.Names,
         DescribeResourceTool.AudioToolName,
         DescribeResourceTool.VideoToolName,

@@ -5,8 +5,9 @@ using Crystal.Multimodal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 
-using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Prompts;
+using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Resources;
 
 using Xunit;
@@ -20,12 +21,58 @@ public sealed class DescribeResourceToolTests
         0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D, 0x00, 0x00, 0x02, 0x00
     ];
 
+    private static readonly byte[] Png =
+    [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+    ];
+
+    [Fact]
+    public async Task InvokeAsync_SendsTheDescriptionPromptQuestionAndImage()
+    {
+        using var root = new TemporaryWorkspace();
+        var path = Path.Combine(root.Path, "shot.png");
+        File.WriteAllBytes(path, Png);
+        var client = new ScriptedDescriptionClient("a red square");
+        var reasoning = new ReasoningOptions(ReasoningMode.Enabled, ReasoningEffort.Low);
+        var system = ImageDescriptionPrompt.ComposeSystem(
+            PromptContext.Create(root.Path, "openai", "gpt-6-sol", "image", string.Empty, string.Empty));
+        var tool = new DescribeResourceTool(
+            new Workspace(root.Path),
+            ResourceKind.Image,
+            new ResourceDescriber(
+                () => client,
+                system,
+                reasoning,
+                question => ImageDescriptionPrompt.UserText(question)));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", DescribeResourceTool.ImageToolName, """{"path":"shot.png","question":"what color"}"""));
+
+        Assert.Equal(ToolResultStatus.Success, output.Status);
+        Assert.Equal("a red square", output.Text);
+        var request = Assert.IsType<MultimodalChatRequest>(client.Request);
+        Assert.Empty(request.Tools);
+        Assert.Equal(reasoning, request.Reasoning);
+        var systemMessage = Assert.IsType<MultimodalMessage>(request.Items[0]);
+        Assert.Equal(MultimodalChatRole.System, systemMessage.Role);
+        Assert.Contains(
+            "cannot see the image",
+            Assert.IsType<TextContent>(systemMessage.Contents[0]).Text,
+            StringComparison.Ordinal);
+        var user = Assert.IsType<MultimodalMessage>(request.Items[1]);
+        Assert.Equal("Question: what color", Assert.IsType<TextContent>(user.Contents[0]).Text);
+        var image = Assert.IsType<ImageContent>(user.Contents[1]);
+        Assert.Equal("image/png", image.Image.MimeType.Value);
+        var source = Assert.IsType<InlineMediaSource>(image.Image.Source);
+        Assert.True(source.Data.Span.SequenceEqual(Png));
+    }
+
     [Fact]
     public async Task InvokeAsync_SendsTheSystemTextQuestionAndVideo()
     {
         using var root = new TemporaryWorkspace();
         File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
-        var client = new ScriptedVideoClient("a button turns green");
+        var client = new ScriptedDescriptionClient("a button turns green");
         var reasoning = new ReasoningOptions(ReasoningMode.Enabled, ReasoningEffort.Low);
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
@@ -55,7 +102,7 @@ public sealed class DescribeResourceToolTests
         using var root = new TemporaryWorkspace();
         byte[] wav = [.. "RIFF"u8, 0x24, 0, 0, 0, .. "WAVEfmt "u8];
         File.WriteAllBytes(Path.Combine(root.Path, "call.wav"), wav);
-        var client = new ScriptedVideoClient("a person says hello");
+        var client = new ScriptedDescriptionClient("a person says hello");
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
             ResourceKind.Audio,
@@ -76,7 +123,7 @@ public sealed class DescribeResourceToolTests
     {
         using var root = new TemporaryWorkspace();
         File.WriteAllBytes(Path.Combine(root.Path, "spec.pdf"), [.. "%PDF-1.7\n"u8, 0x25, 0xe2, 0xe3]);
-        var client = new ScriptedVideoClient("a two page specification");
+        var client = new ScriptedDescriptionClient("a two page specification");
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
             ResourceKind.Document,
@@ -98,7 +145,7 @@ public sealed class DescribeResourceToolTests
         using var root = new TemporaryWorkspace();
         File.WriteAllText(Path.Combine(root.Path, "notes.md"), "# Notes\nbody\n");
         File.WriteAllBytes(Path.Combine(root.Path, "blob.bin"), [0x00, 0x01, 0x02, 0xff]);
-        var client = new ScriptedVideoClient("notes");
+        var client = new ScriptedDescriptionClient("notes");
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
             ResourceKind.Document,
@@ -169,7 +216,7 @@ public sealed class DescribeResourceToolTests
             stream.SetLength(ResourceFile.MaximumBytes + 1);
         }
 
-        var client = new ScriptedVideoClient("must not send");
+        var client = new ScriptedDescriptionClient("must not send");
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
             ResourceKind.Video,
@@ -187,35 +234,39 @@ public sealed class DescribeResourceToolTests
         Assert.Null(client.Request);
     }
 
-    [Fact]
-    public async Task InvokeAsync_FailsWhenTheVideoModelReturnsNoText()
+    [Theory]
+    [InlineData(ResourceKind.Image, "shot.png", "The image model returned no description.")]
+    [InlineData(ResourceKind.Video, "clip.mp4", "The video model returned no description.")]
+    public async Task InvokeAsync_FailsWhenTheModelReturnsNoText(ResourceKind kind, string file, string expected)
     {
         using var root = new TemporaryWorkspace();
-        File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
+        File.WriteAllBytes(Path.Combine(root.Path, file), kind == ResourceKind.Image ? Png : Mp4);
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            ResourceKind.Video,
+            kind,
             new ResourceDescriber(
-                () => new ScriptedVideoClient(string.Empty),
+                () => new ScriptedDescriptionClient(string.Empty),
                 "system",
                 reasoning: null,
                 question => question ?? string.Empty));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"clip.mp4"}"""));
+            JsonToolCall("1", DescribeResourceTool.NameOf(kind), $$"""{"path":"{{file}}"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
-        Assert.Equal("The video model returned no description.", output.Text);
+        Assert.Equal(expected, output.Text);
     }
 
-    [Fact]
-    public async Task InvokeAsync_ReportsAProviderFailureWithoutThrowing()
+    [Theory]
+    [InlineData(ResourceKind.Image, "shot.png", "The image model failed: missing credential")]
+    [InlineData(ResourceKind.Video, "clip.mp4", "The video model failed: missing credential")]
+    public async Task InvokeAsync_ReportsAProviderFailureWithoutThrowing(ResourceKind kind, string file, string expected)
     {
         using var root = new TemporaryWorkspace();
-        File.WriteAllBytes(Path.Combine(root.Path, "clip.mp4"), Mp4);
+        File.WriteAllBytes(Path.Combine(root.Path, file), kind == ResourceKind.Image ? Png : Mp4);
         var tool = new DescribeResourceTool(
             new Workspace(root.Path),
-            ResourceKind.Video,
+            kind,
             new ResourceDescriber(
                 () => throw new InvalidOperationException("missing credential"),
                 "system",
@@ -223,17 +274,17 @@ public sealed class DescribeResourceToolTests
                 question => question ?? string.Empty));
 
         var output = await tool.InvokeAsync(
-            JsonToolCall("1", DescribeResourceTool.VideoToolName, """{"path":"clip.mp4"}"""));
+            JsonToolCall("1", DescribeResourceTool.NameOf(kind), $$"""{"path":"{{file}}"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
-        Assert.Equal("The video model failed: missing credential", output.Text);
+        Assert.Equal(expected, output.Text);
     }
 
-    private sealed class ScriptedVideoClient : IStreamingMultimodalChatClient
+    private sealed class ScriptedDescriptionClient : IStreamingMultimodalChatClient
     {
         private readonly string _reply;
 
-        public ScriptedVideoClient(string reply)
+        public ScriptedDescriptionClient(string reply)
         {
             _reply = reply;
         }

@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -28,7 +27,7 @@ public static class ExternalToolNames
     {
         ReadTool.ToolName,
         MultiReadTool.ToolName,
-        DescribeImageTool.ToolName,
+        DescribeResourceTool.ImageToolName,
         ViewResourceTool.ImageToolName,
         ViewResourceTool.AudioToolName,
         ViewResourceTool.VideoToolName,

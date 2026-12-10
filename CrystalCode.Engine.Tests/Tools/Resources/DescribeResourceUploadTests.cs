@@ -73,6 +73,27 @@ public sealed class DescribeResourceUploadTests
     }
 
     [Fact]
+    public async Task Describe_RejectsAnOversizedImageBeforeOpeningAnUploadCapableClient()
+    {
+        using var root = new TemporaryWorkspace();
+        using var home = new TemporaryHome();
+        WriteLargeMedia(Path.Combine(root.Path, "shot.png"), ResourceKind.Image);
+        var client = new UploadClient(home.Root, UploadLimit);
+        var opened = false;
+        var tool = CreateTool(root, ResourceKind.Image, () =>
+        {
+            opened = true;
+            return client;
+        });
+
+        var result = await tool.InvokeAsync(Call(ResourceKind.Image, "shot.png"));
+
+        Assert.Equal(ToolResultStatus.Failure, result.Status);
+        Assert.Equal("The image file exceeds the 20 MiB host limit.", result.Text);
+        Assert.False(opened);
+    }
+
+    [Fact]
     public async Task Describe_RejectsCredentialPathBeforeOpeningTheClient()
     {
         using var root = new TemporaryWorkspace();
@@ -230,6 +251,7 @@ public sealed class DescribeResourceUploadTests
         using var stream = File.Create(path);
         stream.Write(kind switch
         {
+            ResourceKind.Image => new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a },
             ResourceKind.Audio => "RIFF0000WAVE"u8,
             ResourceKind.Video => "0000ftypisom"u8,
             ResourceKind.Document => "%PDF-1.7"u8,

@@ -7,14 +7,17 @@ using CrystalCode.Plugins.Clients;
 namespace CrystalCode.Engine.Tools.Resources;
 
 /// <summary>
-/// Describes an audio, video, or document file through its configured
+/// Describes an image, audio, video, or document file through its configured
 /// description model so a model that cannot read it can still use it.
 /// </summary>
 public sealed class DescribeResourceTool : ITool
 {
+    public const string ImageToolName = "describe_image";
     public const string AudioToolName = "describe_audio";
     public const string VideoToolName = "describe_video";
     public const string DocumentToolName = "describe_document";
+
+    internal static IReadOnlyList<string> Names { get; } = [ImageToolName, AudioToolName, VideoToolName, DocumentToolName];
 
     private readonly Workspace _workspace;
     private readonly ResourceKind _kind;
@@ -25,15 +28,18 @@ public sealed class DescribeResourceTool : ITool
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(describer);
-        if (kind == ResourceKind.Image)
-        {
-            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Images use describe_image.");
-        }
-
         _workspace = workspace;
         _kind = kind;
         _describer = describer;
         _word = ResourceKinds.Word(kind);
+        // Tool descriptions are model-facing prompts and retain their existing wording.
+        var (subject, inputLimit) = kind switch
+        {
+            ResourceKind.Image => ("an image file through a vision model", "PNG, JPEG, GIF, and WebP files up to 20 MiB are accepted."),
+            _ => ($"a {_word} file through a {_word} model",
+                $"{ResourceFile.Formats(kind)} files up to 20 MiB can be sent inline, subject to the provider's request limit. "
+                + "Files that exceed the inline limit require upload support from the selected description model.")
+        };
         Definition = ToolDefinition.Json(
             NameOf(kind),
             ToolSchema.Parse(
@@ -53,18 +59,24 @@ public sealed class DescribeResourceTool : ITool
                   "required": ["path"]
                 }
                 """),
-            $"Describes a {_word} file through a {_word} model and returns text. "
+            $"Describes {subject} and returns text. "
             + "path may be workspace-relative or absolute. "
             + "Paths inside the workspace run without asking. "
             + "Paths outside the workspace require approval unless covered by session read or write access. "
             + $"Use question when you need a specific answer from the {_word}. "
-            + $"{ResourceFile.Formats(kind)} files up to 20 MiB can be sent inline, subject to the provider's request limit. "
-            + "Files that exceed the inline limit require upload support from the selected description model.");
+            + inputLimit);
     }
 
     public ToolDefinition Definition { get; }
 
-    public static string NameOf(ResourceKind kind) => "describe_" + ResourceKinds.Word(kind);
+    public static string NameOf(ResourceKind kind) => kind switch
+    {
+        ResourceKind.Image => ImageToolName,
+        ResourceKind.Audio => AudioToolName,
+        ResourceKind.Video => VideoToolName,
+        ResourceKind.Document => DocumentToolName,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown resource kind.")
+    };
 
     public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,

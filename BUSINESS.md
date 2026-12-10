@@ -1322,9 +1322,10 @@ returns a text description from that model. `describe_audio`,
 `describe_video`, and `describe_document` are available on Plan and Work while
 `audioModel`, `videoModel`, or `documentModel` is on. Each takes a file and
 an optional question, and returns a text description from that model.
-The host's inline file limit is 20 MiB. An in-process description client can explicitly
-support larger inputs by declaring an upload limit for the selected model
-and modality. For the official API-key Gemini endpoint, set
+The host's inline file limit is 20 MiB. Image description uses inline delivery.
+For audio, video, and documents, an in-process description client can support
+larger inputs by declaring an upload limit for the selected model and modality.
+For the official API-key Gemini endpoint, set
 `options.filesApi` to `true` in the provider catalog to enable this path.
 Gemini sends a file inline while the complete JSON request, including base64
 data, prompts, and other JSON fields, stays within its 100 MB inline limit, so a

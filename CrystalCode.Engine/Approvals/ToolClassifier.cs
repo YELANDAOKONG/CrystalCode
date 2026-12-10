@@ -2,7 +2,6 @@ using Crystal.Tools;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools;
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -93,7 +92,7 @@ public sealed class ToolClassifier
         {
             ReadTool.ToolName => ClassifyRead(call.Arguments, "Read", pathRequired: true),
             MultiReadTool.ToolName => ClassifyReadBatch(call.Arguments),
-            DescribeImageTool.ToolName => ClassifyRead(call.Arguments, "Describe image", pathRequired: true),
+            DescribeResourceTool.ImageToolName => ClassifyRead(call.Arguments, "Describe image", pathRequired: true),
             DescribeResourceTool.DocumentToolName => ClassifyRead(call.Arguments, "Describe document", pathRequired: true),
             DescribeResourceTool.AudioToolName => ClassifyRead(call.Arguments, "Describe audio", pathRequired: true),
             DescribeResourceTool.VideoToolName => ClassifyRead(call.Arguments, "Describe video", pathRequired: true),

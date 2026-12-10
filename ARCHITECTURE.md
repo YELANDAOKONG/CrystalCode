@@ -681,7 +681,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Tools` | Workspace fence and built-in `ITool` types |
 | `Tools/Shell` | Foreground Bash, background commands, task registry, and bounded logs |
 | `Tools/Todos` | Todo storage, records, and read and write tools |
-| `Tools/Images` | Image access, viewing, and description tools |
+| `Tools/Resources` | Resource viewing and description tools, format validation, and side requests |
 | `Tools/Questions` | Question tool, request and response values, and `Interfaces/IUserPrompt` |
 | `Tools/Web` | `websearch`, `webfetch`, the search fallback chain, and the HTML-to-text and HTML-to-Markdown converters |
 | `Tools/External` | Operator tool sets (`tools.json`), exec and isolated `ITool` / `IMultimodalTool` loaders, and host-context dispatch |
@@ -1018,19 +1018,17 @@ speed, and context options under `_crystal_describe`, and chrome carries
 `Image`, `Audio`, `Video`, and `Document` (`SideModelChrome`, null while off). Server
 classifies a bare `/describe`, a kind, or `<kind> model` as operate and every
 other form as admin.
-The image and video models are connected. `describe_image` is a text tool on Plan
-and Work while `imageModel` is on. It sends that file to a side multimodal
-client with the image-description prompt and returns the reply as text. The
-side request has no tools, is not written into the session transcript, and
-uses `imageModel.thinkingEffort` through the same gear mapping as the host.
-`describe_audio`, `describe_video`, and `describe_document` follow the same
-shape on Plan and Work while `audioModel`, `videoModel`, or `documentModel` is
-on. Each opens one file after the `read` executor approval and path checks.
-It detects the format from the file bytes and describes it with the resolved
-`<kind>.system` and `<kind>.user` templates. Files up to 20 MiB are eligible
-for inline delivery as `AudioContent`, `VideoContent`, or `FileContent` (with
-the file name). An upload-capable client can choose the transport for that
-validated inline input. Files above the host's 20 MiB inline limit require
+`DescribeResourceTool` implements `describe_image`, `describe_audio`,
+`describe_video`, and `describe_document`. Plan and Work register each tool
+while its description model is enabled. Each opens one file after the `read`
+executor approval and path checks. `ResourceDescriber` detects the format from
+the bytes using `ResourceFile` and sends it to the configured side model with
+the resolved `<kind>.system` and `<kind>.user` templates and the side model's
+thinking gear. The tool returns the reply as text. Files up to 20 MiB are
+eligible for inline delivery as `ImageContent`, `AudioContent`, `VideoContent`,
+or `FileContent` (with the file name). Image description uses inline delivery.
+For audio, video, and documents, an upload-capable client can choose the
+transport for validated inline input. Files above the host's 20 MiB inline limit require
 the in-process client to implement
 `IMultimodalFileUploadClient` and report a limit for the selected modality
 and model. The Engine checks the limit before copying, makes a bounded
@@ -1049,9 +1047,7 @@ WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
 AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8 plain text, the
 two formats every file-capable adapter accepts. Text must be valid UTF-8
 without disallowed control bytes. Large text is validated through EOF with
-a bounded streaming decoder. `ResourceDescriber` and `DescribeResourceTool`
-serve every kind except image, and `ResourceFile` owns the per-kind format
-list. The side request has no tools and is not written into the session
+a bounded streaming decoder. The side request has no tools and is not written into the session
 transcript. The side client is created only when the model declares that input
 (`ResourceKinds.Accepts`) and the adapter declares the matching modality
 (`ResourceKinds.Modality`). Gemini declares audio, video, and file, Anthropic

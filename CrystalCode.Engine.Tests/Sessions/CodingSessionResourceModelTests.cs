@@ -153,6 +153,42 @@ public sealed class CodingSessionResourceModelTests
         Assert.IsType<TextContent>(Assert.Single(result.Contents));
     }
 
+    [Fact]
+    public async Task DescribeImage_UsesTheConfiguredSideModelAndPromptOverrides()
+    {
+        var model = new ScriptedStreamingClient(
+            [new ChatToolCallDelta(0, 0, "describe", "describe_image",
+                """{"path":"shot.png","question":"what color"}""", ToolInputKind.Json),
+                new ChatCandidateCompleted(0, FinishReason.ToolCalls)],
+            Text("Done."));
+        var images = new ViewingClient("view_image", "shot.png", [ContentModality.Image]);
+        using var headless = new HeadlessSession(model, settings: Settings(), images: images, prepare: (home, workspace) =>
+        {
+            Directory.CreateDirectory(home.PromptsDirectory);
+            File.WriteAllText(Path.Combine(home.PromptsDirectory, "image.system.md"), "Describe with {{model}} in {{mode}}.");
+            var projectPrompts = Path.Combine(workspace, ".crystal", "prompts");
+            Directory.CreateDirectory(projectPrompts);
+            File.WriteAllText(Path.Combine(projectPrompts, "image.user.md"), "Inspect. {{question}}");
+            File.WriteAllBytes(Path.Combine(workspace, "shot.png"), [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        });
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.Session.SubmitAsync("/describe image model scripted eyes", CancellationToken.None);
+
+        await headless.RunTurnAsync("Inspect the image.");
+
+        var side = Assert.Single(images.DescriptionRequests);
+        Assert.Empty(side.Tools);
+        var system = Assert.IsType<MultimodalMessage>(side.Items[0]);
+        Assert.Equal("Describe with eyes in image.", Assert.IsType<TextContent>(Assert.Single(system.Contents)).Text);
+        var user = Assert.IsType<MultimodalMessage>(side.Items[1]);
+        Assert.Equal("Inspect. Question: what color", Assert.IsType<TextContent>(user.Contents[0]).Text);
+        Assert.IsType<ImageContent>(user.Contents[1]);
+        Assert.Empty(images.Requests);
+        var result = Assert.Single(model.LastRequest!.Items.OfType<ToolResult>());
+        Assert.Equal("Description.", result.Text);
+        Assert.Equal(ToolResultStatus.Success, result.Status);
+    }
+
     private sealed class ViewingClient(string tool, string path, IReadOnlyList<ContentModality> modalities)
         : IStreamingMultimodalChatClient
     {
@@ -163,8 +199,16 @@ public sealed class CodingSessionResourceModelTests
 
         public List<MultimodalChatRequest> Requests { get; } = [];
 
-        public Task<MultimodalChatResponse> CompleteAsync(MultimodalChatRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public List<MultimodalChatRequest> DescriptionRequests { get; } = [];
+
+        public Task<MultimodalChatResponse> CompleteAsync(MultimodalChatRequest request, CancellationToken cancellationToken = default)
+        {
+            DescriptionRequests.Add(request);
+            return Task.FromResult(new MultimodalChatResponse(
+                [new MultimodalChatCandidate(
+                    [new MultimodalMessage(MultimodalChatRole.Assistant, [new TextContent("Description.")])],
+                    FinishReason.Stop)]));
+        }
 
         public async IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(MultimodalChatRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)

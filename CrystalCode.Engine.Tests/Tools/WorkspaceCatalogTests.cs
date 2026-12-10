@@ -3,7 +3,6 @@ using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tests.Tools.Questions;
 using CrystalCode.Engine.Tools;
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -123,62 +122,31 @@ public sealed class WorkspaceCatalogTests
             StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void CreatePlanAndWork_IncludeDescribeImageOnlyWhenConfigured()
-    {
-        using var root = new TemporaryWorkspace();
-        var workspace = new Workspace(root.Path);
-        var todos = new TodoList();
-        var prompt = new FixedUserPrompt("ok");
-        var without = WorkspaceCatalog.CreatePlan(workspace, todos, prompt);
-        var workWithout = WorkspaceCatalog.CreateWork(workspace, todos, prompt);
-
-        Assert.Null(without.Find(DescribeImageTool.ToolName));
-        Assert.Null(workWithout.Find(DescribeImageTool.ToolName));
-
-        var describer = new ResourceDescriber(
-            () => throw new InvalidOperationException("The image client is not used by catalog construction."),
-            ImageDescriptionPrompt.SystemText,
-            reasoning: null,
-            question => question ?? string.Empty);
-        var plan = WorkspaceCatalog.CreatePlan(
-            workspace,
-            todos,
-            prompt,
-            imageDescriber: describer);
-        var work = WorkspaceCatalog.CreateWork(
-            workspace,
-            todos,
-            prompt,
-            imageDescriber: describer);
-
-        Assert.NotNull(plan.Find(DescribeImageTool.ToolName));
-        Assert.NotNull(work.Find(DescribeImageTool.ToolName));
-    }
-
-    [Fact]
-    public void CreatePlanAndWork_IncludeDescribeVideoOnlyWhenConfigured()
+    [Theory]
+    [InlineData(ResourceKind.Image, DescribeResourceTool.ImageToolName)]
+    [InlineData(ResourceKind.Audio, DescribeResourceTool.AudioToolName)]
+    [InlineData(ResourceKind.Video, DescribeResourceTool.VideoToolName)]
+    [InlineData(ResourceKind.Document, DescribeResourceTool.DocumentToolName)]
+    public void CreatePlanAndWork_IncludeDescriptionToolOnlyWhenConfigured(ResourceKind kind, string name)
     {
         using var root = new TemporaryWorkspace();
         var workspace = new Workspace(root.Path);
         var todos = new TodoList();
         var prompt = new FixedUserPrompt("ok");
 
-        Assert.Null(WorkspaceCatalog.CreatePlan(workspace, todos, prompt).Find(DescribeResourceTool.VideoToolName));
-        Assert.Null(WorkspaceCatalog.CreateWork(workspace, todos, prompt).Find(DescribeResourceTool.VideoToolName));
+        Assert.Null(WorkspaceCatalog.CreatePlan(workspace, todos, prompt).Find(name));
+        Assert.Null(WorkspaceCatalog.CreateWork(workspace, todos, prompt).Find(name));
 
         var describers = new Dictionary<ResourceKind, ResourceDescriber>
         {
-            [ResourceKind.Video] = new(
-                () => throw new InvalidOperationException("The video client is not used by catalog construction."),
+            [kind] = new(
+                () => throw new InvalidOperationException("The description client is not used by catalog construction."),
                 "system",
                 reasoning: null,
-                question => question ?? "Describe this video.")
+                question => question ?? string.Empty)
         };
-        Assert.NotNull(WorkspaceCatalog.CreatePlan(workspace, todos, prompt, describers: describers)
-            .Find(DescribeResourceTool.VideoToolName));
-        Assert.NotNull(WorkspaceCatalog.CreateWork(workspace, todos, prompt, describers: describers)
-            .Find(DescribeResourceTool.VideoToolName));
+        Assert.IsType<DescribeResourceTool>(WorkspaceCatalog.CreatePlan(workspace, todos, prompt, describers: describers).Find(name));
+        Assert.IsType<DescribeResourceTool>(WorkspaceCatalog.CreateWork(workspace, todos, prompt, describers: describers).Find(name));
     }
 
     [Fact]
@@ -193,32 +161,33 @@ public sealed class WorkspaceCatalogTests
             ImageDescriptionPrompt.SystemText,
             reasoning: null,
             question => question ?? string.Empty);
+        var describers = new Dictionary<ResourceKind, ResourceDescriber> { [ResourceKind.Image] = describer };
         var disabled = new[] { " read ", "bash", "bash_start", "describe_image", "skill", "read" };
         var plan = WorkspaceCatalog.CreatePlan(
             workspace,
             todos,
             prompt,
             skills: SkillCatalog.Empty,
-            imageDescriber: describer,
+            describers: describers,
             disabledBuiltInTools: disabled);
         var work = WorkspaceCatalog.CreateWork(
             workspace,
             todos,
             prompt,
             skills: SkillCatalog.Empty,
-            imageDescriber: describer,
+            describers: describers,
             backgroundTasks: new BackgroundTaskRegistry(workspace),
             disabledBuiltInTools: disabled);
 
         Assert.Null(plan.Find(ReadTool.ToolName));
         Assert.Null(plan.Find(SkillTool.ToolName));
-        Assert.Null(plan.Find(DescribeImageTool.ToolName));
+        Assert.Null(plan.Find(DescribeResourceTool.ImageToolName));
         Assert.NotNull(plan.Find(QuestionTool.ToolName));
         Assert.Null(work.Find(ReadTool.ToolName));
         Assert.Null(work.Find(BashTool.ToolName));
         Assert.Null(work.Find(BackgroundBashStartTool.ToolName));
         Assert.Null(work.Find(SkillTool.ToolName));
-        Assert.Null(work.Find(DescribeImageTool.ToolName));
+        Assert.Null(work.Find(DescribeResourceTool.ImageToolName));
         Assert.NotNull(work.Find(EditTool.ToolName));
         Assert.NotNull(work.Find(BackgroundBashStatusTool.ToolName));
         Assert.NotNull(work.Find(BackgroundBashLogsTool.ToolName));

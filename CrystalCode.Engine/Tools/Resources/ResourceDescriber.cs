@@ -82,17 +82,19 @@ public sealed class ResourceDescriber
         AttachmentSnapshot? snapshot = null;
         try
         {
+            // Image descriptions use the bounded inline request even with an upload-capable client.
+            var allowsUpload = kind != ResourceKind.Image;
             await using var stream = ResourceFile.Open(fullPath);
             var length = stream.Length;
             var fileName = Path.GetFileName(fullPath);
             if (length <= ResourceFile.MaximumBytes)
             {
                 var inline = await ResourceFile.ReadInlineAsync(kind, stream, (int)length, fileName, cancellationToken);
-                return (inline.Resource, inline.Bytes, null, null);
+                return (inline.Resource, allowsUpload ? inline.Bytes : null, null, null);
             }
 
             var word = ResourceKinds.Word(kind);
-            if (_client() is not IMultimodalFileUploadClient upload
+            if (!allowsUpload || _client() is not IMultimodalFileUploadClient upload
                 || upload.GetMaximumUploadBytes(ResourceKinds.Modality(kind)) is not long maximum
                 || maximum <= ResourceFile.MaximumBytes)
             {
@@ -121,6 +123,11 @@ public sealed class ResourceDescriber
 
             var resource = await ResourceFile.ReadUploadAsync(kind, snapshot, fileName, cancellationToken);
             return (resource, null, upload, snapshot);
+        }
+        catch (Exception exception) when (kind == ResourceKind.Image
+            && exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw new ResourceInputException(exception.Message);
         }
         catch
         {

@@ -6,7 +6,6 @@ using CrystalCode.Bridge.Transport;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
 using CrystalCode.Engine.Tools.Resources;
@@ -28,7 +27,7 @@ internal static class ToolCallWire
             ReadTool.ToolName or "multi_read" or ListTool.ToolName or TreeTool.ToolName or SkillTool.ToolName
                 or ViewResourceTool.ImageToolName or ViewResourceTool.AudioToolName
                 or ViewResourceTool.VideoToolName or ViewResourceTool.DocumentToolName
-                or DescribeImageTool.ToolName or DescribeResourceTool.AudioToolName
+                or DescribeResourceTool.ImageToolName or DescribeResourceTool.AudioToolName
                 or DescribeResourceTool.VideoToolName or DescribeResourceTool.DocumentToolName
                 or "read_mcp_resource" or "list_mcp_resources" => "read",
             GlobTool.ToolName or GrepTool.ToolName or SearchTool.ToolName or WebSearchTool.ToolName => "search",

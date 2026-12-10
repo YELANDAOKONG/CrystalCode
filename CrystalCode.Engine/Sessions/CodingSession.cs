@@ -46,7 +46,6 @@ using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Engine.Tools.External;
-using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Todos;
@@ -147,7 +146,7 @@ public sealed class CodingSession : ITurnObserver
         var plan = planMode ?? (_turnActive ? EffectiveChildPlanMode : _planMode);
         var planNames = plan
             ? WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), _questions, _plugins, _skills, _external,
-                _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
+                _loadedPlugins, _settings.DisabledBuiltInTools.For(true),
                 McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions.Select(tool => tool.Name)
                 .Concat(ViewResourceTool.Names).ToHashSet(StringComparer.Ordinal)
             : null;
@@ -291,10 +290,10 @@ public sealed class CodingSession : ITurnObserver
 
     private ToolCatalog ChildCatalog(TodoList todos) => EffectiveChildPlanMode
         ? WorkspaceCatalog.CreatePlan(_workspace, todos, _questions, _plugins, _skills, _external,
-            _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
+            _loadedPlugins, _settings.DisabledBuiltInTools.For(true),
             McpPlanTools(), CreateResourceDescribers(), WebTools())
         : WorkspaceCatalog.CreateWork(_workspace, todos, _questions, _plugins, _skills, _external,
-            _settings.BashTimeoutSeconds, _loadedPlugins, CreateImageDescriber(),
+            _settings.BashTimeoutSeconds, _loadedPlugins,
             disabledBuiltInTools: _settings.DisabledBuiltInTools.For(false),
             mcpTools: McpWorkTools(), describers: CreateResourceDescribers(), webTools: WebTools());
 
@@ -5261,40 +5260,21 @@ public sealed class CodingSession : ITurnObserver
     private IStreamingMultimodalChatClient? CreateSideImageClient() =>
         CreateMultimodalClient(_settings, auxiliary: true, ResourceKind.Image);
 
-    private ResourceDescriber? CreateImageDescriber()
-    {
-        var image = _settings.ResourceModels.Image;
-        if (!image.Enabled)
-        {
-            return null;
-        }
-
-        var selected = _settings.ForResource(image);
-        var system = ImageDescriptionPrompt.ComposeSystem(
-            DescriptionContext(selected, "image"),
-            _placeholders,
-            _prompts.ImageSystem);
-        return new ResourceDescriber(
-            () => OpenDescriptionClient(ResourceKind.Image),
-            system,
-            image.ThinkingEffort.ToReasoningOptions(selected.ActiveModel),
-            question => ImageDescriptionPrompt.UserText(question, _prompts.ImageUser, _placeholders));
-    }
-
-    /// <summary>The audio, video, and document description tools for the models that are on.</summary>
     private IReadOnlyDictionary<ResourceKind, ResourceDescriber> CreateResourceDescribers()
     {
         var describers = new Dictionary<ResourceKind, ResourceDescriber>();
         foreach (var kind in ResourceKinds.All)
         {
             var resource = _settings.ResourceModels.For(kind);
-            if (kind == ResourceKind.Image || !resource.Enabled)
+            if (!resource.Enabled)
             {
                 continue;
             }
 
             var selected = _settings.ForResource(resource);
-            var prompt = _prompts.ResourceDescriptions.Single(item => item.Kind == kind);
+            var prompt = kind == ResourceKind.Image
+                ? new ResourceDescriptionPrompt(kind, _prompts.ImageSystem, _prompts.ImageUser)
+                : _prompts.ResourceDescriptions.Single(item => item.Kind == kind);
             var system = prompt.ComposeSystem(DescriptionContext(selected, ResourceKinds.Word(kind)), _placeholders);
             describers[kind] = new ResourceDescriber(
                 () => OpenDescriptionClient(kind),
@@ -6873,7 +6853,7 @@ public sealed class CodingSession : ITurnObserver
         };
         var options = new ToolExecutionOptions(ToolExecutionMode.Serial, 1);
         var childPlanTools = WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), question, _plugins, _skills,
-            _external, _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.Plan,
+            _external, _loadedPlugins, _settings.DisabledBuiltInTools.Plan,
             McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions
             .Select(tool => tool.Name)
             .Concat(ViewResourceTool.Names).ToHashSet(StringComparer.Ordinal);
@@ -6904,7 +6884,6 @@ public sealed class CodingSession : ITurnObserver
             }
         }
         _childPolicy = DecideAsync;
-        var imageDescriber = CreateImageDescriber();
         var describers = CreateResourceDescribers();
         var workExecutor = new CallScreeningExecutor(new ToolExecutor(
             WithTask(WorkspaceCatalog.CreateWork(
@@ -6916,7 +6895,6 @@ public sealed class CodingSession : ITurnObserver
                 _external,
                 _settings.BashTimeoutSeconds,
                 _loadedPlugins,
-                imageDescriber,
                 _backgroundTasks,
                 _settings.DisabledBuiltInTools.Work,
                 McpWorkTools(),
@@ -6934,7 +6912,6 @@ public sealed class CodingSession : ITurnObserver
                 _skills,
                 _external,
                 _loadedPlugins,
-                imageDescriber,
                 _settings.DisabledBuiltInTools.Plan,
                 McpPlanTools(),
                 describers,
@@ -6946,7 +6923,7 @@ public sealed class CodingSession : ITurnObserver
         foreach (var mode in _modes.Definitions)
         {
             var customText = new CallScreeningExecutor(new ToolExecutor(
-                CreateCustomCatalog(mode, question, imageDescriber, describers),
+                CreateCustomCatalog(mode, question, describers),
                 options,
                 DecideAsync,
                 HarnessExceptionMapper.MapAsync));
@@ -6982,15 +6959,15 @@ public sealed class CodingSession : ITurnObserver
     // Write + Workspace floor does not appear in a read-only mode. The Work
     // disabled list applies to every custom mode.
     private ToolCatalog CreateCustomCatalog(
-        ModeDefinition mode, IUserPrompt question, ResourceDescriber? imageDescriber,
+        ModeDefinition mode, IUserPrompt question,
         IReadOnlyDictionary<ResourceKind, ResourceDescriber> describers)
     {
         var disabled = _settings.DisabledBuiltInTools.Work;
         var baseCatalog = mode.HasWriteTools
             ? WorkspaceCatalog.CreateWork(_workspace, _todos, question, _plugins, _skills, _external,
-                _settings.BashTimeoutSeconds, _loadedPlugins, imageDescriber, _backgroundTasks, disabled, McpWorkTools(), describers, WebTools())
+                _settings.BashTimeoutSeconds, _loadedPlugins, _backgroundTasks, disabled, McpWorkTools(), describers, WebTools())
             : WorkspaceCatalog.CreatePlan(_workspace, _todos, question, _plugins, _skills, _external,
-                _loadedPlugins, imageDescriber, disabled, McpPlanTools(), describers, WebTools());
+                _loadedPlugins, disabled, McpPlanTools(), describers, WebTools());
         var catalog = new ToolCatalog(mode.Select(baseCatalog));
         return mode.Lists(TaskTool.ToolName)
             ? WithTask(catalog, planMode: true, disabled)
