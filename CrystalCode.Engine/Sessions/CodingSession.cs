@@ -149,7 +149,7 @@ public sealed class CodingSession : ITurnObserver
             ? WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), _questions, _plugins, _skills, _external,
                 _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.For(true),
                 McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions.Select(tool => tool.Name)
-                .Append("view_image").ToHashSet(StringComparer.Ordinal)
+                .Concat(ViewResourceTool.Names).ToHashSet(StringComparer.Ordinal)
             : null;
         foreach (var definition in catalog.Definitions)
         {
@@ -298,19 +298,26 @@ public sealed class CodingSession : ITurnObserver
             disabledBuiltInTools: _settings.DisabledBuiltInTools.For(false),
             mcpTools: McpWorkTools(), describers: CreateResourceDescribers(), webTools: WebTools());
 
-    private IReadOnlyList<Crystal.Multimodal.Tools.IMultimodalTool> ChildImageTools(TodoList todos)
+    private IReadOnlyList<IMultimodalTool> ChildMultimodalTools(
+        TodoList todos, HarnessSettings selected, IStreamingMultimodalChatClient? client)
     {
         var catalog = EffectiveChildPlanMode ? HostToolCatalog.Plan : HostToolCatalog.Work;
-        var tools = _plugins.CreateMultimodalTools(_workspace, todos, _questions, catalog).ToList();
-        tools.AddRange(EffectiveChildPlanMode
-            ? _mcp.PlanMultimodalTools
-            : _mcp.WorkMultimodalTools);
-        tools.AddRange(EffectiveChildPlanMode ? _loadedPlugins.PlanMultimodalTools : _loadedPlugins.WorkMultimodalTools);
-        tools.AddRange(EffectiveChildPlanMode ? _external.PlanMultimodalTools : _external.WorkMultimodalTools);
-        tools.AddRange(ViewImageTool.ForSession(_workspace, sessionAcceptsImages: true));
-        var replaced = _loadedPlugins.Replacements.Apply(
-            tools,
-            EffectiveChildPlanMode ? HostToolCatalog.Plan : HostToolCatalog.Work);
+        if (client is null)
+        {
+            return [];
+        }
+
+        var tools = new List<IMultimodalTool>();
+        if (SupportsImageInput(selected, client))
+        {
+            tools.AddRange(_plugins.CreateMultimodalTools(_workspace, todos, _questions, catalog));
+            tools.AddRange(EffectiveChildPlanMode ? _mcp.PlanMultimodalTools : _mcp.WorkMultimodalTools);
+            tools.AddRange(EffectiveChildPlanMode ? _loadedPlugins.PlanMultimodalTools : _loadedPlugins.WorkMultimodalTools);
+            tools.AddRange(EffectiveChildPlanMode ? _external.PlanMultimodalTools : _external.WorkMultimodalTools);
+        }
+
+        tools.AddRange(ViewResourceTool.ForSession(_workspace, selected.ActiveModel, client.Capabilities));
+        var replaced = _loadedPlugins.Replacements.Apply(tools, catalog);
         var disabled = _settings.DisabledBuiltInTools.For(EffectiveChildPlanMode);
         return replaced.Where(tool => !disabled.Contains(tool.Definition.Name)).ToArray();
     }
@@ -340,8 +347,11 @@ public sealed class CodingSession : ITurnObserver
             else
             {
                 var selected = ResolveAgentModel(definition.Model);
+                var client = ResourceKinds.All.Any(kind => ResourceKinds.Accepts(selected.ActiveModel, kind))
+                    ? GetChildClients(selected).Multimodal
+                    : null;
                 var tools = catalog.Definitions.Select(tool => tool.Name)
-                    .Concat(selected.ActiveModel.ImageInput ? ChildImageTools(todos).Select(tool => tool.Definition.Name) : [])
+                    .Concat(ChildMultimodalTools(todos, selected, client).Select(tool => tool.Definition.Name))
                     .Where(name => ChildToolAllowed(name) && (definition.Tools is null || definition.Tools.Contains(name)))
                     .Distinct(StringComparer.Ordinal).ToArray();
                 child = new ChildSessionDocument
@@ -577,34 +587,40 @@ public sealed class CodingSession : ITurnObserver
             }
             _childConversation.Value = () => reviewItems;
             var reasoning = selectedModel.ThinkingEffort.ToReasoningOptions(selectedModel.ActiveModel);
+            var acceptsImages = SupportsImageInput(selectedModel, clients.Multimodal);
             var purpose = EffectiveChildPlanMode ? CrystalCode.Plugins.Hooks.PluginModelPurpose.Plan : CrystalCode.Plugins.Hooks.PluginModelPurpose.Work;
             Task<IReadOnlyList<ChatItem>> PrepareAsync(IReadOnlyList<ChatItem> context, CancellationToken token) =>
                 _hooks.PrepareModelAsync(purpose, context, images.ToDictionary(pair => pair.Key, pair => pair.Value.MimeType),
-                    clients.Images is not null, token);
+                    acceptsImages, token);
             Task ReportAsync(ChatResponse response, CancellationToken token) => _hooks.OnModelResponseAsync(purpose,
                 response.Candidates[0].FinishReason, response.Candidates[0].Items, response.Usage,
                 images.ToDictionary(pair => pair.Key, pair => pair.Value.MimeType), token).AsTask();
-            if (clients.Images is not null)
+            if (clients.Multimodal is not null)
             {
                 var childTrimmer = new ResourceTrimmer();
-                var imageExecutor = new PluginMultimodalExecutor(new HybridMultimodalToolExecutor(executor,
-                    ChildImageTools(todos).Where(tool => allowed.Contains(tool.Definition.Name)), _childPolicy), _hooks);
-                var adapter = new MultimodalChildAgent(clients.Images.Capabilities, async token =>
+                var multimodalExecutor = new PluginMultimodalExecutor(new HybridMultimodalToolExecutor(executor,
+                    ChildMultimodalTools(todos, selectedModel, clients.Multimodal)
+                        .Where(tool => allowed.Contains(tool.Definition.Name)), _childPolicy), _hooks);
+                var adapter = new MultimodalChildAgent(clients.Multimodal.Capabilities, async token =>
                 {
-                    var turn = new MultimodalStreamingTurn(clients.Images, imageExecutor, limits, images, observer,
+                    var turn = new MultimodalStreamingTurn(clients.Multimodal, multimodalExecutor, limits, images, observer,
                         reasoning, CompactAsync, _settings.Retry.ToOptions(), ReserveImageNumber,
                         image => { images.Add(image.Number, image); AddImage(image); },
                         () => new Dictionary<int, ImageAttachment>(images), archive.AddRange,
                         PrepareAsync, ReportAsync, _sharedBudget,
-                        (context, held) => childTrimmer.Apply(context, held, selectedModel.EffectiveResourceTrim));
+                        (context, held) => acceptsImages
+                            ? childTrimmer.Apply(context, held, selectedModel.EffectiveResourceTrim)
+                            : new Dictionary<int, ImageAttachment>());
                     result = await turn.RunAsync(items, token);
                     return result;
-                }, completed => MultimodalTranscript.Convert(completed.Transcript, images));
+                }, completed => MultimodalTranscript.Convert(completed.Transcript,
+                    acceptsImages ? images : new Dictionary<int, ImageAttachment>()));
                 var name = new MultimodalAgentName(agent);
                 var harness = new MultimodalAgentHarness([new MultimodalAgentRegistration(name, adapter)])
                     .CreateSession(Guid.NewGuid(), new MultimodalHarnessLimits(0, null, null, null), cancellationToken);
                 await harness.InvokeAsync(new MultimodalAgentInvocationRequest(invocation, name,
-                    MultimodalTranscript.Convert(items, images), MultimodalAgentRunLimits.Unlimited), cancellationToken);
+                    MultimodalTranscript.Convert(items, acceptsImages ? images : new Dictionary<int, ImageAttachment>()),
+                    MultimodalAgentRunLimits.Unlimited), cancellationToken);
             }
             else
             {
@@ -786,7 +802,7 @@ public sealed class CodingSession : ITurnObserver
             foreach (var clients in _childClients.Values)
             {
                 DisposeClient(clients.Text);
-                DisposeClient(clients.Images);
+                DisposeClient(clients.Multimodal);
             }
             _childClients.Clear();
         }
@@ -3688,6 +3704,7 @@ public sealed class CodingSession : ITurnObserver
             : current.WithSpeed(provider, modelName, selected));
         // Side models set their own slots, so only the session client changes.
         _clientView.ReleaseSession(_client, _multimodalClient);
+        RebuildExecutors();
         RefreshSlashCommands();
         RefreshChrome();
         Note(SlotNote(serviceTier, selected));
@@ -3701,9 +3718,10 @@ public sealed class CodingSession : ITurnObserver
         {
             nextClient = CreateClient(next);
             nextMultimodal = CreateMultimodalClient(next);
-            if ((_pendingImages.Count > 0 || HasReferencedImages()) && nextMultimodal is null)
+            if ((_pendingImages.Count > 0 || HasReferencedImages()) && !SupportsImageInput(next, nextMultimodal))
             {
                 DisposeClient(nextClient);
+                DisposeClient(nextMultimodal);
                 error = "The selected model cannot continue a session containing images.";
                 return false;
             }
@@ -3907,9 +3925,10 @@ public sealed class CodingSession : ITurnObserver
             nextClient = CreateClient(nextSettings);
             nextMultimodalClient = CreateMultimodalClient(nextSettings);
             if ((_pendingImages.Count > 0 || HasReferencedImages())
-                && nextMultimodalClient is null)
+                && !SupportsImageInput(nextSettings, nextMultimodalClient))
             {
                 DisposeClient(nextClient);
+                DisposeClient(nextMultimodalClient);
                 Error(
                     "The selected model cannot continue a session containing images.");
                 return;
@@ -4610,7 +4629,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void AttachImage(string argument)
     {
-        if (_multimodalClient is null)
+        if (!AcceptsSessionImages)
         {
             Error(
                 "The selected model and provider do not support image input.");
@@ -4658,7 +4677,7 @@ public sealed class CodingSession : ITurnObserver
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         image = null;
-        if (_multimodalClient is null)
+        if (!AcceptsSessionImages)
         {
             error = "The selected model and provider do not support image input.";
             return false;
@@ -4706,7 +4725,7 @@ public sealed class CodingSession : ITurnObserver
     public async Task<string?> PasteClipboardImageAsync(
         CancellationToken cancellationToken)
     {
-        if (_multimodalClient is null)
+        if (!AcceptsSessionImages)
         {
             Error(
                 "The selected model and provider do not support image input.");
@@ -4742,7 +4761,7 @@ public sealed class CodingSession : ITurnObserver
     {
         image = null;
         error = string.Empty;
-        if (_multimodalClient is null)
+        if (!AcceptsSessionImages)
         {
             error = "The selected model and provider do not support image input.";
             return false;
@@ -5240,7 +5259,7 @@ public sealed class CodingSession : ITurnObserver
     }
 
     private IStreamingMultimodalChatClient? CreateSideImageClient() =>
-        CreateMultimodalClient(_settings, auxiliary: true);
+        CreateMultimodalClient(_settings, auxiliary: true, ResourceKind.Image);
 
     private ResourceDescriber? CreateImageDescriber()
     {
@@ -5381,15 +5400,17 @@ public sealed class CodingSession : ITurnObserver
     private IStreamingMultimodalChatClient? CreateMultimodalClient(
         HarnessSettings settings,
         bool auxiliary = false,
-        ResourceKind kind = ResourceKind.Image)
+        ResourceKind? kind = null)
     {
-        var modality = ResourceKinds.Modality(kind);
         if (!_credentials.TryOpen(settings.ActiveProvider, FindIntegration, out var credential, out var error))
         {
             throw new InvalidOperationException(error);
         }
 
-        if (!ResourceKinds.Accepts(settings.ActiveModel, kind))
+        var declared = kind is { } requested
+            ? ResourceKinds.Accepts(settings.ActiveModel, requested)
+            : ResourceKinds.All.Any(candidate => ResourceKinds.Accepts(settings.ActiveModel, candidate));
+        if (!declared)
         {
             return null;
         }
@@ -5406,13 +5427,29 @@ public sealed class CodingSession : ITurnObserver
         {
             client = _loadedPlugins.CreateMultimodal(settings, credential, () => CaptureProviderRequest(settings, auxiliary));
         }
-        if (client is not null && !client.Capabilities.Inputs.Any(input => input.Modality == modality))
+        if (client is null)
         {
-            DisposeClient(client);
             return null;
         }
-        return client;
+
+        var supported = kind is { } inputKind
+            ? client.Capabilities.Inputs.Any(input => input.Modality == ResourceKinds.Modality(inputKind))
+            : SupportsImageInput(settings, client)
+                || ResourceKinds.All.Any(candidate => ViewResourceTool.IsAvailable(candidate, settings.ActiveModel, client.Capabilities));
+        if (supported)
+        {
+            return client;
+        }
+
+        DisposeClient(client);
+        return null;
     }
+
+    private bool AcceptsSessionImages => SupportsImageInput(_settings, _multimodalClient);
+
+    private static bool SupportsImageInput(HarnessSettings settings, IStreamingMultimodalChatClient? client) =>
+        settings.ActiveModel.ImageInput
+        && client?.Capabilities.Inputs.Any(input => input.Modality == ContentModality.Image) == true;
 
     private void DisposeClient()
     {
@@ -6838,7 +6875,8 @@ public sealed class CodingSession : ITurnObserver
         var childPlanTools = WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), question, _plugins, _skills,
             _external, _loadedPlugins, CreateImageDescriber(), _settings.DisabledBuiltInTools.Plan,
             McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions
-            .Select(tool => tool.Name).Append(ViewImageTool.ToolName).ToHashSet(StringComparer.Ordinal);
+            .Select(tool => tool.Name)
+            .Concat(ViewResourceTool.Names).ToHashSet(StringComparer.Ordinal);
         async ValueTask<ToolInvocationDecision> DecideAsync(ToolCall call, CancellationToken token)
         {
             await _approvalQueue.WaitAsync(token);
@@ -6978,31 +7016,27 @@ public sealed class CodingSession : ITurnObserver
             return [];
         }
 
-        var tools = new List<IMultimodalTool>(
-            _plugins.CreateMultimodalTools(
-                _workspace,
-                _todos,
-                prompt,
-                catalog));
-        tools.AddRange(catalog == HostToolCatalog.Plan
-            ? _mcp.PlanMultimodalTools
-            : _mcp.WorkMultimodalTools);
-        switch (catalog)
+        var tools = new List<IMultimodalTool>();
+        if (AcceptsSessionImages)
         {
-            case HostToolCatalog.Plan:
-                tools.AddRange(_loadedPlugins.PlanMultimodalTools);
-                tools.AddRange(_external.PlanMultimodalTools);
-                break;
-            case HostToolCatalog.Work:
-                tools.AddRange(_loadedPlugins.WorkMultimodalTools);
-                tools.AddRange(_external.WorkMultimodalTools);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(catalog));
+            tools.AddRange(_plugins.CreateMultimodalTools(_workspace, _todos, prompt, catalog));
+            tools.AddRange(catalog == HostToolCatalog.Plan ? _mcp.PlanMultimodalTools : _mcp.WorkMultimodalTools);
+            switch (catalog)
+            {
+                case HostToolCatalog.Plan:
+                    tools.AddRange(_loadedPlugins.PlanMultimodalTools);
+                    tools.AddRange(_external.PlanMultimodalTools);
+                    break;
+                case HostToolCatalog.Work:
+                    tools.AddRange(_loadedPlugins.WorkMultimodalTools);
+                    tools.AddRange(_external.WorkMultimodalTools);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(catalog));
+            }
         }
 
-        // Text-only turns return before this, so view_image stays off that catalog.
-        tools.AddRange(ViewImageTool.ForSession(_workspace, sessionAcceptsImages: true));
+        tools.AddRange(ViewResourceTool.ForSession(_workspace, _settings.ActiveModel, _multimodalClient.Capabilities));
         var replaced = _loadedPlugins.Replacements.Apply(tools, catalog).ToList();
         var disabled = disabledBuiltInTools ?? _settings.DisabledBuiltInTools.For(catalog == HostToolCatalog.Plan);
         if (disabled.Count > 0)
@@ -8609,7 +8643,7 @@ public sealed class CodingSession : ITurnObserver
 
     private bool PrepareSubmittedDraft(string text)
     {
-        if (_multimodalClient is null && ReferencesImage(text, ImageSnapshot()))
+        if (!AcceptsSessionImages && ReferencesImage(text, ImageSnapshot()))
         {
             Error("The selected model and provider do not support image input. Remove the images or switch to a model that supports them.");
             return false;
@@ -9804,7 +9838,7 @@ public sealed class CodingSession : ITurnObserver
             CurrentModelPurpose(),
             items,
             ImageMediaTypes(),
-            _multimodalClient is not null,
+            AcceptsSessionImages,
             cancellationToken);
 
     private Task ReportModelResponseAsync(
@@ -9878,6 +9912,7 @@ public sealed class CodingSession : ITurnObserver
             var reasoning = CurrentReasoning();
             var retry = _settings.Retry.ToOptions();
             var resourceTrim = _settings.EffectiveResourceTrim;
+            var acceptsImages = AcceptsSessionImages;
 
             Task<TurnResult> Run(
                 IReadOnlyList<ChatItem> transcript,
@@ -9900,7 +9935,9 @@ public sealed class CodingSession : ITurnObserver
                     PrepareOutboundAsync,
                     (response, responseToken) => ReportModelResponseAsync(CurrentModelPurpose(), response, responseToken),
                     _sharedBudget,
-                    (context, held) => _resourceTrimmer.Apply(context, held, resourceTrim),
+                    (context, held) => acceptsImages
+                        ? _resourceTrimmer.Apply(context, held, resourceTrim)
+                        : new Dictionary<int, ImageAttachment>(),
                     (request, failedTranscript) =>
                     {
                         if (_pursue is { Status: PursueStatus.Active })

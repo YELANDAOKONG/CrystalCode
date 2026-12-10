@@ -3,4 +3,4 @@ using Crystal.Multimodal.Chat;
 
 namespace CrystalCode.Engine.Sessions.Children;
 
-internal sealed record ChildClients(IStreamingChatClient Text, IStreamingMultimodalChatClient? Images);
+internal sealed record ChildClients(IStreamingChatClient Text, IStreamingMultimodalChatClient? Multimodal);

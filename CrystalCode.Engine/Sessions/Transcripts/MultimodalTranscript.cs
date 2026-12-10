@@ -15,11 +15,35 @@ public static class MultimodalTranscript
 {
     public static IReadOnlyList<MultimodalChatItem> Convert(
         IReadOnlyList<ChatItem> items,
-        IDictionary<int, ImageAttachment> images)
+        IDictionary<int, ImageAttachment> images) => Convert(items, images, null);
+
+    internal static IReadOnlyList<MultimodalChatItem> Convert(
+        IReadOnlyList<ChatItem> items,
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<string, List<MultimodalContent>>? pendingResources)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(images);
-        return [.. items.Select(item => ConvertItem(item, images))];
+        var result = items.Select(item => ConvertItem(item, images)).ToArray();
+        if (pendingResources is null || pendingResources.Count == 0)
+        {
+            return result;
+        }
+
+        var attached = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = result.Length - 1; index >= 0; index--)
+        {
+            if (result[index] is MultimodalToolResult toolResult
+                && pendingResources.TryGetValue(toolResult.CallId, out var resources)
+                && attached.Add(toolResult.CallId)
+                && toolResult.Status == MultimodalToolResultStatus.Success)
+            {
+                result[index] = new MultimodalToolResult(toolResult.CallId,
+                    toolResult.Contents.Concat(resources), toolResult.Status);
+            }
+        }
+
+        return result;
     }
 
     private static MultimodalChatItem ConvertItem(

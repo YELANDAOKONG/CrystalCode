@@ -33,11 +33,17 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
     private static readonly MediaSourceKind[] MediaKinds = [MediaSourceKind.Inline, MediaSourceKind.Uri];
 
     private readonly GeminiCodec _text;
+    private readonly bool _legacyFunctionResponses;
 
     public Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> CreateRequestUsageReader() =>
         _text.CreateRequestUsageReader();
 
-    public GeminiMultimodalCodec(string model) => _text = new GeminiCodec(model);
+    public GeminiMultimodalCodec(string model)
+    {
+        _text = new GeminiCodec(model);
+        _legacyFunctionResponses = model.StartsWith("gemini-1.", StringComparison.Ordinal)
+            || model.StartsWith("gemini-2.", StringComparison.Ordinal);
+    }
 
     public string Path => _text.Path;
 
@@ -80,12 +86,13 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
         {
             var content = contentNode!.AsObject();
             var parts = content["parts"]!.AsArray();
+            List<JsonObject>? legacyMedia = _legacyFunctionResponses ? [] : null;
             for (var index = parts.Count - 1; index >= 0; index--)
             {
                 var part = parts[index]!.AsObject();
                 if (part["functionResponse"] is JsonObject functionResponse)
                 {
-                    AttachFunctionMedia(functionResponse, bridge.Media);
+                    AttachFunctionMedia(functionResponse, bridge.Media, legacyMedia);
                     continue;
                 }
 
@@ -107,6 +114,14 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
                     var replacement = expanded[itemIndex];
                     expanded.RemoveAt(itemIndex);
                     parts.Insert(index, replacement);
+                }
+            }
+
+            if (legacyMedia is not null)
+            {
+                foreach (var part in legacyMedia)
+                {
+                    parts.Add(part);
                 }
             }
         }
@@ -131,7 +146,8 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
 
     private static void AttachFunctionMedia(
         JsonObject functionResponse,
-        IReadOnlyDictionary<string, MultimodalContent> media)
+        IReadOnlyDictionary<string, MultimodalContent> media,
+        List<JsonObject>? legacyMedia)
     {
         if (functionResponse["response"] is not JsonObject response)
         {
@@ -154,12 +170,26 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
 
         response[key] = taken.Text;
         var parts = new JsonArray();
+        var adjacent = new List<JsonObject>();
         foreach (var item in taken.Media)
         {
-            parts.Add(MediaPart(item));
+            var part = MediaPart(item);
+            if (legacyMedia is not null && item is AudioContent or VideoContent or FileContent)
+            {
+                adjacent.Add(part);
+            }
+            else
+            {
+                parts.Add(part);
+            }
         }
 
-        functionResponse["parts"] = parts;
+        // Older Gemini models accept the resource in the user turn after the function responses.
+        legacyMedia?.InsertRange(0, adjacent);
+        if (parts.Count > 0)
+        {
+            functionResponse["parts"] = parts;
+        }
     }
 
     private static string? ResponseTextKey(JsonObject response)

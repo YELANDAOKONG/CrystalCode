@@ -3,10 +3,11 @@ using Crystal.Multimodal;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files.Interfaces;
+using CrystalCode.Engine.Sessions;
 
 namespace CrystalCode.Engine.Tools.Resources;
 
-/// <summary>Reads and validates local media for the description model.</summary>
+/// <summary>Reads and validates local media for viewing and description tools.</summary>
 internal static class ResourceFile
 {
     public const int MaximumBytes = 20 * 1024 * 1024;
@@ -92,6 +93,7 @@ internal static class ResourceFile
     /// <summary>The formats the tool description and the rejection message name.</summary>
     public static string Formats(ResourceKind kind) => kind switch
     {
+        ResourceKind.Image => ImageFile.SupportedFormats,
         ResourceKind.Audio => "WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio",
         ResourceKind.Video => "MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP video",
         ResourceKind.Document => "PDF or UTF-8 plain text document",
@@ -106,6 +108,7 @@ internal static class ResourceFile
         var mimeType = new MediaMimeType(mime);
         return kind switch
         {
+            ResourceKind.Image => new ImageContent(new ImageMedia(source, mimeType)),
             ResourceKind.Audio => new AudioContent(new AudioMedia(source, mimeType)),
             ResourceKind.Video => new VideoContent(new VideoMedia(source, mimeType)),
             ResourceKind.Document => new FileContent(new FileMedia(source, mimeType, fileName)),
@@ -115,6 +118,7 @@ internal static class ResourceFile
 
     private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
     {
+        ResourceKind.Image => ImageFile.DetectMimeType(data),
         ResourceKind.Audio => AudioFormat.DetectMimeType(data),
         ResourceKind.Video => VideoFormat.DetectMimeType(data),
         ResourceKind.Document => DocumentFormat.DetectMimeType(data),

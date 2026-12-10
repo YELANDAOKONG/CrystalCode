@@ -4,6 +4,7 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools.External;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Home;
 
@@ -32,7 +33,8 @@ internal sealed class AgentCatalog
         }
         result.Add(new("general", "Bounded general task; returns a concise report.", AgentPrompt.For("general"), settings.General));
         result.Add(new("explore", "Read-only codebase research and evidence gathering.", AgentPrompt.For("explore"), settings.Explore,
-            ["read", "multi_read", "list", "tree", "glob", "grep", "search", "view_image", "describe_image", "describe_audio", "describe_video", "describe_document"]));
+            ["read", "multi_read", "list", "tree", "glob", "grep", "search", .. ViewResourceTool.Names,
+                "describe_image", "describe_audio", "describe_video", "describe_document"]));
         result.Add(new("work", "Implement a bounded change in Work mode.", AgentPrompt.For("work"), settings.Work));
 
         var merged = new Dictionary<string, AgentDefinition>(StringComparer.OrdinalIgnoreCase);

@@ -1401,14 +1401,18 @@ multimodal plugin tools may return generic Crystal `ImageContent`, which is
 fed into the next model round. While `imageModel` is on, Plan and Work
 include `describe_image`, which asks that vision model to describe a file
 so a model that cannot see images can still read it. The question it sends
-comes from `image.system.md` and `image.user.md`. A model that accepts
-images also gets `view_image`, which returns the file itself. While `videoModel`
+comes from `image.system.md` and `image.user.md`. While `videoModel`
 is on, Plan and Work include `describe_video`, which does the same for a video
 file through `video.system.md` and `video.user.md`. `audioModel` adds
 `describe_audio` the same way through `audio.system.md` and `audio.user.md`, and `documentModel` adds
-`describe_document` through `document.system.md` and `document.user.md`. Screenshot
-capture, device/browser/VM control, and coordinate protocols belong to
-external plugins, not CrystalCode.
+`describe_document` through `document.system.md` and `document.user.md`.
+Plan and Work also offer `view_image`, `view_audio`, `view_video`, and
+`view_document` when the current model declares the corresponding input and
+its adapter supports inline input for that modality and tool calls. Each
+sends the file to the current model in the next request. Images are recorded
+as image markers, and the other tools record a text result. The file limit
+is 20 MiB per call. Screenshot capture,
+device/browser/VM control, and coordinate protocols belong to external plugins.
 
 The default command opens an alternate-screen shell when stdout is a
 TTY: transcript viewport, optional overlay, optional pinned todos,
@@ -1833,7 +1837,9 @@ provider-reported usage only. Context estimates stay separate and use
 `~`. A text child has no `view_image`. An image-capable child's tool
 images stay in that child. `describe_image` remains a tool-free side
 request. Child images use the existing media store, and JSON export
-inlines available bytes.
+inlines available bytes. `view_audio`, `view_video`, and `view_document` use
+the child model's input capabilities and tool allowlist. Their files go to
+the child's next request.
 
 ## Approval
 
@@ -2273,6 +2279,9 @@ is the workspace root.
 | `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text. 20 MiB inline, with larger inputs through [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
 | `describe_video` | Plan, Work | Describe a video through `videoModel` (`path`, optional `question`). MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `videoModel` is off. The video model's provider must accept video input; Gemini does |
 | `view_image` | Plan, Work | Show an image to the current model (`path`). Present only while that model accepts images |
+| `view_audio` | Plan, Work | Send WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio to the current model (`path`) when it and its adapter support audio input |
+| `view_video` | Plan, Work | Send MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP video to the current model (`path`) when it and its adapter support video input |
+| `view_document` | Plan, Work | Send a PDF or UTF-8 plain text file to the current model (`path`) when it and its adapter support file input |
 | `list` | Plan, Work | List a directory's immediate entries (`path` optional, 1-based `offset` and `limit` paging) |
 | `tree` | Plan, Work | List the directory structure under a path (`path` optional, `depth` default 2 capped at 4, `files` to include file entries). Depth-first; subdirectories before files; up to 1,000 entries and 20 files per directory |
 | `glob` | Plan, Work | List files matching a glob (`pattern`, optional `path`, 1-based `offset` and `limit` paging) |

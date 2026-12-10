@@ -8,6 +8,7 @@ using CrystalCode.Engine.Tests.Tools;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Images;
+using CrystalCode.Engine.Tools.Resources;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Tools;
@@ -582,7 +583,7 @@ public sealed class ToolClassifierTests
     }
 
     [Fact]
-    public void Classify_ImageTools_MatchReadPathRules()
+    public void Classify_ResourceViewingTools_MatchReadPathRules()
     {
         using var root = new TemporaryWorkspace();
         using var outside = new TemporaryWorkspace();
@@ -591,7 +592,7 @@ public sealed class ToolClassifierTests
         var classifier = new ToolClassifier(new Workspace(root.Path));
         var outsideJson = "{\"path\":\"" + file.Replace("\\", "/") + "\"}";
 
-        foreach (var name in new[] { DescribeImageTool.ToolName, ViewImageTool.ToolName })
+        foreach (var name in ViewResourceTool.Names.Append(DescribeImageTool.ToolName))
         {
             var inside = classifier.Classify(JsonToolCall("1", name, """{"path":"shot.png"}"""));
             Assert.Equal(Risk.Read, inside.Risk);

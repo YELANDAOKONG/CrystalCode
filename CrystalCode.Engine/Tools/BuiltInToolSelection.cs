@@ -18,7 +18,7 @@ public static class BuiltInToolSelection
         ReadTool.ToolName,
         MultiReadTool.ToolName,
         DescribeImageTool.ToolName,
-        ViewImageTool.ToolName,
+        .. ViewResourceTool.Names,
         DescribeResourceTool.AudioToolName,
         DescribeResourceTool.VideoToolName,
         DescribeResourceTool.DocumentToolName,

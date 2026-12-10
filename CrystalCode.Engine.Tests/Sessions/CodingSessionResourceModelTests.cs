@@ -1,7 +1,14 @@
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 
 using Crystal;
 using Crystal.Chat;
+using Crystal.Media;
+using Crystal.Multimodal;
+using Crystal.Multimodal.Chat;
+using Crystal.Multimodal.Tools;
+using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
@@ -16,6 +23,168 @@ namespace CrystalCode.Engine.Tests.Sessions;
 
 public sealed class CodingSessionResourceModelTests
 {
+    [Fact]
+    public async Task ViewImage_SharesTheResourceCatalogAndRemainsInTheConversation()
+    {
+        var client = new ViewingClient("view_image", "sample.png",
+            [ContentModality.Image, ContentModality.Audio, ContentModality.Video, ContentModality.File]);
+        using var headless = new HeadlessSession(new ScriptedStreamingClient(),
+            settings: Settings().WithSelection(new ProviderName("scripted"), "multimodal"), images: client);
+        File.WriteAllBytes(Path.Combine(headless.WorkspacePath, "sample.png"),
+            [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.RunTurnAsync("Inspect the image.");
+
+        Assert.Equal(["view_image", "view_audio", "view_video", "view_document"], client.Requests[0].Tools
+            .Select(definition => definition.Name).Where(name => name.StartsWith("view_", StringComparison.Ordinal)));
+        Assert.Contains(Assert.Single(client.Requests[1].Items.OfType<MultimodalToolResult>()).Contents,
+            part => part is ImageContent);
+        Assert.NotNull(Assert.Single(headless.ReadSaved().Images).ContentHash);
+
+        await headless.RunTurnAsync("Keep looking at the same image.");
+        Assert.Contains(Assert.Single(client.Requests[2].Items.OfType<MultimodalToolResult>()).Contents,
+            part => part is ImageContent);
+    }
+
+    [Theory]
+    [InlineData("ears", "audio", "sample.wav", "RIFF0000WAVE", "audio/wav")]
+    [InlineData("reel", "video", "sample.mp4", "0000ftypisom", "video/mp4")]
+    [InlineData("pages", "document", "sample.pdf", "%PDF-1.7", "application/pdf")]
+    public async Task ViewResource_DeliversTheFileToTheCurrentModel(string model, string kind, string file, string payload, string mime)
+    {
+        var provider = new ProviderName("scripted");
+        var tool = "view_" + kind;
+        var client = new ViewingClient(tool, file, [ContentModality.Image, ContentModality.Audio, ContentModality.Video, ContentModality.File]);
+        using var headless = new HeadlessSession(new ScriptedStreamingClient(),
+            settings: Settings().WithSelection(provider, model), images: client);
+        var bytes = Encoding.UTF8.GetBytes(payload);
+        File.WriteAllBytes(Path.Combine(headless.WorkspacePath, file), bytes);
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.Session.SubmitAsync($"/describe {kind} model scripted {model}", CancellationToken.None);
+
+        await headless.RunTurnAsync("Inspect the file.");
+
+        Assert.Equal([tool], client.Requests[0].Tools.Select(definition => definition.Name)
+            .Where(name => name.StartsWith("view_", StringComparison.Ordinal)));
+        Assert.Contains(client.Requests[0].Tools, definition => definition.Name == "describe_" + kind);
+        Assert.False(headless.Session.TryAttachImage(new byte[] { 1 }, out _, out var error));
+        Assert.Contains("do not support image input", error, StringComparison.Ordinal);
+        var result = Assert.Single(client.Requests[1].Items.OfType<MultimodalToolResult>());
+        Assert.Equal(MultimodalToolResultStatus.Success, result.Status);
+        var content = Assert.Single(result.Contents, part => part is not TextContent);
+        var (source, mimeType) = content switch
+        {
+            AudioContent audio => (audio.Audio.Source, audio.Audio.MimeType),
+            VideoContent video => (video.Video.Source, video.Video.MimeType),
+            FileContent document => (document.File.Source, document.File.MimeType),
+            _ => throw new InvalidOperationException("Expected a media tool result.")
+        };
+        Assert.Equal(mime, mimeType.Value);
+        Assert.Equal(bytes, Assert.IsType<InlineMediaSource>(source).Data.ToArray());
+        if (content is FileContent documentContent)
+        {
+            Assert.Equal(file, documentContent.File.FileName);
+        }
+
+        await headless.RunTurnAsync("Continue.");
+        Assert.All(Assert.Single(client.Requests[2].Items.OfType<MultimodalToolResult>()).Contents,
+            part => Assert.IsType<TextContent>(part));
+        Assert.Empty(headless.Observer.Events.OfType<ErrorWritten>());
+    }
+
+    [Fact]
+    public async Task ViewResource_RequiresAdapterSupportForTheDeclaredModality()
+    {
+        var text = new ScriptedStreamingClient(Text("done"));
+        var client = new ViewingClient("view_audio", "sample.wav", [ContentModality.Video]);
+        using var headless = new HeadlessSession(text,
+            settings: Settings().WithSelection(new ProviderName("scripted"), "ears"), images: client);
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.RunTurnAsync("Inspect the file.");
+
+        Assert.Empty(client.Requests);
+        Assert.DoesNotContain(text.LastRequest!.Tools, definition => definition.Name.StartsWith("view_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ChildViewResource_UsesTheChildModelAndReadOnlyToolCeiling()
+    {
+        var settings = Settings().WithAgents(new AgentSettings
+        {
+            Enabled = true,
+            Explore = new AgentModelSettings { Provider = "scripted", Model = "pages" }
+        });
+        var text = new ScriptedStreamingClient(
+            [new ChatToolCallDelta(0, 0, "child", "task",
+                """{"agent":"explore","label":"look","prompt":"Inspect sample.pdf"}""", ToolInputKind.Json),
+                new ChatCandidateCompleted(0, FinishReason.ToolCalls)],
+            Text("parent"));
+        var client = new ViewingClient("view_document", "sample.pdf", [ContentModality.File]);
+        using var headless = new HeadlessSession(text, settings: settings, images: client);
+        File.WriteAllBytes(Path.Combine(headless.WorkspacePath, "sample.pdf"), "%PDF-1.7"u8.ToArray());
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.RunTurnAsync("Delegate the inspection.");
+
+        var child = Assert.Single(headless.ReadSaved().Children);
+        Assert.Equal("completed", child.Status);
+        Assert.Contains("view_document", child.Tools);
+        Assert.DoesNotContain(client.Requests[0].Tools, definition => definition.Name == "write");
+        Assert.DoesNotContain(text.LastRequest!.Tools, definition => definition.Name == "view_document");
+        Assert.Contains(Assert.Single(client.Requests[1].Items.OfType<MultimodalToolResult>()).Contents,
+            part => part is FileContent);
+    }
+
+    [Theory]
+    [InlineData(".ssh/private.txt")]
+    [InlineData("invalid.pdf")]
+    public async Task ViewDocument_DoesNotSendBlockedOrInvalidFiles(string path)
+    {
+        var client = new ViewingClient("view_document", path, [ContentModality.File]);
+        using var headless = new HeadlessSession(new ScriptedStreamingClient(),
+            settings: Settings().WithSelection(new ProviderName("scripted"), "pages"), images: client);
+        var file = Path.Combine(headless.WorkspacePath, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, path == "invalid.pdf" ? [0, 1, 2] : "Private content"u8.ToArray());
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.RunTurnAsync("Inspect the file.");
+
+        var result = Assert.Single(client.Requests[1].Items.OfType<MultimodalToolResult>());
+        Assert.Equal(MultimodalToolResultStatus.Failure, result.Status);
+        Assert.IsType<TextContent>(Assert.Single(result.Contents));
+    }
+
+    private sealed class ViewingClient(string tool, string path, IReadOnlyList<ContentModality> modalities)
+        : IStreamingMultimodalChatClient
+    {
+        public MultimodalChatCapabilities Capabilities { get; } = new(
+            [new MultimodalContentCapability(ContentModality.Text),
+                .. modalities.Select(modality => new MultimodalContentCapability(modality, [MediaSourceKind.Inline]))],
+            [new MultimodalContentCapability(ContentModality.Text)], supportsTools: true);
+
+        public List<MultimodalChatRequest> Requests { get; } = [];
+
+        public Task<MultimodalChatResponse> CompleteAsync(MultimodalChatRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(MultimodalChatRequest request,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Requests.Count == 1)
+            {
+                yield return new MultimodalToolCallDelta(0, 0, "view", tool, JsonSerializer.Serialize(new { path }), ToolInputKind.Json);
+                yield return new MultimodalChatCandidateCompleted(0, FinishReason.ToolCalls);
+                yield break;
+            }
+
+            yield return new MultimodalMessageStarted(0, 0, MultimodalChatRole.Assistant);
+            yield return new MultimodalMessageTextDelta(0, 0, 0, "Done.");
+            yield return new MultimodalChatCandidateCompleted(0, FinishReason.Stop);
+        }
+    }
+
     [Fact]
     public async Task DescribeImage_SetsTheModelAndRegistersTheToolOnlyWhileOn()
     {
@@ -203,7 +372,7 @@ public sealed class CodingSessionResourceModelTests
         Assert.Equal("unset", audio.Current);
         Assert.Equal("_crystal_describe", audio.Category);
         Assert.Equal(
-            ["unset", "scripted/ears"],
+            ["unset", "scripted/ears", "scripted/multimodal"],
             audio.Values.Select(static value => value.Value).Where(static value => !value.StartsWith("gemini/", StringComparison.Ordinal)));
         Assert.Equal(
             "/describe audio model --select scripted ears",
@@ -234,7 +403,8 @@ public sealed class CodingSessionResourceModelTests
                     speeds: ["fast"]),
                 ["ears"] = new(200_000, audioInput: true),
                 ["reel"] = new(200_000, videoInput: true, contextWindows: [100_000, 200_000]),
-                ["pages"] = new(200_000, fileInput: true)
+                ["pages"] = new(200_000, fileInput: true),
+                ["multimodal"] = new(200_000, imageInput: true, audioInput: true, videoInput: true, fileInput: true)
             },
             requiresApiKey: false);
         return new HarnessSettings(

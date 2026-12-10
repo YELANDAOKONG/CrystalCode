@@ -4,6 +4,7 @@ namespace CrystalCode.Engine.Sessions;
 public static class ImageFile
 {
     public const int MaximumBytes = 20 * 1024 * 1024;
+    internal const string SupportedFormats = "PNG, JPEG, GIF, or WebP image";
 
     public static ImageAttachment Load(string path, int number)
     {
@@ -29,8 +30,7 @@ public static class ImageFile
         var data = new byte[stream.Length];
         stream.ReadExactly(data);
         var mimeType = DetectMimeType(data)
-            ?? throw new InvalidDataException(
-                "The file is not a supported PNG, JPEG, GIF, or WebP image.");
+            ?? throw new InvalidDataException($"The file is not a supported {SupportedFormats}.");
         return new ImageAttachment(number, mimeType, data);
     }
 

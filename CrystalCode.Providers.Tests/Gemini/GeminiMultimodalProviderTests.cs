@@ -166,14 +166,16 @@ public sealed class GeminiMultimodalProviderTests
         Assert.DoesNotContain("crystal-media", handler.Body, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task CompleteAsync_WritesFunctionResponseAudioParts()
+    [Theory]
+    [InlineData("gemini-4-hydrogen", true)]
+    [InlineData("gemini-2.5-flash-lite", false)]
+    public async Task CompleteAsync_WritesFunctionResponseAudioParts(string model, bool nested)
     {
         var handler = new RecordingHandler(JsonResponse.Create(
             """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}"""));
         using var http = new HttpClient(handler);
         using var provider = new GeminiMultimodalProvider(
-            new GeminiOptions("test-key", "gemini-4-hydrogen"), http);
+            new GeminiOptions("test-key", model), http);
 
         await provider.CompleteAsync(new MultimodalChatRequest(
         [
@@ -188,10 +190,11 @@ public sealed class GeminiMultimodalProviderTests
         ]));
 
         using var document = JsonDocument.Parse(handler.Body!);
-        var response = document.RootElement.GetProperty("contents")[2].GetProperty("parts")[0]
-            .GetProperty("functionResponse");
+        var parts = document.RootElement.GetProperty("contents")[2].GetProperty("parts");
+        var response = parts[0].GetProperty("functionResponse");
         Assert.Equal("recorded", response.GetProperty("response").GetProperty("result").GetString());
-        Assert.Equal("audio/wav", response.GetProperty("parts")[0].GetProperty("inlineData").GetProperty("mimeType").GetString());
+        var audio = nested ? response.GetProperty("parts")[0] : parts[1];
+        Assert.Equal("audio/wav", audio.GetProperty("inlineData").GetProperty("mimeType").GetString());
     }
 
     [Fact]

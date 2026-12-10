@@ -12,7 +12,7 @@ using CrystalCode.Engine.Sessions.Transcripts;
 
 namespace CrystalCode.Engine.Sessions;
 
-/// <summary>Runs an image-capable user turn while preserving the text transcript.</summary>
+/// <summary>Runs a multimodal user turn while preserving the text transcript.</summary>
 public sealed class MultimodalStreamingTurn
 {
     private SharedTurnBudget? _budget;
@@ -122,6 +122,7 @@ public sealed class MultimodalStreamingTurn
     {
         ArgumentNullException.ThrowIfNull(items);
         var transcript = new List<ChatItem>(items);
+        var pendingResources = new Dictionary<string, List<MultimodalContent>>(StringComparer.Ordinal);
         var modelCallCount = 0;
         var toolCallCount = 0;
         var consecutivePauses = 0;
@@ -195,10 +196,12 @@ public sealed class MultimodalStreamingTurn
                     request = new MultimodalChatRequest(
                         MultimodalTranscript.Convert(
                             outbound,
-                            _selectImages is null ? held : _selectImages(outbound, held)),
+                            _selectImages is null ? held : _selectImages(outbound, held),
+                            pendingResources),
                         _executor.Definitions,
                         _reasoning);
                 }
+                pendingResources.Clear();
                 initialRequest = null;
                 linked.Token.ThrowIfCancellationRequested();
                 roundUsage = null;
@@ -310,7 +313,7 @@ public sealed class MultimodalStreamingTurn
                 var multimodalResults = await _executor.ExecuteAsync(
                     multimodalCalls,
                     linked.Token);
-                var toolResults = ConvertToolResults(multimodalResults);
+                var toolResults = ConvertToolResults(multimodalResults, pendingResources);
                 marked = transcript.Count;
                 transcript.AddRange(toolResults);
                 Commit(transcript, marked);
@@ -462,12 +465,14 @@ public sealed class MultimodalStreamingTurn
     }
 
     private IReadOnlyList<ToolResult> ConvertToolResults(
-        IReadOnlyList<MultimodalToolResult> results)
+        IReadOnlyList<MultimodalToolResult> results,
+        Dictionary<string, List<MultimodalContent>> pendingResources)
     {
         var converted = new List<ToolResult>(results.Count);
         foreach (var result in results)
         {
             var blocks = new List<string>();
+            List<MultimodalContent> resources = [];
             var unsupported = false;
             foreach (var content in result.Contents)
             {
@@ -491,6 +496,13 @@ public sealed class MultimodalStreamingTurn
                         }
 
                         break;
+                    case AudioContent { Audio.Source: InlineMediaSource }
+                        or VideoContent { Video.Source: InlineMediaSource }
+                        or FileContent { File.Source: InlineMediaSource }
+                        when _client.Capabilities.Inputs.Any(input => input.Modality == content.Modality
+                            && input.SourceKinds.Contains(MediaSourceKind.Inline)):
+                        resources.Add(content);
+                        break;
                     default:
                         blocks.Add(
                             $"Tool returned unsupported {content.Modality.Value} content.");
@@ -499,12 +511,14 @@ public sealed class MultimodalStreamingTurn
                 }
             }
 
-            converted.Add(new ToolResult(
-                result.CallId,
-                string.Join("\n\n", blocks),
-                !unsupported && result.Status == MultimodalToolResultStatus.Success
-                    ? ToolResultStatus.Success
-                    : ToolResultStatus.Failure));
+            var succeeded = !unsupported && result.Status == MultimodalToolResultStatus.Success;
+            if (succeeded && resources.Count > 0)
+            {
+                pendingResources[result.CallId] = resources;
+            }
+
+            converted.Add(new ToolResult(result.CallId, string.Join("\n\n", blocks),
+                succeeded ? ToolResultStatus.Success : ToolResultStatus.Failure));
         }
 
         return converted;

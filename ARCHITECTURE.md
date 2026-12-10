@@ -1056,14 +1056,22 @@ transcript. The side client is created only when the model declares that input
 (`ResourceKinds.Accepts`) and the adapter declares the matching modality
 (`ResourceKinds.Modality`). Gemini declares audio, video, and file, Anthropic
 and Responses declare file, and an adapter that does not fails the tool call
-with a plain message. The session model never receives audio,
-video, or files. A model that declares only the matching input gets a side
-client without declaring `imageInput`. The engine holds no provider or console
-code for this path.
-`view_image` is registered only for an image-capable turn. It returns the
-file as `ImageContent` so the current model sees it on the next round.
-Both follow the `read` path fence. A missing image-model credential fails
-the tool call and does not block session start.
+with a plain message. A model that declares only the matching input gets a
+side client without declaring `imageInput`. The engine holds no provider or
+console code for this path.
+`ViewResourceTool` implements `view_image`, `view_audio`, `view_video`, and
+`view_document`. Each registers when the current model opts into its input and
+the adapter supports the corresponding inline modality and tool calls. The
+same checks apply to the independently selected child model. All viewing and
+description tools follow the `read` path fence. The four viewing tools use
+`ResourceFile` for validated inline reads up to 20 MiB. `ResourceFile` uses
+the same image signatures as `ImageFile` and returns `ImageContent` through
+the existing image attachment lifecycle. The `AudioContent`, `VideoContent`,
+and `FileContent` parts pass through tool-result hooks to the next model
+request. Hooks see the text, and a retry reuses the request. The session
+retains their text result in the transcript and archive. A missing
+description-model credential fails the tool call and does not block session
+start.
 
 The Responses, OpenAI-compatible Chat Completions, DeepSeek Chat Completions,
 Anthropic Messages, Gemini GenerateContent, and Ollama Chat adapters accept
@@ -1071,12 +1079,14 @@ text and image input and emit only text, reasoning, and tool-call events.
 The native Gemini adapter sends tool-result media as `inlineData` or
 `fileData` parts nested in `functionResponse`. That is the Gemini 3 and later
 multimodal function-response field; an older model may reject the request.
-It also writes image, audio, video, and file content from inline bytes or an
+For Gemini 1.x and 2.x, audio, video, and documents from function results are
+sent as ordinary media parts after the function responses in the same user
+turn. It also writes image, audio, video, and file content from inline bytes or an
 absolute URI as `inlineData` or `fileData` parts, and rejects a MIME type
 Gemini does not list for that modality before the request is sent. A replayable
-stream source is not accepted by this built-in adapter. Audio, video, and
-file input are supplied to description clients only. The native Ollama adapter sends them
-on the tool message `images` array. Transcripts keep markers either way.
+stream source is not accepted by this built-in adapter. The native Ollama
+adapter sends images on the tool message `images` array. Transcripts keep
+image markers either way.
 Chat Completions, Responses, and Anthropic images
 are restricted to user and tool messages, matching their wire contracts, and
 their MIME types are checked against the provider's list before the request is
@@ -1100,15 +1110,15 @@ opt in with `imageInput: true`; unsupported combinations are rejected before
 sending a request. `audioInput`, `videoInput`, and `fileInput` are stored
 declarations published on plugin model facts and on `PluginClientRequest`.
 The engine uses `imageInput` and adapter support to enable native attachments
-and multimodal tools, and uses each declaration to let that model back its
-description tool. Selected service tiers and speeds are
+and image-producing tools. The other declarations enable the matching viewing
+tools with capable adapters and let the model back a description tool.
+Selected service tiers and speeds are
 also published on both contracts; a custom protocol factory must apply a
 non-null slot or reject it when the client is created. Built-in adapters
 accept text and image input, and emit only text, reasoning, and tool
 calls. The Gemini adapter additionally accepts audio, video, and file input
-as described above. The engine sends audio and video only to the description
-models and never to the session model. Session audio and video input, and audio
-or video model output, remain TODO. Image generation is high-priority product work and is not in this build;
+as described above. Operator audio and video attachments and audio or video
+model output remain TODO. Image generation is high-priority product work and is not in this build;
 see BUSINESS.md. MCP
 media transport is TODO.
 
@@ -1224,7 +1234,7 @@ One user message is one turn:
    `content_filtered`. Any other reason stops as `failed` and publishes
    `Model stopped with finish reason '<value>'.` These stops do not compact.
 5. If the candidate has tool calls, execute the full batch through
-   `ToolExecutor`, or the multimodal bridge for an image-capable turn
+   `ToolExecutor`, or the multimodal bridge for a multimodal turn
    (approval runs first in either case). `CallScreeningExecutor` sits in front
    of `ToolExecutor` because Crystal rejects a whole batch when one call names
    an unregistered tool or has the wrong input kind. A bad call gets its own
@@ -1246,7 +1256,7 @@ One user message is one turn:
    turn as `failed`: the error is published, the progress row clears, and
    the transcript, including that user message, is saved.
 
-Text and image-capable turns share `executionBudget` from `config.json`.
+Text and multimodal turns share `executionBudget` from `config.json`.
 The default per-turn limits are 1024 model calls, 8192 tool calls, and 7 days.
 The setting may be `"unlimited"` for all three, or an object with optional
 `maximumModelCalls`, `maximumToolCalls`, and `maximumDurationSeconds` fields.
@@ -1459,8 +1469,8 @@ space`, and `crystal run`; an unqualified name applies to both modes, while
 `plan:<name>` or `work:<name>` targets one mode. Launch overrides are not
 saved, and enabling a Home name does not remove a process-only disablement.
 The active mode's merged list omits the tool from its Plan or Work catalog,
-including `describe_image`, `describe_audio`, `describe_video`, `skill`, `view_image`, and named background shell
-tools. Work and Plan prompt templates expose that list through the host-owned
+including the `describe_*` and `view_*` tools, `skill`, and named background
+shell tools. Work and Plan prompt templates expose that list through the host-owned
 `{{disabled_tools}}` placeholder; custom prompt text must include the token if
 it wants the guidance. The name stays reserved for plugins and external
 tools.

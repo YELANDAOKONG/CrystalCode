@@ -545,7 +545,9 @@ separate library with no terminal code. The product can:
   explicitly declares image-input support;
 - record `audioInput`, `videoInput`, and `fileInput` on a model entry. The
   host stores these declarations in `providers.json` and publishes them to
-  plugins;
+  plugins. Plan and Work offer `view_image`, `view_audio`, `view_video`, and
+  `view_document` when the active model declares the corresponding input and
+  its adapter supports inline input for that modality and tool calls;
 - configure HTTP request headers globally in `config.json` and per provider
   endpoint in the provider catalog. Endpoint headers override global names
   without regard to case; `null` removes a global header for that endpoint.
@@ -978,11 +980,9 @@ implemented in the current build.
 - provider protocols other than DeepSeek and OpenAI-compatible Chat
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat;
-- accepting, persisting, or sending audio or video input to the session model,
-  and audio or video model output. Declaring `audioInput` or `videoInput` does
-  not implement that path. Audio and video reach only the description models
-  through `describe_audio` and `describe_video`. Image model output is High
-  priority (Image generation);
+- audio and video attachments in operator input, persistence of the audio,
+  video, and document inputs returned by viewing tools, and audio or video
+  model output. Image model output is High priority (Image generation);
 - editing provider definitions in the TUI;
 - workspace-level configuration, read from `<workspace>/.crystal/config.json`
   once its field scope, precedence, write policy, and trust semantics are
@@ -1016,7 +1016,7 @@ implemented in the current build.
   Thinking panels, and a provider's summarized thinking display are not
   this path;
 - configurable serial or concurrent execution of ordinary tool-call batches.
-  Ordinary Work and Plan tools remain serial, including image-capable turns.
+  Ordinary Work and Plan tools remain serial, including multimodal turns.
   Adjacent child `task` calls have their own bounded concurrency. A general
   concurrency setting, its default and scope, and ordering for unrelated
   side effects are not defined. Do not reserve a configuration field or
@@ -1035,9 +1035,9 @@ storage and replay, and approval and cost behavior are defined. Do not reserve
 a configuration field, command, public type, event, wire field, or tool-set
 format.
 
-TODO: add audio/video input and audio or video model output only after their terminal
-interaction, persistence, size, and provider semantics are defined. A stored
-`audioInput` or `videoInput` declaration is not that path. ACP (Bridge)
+TODO: add operator audio/video attachments and audio or video model output only
+after their terminal interaction, persistence, size, and provider semantics are
+defined. ACP (Bridge)
 stays the front end described in docs/bridge.md. Do not put that protocol in
 the engine and do not bypass approval, trust, or the tool boundary. ACP does
 not speak MCP itself. Editor-supplied MCP servers use the same MCP client as
@@ -1341,9 +1341,14 @@ documents. Each side model, and each child Agent with
 its own model, is configured on its own: an unset tier or speed is not sent,
 an unset context is that model's first declared budget, and the session
 `/tier`, `/speed`, and `/context` choice never applies to it. Optional `compactionModel` writes
-summaries when enabled; omitted or off, summaries use the session model. `view_image` is available only while
-the selected model and provider support image input, and returns the image
-itself. A model entry on a `responses` provider may declare `textTools`
+summaries when enabled; omitted or off, summaries use the session model.
+The four `view_*` tools take a local `path` and send the validated file inline
+to the current model in the next request. They follow the `read` approval and
+path rules and cap each file at 20 MiB. Images use the session's image markers
+and media store. For audio, video, and documents, the transcript records the
+text result. A retry of the same model request uses the same bytes. A child
+uses its own model and tool allowlist.
+A model entry on a `responses` provider may declare `textTools`
 (default off). While it is on, `apply_patch` is offered to that model as a
 free-form custom tool: the model writes the patch as plain text, the adapter
 wraps it as the tool's `patchText` argument, and the host runs, classifies,
