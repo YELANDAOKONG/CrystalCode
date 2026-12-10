@@ -63,7 +63,7 @@ public sealed class OpenAIMultimodalProviderTests
     {
         var handler = new RecordingHandler(JsonResponse.CreateStream(
             """
-            data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":null}],"usage":{"prompt_tokens":5,"completion_tokens":0,"total_tokens":5}}
+            data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":null}],"usage":{"prompt_tokens":5,"completion_tokens":1,"completion_tokens_details":{"reasoning_tokens":1}}}
 
             data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}
 
@@ -85,7 +85,7 @@ public sealed class OpenAIMultimodalProviderTests
         }
 
         var usage = Assert.Single(events.OfType<MultimodalChatUsageReceived>());
-        Assert.Equal(new TokenUsage(5, 2), usage.Usage);
+        Assert.Equal(new TokenUsage(5, 2, 1), usage.Usage);
     }
 
     [Fact]

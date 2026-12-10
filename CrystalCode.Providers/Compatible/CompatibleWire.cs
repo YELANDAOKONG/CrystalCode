@@ -74,17 +74,10 @@ internal static class CompatibleWire
 
     public static TokenUsage? ReadUsage(JsonElement root, CompatibleFaults faults)
     {
-        ArgumentNullException.ThrowIfNull(faults);
-
-        if (!root.TryGetProperty("usage", out var usage)
-            || usage.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
+        var usage = ReadUsageObject(root, faults);
         if (usage.ValueKind != JsonValueKind.Object)
         {
-            throw faults.Create("Chat usage must be a JSON object.");
+            return null;
         }
 
         if (!TryReadInt64(usage, "prompt_tokens", out var promptTokens)
@@ -93,16 +86,29 @@ internal static class CompatibleWire
             throw faults.Create("Chat usage is missing prompt or completion token counts.");
         }
 
-        long? reasoningTokens = null;
-        if (usage.TryGetProperty("completion_tokens_details", out var details)
-            && details.ValueKind == JsonValueKind.Object
-            && TryReadInt64(details, "reasoning_tokens", out var reportedReasoningTokens))
+        return new TokenUsage(promptTokens, completionTokens, ReadReasoningTokens(usage));
+    }
+
+    private static JsonElement ReadUsageObject(JsonElement root, CompatibleFaults faults)
+    {
+        ArgumentNullException.ThrowIfNull(faults);
+
+        if (!root.TryGetProperty("usage", out var usage)
+            || usage.ValueKind == JsonValueKind.Null)
         {
-            reasoningTokens = reportedReasoningTokens;
+            return default;
         }
 
-        return new TokenUsage(promptTokens, completionTokens, reasoningTokens);
+        if (usage.ValueKind != JsonValueKind.Object)
+        {
+            throw faults.Create("Chat usage must be a JSON object.");
+        }
+
+        return usage;
     }
+
+    private static long? ReadReasoningTokens(JsonElement usage) =>
+        RequestUsageFields.Count(RequestUsageFields.Object(usage, "completion_tokens_details"), "reasoning_tokens");
 
     public static (string? Code, string? Message) ReadError(string body, Action<JsonElement>? observe = null)
     {
@@ -111,21 +117,25 @@ internal static class CompatibleWire
             : (null, null);
     }
 
-    public static ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous)
+    public static ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) =>
+        ReadUsageFields(RequestUsageFields.Object(root, "usage"));
+
+    public static ProviderRequestUsage? ReadStreamUsage(JsonElement root, CompatibleFaults faults) =>
+        ReadUsageFields(ReadUsageObject(root, faults));
+
+    private static ProviderRequestUsage? ReadUsageFields(JsonElement usage)
     {
-        var usage = RequestUsageFields.Object(root, "usage");
         if (usage.ValueKind == JsonValueKind.Undefined)
         {
             return null;
         }
 
         var prompt = RequestUsageFields.Object(usage, "prompt_tokens_details");
-        var completion = RequestUsageFields.Object(usage, "completion_tokens_details");
         return new ProviderRequestUsage(
             0,
             RequestUsageFields.Count(usage, "prompt_tokens"),
             RequestUsageFields.Count(usage, "completion_tokens"),
-            RequestUsageFields.Count(completion, "reasoning_tokens"),
+            ReadReasoningTokens(usage),
             RequestUsageFields.Count(prompt, "cached_tokens") ?? RequestUsageFields.Count(usage, "prompt_cache_hit_tokens"),
             RequestUsageFields.Count(prompt, "cache_write_tokens"))
         {

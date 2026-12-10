@@ -776,7 +776,12 @@ exposes, because the session reads that count as the prompt size. A usage
 figure the endpoint did not report is absent, never zero, and an event
 stream without any usage emits no usage event. A stream may report usage
 more than once; each report is a cumulative snapshot of the attempt and the
-latest one wins. The Messages adapter reports as soon as `message_start`
+latest reported value wins for each field. Chat Completions and Gemini
+retain usage fields from earlier frames and accept usage after candidate
+completion. Gemini uses the same field tracking and output calculation for
+Crystal usage and request diagnostics. If Gemini omits the candidate count,
+it can derive output by subtracting prompt and tool-use prompt tokens from
+a consistent request total. The Messages adapter reports as soon as `message_start`
 carries the input side, so a request that breaks mid-stream still charges
 its input. A Messages stream that
 reaches `message_stop` without a `stop_reason` in a `message_delta` fails as
@@ -882,8 +887,11 @@ final settlement uses that baseline so live counts are not added twice. Server
 events and reconnect snapshots expose these same cumulative child counts.
 Parallel increments and saved snapshots are serialized. Live cumulative usage
 uses per-child snapshots rather than adding every stream update. The parent's
-last-request usage stays its own; child usage never replaces it. Missing usage
-retains the existing unknown-total behavior. Failed retry attempts contribute
+last-request usage stays its own; child usage never replaces it. A missing
+input/output snapshot makes the corresponding cumulative total unknown.
+When snapshots carry input and output, live and final totals both sum the
+reported reasoning counts and keep reasoning unknown until a count is reported.
+Failed retry attempts contribute
 only their last reported usage snapshot. `ContextEstimated` carries local
 estimates independently of provider `TokenUsage`.
 
@@ -2864,9 +2872,7 @@ Across the six built-in protocols, text and multimodal calls use protocol
 usage fields. The transport retains previously reported fields when a
 later cumulative stream event omits them. Anthropic combines its separate
 input and cache counts when all three are known. DeepSeek's cache misses
-are uncached input. If Gemini omits the candidate token count, the
-diagnostic can derive output from a consistent request total by subtracting
-prompt and tool-use prompt tokens.
+are uncached input.
 Plugin factories receive the same optional request context through
 `PluginClientRequest`. The existing context accounting and session token
 totals use the Crystal usage contract.
@@ -2903,9 +2909,10 @@ the splits.
 The Overview, Tokens, and Tools sections retain the existing session date
 filter. The token section uses known session totals, including a saved
 single-request count for a legacy single-call session. The total is input
-plus output, with reasoning shown separately as part of output. Average
-and median use the sessions with known totals. Separate coverage counts
-show how many selected sessions supplied totals and reasoning.
+plus output, with reported reasoning shown separately as part of output.
+Average and median use the sessions with known totals. Separate coverage
+counts show how many selected sessions supplied totals and how many supplied
+at least one reasoning count, including a reported zero.
 
 Operator plugins live under `plugins/`. A project directory of the same
 name replaces the home plugin as a whole. `plugin.json` field `enabled`

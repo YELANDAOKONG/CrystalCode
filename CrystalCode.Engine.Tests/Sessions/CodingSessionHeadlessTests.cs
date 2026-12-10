@@ -271,12 +271,14 @@ public sealed class CodingSessionHeadlessTests
             StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task SecondTurn_ReportsCumulativeUsageOnTopOfTheFirst()
+    [Theory]
+    [InlineData(2L, null, 2L)]
+    [InlineData(null, 4L, 4L)]
+    public async Task SecondTurn_ReportsCumulativeUsageOnTopOfTheFirst(long? first, long? second, long expected)
     {
         var client = new ScriptedStreamingClient(
-            TextRound("one", new TokenUsage(10, 5)),
-            TextRound("two", new TokenUsage(40, 8)));
+            TextRound("one", new TokenUsage(10, 5, first)),
+            TextRound("two", new TokenUsage(40, 8, second)));
         using var headless = new HeadlessSession(client);
         await headless.Session.StartAsync(CancellationToken.None);
         await headless.RunTurnAsync("first");
@@ -287,11 +289,8 @@ public sealed class CodingSessionHeadlessTests
         var events = headless.Observer.Events;
         var interim = events.OfType<UsageChanged>().Where(static usage => usage.Interim).ToArray();
         Assert.NotEmpty(interim);
-        foreach (var usage in interim)
-        {
-            Assert.Equal(50, usage.CumulativeUsage?.InputTokenCount);
-            Assert.Equal(13, usage.CumulativeUsage?.OutputTokenCount);
-        }
+        var cumulative = new TokenUsage(50, 13, expected);
+        Assert.All(interim, usage => Assert.Equal(cumulative, usage.CumulativeUsage));
 
         // Context moves only when the response finishes, so a mid-stream
         // update still shows the previous response's figure.
@@ -300,8 +299,9 @@ public sealed class CodingSessionHeadlessTests
 
         var finished = events.OfType<TurnFinished>().Single();
         Assert.Equal(40, finished.Usage?.InputTokenCount);
-        Assert.Equal(50, finished.CumulativeUsage?.InputTokenCount);
-        Assert.Equal(13, finished.CumulativeUsage?.OutputTokenCount);
+        Assert.Equal(second, finished.Usage?.ReasoningTokenCount);
+        Assert.Equal(cumulative, finished.CumulativeUsage);
+        Assert.Equal(expected, headless.ReadSaved().CumulativeUsage!.ReasoningTokenCount);
         Assert.Equal(200_000, finished.ContextWindow);
     }
 

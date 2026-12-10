@@ -5,6 +5,7 @@ using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 
+using CrystalCode.Plugins.Clients;
 using CrystalCode.Providers.OpenAI;
 
 using Xunit;
@@ -294,6 +295,40 @@ public sealed class OpenAIProviderTests
         var usage = Assert.Single(events.OfType<ChatUsageReceived>());
         Assert.Equal(new TokenUsage(15, 2), usage.Usage);
         Assert.IsType<ChatUsageReceived>(events[^1]);
+    }
+
+    [Theory]
+    [InlineData("{}", 2)]
+    [InlineData("{\"reasoning_tokens\":0}", 0)]
+    public async Task StreamAsync_MergesUsageFieldsAcrossTheFinishFrame(string finalDetails, long reasoning)
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            $$$"""
+            data: {"choices":[{"index":0,"delta":{"content":"Hi"}}],"usage":{"prompt_tokens":15,"completion_tokens":2,"completion_tokens_details":{"reasoning_tokens":2} } }
+
+            data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":15,"completion_tokens":3}}
+
+            data: {"choices":[],"usage":{"completion_tokens":4,"completion_tokens_details":{{{finalDetails}}}}}
+
+            data: [DONE]
+
+            """));
+        var reports = new List<ProviderRequestUsage>();
+        using var http = new HttpClient(handler);
+        using var provider = new OpenAIProvider(new OpenAIOptions("test-key", "gpt-test")
+        {
+            RequestContext = () => new("session", null, reports.Add)
+        }, http);
+        var events = new List<ChatStreamEvent>();
+
+        await foreach (var item in provider.StreamAsync(new ChatRequest([new ChatMessage(ChatRole.User, "Hi")])))
+        {
+            events.Add(item);
+        }
+
+        Assert.Equal(new TokenUsage(15, 4, reasoning), Assert.Single(events.OfType<ChatUsageReceived>()).Usage);
+        Assert.Equal(new ProviderRequestUsage(1, InputTokens: 15, OutputTokens: 4, ReasoningTokens: reasoning),
+            Assert.Single(reports));
     }
 
     [Fact]

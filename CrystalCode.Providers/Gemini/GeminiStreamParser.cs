@@ -14,7 +14,8 @@ namespace CrystalCode.Providers.Gemini;
 internal sealed class GeminiStreamParser : IProtocolStreamParser
 {
     private readonly Dictionary<int, CandidateState> _candidates = [];
-    private TokenUsage? _usage;
+    private readonly GeminiUsageTally _usage = new();
+    private TokenUsage? _reportedUsage;
 
     public bool IsComplete => _candidates.Count > 0
         && _candidates.Values.All(static candidate => candidate.Completed);
@@ -22,7 +23,6 @@ internal sealed class GeminiStreamParser : IProtocolStreamParser
     public IReadOnlyList<ChatStreamEvent> Parse(JsonElement root)
     {
         var events = new List<ChatStreamEvent>();
-        var completeBefore = IsComplete;
         if (root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null)
         {
             CompatibleWire.TryReadError(root, out var code, out var providerMessage);
@@ -83,16 +83,12 @@ internal sealed class GeminiStreamParser : IProtocolStreamParser
             events.Add(new ChatCandidateCompleted(0, FinishReason.ContentFilter));
         }
 
-        // Each chunk repeats the cumulative usage. Keep the latest totals and
-        // report them once, when every candidate has completed.
-        if (GeminiCodec.ReadUsage(root) is { } usage)
+        // Chunks carry cumulative usage and may report fields after all candidates finish.
+        _usage.Add(root);
+        if (IsComplete && _usage.ToUsage() is { } usage && usage != _reportedUsage)
         {
-            _usage = usage;
-        }
-
-        if (!completeBefore && IsComplete && _usage is not null)
-        {
-            events.Add(new ChatUsageReceived(_usage));
+            _reportedUsage = usage;
+            events.Add(new ChatUsageReceived(usage));
         }
 
         return events;

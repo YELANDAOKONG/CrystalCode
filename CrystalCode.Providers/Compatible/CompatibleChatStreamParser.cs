@@ -6,13 +6,15 @@ using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 
+using CrystalCode.Plugins.Clients;
+
 namespace CrystalCode.Providers.Compatible;
 
 internal sealed class CompatibleChatStreamParser
 {
     private readonly CompatibleProfile _profile;
     private readonly Dictionary<int, CandidateAssembly> _candidates = [];
-    private TokenUsage? _pendingUsage;
+    private ProviderRequestUsage _pendingUsage = new(0);
 
     public CompatibleChatStreamParser(CompatibleProfile profile)
     {
@@ -66,12 +68,17 @@ internal sealed class CompatibleChatStreamParser
             }
         }
 
-        var usage = CompatibleWire.ReadUsage(root, _profile.Faults);
-        if (usage is not null)
+        if (CompatibleWire.ReadStreamUsage(root, _profile.Faults) is { } usage)
         {
             // Some vendors (for example SiliconFlow) attach usage to several
             // chunks of one stream. The final snapshot carries the totals.
-            _pendingUsage = usage;
+            // A gateway can omit fields that were already reported.
+            _pendingUsage = _pendingUsage with
+            {
+                InputTokens = usage.InputTokens ?? _pendingUsage.InputTokens,
+                OutputTokens = usage.OutputTokens ?? _pendingUsage.OutputTokens,
+                ReasoningTokens = usage.ReasoningTokens ?? _pendingUsage.ReasoningTokens
+            };
         }
 
         return events;
@@ -80,8 +87,10 @@ internal sealed class CompatibleChatStreamParser
     public TokenUsage? TakeUsage()
     {
         var usage = _pendingUsage;
-        _pendingUsage = null;
-        return usage;
+        _pendingUsage = new ProviderRequestUsage(0);
+        return usage.InputTokens is { } input && usage.OutputTokens is { } output
+            ? new TokenUsage(input, output, usage.ReasoningTokens)
+            : null;
     }
 
     private void ParseChoice(JsonElement choice, List<ChatStreamEvent> events)

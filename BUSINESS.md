@@ -513,6 +513,9 @@ separate library with no terminal code. The product can:
 - show provider request attempts and reported cache tokens for built-in providers and
   participating plugin providers in the detailed status report, with
   coverage for each reported metric;
+- include reported reasoning tokens in live and saved session usage, including
+  requests from child agents. `/stats` sums the reported counts and shows how
+  many sessions supplied a count;
 - show saved cache reads, writes, optional write lifetimes, and a
   token-weighted cache read rate in `/stats`. The rate uses the requests
   that report both a valid input total and a cache read count. A date

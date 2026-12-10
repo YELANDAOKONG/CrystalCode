@@ -22,6 +22,8 @@ internal interface IProtocolCodec
 
     ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) => null;
 
+    Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> CreateRequestUsageReader() => ReadRequestUsage;
+
     ChatResponse ReadResponse(JsonElement root);
 
     Func<JsonElement, ChatResponse?>? StreamCompletionReader => null;

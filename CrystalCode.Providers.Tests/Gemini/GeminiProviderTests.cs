@@ -152,9 +152,9 @@ public sealed class GeminiProviderTests
     {
         var handler = new RecordingHandler(JsonResponse.CreateStream(
             """
-            data: {"candidates":[{"index":0,"content":{"parts":[{"text":"Hello"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":1,"thoughtsTokenCount":0}}
+            data: {"candidates":[{"index":0,"content":{"parts":[{"text":"Hello"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":1,"thoughtsTokenCount":4}}
 
-            data: {"candidates":[{"index":0,"content":{"parts":[{"text":" world"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":8,"thoughtsTokenCount":4}}
+            data: {"candidates":[{"index":0,"content":{"parts":[{"text":" world"}]},"finishReason":"STOP"}],"usageMetadata":{"candidatesTokenCount":8}}
 
             """));
         using var http = new HttpClient(handler);
@@ -171,6 +171,44 @@ public sealed class GeminiProviderTests
         Assert.Equal(10, usage.Usage.InputTokenCount);
         Assert.Equal(12, usage.Usage.OutputTokenCount);
         Assert.Equal(4, usage.Usage.ReasoningTokenCount);
+    }
+
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("{\"thoughtsTokenCount\":0}", 0L)]
+    [InlineData("{\"thoughtsTokenCount\":12}", 12L)]
+    public async Task StreamAsync_MergesReasoningAfterCompletionWithAnEarlierDerivedOutput(string lateUsage, long? reasoning)
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            $$$"""
+            data: {"candidates":[{"index":0,"content":{"parts":[{"text":"Hello"}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":1,"toolUsePromptTokenCount":7}}
+
+            data: {"candidates":[{"index":0,"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":137}}
+
+            data: {"usageMetadata":{{{lateUsage}}} }
+
+            """));
+        var reports = new List<ProviderRequestUsage>();
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("test-key", "gemini-test")
+        {
+            RequestContext = () => new("session", null, reports.Add)
+        }, http);
+        var usages = new List<TokenUsage>();
+
+        await foreach (var item in provider.StreamAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")])))
+        {
+            if (item is ChatUsageReceived usage)
+            {
+                usages.Add(usage.Usage);
+            }
+        }
+
+        Assert.Equal(new TokenUsage(100, 30), usages[0]);
+        Assert.Equal(new TokenUsage(100, 30, reasoning), usages[^1]);
+        Assert.Equal(reasoning.HasValue ? 2 : 1, usages.Count);
+        Assert.Equal(new ProviderRequestUsage(1, InputTokens: 100, OutputTokens: 30, ReasoningTokens: reasoning),
+            Assert.Single(reports));
     }
 
     [Theory]
@@ -212,6 +250,15 @@ public sealed class GeminiProviderTests
         }
 
         Assert.Equal(FinishReason.Length, Assert.Single(events.OfType<ChatCandidateCompleted>()).FinishReason);
+        if (expectedOutput is { } output)
+        {
+            Assert.Equal(new TokenUsage(100, output, 12), Assert.Single(events.OfType<ChatUsageReceived>()).Usage);
+        }
+        else
+        {
+            Assert.Empty(events.OfType<ChatUsageReceived>());
+        }
+
         Assert.Equal(new ProviderRequestUsage(1, InputTokens: 100, OutputTokens: expectedOutput, ReasoningTokens: 12),
             Assert.Single(reports));
     }
@@ -854,7 +901,7 @@ public sealed class GeminiProviderTests
     }
 
     [Fact]
-    public async Task CompleteAsync_ToleratesMalformedUsageCounts()
+    public async Task CompleteAsync_LeavesUsageUnknownWhenPromptCountIsMalformed()
     {
         var handler = new RecordingHandler(JsonResponse.Create(
             """{"candidates":[{"content":{"parts":[{"text":"x"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":"n/a","candidatesTokenCount":2}}"""));
@@ -863,6 +910,19 @@ public sealed class GeminiProviderTests
 
         var response = await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")]));
 
-        Assert.Equal(2, response.Usage!.OutputTokenCount);
+        Assert.Null(response.Usage);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_DerivesOutputWhenCandidateCountIsAbsent()
+    {
+        var handler = new RecordingHandler(JsonResponse.Create(
+            """{"candidates":[{"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":100,"thoughtsTokenCount":12,"toolUsePromptTokenCount":7,"totalTokenCount":137}}"""));
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiProvider(new GeminiOptions("test-key", "gemini-test"), http);
+
+        var response = await provider.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "hi")]));
+
+        Assert.Equal(new TokenUsage(100, 30, 12), response.Usage);
     }
 }

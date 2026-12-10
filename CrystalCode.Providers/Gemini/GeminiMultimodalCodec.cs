@@ -34,8 +34,8 @@ internal sealed class GeminiMultimodalCodec : IMultimodalProtocolCodec
 
     private readonly GeminiCodec _text;
 
-    public ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) =>
-        GeminiCodec.ReadRequestUsage(root, previous);
+    public Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> CreateRequestUsageReader() =>
+        _text.CreateRequestUsageReader();
 
     public GeminiMultimodalCodec(string model) => _text = new GeminiCodec(model);
 

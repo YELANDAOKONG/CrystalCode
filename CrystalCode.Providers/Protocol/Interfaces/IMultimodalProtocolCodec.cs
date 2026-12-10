@@ -27,6 +27,8 @@ internal interface IMultimodalProtocolCodec
 
     ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) => null;
 
+    Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> CreateRequestUsageReader() => ReadRequestUsage;
+
     MultimodalChatResponse ReadResponse(JsonElement root);
 
     Func<JsonElement, MultimodalChatResponse?>? StreamCompletionReader => null;

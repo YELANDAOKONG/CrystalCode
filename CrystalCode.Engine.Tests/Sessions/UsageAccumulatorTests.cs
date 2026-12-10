@@ -45,4 +45,23 @@ public sealed class UsageAccumulatorTests
         Assert.Equal(15, preview?.OutputTokenCount);
         Assert.Equal(6, preview?.ReasoningTokenCount);
     }
+
+    [Theory]
+    [InlineData(2L, null, 2L)]
+    [InlineData(null, 4L, 4L)]
+    [InlineData(null, null, null)]
+    [InlineData(null, 0L, 0L)]
+    public void PreviewAndBuild_UseTheSameReportedReasoningTotal(long? first, long? second, long? expected)
+    {
+        var usage = new UsageAccumulator();
+        usage.Add(new TokenUsage(10, 5, first));
+        var last = new TokenUsage(20, 10, second);
+
+        var preview = usage.Preview(last);
+        usage.Add(last);
+
+        Assert.Equal(new TokenUsage(30, 15, expected), preview);
+        Assert.Equal(preview, usage.Build());
+        Assert.Equal(last, usage.Last);
+    }
 }

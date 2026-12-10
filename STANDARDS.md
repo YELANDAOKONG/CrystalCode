@@ -241,6 +241,9 @@
   Child ledger updates and parent snapshots must be serialized, and restore
   must never sum saved child usage into an already-inclusive parent total.
   Context estimates must not be persisted as provider token usage.
+  Use the same reasoning sum for live and saved usage. Preserve reported
+  counts across requests that omit reasoning details and keep reasoning
+  unknown when every count is absent.
   A null limit is unlimited; omitted budget fields retain the finite defaults.
 - Built-in bash uses the same rule for `bashTimeoutSeconds`: omit it to keep
   600 seconds; `null` or `"unlimited"` removes the per-command timer.

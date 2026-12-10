@@ -433,18 +433,20 @@ public sealed class StreamingTurnTests
     {
         ChatStreamEvent[] round =
         [
-            new ChatUsageReceived(new TokenUsage(100, 1)),
+            new ChatUsageReceived(new TokenUsage(100, 1, 1)),
             new ChatTextDelta(0, 0, ChatRole.Assistant, "done"),
-            new ChatUsageReceived(new TokenUsage(100, 9)),
-            new ChatCandidateCompleted(0, FinishReason.Stop)
+            new ChatCandidateCompleted(0, FinishReason.Stop),
+            new ChatUsageReceived(new TokenUsage(100, 9, 4))
         ];
-        var turn = CreateTurn(new ScriptedStreamingClient(round));
+        var observer = new TestObserver();
+        var turn = CreateTurn(new ScriptedStreamingClient(round), observer: observer);
 
         var result = await turn.RunAsync([new ChatMessage(ChatRole.User, "hello")]);
 
         Assert.Equal(TurnStopReason.Completed, result.StopReason);
-        Assert.Equal(new TokenUsage(100, 9), result.Usage);
-        Assert.Equal(new TokenUsage(100, 9), result.AccumulatedUsage);
+        Assert.Equal(new TokenUsage(100, 9, 4), result.Usage);
+        Assert.Equal(result.Usage, result.AccumulatedUsage);
+        Assert.Equal(result.AccumulatedUsage, observer.UsageUpdates[^1].TurnCumulative);
     }
 
     [Fact]

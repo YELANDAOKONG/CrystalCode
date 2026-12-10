@@ -5,6 +5,7 @@ using Crystal.Media;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
+using CrystalCode.Plugins.Clients;
 using CrystalCode.Providers.Gemini;
 
 using Xunit;
@@ -13,6 +14,36 @@ namespace CrystalCode.Providers.Tests.Gemini;
 
 public sealed class GeminiMultimodalProviderTests
 {
+    [Fact]
+    public async Task StreamAsync_ReportsUsageWhenTheFirstUsageFrameArrivesAfterCompletion()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            """
+            data: {"candidates":[{"index":0,"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}
+
+            data: {"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":18,"thoughtsTokenCount":12}}
+
+            """));
+        var reports = new List<ProviderRequestUsage>();
+        using var http = new HttpClient(handler);
+        using var provider = new GeminiMultimodalProvider(new GeminiOptions("test-key", "gemini-test")
+        {
+            RequestContext = () => new("session", null, reports.Add)
+        }, http);
+        var events = new List<MultimodalChatStreamEvent>();
+
+        await foreach (var item in provider.StreamAsync(new MultimodalChatRequest(
+            [new MultimodalMessage(MultimodalChatRole.User, [new TextContent("hello")])])))
+        {
+            events.Add(item);
+        }
+
+        Assert.Single(events.OfType<MultimodalChatCandidateCompleted>());
+        Assert.Equal(new TokenUsage(100, 30, 12), Assert.Single(events.OfType<MultimodalChatUsageReceived>()).Usage);
+        Assert.Equal(new ProviderRequestUsage(1, InputTokens: 100, OutputTokens: 30, ReasoningTokens: 12),
+            Assert.Single(reports));
+    }
+
     [Fact]
     public async Task CompleteAsync_WritesInlineImagePart()
     {

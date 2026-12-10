@@ -130,7 +130,7 @@ public sealed class SessionLedger
         long? reasoning = current.ReasoningTokenCount is long currentReasoning
             && added.ReasoningTokenCount is long addedReasoning
                 ? checked(currentReasoning + addedReasoning)
-                : null;
+                : current.ReasoningTokenCount ?? added.ReasoningTokenCount;
         return new TokenUsage(
             checked(current.InputTokenCount + added.InputTokenCount),
             checked(current.OutputTokenCount + added.OutputTokenCount),

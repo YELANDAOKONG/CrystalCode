@@ -449,62 +449,14 @@ internal sealed class GeminiCodec : IProtocolCodec
             or "ESCALATION"
             or "PUP_LIMITED_DISABLED";
 
-    ProviderRequestUsage? IProtocolCodec.ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) =>
-        ReadRequestUsage(root, previous);
+    public Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> CreateRequestUsageReader() =>
+        new GeminiUsageTally().ReadRequestUsage;
 
-    internal static ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous)
+    private static TokenUsage? ReadUsage(JsonElement root)
     {
-        var usage = RequestUsageFields.Object(root, "usageMetadata");
-        if (usage.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        var input = RequestUsageFields.Count(usage, "promptTokenCount");
-        var thoughts = RequestUsageFields.Count(usage, "thoughtsTokenCount") ?? previous.ReasoningTokens;
-        var candidates = RequestUsageFields.Count(usage, "candidatesTokenCount");
-        var output = candidates is null ? ReadOutputFromTotal(usage, input, thoughts) : null;
-        candidates ??= previous.OutputTokens - (previous.ReasoningTokens ?? 0);
-        output ??= candidates is { } count && count >= 0 && count <= long.MaxValue - (thoughts ?? 0)
-            ? count + thoughts.GetValueOrDefault()
-            : (long?)null;
-        return new ProviderRequestUsage(
-            0, input, output, thoughts,
-            RequestUsageFields.Count(usage, "cachedContentTokenCount"));
-    }
-
-    private static long? ReadOutputFromTotal(JsonElement usage, long? input, long? thoughts)
-    {
-        if (input is not { } prompt || RequestUsageFields.Count(usage, "totalTokenCount") is not { } total
-            || total < prompt)
-        {
-            return null;
-        }
-
-        var toolInput = usage.TryGetProperty("toolUsePromptTokenCount", out _)
-            ? RequestUsageFields.Count(usage, "toolUsePromptTokenCount") : 0;
-        var remainder = total - prompt;
-        if (toolInput is not { } tools || tools > remainder)
-        {
-            return null;
-        }
-
-        var output = remainder - tools;
-        return output >= thoughts.GetValueOrDefault() ? output : null;
-    }
-
-    internal static TokenUsage? ReadUsage(JsonElement root)
-    {
-        var usage = RequestUsageFields.Object(root, "usageMetadata");
-        if (usage.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        var input = RequestUsageFields.Count(usage, "promptTokenCount") ?? 0;
-        var output = RequestUsageFields.Count(usage, "candidatesTokenCount") ?? 0;
-        var thoughts = RequestUsageFields.Count(usage, "thoughtsTokenCount") ?? 0;
-        return new TokenUsage(input, checked(output + thoughts), thoughts);
+        var usage = new GeminiUsageTally();
+        usage.Add(root);
+        return usage.ToUsage();
     }
 
     private static void FlushPending(Dictionary<string, string> pending)

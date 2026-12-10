@@ -228,9 +228,15 @@ public sealed class ChildSessionTests
     [Fact]
     public async Task Task_CreatesIndependentChildAndAccountsUsageOnlyOnce()
     {
+        ChatStreamEvent[] childReply =
+        [
+            new ChatTextDelta(0, 0, ChatRole.Assistant, "The file says alpha."),
+            new ChatUsageReceived(new TokenUsage(10, 2)),
+            new ChatCandidateCompleted(0, FinishReason.Stop)
+        ];
         var model = new ScriptedStreamingClient(
             Tool("task", """{"agent":"explore","label":"find notes","prompt":"Read notes.txt"}"""),
-            Tool("read", """{"path":"notes.txt"}"""), Text("The file says alpha."), Text("Parent report"));
+            Tool("read", """{"path":"notes.txt"}"""), childReply, Text("Parent report"));
         using var session = new HeadlessSession(model, settings: Settings());
         await File.WriteAllTextAsync(Path.Combine(session.WorkspacePath, "notes.txt"), "alpha");
         await session.Session.StartAsync(CancellationToken.None);
@@ -247,13 +253,27 @@ public sealed class ChildSessionTests
             .Where(change => change.Child.Status == "running" && change.Child.ModelCalls > 0)
             .Select(change => (change.Child.ModelCalls, change.Child.ToolCalls)).Distinct());
         Assert.Equal(30, child.CumulativeUsage!.InputTokenCount);
+        Assert.Equal(1, child.CumulativeUsage.ReasoningTokenCount);
+        Assert.Null(child.Usage!.ReasoningTokenCount);
         Assert.Equal(60, saved.CumulativeUsage!.InputTokenCount);
+        Assert.Equal(3, saved.CumulativeUsage.ReasoningTokenCount);
+        var live = session.Observer.Events.OfType<UsageChanged>().Last(usage => usage.Interim);
+        var finished = Assert.Single(session.Observer.Events.OfType<TurnFinished>());
+        Assert.Equal(new TokenUsage(60, 10, 3), live.CumulativeUsage);
+        Assert.Equal(live.CumulativeUsage, finished.CumulativeUsage);
+        Assert.Equal(live.CumulativeUsage, finished.Result.AccumulatedUsage);
         Assert.Equal(10, saved.Usage!.InputTokenCount);
         Assert.Equal(4, saved.ModelCalls);
         Assert.Single(saved.Archive!, item => item.Role == "user");
         Assert.DoesNotContain(saved.Archive!, item => item.Text == "The file says alpha.");
         Assert.Contains(session.Observer.Events.OfType<ChildEventReceived>(), item => item.ChildSessionId == child.Id && item.Event is StreamReceived);
         Assert.Single(new SessionStore(session.Home).List(session.WorkspacePath));
+
+        await session.Session.SubmitAsync("/stats", CancellationToken.None);
+        var stats = Assert.Single(session.Observer.Events.OfType<StatsReported>()).Report;
+        Assert.Equal(3, stats.ReasoningTokens);
+        Assert.Equal(1, stats.ReasoningTrackedSessions);
+        Assert.Equal(70, stats.TotalTokens);
     }
 
     [Fact]
