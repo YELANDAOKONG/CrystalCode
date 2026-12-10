@@ -862,11 +862,9 @@ concurrency slot.
 Child clients are cached independently of parent, review, and compaction
 clients by resolved provider, model, service tier, speed, and fitted output cap.
 The first run saves a local clock snapshot, including its offset, in the
-child document. With `fixedSystemPrompt` enabled, continuations reuse it
-when rendering date and time placeholders. Older child documents sample
-the clock on their first continuation. With the setting disabled, each run
-uses the current clock. Both paths compose live instructions, approval, and
-directory context.
+child document. Continuations reuse it when rendering date and time
+placeholders, while recomposing live instructions and approval and directory
+context. Older child documents sample the clock on their first continuation.
 Changing thinking does not create a client. Parent model changes leave child
 clients alive. Child images require both model `imageInput` and adapter image
 capabilities. The multimodal path reuses `MultimodalStreamingTurn` and the
@@ -1587,17 +1585,12 @@ allow, including after a primary allow. It changes prompt guidance only;
 classification, grants, automatic passes, and prompt overrides still apply.
 
 Live Work and Plan system text is assembled from overlayable templates using
-host-owned placeholders (`{{name}}`). `fixedSystemPrompt` in the Home
-`config.json` defaults to true. Work, Plan, and custom modes reuse the live
-system message between turns. Startup and changes to inputs such as mode,
-model, approval, directory access, and prompt reloads still recompose it.
-Time slots use the saved session creation time in the local timezone, so
-recomposition alone does not advance the clock. With the setting off, the
-host composes the live message with the current clock at each new turn.
-Tool rounds share the turn's message and request retries reuse the prepared
-request. Side questions reuse the live message in fixed mode and compose
-their own with the current clock in dynamic mode. Review and compaction prompts use the
-same placeholder syntax. Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`, `{{approval_info}}`,
+host-owned placeholders (`{{name}}`). Work, Plan, and custom modes reuse the
+live system message between ordinary turns. Startup, resume, and changes to
+inputs such as mode, model, approval, and directory access recompose it and
+sample the local clock again. Review and compaction prompts use the same
+placeholder syntax. Composite session slots are `{{env}}`, `{{clock}}`,
+`{{session}}`, `{{approval_info}}`,
 `{{model_info}}`, `{{skills}}`, `{{directories}}`, and
 `{{instructions_section}}` or raw `{{instructions}}`. Atomic session slots
 include `{{workspace}}`, `{{is_git_repo}}`, `{{git_root}}`, `{{platform}}`,
@@ -1623,8 +1616,8 @@ model. `{{clock}}` is a `<clock>` block with the local date,
 `{{session}}` is a `<session>` block with the session id and approval mode;
 each is empty when the host has no value. The built-in Work, Plan, and child
 Agent templates place `{{clock}}` and `{{approval_info}}` last, after the
-instructions. They
-do not declare `{{session}}`, which stays supported for operator templates. The
+instructions. They do not declare `{{session}}`, which stays supported for
+operator templates. The
 built-in Review, compaction, and resource description templates declare only
 `{{env}}`. `{{model_info}}` is a `<model>` block with the provider and model.
 No built-in template declares it and a custom mode never gets it appended, so

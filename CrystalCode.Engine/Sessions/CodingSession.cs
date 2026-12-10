@@ -431,7 +431,7 @@ public sealed class CodingSession : ITurnObserver
                 ? CrystalCode.Engine.Skills.SkillGuidance.Render(_skills) : string.Empty;
             var facts = PromptContext.Create(_workspace.Root, selectedModel.Provider.Value, selectedModel.Model,
                 childPlan ? "plan" : "work", skills, _prompts.Instructions,
-                now: _settings.FixedSystemPrompt ? child.PromptClock : null,
+                now: child.PromptClock,
                 sessionId: child.Id,
                 approval: _approval.Value,
                 directories: directories,
@@ -1420,7 +1420,7 @@ public sealed class CodingSession : ITurnObserver
         _sessionId = sessionLock.Id;
         _sessionLock = sessionLock;
         _sessionCreatedUtc = DateTimeOffset.UtcNow;
-        _transcript = [new ChatMessage(ChatRole.System, ComposeSystemText())];
+        _transcript = [new ChatMessage(ChatRole.System, CurrentSystemText())];
         _replayOnStart = resume is not null;
         if (resume is not null)
         {
@@ -3998,7 +3998,7 @@ public sealed class CodingSession : ITurnObserver
             CreateExportMetadata(),
             ArchiveSnapshot(),
             _todos.Snapshot(),
-            target.IncludeSystem ? LiveSystemMessage()?.Text ?? ComposeSystemText() : null,
+            target.IncludeSystem ? CurrentSystemText() : null,
             CreateDocument);
 
     private SessionExportMetadata CreateExportMetadata() =>
@@ -5807,7 +5807,7 @@ public sealed class CodingSession : ITurnObserver
         Note("Theme  " + _settings.Theme);
     }
 
-    private PromptContext CurrentPromptContext(DateTimeOffset? now = null)
+    private PromptContext CurrentPromptContext()
     {
         var directories = DirectoryAccessText.Render(_workspace.Access.Snapshot());
         return PromptContext.Create(
@@ -5817,7 +5817,6 @@ public sealed class CodingSession : ITurnObserver
             CurrentModeName(),
             _skills is null ? string.Empty : SkillGuidance.Render(_skills),
             _prompts.Instructions + (directories.Length == 0 ? string.Empty : "\n\n" + directories),
-            now: now,
             sessionId: _sessionId,
             approval: _approval.Value,
             directories: directories,
@@ -5825,15 +5824,14 @@ public sealed class CodingSession : ITurnObserver
                 _settings.DisabledBuiltInTools.For(_planMode)));
     }
 
-    private string ComposeSystemText()
+    private string CurrentSystemText()
     {
         var custom = CurrentCustomMode();
-        var context = CurrentPromptContext(_settings.FixedSystemPrompt ? _sessionCreatedUtc.ToLocalTime() : null);
         var composed = custom is not null
-            ? ModePrompt.Compose(custom, context, _placeholders)
+            ? ModePrompt.Compose(custom, CurrentPromptContext(), _placeholders)
             : _planMode
-                ? _prompts.ComposePlan(context, _placeholders)
-                : _prompts.ComposeWork(context, _placeholders);
+                ? _prompts.ComposePlan(CurrentPromptContext(), _placeholders)
+                : _prompts.ComposeWork(CurrentPromptContext(), _placeholders);
         return ApplyPluginPrompt(composed, CurrentModeName());
     }
 
@@ -6201,7 +6199,7 @@ public sealed class CodingSession : ITurnObserver
         Volatile.Write(ref _providerUsage, new ProviderUsageLedger(_sessionId));
         Volatile.Write(ref _savedCacheUsage, null);
         _sessionCreatedUtc = DateTimeOffset.UtcNow;
-        _transcript = [new ChatMessage(ChatRole.System, ComposeSystemText())];
+        _transcript = [new ChatMessage(ChatRole.System, CurrentSystemText())];
         lock (_archiveGate)
         {
             _archive = [];
@@ -6761,24 +6759,18 @@ public sealed class CodingSession : ITurnObserver
         ShowPursue();
     }
 
-    private ChatMessage? LiveSystemMessage() =>
-        _transcript.FirstOrDefault() is ChatMessage system
-        && system.Role == ChatRole.System
-        && !CompactionSelection.IsSummary(system)
-            ? system
-            : null;
-
     private void ReplaceLiveSystem()
     {
-        if (LiveSystemMessage() is not { } system)
+        if (_transcript.Count == 0)
         {
             return;
         }
 
-        var text = ComposeSystemText();
-        if (!string.Equals(system.Text, text, StringComparison.Ordinal))
+        if (_transcript[0] is ChatMessage system
+            && system.Role == ChatRole.System
+            && !CompactionSelection.IsSummary(system))
         {
-            _transcript[0] = new ChatMessage(ChatRole.System, text);
+            _transcript[0] = new ChatMessage(ChatRole.System, CurrentSystemText());
         }
     }
 
@@ -8970,10 +8962,6 @@ public sealed class CodingSession : ITurnObserver
         if (retryFailedRequest is null)
         {
             ClearFailedRequestRetry();
-            if (!_settings.FixedSystemPrompt)
-            {
-                ReplaceLiveSystem();
-            }
         }
         else
         {
@@ -10591,8 +10579,7 @@ public sealed class CodingSession : ITurnObserver
         ContextCompactor compactor,
         CancellationToken cancellationToken)
     {
-        var system = (_settings.FixedSystemPrompt ? LiveSystemMessage()?.Text : null) ?? ComposeSystemText();
-        var conversation = Microcompact(SideQuestion.Conversation(sideBase, system));
+        var conversation = Microcompact(SideQuestion.Conversation(sideBase, CurrentSystemText()));
         var composed = SideQuestion.Compose(conversation, prior, question);
         if (!NeedsCompaction(composed, null))
         {

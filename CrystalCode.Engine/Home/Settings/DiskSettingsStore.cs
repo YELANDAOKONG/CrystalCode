@@ -151,8 +151,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             webTools: ReadWebTools(document.WebTools),
             theme: theme.Name,
             approvalColors: theme.ApprovalColors,
-            httpHeaders: HeaderSettings.Read(document.HttpHeaders, "config.json httpHeaders", allowNull: false),
-            fixedSystemPrompt: document.FixedSystemPrompt ?? defaults.FixedSystemPrompt);
+            httpHeaders: HeaderSettings.Read(document.HttpHeaders, "config.json httpHeaders", allowNull: false));
     }
 
     public void Save(HarnessSettings settings)
@@ -212,7 +211,6 @@ public sealed class DiskSettingsStore : ISettingsStore
             VerboseThinking = settings.VerboseThinking ? null : false,
             PromptSet = null,
             PromptAttachments = null,
-            FixedSystemPrompt = settings.FixedSystemPrompt ? null : false,
             ExportDirectory = settings.ExportDirectory,
             CustomStatusLine = settings.StatusLine.Enabled ? true : null,
             StatusLine = StatusLineDocument.WriteFields(settings.StatusLine),

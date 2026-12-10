@@ -17,25 +17,6 @@ namespace CrystalCode.Engine.Tests.Home.Settings;
 public sealed class DiskSettingsStoreTests
 {
     [Fact]
-    public void Save_FixedSystemPromptDefaultsOnAndPreservesAnExplicitOptOut()
-    {
-        using var root = new TemporaryHome();
-        var store = new DiskSettingsStore(root.Home);
-        Assert.True(store.LoadOrCreate().FixedSystemPrompt);
-
-        File.WriteAllText(root.Home.ConfigPath, """{"fixedSystemPrompt":false}""");
-        var settings = store.Load();
-        Assert.False(settings.FixedSystemPrompt);
-
-        store.Save(settings.WithSkills(false));
-        Assert.False(store.Load().FixedSystemPrompt);
-
-        store.Save(settings.WithFixedSystemPrompt(true));
-        Assert.True(store.Load().FixedSystemPrompt);
-        Assert.DoesNotContain("fixedSystemPrompt", File.ReadAllText(root.Home.ConfigPath), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Load_AllowsKeylessCompatibleEndpointAndPreservesOllamaDefault()
     {
         using var root = new TemporaryHome();

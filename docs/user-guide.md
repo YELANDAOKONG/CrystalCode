@@ -2596,15 +2596,10 @@ available. None of these flags write `prompt.json` or `config.json`.
 Enabled attachment text is added after the body is bound, and before an
 ordinary plugin prompt hook appends its own text.
 
-`fixedSystemPrompt` in `~/.crystal/config.json` defaults to `true`. The
-session reuses the same Work, Plan, or custom system prompt between turns to
-preserve the provider cache prefix. Startup, prompt reloads, and changes such
-as `/mode`, `/model`, `/approval`, and `/access` still refresh the prompt using
-the saved session creation time for time placeholders. Set
-`"fixedSystemPrompt": false` and restart Crystal Code to recompose with the
-current local clock at the start of each turn. Tool rounds within a turn share
-that prompt. Child runs use their first-run clock by default and the current
-clock on each run with the setting off.
+The session reuses the same Work, Plan, or custom system prompt across
+ordinary turns. Startup, resume, prompt reloads, and changes such as `/mode`,
+`/model`, `/approval`, and `/access` compose it again using the local time at
+that point. Child Agents reuse the clock from their first run on continuation.
 
 The built-in Work and Plan assistant name is Crystal Code. Work, Plan,
 Review, compaction, and resource description templates use host-owned placeholders (`{{name}}`).
@@ -2635,8 +2630,8 @@ and `{{session}}` holds the session id and approval mode; each is empty when
 the host has no value. Built-in Work, Plan, and child Agent templates place
 `{{clock}}` and `{{approval_info}}` last. They do not use `{{session}}`, which
 stays available for your own templates. If your template used `{{clock}}`
-for the time of day, replace it with `{{datetime}}` for the full timestamp.
-Review, compaction, and
+for the time of day, use `{{datetime}}` for the full timestamp or `{{time}}`
+for the time and offset. Review, compaction, and
 resource description templates use `{{env}}` for workspace facts. `{{model_info}}` holds the
 provider and model. No built-in template uses it and a custom mode does not
 get it appended, so add it to a template yourself when the model should know
@@ -2742,7 +2737,6 @@ Project, walking from the workspace up to the git root:
 workspace. Both, and a resume that enters another directory, reload prompts
 from that workspace. Resume refreshes the first system message from the current
 prompt files, `<env>`, `<clock>`, and `<approval>` blocks, and skill guidance.
-With `fixedSystemPrompt` enabled, `<clock>` still uses the saved creation time.
 
 ## Sessions
 
