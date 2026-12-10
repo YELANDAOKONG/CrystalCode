@@ -4,7 +4,7 @@ using Spectre.Console.Cli;
 using CrystalCode.Display.Paint;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
-using CrystalCode.Searching;
+using CrystalCode.Launch;
 using CrystalCode.Terminal;
 
 namespace CrystalCode.Commands;
@@ -44,15 +44,12 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         // the question instead of drawing it.
         var prompt = Console.IsInputRedirected ? null : new StartupPrompt();
         var prepared = await SessionLauncher.PrepareAsync(
-            new SessionLaunchRequest(
+            HostLaunch.WithBuiltInSearch(new SessionLaunchRequest(
                 settings.ToOptions(),
                 Environment.CurrentDirectory,
                 workspacePath,
                 Resume: resume.IsSet,
-                ResumeTarget: resume.Value)
-            {
-                CreateSearchBackends = SearchBackends.Create
-            },
+                ResumeTarget: resume.Value)),
             prompt,
             prompt,
             cancellationToken);

@@ -3,8 +3,8 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Launch;
 using CrystalCode.Run.Interfaces;
-using CrystalCode.Searching;
 
 namespace CrystalCode.Run;
 
@@ -138,16 +138,13 @@ internal static class TaskRunHost
             }
 
             var prepared = await SessionLauncher.PrepareAsync(
-                new SessionLaunchRequest(
+                HostLaunch.WithBuiltInSearch(new SessionLaunchRequest(
                     settings.ToOptions(),
                     Environment.CurrentDirectory,
                     settings.Workspace,
                     settings.Space,
                     Trust: checkWorkspaceTrust ? SessionTrustCheck.Require : SessionTrustCheck.Skip,
-                    PersistSelection: false)
-                {
-                    CreateSearchBackends = SearchBackends.Create
-                },
+                    PersistSelection: false)),
                 trust: null,
                 chooser: null,
                 token);

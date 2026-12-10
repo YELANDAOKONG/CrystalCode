@@ -40,7 +40,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrystalCode.Storage", "Crys
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrystalCode.Searching", "CrystalCode.Searching\CrystalCode.Searching.csproj", "{3A55A8C0-8BC4-4D93-9650-DB89E9520F20}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrystalCode.Searching.Tests", "CrystalCode.Searching.Tests\CrystalCode.Searching.Tests.csproj", "{01E296F2-D763-43E3-BC91-5A06E80E7FFF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrystalCode.Searching.Providers.Tests", "CrystalCode.Searching.Providers.Tests\CrystalCode.Searching.Providers.Tests.csproj", "{01E296F2-D763-43E3-BC91-5A06E80E7FFF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CrystalCode.Searching.Providers", "CrystalCode.Searching.Providers\CrystalCode.Searching.Providers.csproj", "{A0034F42-E441-4058-840B-3AF43499CAD6}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -304,6 +306,18 @@ Global
 		{01E296F2-D763-43E3-BC91-5A06E80E7FFF}.Release|x64.Build.0 = Release|Any CPU
 		{01E296F2-D763-43E3-BC91-5A06E80E7FFF}.Release|x86.ActiveCfg = Release|Any CPU
 		{01E296F2-D763-43E3-BC91-5A06E80E7FFF}.Release|x86.Build.0 = Release|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Debug|x64.Build.0 = Debug|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Debug|x86.Build.0 = Debug|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Release|x64.ActiveCfg = Release|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Release|x64.Build.0 = Release|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Release|x86.ActiveCfg = Release|Any CPU
+		{A0034F42-E441-4058-840B-3AF43499CAD6}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -3,7 +3,7 @@ using Xunit;
 namespace CrystalCode.Engine.Tests;
 
 /// <summary>
-/// The engine knows a web search service only through <c>IPluginSearchBackend</c>.
+/// The engine knows a web search service only through <c>IWebSearchBackend</c>.
 /// No service name, endpoint, or service-specific field belongs in its source.
 /// </summary>
 public sealed class EngineVendorNeutralityTests

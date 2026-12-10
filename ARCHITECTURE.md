@@ -41,13 +41,15 @@ protocols) references CrystalCode.Engine and CrystalCode.Providers, and
 flows) references CrystalCode.Engine only. The executable references both and registers them in `Main` through
 `HostDefaults.Register` (a test registers what it needs); the engine builds
 its provider catalog, default selection, and built-in plugin registry from
-what was registered, and runs without any of it. `CrystalCode.Searching`
-references only `CrystalCode.Plugins` directly. The executable supplies
-`SearchBackends.Create` with the session launch request on each operator surface
-and in `crystal run`.
-The engine knows an integration only as a registered id and a search
-backend only as a registered `IPluginSearchBackend`. It holds no search
-service name, endpoint, or service-specific field. Protocol names
+what was registered, and runs without any of it. Engine and
+`CrystalCode.Searching.Providers` both reference the neutral
+`CrystalCode.Searching` contract. Only the executable references the
+search adapters in production. `HostLaunch` supplies their factory directly
+through `SessionLaunchRequest` for the terminal, Server/Web, Bridge, and
+`crystal run`. The search factory is independent of plugin registration.
+The engine knows an integration by its registered id and executes searches
+through `IWebSearchBackend`. It holds no search service name, endpoint, or
+service-specific field. Protocol names
 (`responses`, `anthropic`, and so on) are configuration vocabulary and stay in
 the engine.
 
@@ -88,7 +90,7 @@ CrystalCode.Display.Tests references CrystalCode.Display.
 CrystalCode.Providers.Tests references CrystalCode.Providers.
 CrystalCode.Connections.Tests references CrystalCode.Connections.
 CrystalCode.Authentication.Tests references CrystalCode.Authentication.
-CrystalCode.Searching.Tests references CrystalCode.Searching.
+CrystalCode.Searching.Providers.Tests references CrystalCode.Searching.Providers.
 
 ## Assembly ownership
 
@@ -538,22 +540,33 @@ provider name.
 
 ### CrystalCode.Searching
 
-The built-in adapters for the `IPluginSearchBackend` contract in
-`CrystalCode.Plugins.Search`. Each service has its own namespace and owns its
-endpoint, request fields, credential header, and response field mapping.
-`SearchBackends` composes the adapters in default selection and fallback order.
-The shared HTTP transport sets a 25-second deadline and a 512 KiB response
-limit, and reports transient network failures and HTTP 429 or 5xx through
-`PluginSearchException.CanFallBack`. MCP JSON-RPC envelope handling, REST
-JSON handling, and rendering of normalized results are shared. Converting
-Parallel's structured result text is part of its adapter. The host passes an
-already resolved credential to each call.
+The dependency-free contract for a single web search. It defines
+`IWebSearchBackend`, `SearchRequest`, and `SearchException`. Engine owns tool
+arguments, credential lookup, backend selection, fallback, and output limits.
 
-The executable supplies the adapter factory through `SessionLaunchRequest`.
-The validated launch uses it when creating each `CodingSession`.
-`CrystalCode.Searching.Tests` checks the assembly boundary, request bodies,
-response parsing, endpoint overrides, and response size with scripted HTTP.
-A loopback test checks the real HTTP handler's redirect behavior.
+### CrystalCode.Searching.Providers
+
+First-party implementations of `IWebSearchBackend`. Each service has its own
+namespace and owns its endpoint defaults and overrides, credential header,
+request fields, and response mapping. `SearchProviders` creates individual
+adapters. The HTTP transport shares a 25-second deadline and a 512 KiB response
+limit. Transient network failures and HTTP 429 or 5xx set
+`SearchException.CanFallBack`. The MCP JSON-RPC envelope and REST JSON
+handling are shared. REST adapters and Parallel render normalized results in
+the same format. Exa and Jina pass through the MCP result text. Engine passes
+the resolved credential to each call.
+
+The executable's `HostLaunch` composes the list in this order: Parallel,
+Exa, Tavily, Bocha, Perplexity, Jina, and Firecrawl. The first entry is the
+default. Engine uses the remaining entries in that order when fallback is
+enabled without a custom list. The validated launch uses the host factory
+when creating each `CodingSession`.
+
+`CrystalCode.Searching.Providers.Tests` guards the assembly boundary and
+checks request bodies, response mapping, endpoint overrides, and response
+bounds with scripted HTTP. A loopback test checks redirect behavior.
+`CrystalCode.Tests` checks the shipped order and verifies that `crystal run`
+offers built-in web search with plugin discovery disabled.
 
 ### Provider authentication
 
@@ -609,11 +622,13 @@ receives the handler in `PluginClientRequest.Handler` with an empty key.
 `crystal login` and `crystal logout` load only home plugins, and only for an
 integration that is not first-party.
 
-A disk plugin supplies a search provider with the same `IPluginSearchBackend`
-contract as a first-party adapter. `DiskSearchBackend` preserves explicit
-`PluginSearchException` failures and cancellation, and replaces unexpected
-exceptions with a generic failure naming the plugin. `CodingSession` lists
-first-party backends ahead of disk backends and reserves first-party names.
+A disk plugin supplies a search provider through the plugin SDK's
+`IPluginSearchBackend` contract. `DiskSearchBackend` adapts it to
+`IWebSearchBackend`, passes cancellation through, and maps a
+`PluginSearchException` to a `SearchException` with the same message and
+fallback flag. Unexpected exceptions become a generic failure naming the
+plugin. `CodingSession` lists first-party backends ahead of plugin backends
+and reserves first-party names.
 
 ### CrystalCode.Tests
 
@@ -4090,10 +4105,10 @@ are not a plugin; the engine creates them in `WorkspaceCatalog` from
 `WebToolSettings`, so `/web off` removes both from every catalog, including
 child Agents and custom modes. `disabledBuiltInTools` may also name them.
 
-Vendor neutrality. The engine consumes `IPluginSearchBackend`,
-`PluginSearchRequest`, and `PluginSearchException` from `CrystalCode.Plugins`.
-Native search backends come from session launch and take precedence over
-backends supplied by in-process or disk plugins. With web tools enabled,
+Vendor neutrality. The engine consumes `IWebSearchBackend`, `SearchRequest`,
+and `SearchException` from `CrystalCode.Searching`. The executable supplies
+native search backends directly through session launch. They take precedence
+over backends supplied by in-process or disk plugins. With web tools enabled,
 `websearch` is offered when a backend is available and `webfetch` is offered
 independently. Plugin discovery controls only the disk extensions.
 `EngineVendorNeutralityTests` scans the engine source for service names and
@@ -4118,7 +4133,7 @@ built, so a call that has started finishes with the choice it began with. It
 tries the selected backend and, when `fallback` is on, the others in order.
 A missing key on the selected backend ends the call before any request. A
 fallback backend that requires a missing key is skipped.
-`PluginSearchException.CanFallBack` continues the chain for an unreachable,
+`SearchException.CanFallBack` continues the chain for an unreachable,
 timed-out, rate-limited, or server-faulting backend. An empty result ends the
 chain successfully. The engine supplies the empty result message and applies
 the model's character cap to the returned search text.
@@ -4172,7 +4187,7 @@ never follows a redirect on its own; the fetcher follows up to five, and
 refuses a redirect to a scheme other than http or https or to a URL with
 credentials. A refusal tells the model that `webfetch` reaches public web
 servers only. Search backends call their configured service addresses through
-`CrystalCode.Searching`'s own HTTP transport. Both clients honor the system proxy
+`CrystalCode.Searching.Providers`' HTTP transport. Both clients honor the system proxy
 and the proxy environment variables, because some networks reach the web only
 through one. A request that goes through a proxy is judged without a local
 name lookup, because the proxy resolves the name and a local answer says

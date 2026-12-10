@@ -12,7 +12,7 @@ using CrystalCode.Engine.Tests.Tools;
 using CrystalCode.Engine.Tests.Tools.Questions;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Plugins.Clients;
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Tests.Sessions;
 
@@ -41,7 +41,7 @@ internal sealed class HeadlessSession : IDisposable
         Func<string, bool, CrystalCode.Engine.Authentication.Interfaces.ILoginInteraction>? createLogin = null,
         Action<PluginRegistry>? configurePlugins = null,
         Action<ProviderRequestContext>? observeRequest = null,
-        IReadOnlyList<IPluginSearchBackend>? builtInSearchBackends = null)
+        IReadOnlyList<IWebSearchBackend>? builtInSearchBackends = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         Observer = new RecordingSessionObserver();

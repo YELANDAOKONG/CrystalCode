@@ -1,6 +1,6 @@
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Plugins.Interfaces;
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Plugins;
 
@@ -16,7 +16,7 @@ public sealed record PluginContribution
         IEnumerable<IApprovalClassifier>? classifiers = null,
         IEnumerable<ISlashCommand>? commands = null,
         IEnumerable<IAuthenticationIntegration>? integrations = null,
-        IEnumerable<IPluginSearchBackend>? searchBackends = null)
+        IEnumerable<IWebSearchBackend>? searchBackends = null)
     {
         Tools = [.. tools ?? []];
         Clients = [.. clients ?? []];
@@ -28,7 +28,7 @@ public sealed record PluginContribution
 
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; }
 
-    public IReadOnlyList<IPluginSearchBackend> SearchBackends { get; }
+    public IReadOnlyList<IWebSearchBackend> SearchBackends { get; }
 
     public IReadOnlyList<IToolContribution> Tools { get; }
 

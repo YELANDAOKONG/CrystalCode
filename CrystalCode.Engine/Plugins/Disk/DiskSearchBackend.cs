@@ -1,5 +1,7 @@
 using CrystalCode.Plugins.Search;
 using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Plugins.Disk;
 
@@ -8,7 +10,7 @@ namespace CrystalCode.Engine.Plugins.Disk;
 /// reaches the model as a search failure that names the plugin; an exception
 /// message is shown only when the plugin raised <see cref="PluginSearchException"/>.
 /// </summary>
-internal sealed class DiskSearchBackend : IPluginSearchBackend
+internal sealed class DiskSearchBackend : IWebSearchBackend
 {
     private readonly string _plugin;
     private readonly IPluginSearchBackend _backend;
@@ -31,15 +33,23 @@ internal sealed class DiskSearchBackend : IPluginSearchBackend
 
     public string? KeyVariable { get; }
 
-    public async Task<string> SearchAsync(PluginSearchRequest request, string? apiKey, CancellationToken cancellationToken)
+    public async Task<string> SearchAsync(SearchRequest request, string? apiKey, CancellationToken cancellationToken)
     {
         try
         {
-            return await _backend.SearchAsync(request, apiKey, cancellationToken).ConfigureAwait(false);
+            return await _backend.SearchAsync(
+                    new PluginSearchRequest(request.Query, request.NumResults, request.Effort, request.MaxCharacters),
+                    apiKey,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not (PluginSearchException or OperationCanceledException))
+        catch (PluginSearchException exception)
         {
-            throw new PluginSearchException($"Plugin '{_plugin}' failed to search.");
+            throw new SearchException(exception.Message, exception.CanFallBack);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new SearchException($"Plugin '{_plugin}' failed to search.");
         }
     }
 }

@@ -8,7 +8,7 @@ using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Version;
-using CrystalCode.Searching;
+using CrystalCode.Launch;
 using CrystalCode.Server.Hosting;
 
 namespace CrystalCode.Commands;
@@ -70,16 +70,13 @@ public sealed class ServerCommand : AsyncCommand<ServerSettings>
         var configured = harness.Server;
         var options = new ServerOptions
         {
-            Launch = new SessionLaunchRequest(
+            Launch = HostLaunch.WithBuiltInSearch(new SessionLaunchRequest(
                 settings.ToOptions(),
                 Environment.CurrentDirectory,
                 settings.Workspace,
                 settings.Space,
                 settings.Resume.IsSet,
-                settings.Resume.Value)
-            {
-                CreateSearchBackends = SearchBackends.Create
-            },
+                settings.Resume.Value)),
             Listen = settings.Listen ?? ServerOptions.DefaultListen,
             Socket = settings.Socket,
             ApiBase = apiBase ?? string.Empty,

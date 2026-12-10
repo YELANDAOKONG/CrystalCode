@@ -6,12 +6,4 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
 
-    <ItemGroup>
-        <InternalsVisibleTo Include="CrystalCode.Searching.Tests" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="../CrystalCode.Plugins/CrystalCode.Plugins.csproj" />
-    </ItemGroup>
-
 </Project>

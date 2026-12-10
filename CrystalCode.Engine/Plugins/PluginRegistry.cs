@@ -15,7 +15,7 @@ using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Todos;
 using CrystalCode.Plugins.Clients;
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Plugins;
 
@@ -29,7 +29,7 @@ public sealed class PluginRegistry
     private readonly IReadOnlyDictionary<string, IToolContribution> _replacementView;
     private readonly List<IChatClientFactory> _clients = [];
     private readonly List<IAuthenticationIntegration> _integrations = [];
-    private readonly List<IPluginSearchBackend> _searchBackends = [];
+    private readonly List<IWebSearchBackend> _searchBackends = [];
     private readonly List<IApprovalClassifier> _classifiers = [];
     private readonly List<ISlashCommand> _commands = [];
     private readonly HashSet<string> _toolNames = new(StringComparer.Ordinal);
@@ -61,7 +61,7 @@ public sealed class PluginRegistry
     /// <summary>
     /// Gets search backends contributed by in-process plugins.
     /// </summary>
-    public IReadOnlyList<IPluginSearchBackend> SearchBackends => _searchBackends;
+    public IReadOnlyList<IWebSearchBackend> SearchBackends => _searchBackends;
 
     public IAuthenticationIntegration? FindIntegration(string id)
     {

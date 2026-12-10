@@ -243,8 +243,8 @@ because nothing has asked to trust the current directory.
 
 ### Web search providers
 
-The executable supplies the built-in search providers when it opens a session.
-They are available with plugin discovery off.
+The executable supplies the built-in search providers directly when it opens
+a session. They are available with plugin discovery off.
 
 A plugin adds a search provider with `IPluginSearchBackend`, through
 `PluginContribution.WithSearchBackends`. The original constructor is unchanged

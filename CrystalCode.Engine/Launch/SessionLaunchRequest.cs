@@ -1,4 +1,4 @@
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Launch;
 
@@ -44,5 +44,5 @@ public sealed record SessionLaunchRequest(
     bool Fork = false)
 {
     /// <summary>Creates the built-in search backends supplied by the executable for a new session.</summary>
-    public Func<IReadOnlyList<IPluginSearchBackend>>? CreateSearchBackends { get; init; }
+    public Func<IReadOnlyList<IWebSearchBackend>>? CreateSearchBackends { get; init; }
 }

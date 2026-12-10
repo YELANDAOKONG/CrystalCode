@@ -17,10 +17,12 @@
 - Do not modify dependencies without explicit user authorization.
 - Preserve model `options` as a JSON object in Engine. Provider adapters
   and plugin client factories interpret its keys and validate their values.
-- Keep the Engine's web search settings, request, and dispatch common to all
-  search backends. Search adapters own service-specific endpoint defaults,
-  credential variable names, authentication headers, and request and response
-  fields. The `websearch` tool accepts only its shared arguments.
+- Keep the search contract in `CrystalCode.Searching` independent of Engine,
+  the plugin SDK, and first-party adapters. Engine owns web search settings and
+  dispatch. Search adapters own endpoint defaults, credential variable names,
+  authentication headers, and wire fields. The executable composes the
+  built-in order and supplies it through session launch. The `websearch` tool
+  accepts only its shared arguments.
 
 ## Breaking changes
 
@@ -51,7 +53,8 @@
   `{Project}.Tests` siblings (`CrystalCode.Tests`,
   `CrystalCode.Engine.Tests`, `CrystalCode.Display.Tests`,
   `CrystalCode.Providers.Tests`, `CrystalCode.Connections.Tests`,
-  `CrystalCode.Authentication.Tests`). No `src/` or root `tests/` tree.
+  `CrystalCode.Authentication.Tests`, `CrystalCode.Searching.Providers.Tests`).
+  No `src/` or root `tests/` tree.
 - Engine code never calls `Console`, never draws, and never reads keys.
   Report through a `SessionEvent` or a `SessionFrontEnd` contract. New
   events are sealed immutable records, one per file under
@@ -358,7 +361,9 @@ CrystalCode.Engine.Tests.
 Token resolution, `crystal server --help`, `crystal bridge --help`, and
 Bridge console rebinding are tested in CrystalCode.Tests. Frame,
 composer, and paint behavior is tested in CrystalCode.Display.Tests.
-Adapters are tested in CrystalCode.Providers.Tests. The built-in factories and
+Model adapters are tested in CrystalCode.Providers.Tests. Search adapter tests
+mirror the provider and protocol folders in CrystalCode.Searching.Providers.Tests.
+The built-in model factories and
 the starter catalog are tested in CrystalCode.Connections.Tests, and the
 ChatGPT integration (sign-in against a fake authorization server, token
 renewal, the 401 retry, cross-process refresh, and token-leak checks) in

@@ -30,9 +30,9 @@ using CrystalCode.Plugins.Hooks.Interfaces;
 using CrystalCode.Plugins.Interfaces;
 using CrystalCode.Plugins.Models;
 using CrystalCode.Plugins.Models.Interfaces;
-using CrystalCode.Plugins.Search.Interfaces;
 using CrystalCode.Plugins.Tools;
 using CrystalCode.Plugins.Tools.Interfaces;
+using CrystalCode.Searching.Interfaces;
 using CrystalCode.Tools;
 using CrystalCode.Tools.Interfaces;
 
@@ -67,7 +67,7 @@ public sealed class PluginCatalog
     internal IReadOnlyList<PluginNotifierRegistration> Notifiers { get; private init; } = [];
 
     /// <summary>Gets the web search providers that plugins contributed.</summary>
-    public IReadOnlyList<IPluginSearchBackend> SearchBackends { get; private init; } = [];
+    public IReadOnlyList<IWebSearchBackend> SearchBackends { get; private init; } = [];
 
     /// <summary>Gets the account logins that plugins contributed.</summary>
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; private init; } = [];
@@ -244,7 +244,7 @@ public sealed class PluginCatalog
         var notifiers = new List<PluginNotifierRegistration>();
         var integrations = new List<IAuthenticationIntegration>();
         var integrationIds = new HashSet<string>(StringComparer.Ordinal);
-        var searchBackends = new List<IPluginSearchBackend>();
+        var searchBackends = new List<IWebSearchBackend>();
         var failures = new List<PluginActivationFailure>();
         var toolNames = new HashSet<string>(StringComparer.Ordinal);
         var readOnlyNetworkTools = new HashSet<string>(StringComparer.Ordinal);
@@ -1035,7 +1035,7 @@ public sealed class PluginCatalog
         string directoryName,
         DiskContribution contribution,
         IList<string> notes,
-        List<IPluginSearchBackend> backends)
+        List<IWebSearchBackend> backends)
     {
         foreach (var backend in contribution.SearchBackends)
         {

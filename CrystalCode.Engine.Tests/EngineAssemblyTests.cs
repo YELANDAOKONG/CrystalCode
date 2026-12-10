@@ -22,7 +22,7 @@ public sealed class EngineAssemblyTests
     [InlineData("CrystalCode.Providers")]
     [InlineData("CrystalCode.Connections")]
     [InlineData("CrystalCode.Authentication")]
-    [InlineData("CrystalCode.Searching")]
+    [InlineData("CrystalCode.Searching.Providers")]
     public void Engine_DoesNotReferenceFrontEndAssembly(string assemblyName)
     {
         var referenced = ReferencedAssemblyNames();
@@ -40,6 +40,7 @@ public sealed class EngineAssemblyTests
         Assert.Contains("Crystal", referenced);
         Assert.Contains("CrystalCode.Tools", referenced);
         Assert.Contains("CrystalCode.Plugins", referenced);
+        Assert.Contains("CrystalCode.Searching", referenced);
         Assert.Contains("CrystalCode.Storage", referenced);
     }
 

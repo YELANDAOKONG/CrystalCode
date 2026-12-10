@@ -3,8 +3,8 @@ using System.Text.Json;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
-using CrystalCode.Plugins.Search;
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Tools.Web;
 
@@ -55,15 +55,15 @@ public sealed class WebSearchTool : ITool
 
     private static readonly ToolDefinition Tool = CreateTool();
 
-    private readonly IReadOnlyList<IPluginSearchBackend> _backends;
+    private readonly IReadOnlyList<IWebSearchBackend> _backends;
     private readonly WebToolSettings _settings;
-    private readonly Func<IPluginSearchBackend, string?> _key;
+    private readonly Func<IWebSearchBackend, string?> _key;
 
     /// <param name="key">Returns the resolved key for a backend, or null.</param>
     public WebSearchTool(
-        IReadOnlyList<IPluginSearchBackend> backends,
+        IReadOnlyList<IWebSearchBackend> backends,
         WebToolSettings settings,
-        Func<IPluginSearchBackend, string?> key)
+        Func<IWebSearchBackend, string?> key)
     {
         ArgumentNullException.ThrowIfNull(backends);
         ArgumentNullException.ThrowIfNull(settings);
@@ -122,7 +122,7 @@ public sealed class WebSearchTool : ITool
                     ? result
                     : $"Provider: {backend.Name} (fallback after {primary.Name} failed)\n\n{result}");
             }
-            catch (PluginSearchException exception)
+            catch (SearchException exception)
             {
                 failures.Add($"{backend.Title}: {exception.Message}");
                 if (!exception.CanFallBack)
@@ -137,10 +137,10 @@ public sealed class WebSearchTool : ITool
             : "Every web search provider failed. " + string.Join(" ", failures));
     }
 
-    private IPluginSearchBackend? Find(string name) =>
+    private IWebSearchBackend? Find(string name) =>
         _backends.FirstOrDefault(backend => string.Equals(backend.Name, name, StringComparison.Ordinal));
 
-    private IEnumerable<IPluginSearchBackend> Chain(IPluginSearchBackend primary)
+    private IEnumerable<IWebSearchBackend> Chain(IWebSearchBackend primary)
     {
         yield return primary;
         if (!_settings.Fallback)
@@ -150,7 +150,7 @@ public sealed class WebSearchTool : ITool
 
         var ordered = _settings.FallbackOrder.Count == 0
             ? _backends
-            : _settings.FallbackOrder.Select(Find).OfType<IPluginSearchBackend>();
+            : _settings.FallbackOrder.Select(Find).OfType<IWebSearchBackend>();
         foreach (var backend in ordered)
         {
             if (backend != primary)

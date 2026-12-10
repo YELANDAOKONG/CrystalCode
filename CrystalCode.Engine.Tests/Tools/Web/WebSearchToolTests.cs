@@ -2,8 +2,8 @@ using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Plugins.Search;
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching;
+using CrystalCode.Searching.Interfaces;
 
 using Xunit;
 
@@ -75,7 +75,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithoutFallback_ReportsTheFailureAndTriesNoOtherBackend()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new SearchException("down", canFallBack: true));
         var second = new FakeWebSearchBackend("beta");
         var tool = Create([first, second], new WebToolSettings(fallback: false));
 
@@ -89,7 +89,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_UsesTheNextBackendAndSaysSo()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new SearchException("down", canFallBack: true));
         var second = new FakeWebSearchBackend("beta");
         var tool = Create([first, second], new WebToolSettings(fallback: true));
 
@@ -103,7 +103,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_DoesNotFallBackOnARejectedRequest()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("bad request"));
+        var first = new FakeWebSearchBackend("alpha", failure: new SearchException("bad request"));
         var second = new FakeWebSearchBackend("beta");
         var tool = Create([first, second], new WebToolSettings(fallback: true));
 
@@ -116,7 +116,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_FollowsTheConfiguredOrder()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new SearchException("down", canFallBack: true));
         var second = new FakeWebSearchBackend("beta");
         var third = new FakeWebSearchBackend("gamma");
         var tool = Create(
@@ -132,7 +132,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_SkipsABackendThatNeedsAMissingKey()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new SearchException("down", canFallBack: true));
         var keyed = new FakeWebSearchBackend("beta", requiresKey: true);
         var last = new FakeWebSearchBackend("gamma");
         var tool = Create([first, keyed, last], new WebToolSettings(fallback: true));
@@ -208,7 +208,7 @@ public sealed class WebSearchToolTests
         Assert.Contains("'missing' is not available", output.Text, StringComparison.Ordinal);
     }
 
-    private static WebSearchTool Create(IReadOnlyList<IPluginSearchBackend> backends, WebToolSettings settings) =>
+    private static WebSearchTool Create(IReadOnlyList<IWebSearchBackend> backends, WebToolSettings settings) =>
         new(backends, settings, _ => null);
 
     private static ToolCall Invoke(string json) => new("1", WebSearchTool.ToolName, json, ToolInputKind.Json);

@@ -55,7 +55,7 @@ using CrystalCode.Plugins.Clients;
 using CrystalCode.Plugins.Commands;
 using CrystalCode.Plugins.Hooks;
 using CrystalCode.Plugins.Models;
-using CrystalCode.Plugins.Search.Interfaces;
+using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Sessions;
 
@@ -1203,7 +1203,7 @@ public sealed class CodingSession : ITurnObserver
     private readonly PromptHistoryStore _promptHistoryStore;
     private ContextCompactor _compactor;
     private readonly PluginRegistry _plugins;
-    private readonly IReadOnlyList<IPluginSearchBackend> _builtInSearchBackends;
+    private readonly IReadOnlyList<IWebSearchBackend> _builtInSearchBackends;
     private readonly SessionFrontEnd _frontEnd;
 
     // The front-end prompts wrapped so every operator wait can notify.
@@ -1338,7 +1338,7 @@ public sealed class CodingSession : ITurnObserver
         Workspace workspace,
         SessionFrontEnd frontEnd,
         PluginRegistry plugins,
-        IReadOnlyList<IPluginSearchBackend> builtInSearchBackends,
+        IReadOnlyList<IWebSearchBackend> builtInSearchBackends,
         SessionDocument? resume,
         HarnessSettings? persistedSettings,
         IReadOnlyList<DirectoryAccess>? launchAccess,
@@ -1466,7 +1466,7 @@ public sealed class CodingSession : ITurnObserver
         IReadOnlyList<DirectoryAccess>? launchAccess = null,
         IReadOnlyList<DirectoryAccess>? additionalRoots = null,
         bool forked = false,
-        IReadOnlyList<IPluginSearchBackend>? builtInSearchBackends = null)
+        IReadOnlyList<IWebSearchBackend>? builtInSearchBackends = null)
     {
         if (resume is not null && !DirectoryAccessPolicy.TryValidateSaved(resume.Access, out var error))
         {
@@ -7051,13 +7051,13 @@ public sealed class CodingSession : ITurnObserver
     /// The built-in search providers, followed by in-process and disk plugins.
     /// The first provider registered for a name takes precedence.
     /// </summary>
-    private IReadOnlyList<IPluginSearchBackend> WebBackends() =>
+    private IReadOnlyList<IWebSearchBackend> WebBackends() =>
     [
         .. _builtInSearchBackends.Concat(_plugins.SearchBackends).Concat(_loadedPlugins.SearchBackends)
             .DistinctBy(static backend => backend.Name, StringComparer.Ordinal)
     ];
 
-    private static void ValidateBuiltInSearchBackends(IReadOnlyList<IPluginSearchBackend> builtInSearchBackends)
+    private static void ValidateBuiltInSearchBackends(IReadOnlyList<IWebSearchBackend> builtInSearchBackends)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var backend in builtInSearchBackends)
@@ -7080,7 +7080,7 @@ public sealed class CodingSession : ITurnObserver
         Note(WebToolArguments.Format(_settings.WebTools, WebBackendNames()));
 
     /// <summary>The key variable wins over <c>web-credentials.json</c>.</summary>
-    private static string? WebKey(WebCredentialStore credentials, IPluginSearchBackend backend) =>
+    private static string? WebKey(WebCredentialStore credentials, IWebSearchBackend backend) =>
         backend.KeyVariable is { Length: > 0 } variable
         && Environment.GetEnvironmentVariable(variable) is { } value
         && !string.IsNullOrWhiteSpace(value)

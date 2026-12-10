@@ -1102,7 +1102,8 @@ set.
   `timeout`, and optional `maxCharacters`.
 - Both are on by default. `/web off` removes them from Plan and Work; `/web
   on` restores them. The choice is saved in `config.json` under `webTools`.
-- The executable supplies built-in search backends when it opens a session.
+- The executable supplies built-in search backends directly when it opens a
+  session. Plugin contributions can add separate search backends.
   Both native web tools are available when plugin discovery is off.
 - A search backend is a named service the product ships, or one a plugin adds
   through `IPluginSearchBackend`; a built-in name cannot be replaced. The first one needs no

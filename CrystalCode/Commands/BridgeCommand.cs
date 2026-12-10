@@ -10,7 +10,7 @@ using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Version;
-using CrystalCode.Searching;
+using CrystalCode.Launch;
 
 namespace CrystalCode.Commands;
 
@@ -84,14 +84,11 @@ public sealed class BridgeCommand : AsyncCommand<BridgeSettings>
         }
 
         var options = new BridgeOptions(
-            new SessionLaunchRequest(
+            HostLaunch.WithBuiltInSearch(new SessionLaunchRequest(
                 settings.ToOptions() with { WorkspaceTrust = workspaceTrust ? "on" : "off" },
                 Environment.CurrentDirectory,
                 settings.Workspace,
-                settings.Space)
-            {
-                CreateSearchBackends = SearchBackends.Create
-            },
+                settings.Space)),
             plugins,
             Version(),
             error,

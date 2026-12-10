@@ -13,6 +13,7 @@ using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Run;
 using CrystalCode.Terminal;
 
@@ -90,6 +91,22 @@ public sealed class TaskRunHostTests
         Assert.DoesNotContain("Stopped", result.Output, StringComparison.Ordinal);
         Assert.Equal(string.Empty, result.Error);
         fixture.AssertSettingsUnchanged();
+    }
+
+    [Fact]
+    public async Task Execute_OffersBuiltInSearchWithPluginDiscoveryOff()
+    {
+        using var fixture = new RunFixture();
+        var store = new DiskSettingsStore(new CrystalHome(fixture.Home));
+        store.Save(store.Load().WithPlugins(false));
+        var client = new ScriptedRunClient(AllowReview, TextRound("Done."));
+
+        var result = await fixture.RunAsync(client, "Check the available tools");
+
+        Assert.Equal(RunExit.Completed, result.Code);
+        Assert.Contains(WebSearchTool.ToolName, client.ToolNames);
+        Assert.Contains(WebFetchTool.ToolName, client.ToolNames);
+        Assert.False(store.Load().Plugins);
     }
 
     [Fact]
