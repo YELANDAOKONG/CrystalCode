@@ -2,7 +2,8 @@ using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Engine.Tools.Web.Interfaces;
+using CrystalCode.Plugins.Search;
+using CrystalCode.Plugins.Search.Interfaces;
 
 using Xunit;
 
@@ -50,21 +51,31 @@ public sealed class WebSearchToolTests
         Assert.Equal(0, first.Calls);
     }
 
-    [Fact]
-    public async Task Invoke_RejectsAProviderSpecificArgument()
+    [Theory]
+    [InlineData("livecrawl")]
+    [InlineData("contextMaxCharacters")]
+    [InlineData("search_queries")]
+    [InlineData("search_depth")]
+    [InlineData("include_published_date")]
+    [InlineData("search_type")]
+    [InlineData("freshness")]
+    [InlineData("highlights")]
+    public async Task Invoke_RejectsAProviderSpecificArgument(string field)
     {
-        var tool = Create([new FakeWebSearchBackend("alpha")], WebToolSettings.Default);
+        var backend = new FakeWebSearchBackend("alpha");
+        var tool = Create([backend], WebToolSettings.Default);
 
-        var output = await tool.InvokeAsync(Invoke("""{"query":"x","livecrawl":"preferred"}"""));
+        var output = await tool.InvokeAsync(Invoke($$"""{"query":"x","{{field}}":"value"}"""));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Contains("only query, numResults, effort, and maxCharacters", output.Text, StringComparison.Ordinal);
+        Assert.Equal(0, backend.Calls);
     }
 
     [Fact]
     public async Task Invoke_WithoutFallback_ReportsTheFailureAndTriesNoOtherBackend()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new WebToolException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
         var second = new FakeWebSearchBackend("beta");
         var tool = Create([first, second], new WebToolSettings(fallback: false));
 
@@ -78,7 +89,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_UsesTheNextBackendAndSaysSo()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new WebToolException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
         var second = new FakeWebSearchBackend("beta");
         var tool = Create([first, second], new WebToolSettings(fallback: true));
 
@@ -92,7 +103,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_DoesNotFallBackOnARejectedRequest()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new WebToolException("bad request"));
+        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("bad request"));
         var second = new FakeWebSearchBackend("beta");
         var tool = Create([first, second], new WebToolSettings(fallback: true));
 
@@ -105,7 +116,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_FollowsTheConfiguredOrder()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new WebToolException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
         var second = new FakeWebSearchBackend("beta");
         var third = new FakeWebSearchBackend("gamma");
         var tool = Create(
@@ -121,7 +132,7 @@ public sealed class WebSearchToolTests
     [Fact]
     public async Task Invoke_WithFallback_SkipsABackendThatNeedsAMissingKey()
     {
-        var first = new FakeWebSearchBackend("alpha", failure: new WebToolException("down", canFallBack: true));
+        var first = new FakeWebSearchBackend("alpha", failure: new PluginSearchException("down", canFallBack: true));
         var keyed = new FakeWebSearchBackend("beta", requiresKey: true);
         var last = new FakeWebSearchBackend("gamma");
         var tool = Create([first, keyed, last], new WebToolSettings(fallback: true));
@@ -132,17 +143,46 @@ public sealed class WebSearchToolTests
         Assert.Contains("gamma result", output.Text, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Invoke_WithAMissingKey_FailsBeforeTheBackendIsCalled()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invoke_WithAMissingPrimaryKey_FailsWithoutCallingAnyBackend(bool fallback)
     {
         var keyed = new FakeWebSearchBackend("alpha", requiresKey: true);
-        var tool = Create([keyed], WebToolSettings.Default);
+        var next = new FakeWebSearchBackend("beta");
+        var tool = Create([keyed, next], new WebToolSettings(fallback: fallback));
 
         var output = await tool.InvokeAsync(Invoke(Call));
 
         Assert.Equal(ToolResultStatus.Failure, output.Status);
         Assert.Equal("ALPHA: no API key is configured.", output.Text);
         Assert.Equal(0, keyed.Calls);
+        Assert.Equal(0, next.Calls);
+    }
+
+    [Fact]
+    public async Task Invoke_WithNoResults_ReturnsAnEmptyResultMessageWithoutFallingBack()
+    {
+        var first = new FakeWebSearchBackend("alpha", text: string.Empty);
+        var next = new FakeWebSearchBackend("beta");
+        var tool = Create([first, next], new WebToolSettings(fallback: true));
+
+        var output = await tool.InvokeAsync(Invoke(Call));
+
+        Assert.Equal(ToolResultStatus.Success, output.Status);
+        Assert.Equal("No search results found. Please try a different query.", output.Text);
+        Assert.Equal(0, next.Calls);
+    }
+
+    [Fact]
+    public async Task Invoke_WithACharacterCap_TruncatesTheBackendText()
+    {
+        var backend = new FakeWebSearchBackend("alpha", text: "abcdefghijklmnopqrstuvwxyz");
+        var tool = Create([backend], WebToolSettings.Default);
+
+        var output = await tool.InvokeAsync(Invoke("""{"query":"crystal","maxCharacters":10}"""));
+
+        Assert.Equal("abcdefghij\n[truncated to 10 characters]", output.Text);
     }
 
     [Fact]
@@ -168,7 +208,7 @@ public sealed class WebSearchToolTests
         Assert.Contains("'missing' is not available", output.Text, StringComparison.Ordinal);
     }
 
-    private static WebSearchTool Create(IReadOnlyList<IWebSearchBackend> backends, WebToolSettings settings) =>
+    private static WebSearchTool Create(IReadOnlyList<IPluginSearchBackend> backends, WebToolSettings settings) =>
         new(backends, settings, _ => null);
 
     private static ToolCall Invoke(string json) => new("1", WebSearchTool.ToolName, json, ToolInputKind.Json);

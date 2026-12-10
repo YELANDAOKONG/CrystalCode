@@ -1,3 +1,5 @@
+using CrystalCode.Plugins.Search;
+
 namespace CrystalCode.Engine.Tools.Web;
 
 /// <summary>
@@ -9,7 +11,7 @@ internal static class WebSearchArguments
 
     private static readonly string[] Efforts = ["auto", "fast", "deep"];
 
-    public static bool TryRead(string json, out WebSearchQuery query, out string? error)
+    public static bool TryRead(string json, out PluginSearchRequest query, out string? error)
     {
         query = null!;
         if (!WebArguments.TryOpen(json, out var root, out var document, out error))
@@ -39,7 +41,7 @@ internal static class WebSearchArguments
                 return false;
             }
 
-            query = new WebSearchQuery(text, numResults, effort, maxCharacters);
+            query = new PluginSearchRequest(text, numResults, effort, maxCharacters);
             return true;
         }
     }

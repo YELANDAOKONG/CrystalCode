@@ -243,10 +243,13 @@ because nothing has asked to trust the current directory.
 
 ### Web search providers
 
+The executable supplies the built-in search providers when it opens a session.
+They are available with plugin discovery off.
+
 A plugin adds a search provider with `IPluginSearchBackend`, through
 `PluginContribution.WithSearchBackends`. The original constructor is unchanged
 and leaves `SearchBackends` empty. `/web provider` lists it, `/web provider
-<name>` selects it, and `web_search` calls it, including as a fallback.
+<name>` selects it, and `websearch` calls it, including as a fallback.
 
 | Member | Meaning |
 | :--- | :--- |
@@ -254,7 +257,7 @@ and leaves `SearchBackends` empty. `/web provider` lists it, `/web provider
 | `Title` | The name shown to the operator |
 | `RequiresKey` | When true, a search with no key fails before the plugin is called |
 | `KeyVariable` | The environment variable that supplies the key, or null. The key saved under `Name` in `web-credentials.json` is used when the variable is empty |
-| `SearchAsync(request, apiKey, token)` | Returns model-ready text for a `PluginSearchRequest` |
+| `SearchAsync(request, apiKey, token)` | Returns model-ready text for a `PluginSearchRequest`. Return an empty string for no results. The host applies `maxCharacters` to the returned text |
 
 Throw `PluginSearchException` for a failure the model may see. Its message is
 shown as written, and `canFallBack` says whether another provider may be tried.

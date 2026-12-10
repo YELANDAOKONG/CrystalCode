@@ -4,6 +4,7 @@ using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Run.Interfaces;
+using CrystalCode.Searching;
 
 namespace CrystalCode.Run;
 
@@ -143,7 +144,10 @@ internal static class TaskRunHost
                     settings.Workspace,
                     settings.Space,
                     Trust: checkWorkspaceTrust ? SessionTrustCheck.Require : SessionTrustCheck.Skip,
-                    PersistSelection: false),
+                    PersistSelection: false)
+                {
+                    CreateSearchBackends = SearchBackends.Create
+                },
                 trust: null,
                 chooser: null,
                 token);

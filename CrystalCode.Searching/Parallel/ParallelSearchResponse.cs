@@ -1,12 +1,13 @@
 using System.Text.Json;
 
-namespace CrystalCode.Searching.Responses;
+using CrystalCode.Searching.Responses;
+
+namespace CrystalCode.Searching.Parallel;
 
 /// <summary>
-/// Converts a provider's structured search text into readable result blocks.
-/// Plain text, such as the Exa or Jina payload, is returned unchanged.
+/// Converts Parallel's structured search text into readable result blocks.
 /// </summary>
-internal static class SearchResultFormatter
+internal static class ParallelSearchResponse
 {
     public static string Format(string text)
     {
@@ -17,7 +18,7 @@ internal static class SearchResultFormatter
             return text;
         }
 
-        JsonDocument? document = null;
+        JsonDocument document;
         try
         {
             document = JsonDocument.Parse(trimmed);
@@ -71,18 +72,18 @@ internal static class SearchResultFormatter
         var items = new List<SearchResultItem>();
         foreach (var result in results.EnumerateArray())
         {
-            if (result.ValueKind != JsonValueKind.Object || ReadString(result, "url") is not string url)
+            if (result.ValueKind != JsonValueKind.Object || SearchJson.String(result, "url") is not string url)
             {
                 continue;
             }
 
             items.Add(new SearchResultItem(
-                ReadString(result, "title"),
+                SearchJson.String(result, "title"),
                 url,
-                ReadString(result, "publish_date"),
+                SearchJson.String(result, "publish_date"),
                 null,
                 null,
-                ReadStrings(result, "excerpts")));
+                SearchJson.Array(result, "excerpts").Select(SearchJson.String).OfType<string>().ToArray()));
         }
 
         return items;
@@ -101,7 +102,7 @@ internal static class SearchResultFormatter
             var message = item.ValueKind switch
             {
                 JsonValueKind.String => item.GetString(),
-                JsonValueKind.Object => ReadString(item, "message"),
+                JsonValueKind.Object => SearchJson.String(item, "message"),
                 _ => null
             };
             if (!string.IsNullOrWhiteSpace(message))
@@ -111,36 +112,5 @@ internal static class SearchResultFormatter
         }
 
         return warnings;
-    }
-
-    private static List<string> ReadStrings(JsonElement element, string propertyName)
-    {
-        var values = new List<string>();
-        if (!element.TryGetProperty(propertyName, out var value) || value.ValueKind != JsonValueKind.Array)
-        {
-            return values;
-        }
-
-        foreach (var item in value.EnumerateArray())
-        {
-            if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
-            {
-                values.Add(item.GetString()!.Trim());
-            }
-        }
-
-        return values;
-    }
-
-    private static string? ReadString(JsonElement element, string propertyName)
-    {
-        if (!element.TryGetProperty(propertyName, out var value)
-            || value.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(value.GetString()))
-        {
-            return null;
-        }
-
-        return value.GetString()!.Trim();
     }
 }

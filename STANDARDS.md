@@ -17,6 +17,10 @@
 - Do not modify dependencies without explicit user authorization.
 - Preserve model `options` as a JSON object in Engine. Provider adapters
   and plugin client factories interpret its keys and validate their values.
+- Keep the Engine's web search settings, request, and dispatch common to all
+  search backends. Search adapters own service-specific endpoint defaults,
+  credential variable names, authentication headers, and request and response
+  fields. The `websearch` tool accepts only its shared arguments.
 
 ## Breaking changes
 

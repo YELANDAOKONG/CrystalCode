@@ -1,5 +1,4 @@
 using CrystalCode.Engine.Plugins.Disk;
-using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Plugins.Search;
 using CrystalCode.Plugins.Search.Interfaces;
 
@@ -15,7 +14,7 @@ public sealed class DiskSearchBackendTests
         var plugin = new FakeBackend((request, key) => Task.FromResult($"{request.Query}|{request.NumResults}|{request.Effort}|{key}"));
         var backend = new DiskSearchBackend("demo", plugin);
 
-        var text = await backend.SearchAsync(new WebSearchQuery("cats", 3, "fast", null), "secret", CancellationToken.None);
+        var text = await backend.SearchAsync(new PluginSearchRequest("cats", 3, "fast", null), "secret", CancellationToken.None);
 
         Assert.Equal("cats|3|fast|secret", text);
         Assert.Equal("demo-search", backend.Name);
@@ -32,8 +31,8 @@ public sealed class DiskSearchBackendTests
         var plugin = new FakeBackend((_, _) => throw new PluginSearchException("rate limited", canFallBack));
         var backend = new DiskSearchBackend("demo", plugin);
 
-        var failure = await Assert.ThrowsAsync<WebToolException>(
-            () => backend.SearchAsync(new WebSearchQuery("cats", 3, "auto", null), null, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<PluginSearchException>(
+            () => backend.SearchAsync(new PluginSearchRequest("cats", 3, "auto", null), null, CancellationToken.None));
 
         Assert.Equal("rate limited", failure.Message);
         Assert.Equal(canFallBack, failure.CanFallBack);
@@ -45,8 +44,8 @@ public sealed class DiskSearchBackendTests
         var plugin = new FakeBackend((_, key) => throw new InvalidOperationException("key " + key));
         var backend = new DiskSearchBackend("demo", plugin);
 
-        var failure = await Assert.ThrowsAsync<WebToolException>(
-            () => backend.SearchAsync(new WebSearchQuery("cats", 3, "auto", null), "secret", CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<PluginSearchException>(
+            () => backend.SearchAsync(new PluginSearchRequest("cats", 3, "auto", null), "secret", CancellationToken.None));
 
         Assert.Equal("Plugin 'demo' failed to search.", failure.Message);
         Assert.False(failure.CanFallBack);

@@ -3,16 +3,23 @@ using Xunit;
 namespace CrystalCode.Engine.Tests;
 
 /// <summary>
-/// The engine knows a web search service only through <c>IWebSearchBackend</c>.
+/// The engine knows a web search service only through <c>IPluginSearchBackend</c>.
 /// No service name, endpoint, or service-specific field belongs in its source.
 /// </summary>
 public sealed class EngineVendorNeutralityTests
 {
-    private static readonly string[] SearchServices =
-        ["parallel.ai", "exa.ai", "tavily", "bocha", "perplexity", "jina.ai", "firecrawl", "livecrawl"];
+    private static readonly string[] SearchProviderDetails =
+    [
+        "parallel.ai", "PARALLEL_API_KEY", "CRYSTAL_PARALLEL_MCP_URL",
+        "\"exa\"", "exa.ai", "EXA_API_KEY", "CRYSTAL_EXA_MCP_URL",
+        "\"jina\"", "jina.ai", "JINA_API_KEY", "CRYSTAL_JINA_MCP_URL",
+        "tavily", "bocha", "perplexity", "firecrawl",
+        "web_search_exa", "search_queries", "livecrawl", "contextMaxCharacters",
+        "max_results", "search_depth", "include_answer", "include_published_date", "search_type"
+    ];
 
     [Fact]
-    public void EngineSource_NamesNoWebSearchService()
+    public void EngineSource_ContainsNoSearchProviderDetails()
     {
         var root = FindEngineDirectory();
         var offenders = new List<string>();
@@ -25,16 +32,16 @@ public sealed class EngineVendorNeutralityTests
             }
 
             var text = File.ReadAllText(file);
-            foreach (var service in SearchServices)
+            foreach (var detail in SearchProviderDetails)
             {
-                if (text.Contains(service, StringComparison.OrdinalIgnoreCase))
+                if (text.Contains(detail, StringComparison.OrdinalIgnoreCase))
                 {
-                    offenders.Add($"{Path.GetRelativePath(root, file)}: {service}");
+                    offenders.Add($"{Path.GetRelativePath(root, file)}: {detail}");
                 }
             }
         }
 
-        Assert.True(offenders.Count == 0, "Engine source names a search service: " + string.Join("; ", offenders));
+        Assert.True(offenders.Count == 0, "Engine source contains search provider details: " + string.Join(", ", offenders));
     }
 
     private static string FindEngineDirectory()

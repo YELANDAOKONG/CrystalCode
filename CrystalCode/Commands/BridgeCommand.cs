@@ -10,6 +10,7 @@ using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Version;
+using CrystalCode.Searching;
 
 namespace CrystalCode.Commands;
 
@@ -83,13 +84,17 @@ public sealed class BridgeCommand : AsyncCommand<BridgeSettings>
         }
 
         var options = new BridgeOptions(
-            settings.ToOptions() with { WorkspaceTrust = workspaceTrust ? "on" : "off" },
-            Environment.CurrentDirectory,
+            new SessionLaunchRequest(
+                settings.ToOptions() with { WorkspaceTrust = workspaceTrust ? "on" : "off" },
+                Environment.CurrentDirectory,
+                settings.Workspace,
+                settings.Space)
+            {
+                CreateSearchBackends = SearchBackends.Create
+            },
             plugins,
             Version(),
             error,
-            settings.Workspace,
-            settings.Space,
             configOptions,
             debug);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

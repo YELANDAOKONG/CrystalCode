@@ -264,7 +264,10 @@ public static class SessionLauncher
             access,
             SessionLaunchOverrides.UnavailableThinkingNotes(applied),
             roots,
-            request.Fork && resumed is not null));
+            request.Fork && resumed is not null)
+        {
+            CreateSearchBackends = request.CreateSearchBackends
+        });
     }
 
     private static async Task<SessionLaunchResult?> CheckTrustAsync(

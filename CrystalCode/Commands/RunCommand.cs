@@ -4,6 +4,7 @@ using Spectre.Console.Cli;
 using CrystalCode.Display.Paint;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
+using CrystalCode.Searching;
 using CrystalCode.Terminal;
 
 namespace CrystalCode.Commands;
@@ -48,7 +49,10 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                 Environment.CurrentDirectory,
                 workspacePath,
                 Resume: resume.IsSet,
-                ResumeTarget: resume.Value),
+                ResumeTarget: resume.Value)
+            {
+                CreateSearchBackends = SearchBackends.Create
+            },
             prompt,
             prompt,
             cancellationToken);

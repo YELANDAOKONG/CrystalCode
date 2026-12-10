@@ -1,11 +1,11 @@
-using CrystalCode.Searching.Responses;
+using CrystalCode.Plugins.Search;
 
-namespace CrystalCode.Searching.Tests.Responses;
+namespace CrystalCode.Searching.Tests.Rest;
 
-public sealed class RestSearchResponseTests
+public sealed class RestSearchBackendTests
 {
     [Fact]
-    public void ReadsTavilyResults()
+    public async Task ReadsTavilyResults()
     {
         var body = """
             {
@@ -20,8 +20,7 @@ public sealed class RestSearchResponseTests
             }
             """;
 
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Tavily, body, out var text, out var error));
-        Assert.Null(error);
+        var text = await TestSearch.RunAsync(new FakeHttpMessageHandler().Respond(body), "tavily");
         Assert.Equal(
             TestText.NormalizeLineEndings("""
             Title: Example
@@ -34,7 +33,7 @@ public sealed class RestSearchResponseTests
     }
 
     [Fact]
-    public void ReadsBochaResults()
+    public async Task ReadsBochaResults()
     {
         var body = """
             {
@@ -56,8 +55,7 @@ public sealed class RestSearchResponseTests
             }
             """;
 
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Bocha, body, out var text, out var error));
-        Assert.Null(error);
+        var text = await TestSearch.RunAsync(new FakeHttpMessageHandler().Respond(body), "bocha");
         Assert.Equal(
             TestText.NormalizeLineEndings("""
             Title: Example
@@ -71,7 +69,7 @@ public sealed class RestSearchResponseTests
     }
 
     [Fact]
-    public void ReadsPerplexityResults()
+    public async Task ReadsPerplexityResults()
     {
         var body = """
             {
@@ -88,8 +86,7 @@ public sealed class RestSearchResponseTests
             }
             """;
 
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Perplexity, body, out var text, out var error));
-        Assert.Null(error);
+        var text = await TestSearch.RunAsync(new FakeHttpMessageHandler().Respond(body), "perplexity");
         Assert.Equal(
             TestText.NormalizeLineEndings("""
             Title: Example
@@ -103,7 +100,7 @@ public sealed class RestSearchResponseTests
     }
 
     [Fact]
-    public void ReadsFirecrawlResults()
+    public async Task ReadsFirecrawlResults()
     {
         var body = """
             {
@@ -120,8 +117,7 @@ public sealed class RestSearchResponseTests
             }
             """;
 
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Firecrawl, body, out var text, out var error));
-        Assert.Null(error);
+        var text = await TestSearch.RunAsync(new FakeHttpMessageHandler().Respond(body), "firecrawl");
         Assert.Equal(
             TestText.NormalizeLineEndings("""
             Title: Example
@@ -138,52 +134,72 @@ public sealed class RestSearchResponseTests
     [InlineData("bocha", """{"code":200,"data":{"webPages":{"value":[]}}}""")]
     [InlineData("perplexity", """{"results":[]}""")]
     [InlineData("firecrawl", """{"success":true,"data":{"web":[]}}""")]
-    public void ReturnsEmptyTextForNoResults(string providerName, string body)
+    public async Task ReturnsEmptyTextForNoResults(string providerName, string body)
     {
-        Assert.True(SearchProviders.TryParse(providerName, out var provider));
-
-        Assert.True(RestSearchResponse.TryRead(provider, body, out var text, out var error));
-        Assert.Null(error);
+        var text = await TestSearch.RunAsync(new FakeHttpMessageHandler().Respond(body), providerName);
         Assert.Equal(string.Empty, text);
     }
 
     [Theory]
     [InlineData("""{"code":403,"msg":"insufficient balance"}""")]
     [InlineData("""{"code":"403","message":"insufficient balance"}""")]
-    public void ReadsABochaError(string body)
+    public async Task ReadsABochaError(string body)
     {
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Bocha, body, out var text, out var error));
-        Assert.Null(text);
-        Assert.Equal("The search provider returned an error: insufficient balance", error);
+        var handler = new FakeHttpMessageHandler().Respond(body);
+        var failure = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler, "bocha"));
+
+        Assert.Equal("The search provider returned an error.", failure.Message);
+        Assert.False(failure.CanFallBack);
     }
 
     [Fact]
-    public void ReadsAFirecrawlError()
+    public async Task ReadsAFirecrawlError()
     {
         var body = """{"success":false,"error":"rate limited"}""";
 
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Firecrawl, body, out var text, out var error));
-        Assert.Null(text);
-        Assert.Equal("The search provider returned an error: rate limited", error);
+        var handler = new FakeHttpMessageHandler().Respond(body);
+        var failure = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler, "firecrawl"));
+
+        Assert.Equal("The search provider returned an error.", failure.Message);
+        Assert.False(failure.CanFallBack);
     }
 
     [Fact]
-    public void ReadsATavilyErrorDetail()
+    public async Task ReadsATavilyErrorDetail()
     {
         var body = """{"detail":{"error":"invalid api key"}}""";
 
-        Assert.True(RestSearchResponse.TryRead(SearchProvider.Tavily, body, out var text, out var error));
-        Assert.Null(text);
-        Assert.Equal("The search provider returned an error: invalid api key", error);
+        var handler = new FakeHttpMessageHandler().Respond(body);
+        var failure = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler, "tavily"));
+
+        Assert.Equal("The search provider returned an error.", failure.Message);
+        Assert.False(failure.CanFallBack);
     }
 
     [Theory]
     [InlineData("not json")]
     [InlineData("[]")]
-    public void RejectsBodiesThatAreNotJsonObjects(string body)
+    public async Task RejectsBodiesThatAreNotJsonObjects(string body)
     {
-        Assert.False(RestSearchResponse.TryRead(SearchProvider.Tavily, body, out var text, out var error));
-        Assert.Null(text);
-        Assert.Equal("The search provider returned an invalid JSON response.", error);
+        var handler = new FakeHttpMessageHandler().Respond(body);
+        var failure = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler, "tavily"));
+
+        Assert.Equal("The search provider returned an invalid JSON response.", failure.Message);
+    }
+
+    [Theory]
+    [InlineData("tavily", """{"results":[null,42,"text",{}]}""")]
+    [InlineData("bocha", """{"data":{"webPages":{"value":[null]}}}""")]
+    [InlineData("perplexity", """{"results":[null]}""")]
+    [InlineData("firecrawl", """{"data":{"web":[null]}}""")]
+    public async Task SkipsInvalidItems(string provider, string body)
+    {
+        var text = await TestSearch.RunAsync(new FakeHttpMessageHandler().Respond(body), provider);
+
+        Assert.Empty(text);
     }
 }

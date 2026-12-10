@@ -108,8 +108,7 @@ internal sealed class BridgeFixture : IAsyncDisposable
         plugins.Add(model);
         configurePlugins?.Invoke(plugins);
         var bridgeOptions = new BridgeOptions(
-            options?.Invoke(launch) ?? launch,
-            fixture.Workspace,
+            new SessionLaunchRequest(options?.Invoke(launch) ?? launch, fixture.Workspace),
             plugins,
             "test",
             fixture._error,

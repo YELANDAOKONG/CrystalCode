@@ -3,7 +3,8 @@ using System.Text.Json;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
-using CrystalCode.Engine.Tools.Web.Interfaces;
+using CrystalCode.Plugins.Search;
+using CrystalCode.Plugins.Search.Interfaces;
 
 namespace CrystalCode.Engine.Tools.Web;
 
@@ -16,6 +17,8 @@ namespace CrystalCode.Engine.Tools.Web;
 public sealed class WebSearchTool : ITool
 {
     public const string ToolName = "websearch";
+
+    private const string NoResultsText = "No search results found. Please try a different query.";
 
     private const string Schema = """
         {
@@ -52,15 +55,15 @@ public sealed class WebSearchTool : ITool
 
     private static readonly ToolDefinition Tool = CreateTool();
 
-    private readonly IReadOnlyList<IWebSearchBackend> _backends;
+    private readonly IReadOnlyList<IPluginSearchBackend> _backends;
     private readonly WebToolSettings _settings;
-    private readonly Func<IWebSearchBackend, string?> _key;
+    private readonly Func<IPluginSearchBackend, string?> _key;
 
-    /// <param name="key">Returns the key saved for a backend, or null.</param>
+    /// <param name="key">Returns the resolved key for a backend, or null.</param>
     public WebSearchTool(
-        IReadOnlyList<IWebSearchBackend> backends,
+        IReadOnlyList<IPluginSearchBackend> backends,
         WebToolSettings settings,
-        Func<IWebSearchBackend, string?> key)
+        Func<IPluginSearchBackend, string?> key)
     {
         ArgumentNullException.ThrowIfNull(backends);
         ArgumentNullException.ThrowIfNull(settings);
@@ -101,7 +104,7 @@ public sealed class WebSearchTool : ITool
             if (backend.RequiresKey && string.IsNullOrWhiteSpace(key))
             {
                 failures.Add($"{backend.Title}: no API key is configured.");
-                if (backend == primary && !_settings.Fallback)
+                if (backend == primary)
                 {
                     break;
                 }
@@ -112,11 +115,14 @@ public sealed class WebSearchTool : ITool
             try
             {
                 var text = await backend.SearchAsync(query, key, cancellationToken).ConfigureAwait(false);
+                var result = WebText.Truncate(
+                    string.IsNullOrWhiteSpace(text) ? NoResultsText : text,
+                    query.MaxCharacters);
                 return new ToolOutput(backend == primary
-                    ? text
-                    : $"Provider: {backend.Name} (fallback after {primary.Name} failed)\n\n{text}");
+                    ? result
+                    : $"Provider: {backend.Name} (fallback after {primary.Name} failed)\n\n{result}");
             }
-            catch (WebToolException exception)
+            catch (PluginSearchException exception)
             {
                 failures.Add($"{backend.Title}: {exception.Message}");
                 if (!exception.CanFallBack)
@@ -131,10 +137,10 @@ public sealed class WebSearchTool : ITool
             : "Every web search provider failed. " + string.Join(" ", failures));
     }
 
-    private IWebSearchBackend? Find(string name) =>
+    private IPluginSearchBackend? Find(string name) =>
         _backends.FirstOrDefault(backend => string.Equals(backend.Name, name, StringComparison.Ordinal));
 
-    private IEnumerable<IWebSearchBackend> Chain(IWebSearchBackend primary)
+    private IEnumerable<IPluginSearchBackend> Chain(IPluginSearchBackend primary)
     {
         yield return primary;
         if (!_settings.Fallback)
@@ -144,7 +150,7 @@ public sealed class WebSearchTool : ITool
 
         var ordered = _settings.FallbackOrder.Count == 0
             ? _backends
-            : _settings.FallbackOrder.Select(Find).OfType<IWebSearchBackend>();
+            : _settings.FallbackOrder.Select(Find).OfType<IPluginSearchBackend>();
         foreach (var backend in ordered)
         {
             if (backend != primary)

@@ -27,6 +27,23 @@ public sealed class SessionLauncherTests
     }
 
     [Fact]
+    public async Task Prepare_PassesTheBuiltInSearchFactoryToSessionCreation()
+    {
+        using var fixture = new LaunchFixture();
+        fixture.Trust();
+        var request = fixture.Request() with
+        {
+            CreateSearchBackends = static () => throw new InvalidOperationException(
+                "Preparing a launch should leave adapter creation to the session.")
+        };
+
+        var result = await SessionLauncher.PrepareAsync(request, null, null, CancellationToken.None);
+
+        Assert.NotNull(result.Launch);
+        Assert.Same(request.CreateSearchBackends, result.Launch.CreateSearchBackends);
+    }
+
+    [Fact]
     public async Task Prompt_DeclinedTrustIsNotRecorded()
     {
         using var fixture = new LaunchFixture();

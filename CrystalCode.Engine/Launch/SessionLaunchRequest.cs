@@ -1,3 +1,5 @@
+using CrystalCode.Plugins.Search.Interfaces;
+
 namespace CrystalCode.Engine.Launch;
 
 /// <summary>
@@ -39,4 +41,8 @@ public sealed record SessionLaunchRequest(
     SessionTrustCheck Trust = SessionTrustCheck.Prompt,
     bool PersistSelection = true,
     IReadOnlyList<string>? AdditionalRoots = null,
-    bool Fork = false);
+    bool Fork = false)
+{
+    /// <summary>Creates the built-in search backends supplied by the executable for a new session.</summary>
+    public Func<IReadOnlyList<IPluginSearchBackend>>? CreateSearchBackends { get; init; }
+}

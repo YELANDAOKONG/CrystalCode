@@ -1,6 +1,6 @@
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Transcripts;
-using CrystalCode.Engine.Tools.Web.Interfaces;
+using CrystalCode.Plugins.Search.Interfaces;
 
 namespace CrystalCode.Engine.Configuration;
 
@@ -40,8 +40,8 @@ public static class WebCompletions
     /// </summary>
     public static TranscriptDocument Document(
         WebToolSettings settings,
-        IReadOnlyList<IWebSearchBackend> backends,
-        Func<IWebSearchBackend, bool> hasKey)
+        IReadOnlyList<IPluginSearchBackend> backends,
+        Func<IPluginSearchBackend, bool> hasKey)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(backends);

@@ -8,6 +8,7 @@ using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Version;
+using CrystalCode.Searching;
 using CrystalCode.Server.Hosting;
 
 namespace CrystalCode.Commands;
@@ -75,7 +76,10 @@ public sealed class ServerCommand : AsyncCommand<ServerSettings>
                 settings.Workspace,
                 settings.Space,
                 settings.Resume.IsSet,
-                settings.Resume.Value),
+                settings.Resume.Value)
+            {
+                CreateSearchBackends = SearchBackends.Create
+            },
             Listen = settings.Listen ?? ServerOptions.DefaultListen,
             Socket = settings.Socket,
             ApiBase = apiBase ?? string.Empty,

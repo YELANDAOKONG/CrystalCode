@@ -5,8 +5,8 @@ using CrystalCode.Engine.Plugins;
 namespace CrystalCode.Bridge.Hosting;
 
 /// <summary>
-/// What the executable hands to Bridge: process-only session overrides, the
-/// fallback workspace for a session request without <c>cwd</c>, the plugin
+/// What the executable hands to Bridge: a launch request with process defaults
+/// and a fallback workspace for a session request without <c>cwd</c>, the plugin
 /// registry, the version reported in <c>agentInfo</c>, where diagnostics go,
 /// which session option ids a client sees, and an optional sink for the
 /// protocol debug log. Stdout is never one of them;
@@ -15,13 +15,10 @@ namespace CrystalCode.Bridge.Hosting;
 /// <param name="ConfigOptions">The offered option ids, already expanded; null offers the built-in default.</param>
 /// <param name="Debug">Where each protocol message is logged with secrets and long values removed; null logs nothing.</param>
 public sealed record BridgeOptions(
-    SessionLaunchOptions Launch,
-    string WorkingDirectory,
+    SessionLaunchRequest Launch,
     PluginRegistry Plugins,
     string Version,
     TextWriter Diagnostics,
-    string? Workspace = null,
-    bool Space = false,
     IReadOnlyList<string>? ConfigOptions = null,
     TextWriter? Debug = null)
 {

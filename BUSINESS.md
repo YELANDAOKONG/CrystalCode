@@ -1096,11 +1096,14 @@ set.
 
 - `websearch` takes `query`, optional `numResults` (1 to 20, default 8),
   optional `effort` (`auto`, `fast`, or `deep`), and optional `maxCharacters`.
+  The host applies the character cap to the search result text.
   The model never sees a field that belongs to one search service. `webfetch`
   takes `url`, optional `format` (`markdown`, `text`, or `html`), optional
   `timeout`, and optional `maxCharacters`.
 - Both are on by default. `/web off` removes them from Plan and Work; `/web
   on` restores them. The choice is saved in `config.json` under `webTools`.
+- The executable supplies built-in search backends when it opens a session.
+  Both native web tools are available when plugin discovery is off.
 - A search backend is a named service the product ships, or one a plugin adds
   through `IPluginSearchBackend`; a built-in name cannot be replaced. The first one needs no
   key. `/web provider <name>` selects the backend. `/web` with no argument

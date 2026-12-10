@@ -11,8 +11,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../../Crystal/Crystal.Tools/Crystal.Tools.csproj" />
-        <ProjectReference Include="..\CrystalCode.Engine\CrystalCode.Engine.csproj" />
+        <ProjectReference Include="../CrystalCode.Plugins/CrystalCode.Plugins.csproj" />
     </ItemGroup>
 
 </Project>

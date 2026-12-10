@@ -4,16 +4,11 @@ using System.Net.Sockets;
 namespace CrystalCode.Engine.Tools.Web;
 
 /// <summary>
-/// Provides the shared HTTP clients for the web tools. The tools time each
-/// request themselves, so a client has no timeout of its own.
+/// Provides the shared HTTP client for webfetch. The tool times each request.
 /// </summary>
 public static class WebHttp
 {
-    private static readonly Lazy<HttpClient> Client = new(() => Create(publicOnly: false));
-    private static readonly Lazy<HttpClient> PublicClient = new(() => Create(publicOnly: true));
-
-    /// <summary>Gets the client for the search backends, which call fixed service addresses.</summary>
-    public static HttpClient Shared => Client.Value;
+    private static readonly Lazy<HttpClient> PublicClient = new(() => Create(proxy: null, useProxy: true));
 
     /// <summary>
     /// Gets the client for <c>webfetch</c>. It connects only to public
@@ -26,27 +21,21 @@ public static class WebHttp
     public static IWebProxy PublicProxy => HttpClient.DefaultProxy;
 
     /// <summary>Creates the <c>webfetch</c> client with an explicit proxy. A test passes null for a direct client.</summary>
-    internal static HttpClient CreatePublic(IWebProxy? proxy) => Create(publicOnly: true, proxy, useProxy: proxy is not null);
+    internal static HttpClient CreatePublic(IWebProxy? proxy) => Create(proxy, useProxy: proxy is not null);
 
-    private static HttpClient Create(bool publicOnly) => Create(publicOnly, proxy: null, useProxy: true);
-
-    private static HttpClient Create(bool publicOnly, IWebProxy? proxy, bool useProxy)
+    private static HttpClient Create(IWebProxy? proxy, bool useProxy)
     {
         var handler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             AllowAutoRedirect = false,
-            UseProxy = useProxy
+            UseProxy = useProxy,
+            ConnectCallback = ConnectPublicAsync
         };
         if (proxy is not null)
         {
             handler.Proxy = proxy;
-        }
-
-        if (publicOnly)
-        {
-            handler.ConnectCallback = ConnectPublicAsync;
         }
 
         return new HttpClient(handler)

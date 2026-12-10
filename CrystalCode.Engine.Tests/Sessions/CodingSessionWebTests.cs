@@ -166,6 +166,7 @@ public sealed class CodingSessionWebTests
 
         var listed = headless.Observer.Events.OfType<ToolsListed>().Last().Report;
         Assert.DoesNotContain(listed.Work, tool => tool.Name == WebSearchTool.ToolName);
+        Assert.Contains(listed.Work, tool => tool.Name == WebFetchTool.ToolName);
     }
 
     [Fact]

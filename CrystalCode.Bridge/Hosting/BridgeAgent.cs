@@ -230,17 +230,17 @@ internal sealed class BridgeAgent : IJsonRpcHandler
 
     private async Task<BridgeSession> StartAsync(JsonElement requestId, SessionSetup setup, CancellationToken cancellationToken)
     {
-        var request = new SessionLaunchRequest(
-            _options.Launch,
-            _options.WorkingDirectory,
-            setup.Cwd ?? _options.Workspace,
-            setup.Cwd is null && _options.Space,
-            Resume: setup.ResumeId is not null,
-            ResumeTarget: setup.ResumeId,
-            Trust: SessionTrustCheck.Prompt,
-            PersistSelection: true,
-            AdditionalRoots: setup.AdditionalRoots,
-            Fork: setup.Fork);
+        var request = _options.Launch with
+        {
+            Workspace = setup.Cwd ?? _options.Launch.Workspace,
+            Space = setup.Cwd is null && _options.Launch.Space,
+            Resume = setup.ResumeId is not null,
+            ResumeTarget = setup.ResumeId,
+            Trust = SessionTrustCheck.Prompt,
+            PersistSelection = true,
+            AdditionalRoots = setup.AdditionalRoots,
+            Fork = setup.Fork
+        };
         var trust = _features.Forms ? new LaunchTrustPrompt(_connection, requestId) : null;
         var prepared = await SessionLauncher.PrepareAsync(request, trust, chooser: null, cancellationToken);
         if (prepared.Launch is not { } launch)
@@ -340,7 +340,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
 
     private string UntrustedText(string? cwd)
     {
-        var directory = Path.GetFullPath(cwd ?? _options.Workspace ?? _options.WorkingDirectory);
+        var directory = Path.GetFullPath(cwd ?? _options.Launch.Workspace ?? _options.Launch.WorkingDirectory);
         return "The directory " + directory + " is not trusted. Run crystal in that directory once and trust it, "
             + "or leave bridge workspace trust off (the default).";
     }
@@ -354,7 +354,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
 
         var cursor = JsonParams.OptionalString(parameters, "cursor");
-        var store = new SessionStore(CrystalHome.Resolve(_options.Launch.Home));
+        var store = new SessionStore(CrystalHome.Resolve(_options.Launch.Options.Home));
         var sessions = store.List(cwd);
         return new JsonRpcReply(writer => SessionList.Write(writer, sessions, cursor, summary => OutsideRoots(store, summary)));
     }

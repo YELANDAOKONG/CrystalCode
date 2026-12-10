@@ -45,7 +45,6 @@ using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Engine.Skills;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Engine.Tools.Web.Interfaces;
 using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Images;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
@@ -56,6 +55,7 @@ using CrystalCode.Plugins.Clients;
 using CrystalCode.Plugins.Commands;
 using CrystalCode.Plugins.Hooks;
 using CrystalCode.Plugins.Models;
+using CrystalCode.Plugins.Search.Interfaces;
 
 namespace CrystalCode.Engine.Sessions;
 
@@ -1203,6 +1203,7 @@ public sealed class CodingSession : ITurnObserver
     private readonly PromptHistoryStore _promptHistoryStore;
     private ContextCompactor _compactor;
     private readonly PluginRegistry _plugins;
+    private readonly IReadOnlyList<IPluginSearchBackend> _builtInSearchBackends;
     private readonly SessionFrontEnd _frontEnd;
 
     // The front-end prompts wrapped so every operator wait can notify.
@@ -1337,6 +1338,7 @@ public sealed class CodingSession : ITurnObserver
         Workspace workspace,
         SessionFrontEnd frontEnd,
         PluginRegistry plugins,
+        IReadOnlyList<IPluginSearchBackend> builtInSearchBackends,
         SessionDocument? resume,
         HarnessSettings? persistedSettings,
         IReadOnlyList<DirectoryAccess>? launchAccess,
@@ -1373,6 +1375,7 @@ public sealed class CodingSession : ITurnObserver
         _formatter = new FileFormatter(workspace, () => _settings.Formatter, Note);
         workspace.Formatter = _formatter;
         _plugins = plugins;
+        _builtInSearchBackends = builtInSearchBackends;
         _frontEnd = frontEnd;
         _notifier = new OperatorNotifier(
             () => _settings.OperatorNotify,
@@ -1462,13 +1465,16 @@ public sealed class CodingSession : ITurnObserver
         HarnessSettings? persistedSettings = null,
         IReadOnlyList<DirectoryAccess>? launchAccess = null,
         IReadOnlyList<DirectoryAccess>? additionalRoots = null,
-        bool forked = false)
+        bool forked = false,
+        IReadOnlyList<IPluginSearchBackend>? builtInSearchBackends = null)
     {
         if (resume is not null && !DirectoryAccessPolicy.TryValidateSaved(resume.Access, out var error))
         {
             throw new ArgumentException(error, nameof(resume));
         }
 
+        var searchBackends = builtInSearchBackends?.ToArray() ?? [];
+        ValidateBuiltInSearchBackends(searchBackends);
         var id = resume?.Id ?? SessionStore.NewId();
         if (!new SessionStore(home).TryLock(id, out var sessionLock))
         {
@@ -1485,6 +1491,7 @@ public sealed class CodingSession : ITurnObserver
                 new Workspace(workspaceRoot),
                 frontEnd,
                 plugins ?? PluginRegistry.CreateBuiltIn(),
+                searchBackends,
                 resume,
                 persistedSettings,
                 launchAccess,
@@ -7041,15 +7048,30 @@ public sealed class CodingSession : ITurnObserver
     }
 
     /// <summary>
-    /// The first-party search providers, then those from loaded plugins. A
-    /// plugin cannot replace a provider that already has its name.
+    /// The built-in search providers, followed by in-process and disk plugins.
+    /// The first provider registered for a name takes precedence.
     /// </summary>
-    private IReadOnlyList<IWebSearchBackend> WebBackends() =>
+    private IReadOnlyList<IPluginSearchBackend> WebBackends() =>
     [
-        .. _plugins.SearchBackends,
-        .. _loadedPlugins.SearchBackends.Where(
-            plugin => !_plugins.SearchBackends.Any(builtIn => builtIn.Name == plugin.Name))
+        .. _builtInSearchBackends.Concat(_plugins.SearchBackends).Concat(_loadedPlugins.SearchBackends)
+            .DistinctBy(static backend => backend.Name, StringComparer.Ordinal)
     ];
+
+    private static void ValidateBuiltInSearchBackends(IReadOnlyList<IPluginSearchBackend> builtInSearchBackends)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var backend in builtInSearchBackends)
+        {
+            ArgumentNullException.ThrowIfNull(backend);
+            if (!WebToolSettings.IsValidName(backend.Name)
+                || backend.Name != backend.Name.Trim().ToLowerInvariant()
+                || !names.Add(backend.Name))
+            {
+                throw new ArgumentException(
+                    $"Invalid or duplicate built-in search provider '{backend.Name}'.", nameof(builtInSearchBackends));
+            }
+        }
+    }
 
     private IReadOnlyList<string> WebBackendNames() =>
         [.. WebBackends().Select(static backend => backend.Name)];
@@ -7057,8 +7079,8 @@ public sealed class CodingSession : ITurnObserver
     private void ShowWeb() =>
         Note(WebToolArguments.Format(_settings.WebTools, WebBackendNames()));
 
-    /// <summary>The key variable wins over <c>web-credentials.json</c>, as it does inside the built-in providers.</summary>
-    private static string? WebKey(WebCredentialStore credentials, IWebSearchBackend backend) =>
+    /// <summary>The key variable wins over <c>web-credentials.json</c>.</summary>
+    private static string? WebKey(WebCredentialStore credentials, IPluginSearchBackend backend) =>
         backend.KeyVariable is { Length: > 0 } variable
         && Environment.GetEnvironmentVariable(variable) is { } value
         && !string.IsNullOrWhiteSpace(value)
@@ -7161,10 +7183,15 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     private IReadOnlyList<ITool> WebTools()
     {
-        var backends = WebBackends();
-        if (!_settings.WebTools.Enabled || backends.Count == 0)
+        if (!_settings.WebTools.Enabled)
         {
             return [];
+        }
+
+        var backends = WebBackends();
+        if (backends.Count == 0)
+        {
+            return [new WebFetchTool()];
         }
 
         var credentials = new WebCredentialStore(_home);
@@ -7366,10 +7393,11 @@ public sealed class CodingSession : ITurnObserver
         _syntaxReady = false;
         _statusBoard.Retire();
         _loadedPlugins = loaded;
-        foreach (var backend in loaded.SearchBackends.Where(
-            plugin => _plugins.SearchBackends.Any(builtIn => builtIn.Name == plugin.Name)))
+        var registeredSearchNames = _builtInSearchBackends.Concat(_plugins.SearchBackends)
+            .Select(static backend => backend.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var backend in loaded.SearchBackends.Where(backend => registeredSearchNames.Contains(backend.Name)))
         {
-            Note($"The search provider '{backend.Name}' from a plugin is ignored: a built-in provider has that name.");
+            Note($"The search provider '{backend.Name}' from a plugin is ignored: a provider with that name is already registered.");
         }
 
         _hooks = new PluginHookPipeline(_loadedPlugins.Hooks, Note, _loadedPlugins.RawHooks);

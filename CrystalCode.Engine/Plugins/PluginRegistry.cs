@@ -4,6 +4,7 @@ using Crystal.Chat;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
 using Crystal.Tools;
+
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Configuration;
@@ -11,10 +12,10 @@ using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.External;
-using CrystalCode.Engine.Tools.Web.Interfaces;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Todos;
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Plugins.Search.Interfaces;
 
 namespace CrystalCode.Engine.Plugins;
 
@@ -28,7 +29,7 @@ public sealed class PluginRegistry
     private readonly IReadOnlyDictionary<string, IToolContribution> _replacementView;
     private readonly List<IChatClientFactory> _clients = [];
     private readonly List<IAuthenticationIntegration> _integrations = [];
-    private readonly List<IWebSearchBackend> _searchBackends = [];
+    private readonly List<IPluginSearchBackend> _searchBackends = [];
     private readonly List<IApprovalClassifier> _classifiers = [];
     private readonly List<ISlashCommand> _commands = [];
     private readonly HashSet<string> _toolNames = new(StringComparer.Ordinal);
@@ -58,10 +59,9 @@ public sealed class PluginRegistry
     public IReadOnlyList<IAuthenticationIntegration> Integrations => _integrations;
 
     /// <summary>
-    /// Gets the registered web search backends. The first one answers until the
-    /// operator selects another; with none, <c>websearch</c> is not offered.
+    /// Gets search backends contributed by in-process plugins.
     /// </summary>
-    public IReadOnlyList<IWebSearchBackend> SearchBackends => _searchBackends;
+    public IReadOnlyList<IPluginSearchBackend> SearchBackends => _searchBackends;
 
     public IAuthenticationIntegration? FindIntegration(string id)
     {

@@ -1,5 +1,5 @@
-using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Engine.Tools.Web.Interfaces;
+using CrystalCode.Plugins.Search;
+using CrystalCode.Plugins.Search.Interfaces;
 
 namespace CrystalCode.Engine.Tests.Tools.Web;
 
@@ -10,7 +10,7 @@ internal sealed class FakeWebSearchBackend(
     string name,
     bool requiresKey = false,
     string? text = null,
-    WebToolException? failure = null) : IWebSearchBackend
+    PluginSearchException? failure = null) : IPluginSearchBackend
 {
     public string Name => name;
 
@@ -24,7 +24,7 @@ internal sealed class FakeWebSearchBackend(
 
     public string? LastKey { get; private set; }
 
-    public Task<string> SearchAsync(WebSearchQuery query, string? apiKey, CancellationToken cancellationToken)
+    public Task<string> SearchAsync(PluginSearchRequest query, string? apiKey, CancellationToken cancellationToken)
     {
         Calls++;
         LastKey = apiKey;

@@ -2,7 +2,7 @@ namespace CrystalCode.Plugins.Search.Interfaces;
 
 /// <summary>
 /// A web search provider. <c>/web provider</c> selects it by <see cref="Name"/>
-/// and the <c>web_search</c> tool calls it. The plugin runs in the host
+/// and the <c>websearch</c> tool calls it. The plugin runs in the host
 /// process, so it receives the search text and the API key; it must keep both
 /// out of exception messages, which the model can see.
 /// </summary>
@@ -28,8 +28,9 @@ public interface IPluginSearchBackend
     string? KeyVariable { get; }
 
     /// <summary>
-    /// Runs one search and returns model-ready text. Throw
-    /// <see cref="PluginSearchException"/> when it fails.
+    /// Runs one search and returns model-ready text, or an empty string when
+    /// there are no results. The host applies the requested character cap.
+    /// Throw <see cref="PluginSearchException"/> when the call fails.
     /// </summary>
     /// <param name="request">The validated search call.</param>
     /// <param name="apiKey">The key, or null when none is configured.</param>

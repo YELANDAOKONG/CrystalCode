@@ -1,12 +1,12 @@
 using System.Net;
 using System.Text.Json;
 
-using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Searching;
+using CrystalCode.Plugins.Search;
+using CrystalCode.Searching.Http;
 
 namespace CrystalCode.Searching.Tests;
 
-public sealed class WebSearchClientTests
+public sealed class SearchBackendsWireTests
 {
     private const string FoundBody = """{"result":{"content":[{"type":"text","text":"x"}]}}""";
 
@@ -19,7 +19,7 @@ public sealed class WebSearchClientTests
             data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"hello world"}]}}
             """);
 
-        var text = await SearchAsync(handler, """{"query":"crystal"}""");
+        var text = await TestSearch.RunAsync(handler);
 
         Assert.Equal("hello world", text);
     }
@@ -39,7 +39,7 @@ public sealed class WebSearchClientTests
         });
         var handler = new FakeHttpMessageHandler().Respond(body);
 
-        var text = await SearchAsync(handler, """{"query":"crystal"}""");
+        var text = await TestSearch.RunAsync(handler);
 
         Assert.Equal(
             TestText.NormalizeLineEndings("""
@@ -65,7 +65,7 @@ public sealed class WebSearchClientTests
         });
         var handler = new FakeHttpMessageHandler().Respond(body);
 
-        var text = await SearchAsync(handler, """{"query":"crystal"}""");
+        var text = await TestSearch.RunAsync(handler);
 
         Assert.Equal(content, text);
     }
@@ -75,7 +75,7 @@ public sealed class WebSearchClientTests
     {
         var handler = new FakeHttpMessageHandler().Respond(FoundBody);
 
-        await SearchAsync(handler, """{"query":"crystal"}""");
+        await TestSearch.RunAsync(handler);
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("POST", request.Method);
@@ -88,37 +88,39 @@ public sealed class WebSearchClientTests
     public async Task AddsABearerTokenForParallel()
     {
         var handler = new FakeHttpMessageHandler().Respond(FoundBody);
-        var environment = TestEnvironment.From(("PARALLEL_API_KEY", "secret"));
 
-        await SearchAsync(handler, """{"query":"crystal"}""", environment);
+        await TestSearch.RunAsync(handler);
 
-        Assert.Equal("Bearer secret", handler.Requests[0].Header("Authorization"));
+        Assert.Equal("Bearer test-key", handler.Requests[0].Header("Authorization"));
     }
 
     [Fact]
     public async Task AddsAnExaKeyHeaderAndUsesTheExaEndpoint()
     {
         var handler = new FakeHttpMessageHandler().Respond(FoundBody);
-        var environment = TestEnvironment.From(("EXA_API_KEY", "secret"));
 
-        await SearchAsync(handler, SearchProvider.Exa, """{"query":"crystal"}""", environment);
+        await TestSearch.RunAsync(handler, "exa");
 
         var request = handler.Requests[0];
         Assert.Equal("https://mcp.exa.ai/mcp", request.Uri!.ToString());
-        Assert.Equal("secret", request.Header("x-api-key"));
+        Assert.Equal("test-key", request.Header("x-api-key"));
         Assert.Contains("web_search_exa", request.Body, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task ReportsAnHttpStatusFailure()
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    public async Task ReportsAnHttpStatusFailure(HttpStatusCode status, bool canFallBack)
     {
         var handler = new FakeHttpMessageHandler().Respond(
-            _ => TestResponses.Status(HttpStatusCode.TooManyRequests));
+            _ => TestResponses.Status(status));
 
-        var exception = await Assert.ThrowsAsync<WebToolException>(
-            () => SearchAsync(handler, """{"query":"crystal"}"""));
+        var exception = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler));
 
-        Assert.Equal("Parallel search failed with HTTP status 429.", exception.Message);
+        Assert.Equal($"Parallel search failed with HTTP status {(int)status}.", exception.Message);
+        Assert.Equal(canFallBack, exception.CanFallBack);
     }
 
     [Fact]
@@ -127,43 +129,33 @@ public sealed class WebSearchClientTests
         var handler = new FakeHttpMessageHandler().Respond(
             _ => throw new HttpRequestException("boom"));
 
-        var exception = await Assert.ThrowsAsync<WebToolException>(
-            () => SearchAsync(handler, """{"query":"crystal"}"""));
+        var exception = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler));
 
         Assert.Equal("Network request failed or timed out.", exception.Message);
+        Assert.True(exception.CanFallBack);
     }
 
     [Fact]
     public async Task CapsTheResponseSize()
     {
         var handler = new FakeHttpMessageHandler().Respond(
-            new string('a', SearchLimits.MaximumResponseBytes + 1));
+            new string('a', SearchHttp.MaximumResponseBytes + 1));
 
-        var exception = await Assert.ThrowsAsync<WebToolException>(
-            () => SearchAsync(handler, """{"query":"crystal"}"""));
+        var exception = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler));
 
         Assert.Contains("Response too large", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task FallsBackWhenNothingIsReturned()
+    public async Task ReturnsEmptyTextForAnEmptyMcpResult()
     {
         var handler = new FakeHttpMessageHandler().Respond("""{"result":{"content":[]}}""");
 
-        var text = await SearchAsync(handler, """{"query":"crystal"}""");
+        var text = await TestSearch.RunAsync(handler);
 
-        Assert.Equal(WebSearchClient.NoResultsText, text);
-    }
-
-    [Fact]
-    public async Task TruncatesReturnedText()
-    {
-        var handler = new FakeHttpMessageHandler().Respond(
-            """{"result":{"content":[{"type":"text","text":"abcdefghijklmnopqrstuvwxyz"}]}}""");
-
-        var text = await SearchAsync(handler, """{"query":"crystal","maxCharacters":10}""");
-
-        Assert.Equal("abcdefghij\n[truncated to 10 characters]", text);
+        Assert.Empty(text);
     }
 
     [Fact]
@@ -171,18 +163,14 @@ public sealed class WebSearchClientTests
     {
         var handler = new FakeHttpMessageHandler().Respond(
             """{"results":[{"title":"Example","url":"https://example.com","content":"hello"}]}""");
-        var environment = TestEnvironment.From(("TAVILY_API_KEY", "secret"));
 
-        var text = await SearchAsync(
-            handler,
-            SearchProvider.Tavily,
-            """{"query":"crystal","type":"deep","numResults":5}""",
-            environment);
+        var text = await TestSearch.RunAsync(
+            handler, "tavily", new PluginSearchRequest("crystal", 5, "deep", null));
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://api.tavily.com/search", request.Uri!.ToString());
         Assert.Equal("application/json", request.Header("Accept"));
-        Assert.Equal("Bearer secret", request.Header("Authorization"));
+        Assert.Equal("Bearer test-key", request.Header("Authorization"));
         Assert.Contains("\"search_depth\":\"advanced\"", request.Body, StringComparison.Ordinal);
         Assert.Contains("\"max_results\":5", request.Body, StringComparison.Ordinal);
         Assert.Equal(
@@ -200,10 +188,9 @@ public sealed class WebSearchClientTests
     public async Task ReportsInvalidJsonFromARestProvider()
     {
         var handler = new FakeHttpMessageHandler().Respond("not json");
-        var environment = TestEnvironment.From(("TAVILY_API_KEY", "secret"));
 
-        var exception = await Assert.ThrowsAsync<WebToolException>(
-            () => SearchAsync(handler, SearchProvider.Tavily, """{"query":"crystal"}""", environment));
+        var exception = await Assert.ThrowsAsync<PluginSearchException>(
+            () => TestSearch.RunAsync(handler, "tavily"));
 
         Assert.Equal("The search provider returned an invalid JSON response.", exception.Message);
     }
@@ -217,13 +204,12 @@ public sealed class WebSearchClientTests
               {"name":"Example","url":"https://example.com","summary":"hello","siteName":"Example"}
             ]}}}
             """);
-        var environment = TestEnvironment.From(("BOCHA_API_KEY", "secret"));
 
-        var text = await SearchAsync(handler, SearchProvider.Bocha, """{"query":"crystal"}""", environment);
+        var text = await TestSearch.RunAsync(handler, "bocha");
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://api.bocha.cn/v1/web-search", request.Uri!.ToString());
-        Assert.Equal("Bearer secret", request.Header("Authorization"));
+        Assert.Equal("Bearer test-key", request.Header("Authorization"));
         Assert.Contains("\"count\":8", request.Body, StringComparison.Ordinal);
         Assert.Contains("\"summary\":true", request.Body, StringComparison.Ordinal);
         Assert.Equal(
@@ -243,13 +229,13 @@ public sealed class WebSearchClientTests
     {
         var handler = new FakeHttpMessageHandler().Respond(
             """{"results":[{"title":"Example","url":"https://example.com","snippet":"hello"}],"id":"x"}""");
-        var environment = TestEnvironment.From(("PERPLEXITY_API_KEY", "secret"));
 
-        var text = await SearchAsync(handler, SearchProvider.Perplexity, """{"query":"crystal","type":"fast"}""", environment);
+        var text = await TestSearch.RunAsync(
+            handler, "perplexity", new PluginSearchRequest("crystal", 8, "fast", null));
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://api.perplexity.ai/search", request.Uri!.ToString());
-        Assert.Equal("Bearer secret", request.Header("Authorization"));
+        Assert.Equal("Bearer test-key", request.Header("Authorization"));
         Assert.Contains("\"search_type\":\"fast\"", request.Body, StringComparison.Ordinal);
         Assert.Equal(
             TestText.NormalizeLineEndings("""
@@ -269,14 +255,13 @@ public sealed class WebSearchClientTests
             """
             {"result":{"content":[{"type":"text","text":"title: Example\nurl: https://example.com"}]}}
             """);
-        var environment = TestEnvironment.From(("JINA_API_KEY", "secret"));
 
-        var text = await SearchAsync(handler, SearchProvider.Jina, """{"query":"crystal"}""", environment);
+        var text = await TestSearch.RunAsync(handler, "jina");
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://mcp.jina.ai/v1", request.Uri!.ToString());
         Assert.Equal("application/json, text/event-stream", request.Header("Accept"));
-        Assert.Equal("Bearer secret", request.Header("Authorization"));
+        Assert.Equal("Bearer test-key", request.Header("Authorization"));
         Assert.Contains("\"name\":\"search_web\"", request.Body, StringComparison.Ordinal);
         Assert.Equal("title: Example\nurl: https://example.com", text);
     }
@@ -286,13 +271,12 @@ public sealed class WebSearchClientTests
     {
         var handler = new FakeHttpMessageHandler().Respond(
             """{"success":true,"data":{"web":[{"title":"Example","url":"https://example.com","description":"hello"}]}}""");
-        var environment = TestEnvironment.From(("FIRECRAWL_API_KEY", "secret"));
 
-        var text = await SearchAsync(handler, SearchProvider.Firecrawl, """{"query":"crystal"}""", environment);
+        var text = await TestSearch.RunAsync(handler, "firecrawl");
 
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://api.firecrawl.dev/v2/search", request.Uri!.ToString());
-        Assert.Equal("Bearer secret", request.Header("Authorization"));
+        Assert.Equal("Bearer test-key", request.Header("Authorization"));
         Assert.Contains("\"sources\":[\"web\"]", request.Body, StringComparison.Ordinal);
         Assert.Equal(
             TestText.NormalizeLineEndings("""
@@ -305,34 +289,25 @@ public sealed class WebSearchClientTests
             text);
     }
 
-    private static SearchRequest ReadRequest(string argumentsJson, SearchProvider provider)
+    [Theory]
+    [InlineData("exa")]
+    [InlineData("jina")]
+    public async Task LeavesNonParallelMcpTextUnchanged(string provider)
     {
-        using var document = JsonDocument.Parse(argumentsJson);
-        var root = document.RootElement;
-        return new SearchRequest(
-            root.GetProperty("query").GetString()!,
-            provider,
-            root.TryGetProperty("numResults", out var count) ? count.GetInt32() : 8,
-            root.TryGetProperty("type", out var effort) ? effort.GetString()! : "auto",
-            root.TryGetProperty("maxCharacters", out var maximum) ? maximum.GetInt32() : null);
-    }
+        const string content = """
+            {"results":[{"url":"https://example.com","publish_date":"2026-10-10","excerpts":["hello"]}]}
+            """;
+        var body = JsonSerializer.Serialize(new
+        {
+            result = new
+            {
+                content = new[] { new { type = "text", text = content } }
+            }
+        });
+        var handler = new FakeHttpMessageHandler().Respond(body);
 
-    private static async Task<string> SearchAsync(
-        FakeHttpMessageHandler handler,
-        string argumentsJson,
-        Func<string, string?>? environment = null) =>
-        await SearchAsync(handler, SearchProvider.Parallel, argumentsJson, environment);
+        var text = await TestSearch.RunAsync(handler, provider);
 
-    private static async Task<string> SearchAsync(
-        FakeHttpMessageHandler handler,
-        SearchProvider provider,
-        string argumentsJson,
-        Func<string, string?>? environment = null)
-    {
-        var lookup = environment ?? TestEnvironment.Empty;
-        var request = ReadRequest(argumentsJson, provider);
-        var settings = SearchSettings.Resolve(request.Provider, null, lookup);
-        using var http = new HttpClient(handler);
-        return await WebSearchClient.SearchAsync(http, settings, request, CancellationToken.None);
+        Assert.Equal(content, text);
     }
 }

@@ -1,8 +1,8 @@
-using CrystalCode.Searching.Responses;
+using CrystalCode.Searching.Parallel;
 
-namespace CrystalCode.Searching.Tests.Responses;
+namespace CrystalCode.Searching.Tests.Parallel;
 
-public sealed class SearchResultFormatterTests
+public sealed class ParallelSearchResponseTests
 {
     [Fact]
     public void FormatsStructuredResults()
@@ -44,7 +44,7 @@ public sealed class SearchResultFormatterTests
             Highlights:
             three
             """),
-            SearchResultFormatter.Format(text));
+            ParallelSearchResponse.Format(text));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class SearchResultFormatterTests
             hello
             """;
 
-        Assert.Equal(text, SearchResultFormatter.Format(text));
+        Assert.Equal(text, ParallelSearchResponse.Format(text));
     }
 
     [Theory]
@@ -67,7 +67,7 @@ public sealed class SearchResultFormatterTests
     [InlineData("""{"results":[}""")]
     public void LeavesUnrecognizedJsonUnchanged(string text)
     {
-        Assert.Equal(text, SearchResultFormatter.Format(text));
+        Assert.Equal(text, ParallelSearchResponse.Format(text));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class SearchResultFormatterTests
     {
         Assert.Equal(
             string.Empty,
-            SearchResultFormatter.Format("""{"search_id":"search_1","results":[]}"""));
+            ParallelSearchResponse.Format("""{"search_id":"search_1","results":[]}"""));
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class SearchResultFormatterTests
             - query was adjusted
             - results were capped
             """),
-            SearchResultFormatter.Format(text));
+            ParallelSearchResponse.Format(text));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class SearchResultFormatterTests
             URL: https://example.com
             Published: N/A
             """),
-            SearchResultFormatter.Format(text));
+            ParallelSearchResponse.Format(text));
     }
 
     [Fact]
@@ -128,6 +128,6 @@ public sealed class SearchResultFormatterTests
             {"results":[{"link":"https://example.com","snippet":"a new schema"}]}
             """;
 
-        Assert.Equal(text, SearchResultFormatter.Format(text));
+        Assert.Equal(text, ParallelSearchResponse.Format(text));
     }
 }

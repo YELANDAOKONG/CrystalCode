@@ -4,6 +4,7 @@ using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Plugins.Search.Interfaces;
 
 namespace CrystalCode.Engine.Launch;
 
@@ -38,6 +39,8 @@ public sealed record SessionLaunch(
     IReadOnlyList<DirectoryAccess>? AdditionalRoots = null,
     bool Forked = false)
 {
+    internal Func<IReadOnlyList<IPluginSearchBackend>>? CreateSearchBackends { get; init; }
+
     public CodingSession CreateSession(SessionFrontEnd frontEnd, PluginRegistry plugins)
     {
         ArgumentNullException.ThrowIfNull(frontEnd);
@@ -54,6 +57,7 @@ public sealed record SessionLaunch(
             Persisted,
             Access,
             AdditionalRoots,
-            Forked);
+            Forked,
+            builtInSearchBackends: CreateSearchBackends?.Invoke());
     }
 }

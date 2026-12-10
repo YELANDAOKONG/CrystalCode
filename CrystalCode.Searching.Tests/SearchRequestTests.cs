@@ -1,17 +1,15 @@
 using System.Text.Json;
 
-using CrystalCode.Searching;
+using CrystalCode.Plugins.Search;
 
 namespace CrystalCode.Searching.Tests;
 
-public sealed class SearchRequestBodyTests
+public sealed class SearchRequestTests
 {
     [Fact]
-    public void BuildsAnExaRequest()
+    public async Task BuildsAnExaRequest()
     {
-        var request = new SearchRequest("crystal code", SearchProvider.Exa, 5, "deep", null);
-
-        using var document = JsonDocument.Parse(SearchRequestBody.Build(request));
+        using var document = await ReadRequestAsync("exa", effort: "deep");
         var root = document.RootElement;
         var parameters = root.GetProperty("params");
         var arguments = parameters.GetProperty("arguments");
@@ -31,11 +29,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void BuildsAParallelRequest()
+    public async Task BuildsAParallelRequest()
     {
-        var request = new SearchRequest("crystal code", SearchProvider.Parallel, 5, "deep", null);
-
-        using var document = JsonDocument.Parse(SearchRequestBody.Build(request));
+        using var document = await ReadRequestAsync("parallel", effort: "deep");
         var parameters = document.RootElement.GetProperty("params");
         var arguments = parameters.GetProperty("arguments");
 
@@ -51,9 +47,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void BuildsAJinaRequest()
+    public async Task BuildsAJinaRequest()
     {
-        using var document = JsonDocument.Parse(SearchRequestBody.Build(Request(SearchProvider.Jina)));
+        using var document = await ReadRequestAsync("jina");
         var parameters = document.RootElement.GetProperty("params");
         var arguments = parameters.GetProperty("arguments");
 
@@ -64,10 +60,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void ClampsJinaResultCount()
+    public async Task ClampsJinaResultCount()
     {
-        using var document = JsonDocument.Parse(
-            SearchRequestBody.Build(Request(SearchProvider.Jina, numResults: 20)));
+        using var document = await ReadRequestAsync("jina", numResults: 20);
         var arguments = document.RootElement
             .GetProperty("params")
             .GetProperty("arguments");
@@ -76,10 +71,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void BuildsATavilyRequest()
+    public async Task BuildsATavilyRequest()
     {
-        using var document = JsonDocument.Parse(
-            SearchRequestBody.Build(Request(SearchProvider.Tavily, type: "deep")));
+        using var document = await ReadRequestAsync("tavily", effort: "deep");
         var root = document.RootElement;
 
         Assert.False(root.TryGetProperty("jsonrpc", out _));
@@ -91,10 +85,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void BuildsABochaRequest()
+    public async Task BuildsABochaRequest()
     {
-        using var document = JsonDocument.Parse(
-            SearchRequestBody.Build(Request(SearchProvider.Bocha)));
+        using var document = await ReadRequestAsync("bocha");
         var root = document.RootElement;
 
         Assert.False(root.TryGetProperty("jsonrpc", out _));
@@ -105,10 +98,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void BuildsAPerplexityRequest()
+    public async Task BuildsAPerplexityRequest()
     {
-        using var document = JsonDocument.Parse(
-            SearchRequestBody.Build(Request(SearchProvider.Perplexity, type: "fast")));
+        using var document = await ReadRequestAsync("perplexity", effort: "fast");
         var root = document.RootElement;
 
         Assert.False(root.TryGetProperty("jsonrpc", out _));
@@ -118,10 +110,9 @@ public sealed class SearchRequestBodyTests
     }
 
     [Fact]
-    public void BuildsAFirecrawlRequest()
+    public async Task BuildsAFirecrawlRequest()
     {
-        using var document = JsonDocument.Parse(
-            SearchRequestBody.Build(Request(SearchProvider.Firecrawl)));
+        using var document = await ReadRequestAsync("firecrawl");
         var root = document.RootElement;
 
         Assert.False(root.TryGetProperty("jsonrpc", out _));
@@ -133,9 +124,13 @@ public sealed class SearchRequestBodyTests
         Assert.True(root.GetProperty("highlights").GetBoolean());
     }
 
-    private static SearchRequest Request(
-        SearchProvider provider,
+    private static async Task<JsonDocument> ReadRequestAsync(
+        string provider,
         int numResults = 5,
-        string type = "auto") =>
-        new("crystal code", provider, numResults, type, null);
+        string effort = "auto")
+    {
+        var handler = new FakeHttpMessageHandler().Respond("""{"result":{"content":[]}}""");
+        await TestSearch.RunAsync(handler, provider, new PluginSearchRequest("crystal code", numResults, effort, null));
+        return JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+    }
 }

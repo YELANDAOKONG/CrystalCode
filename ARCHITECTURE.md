@@ -42,13 +42,12 @@ flows) references CrystalCode.Engine only. The executable references both and re
 `HostDefaults.Register` (a test registers what it needs); the engine builds
 its provider catalog, default selection, and built-in plugin registry from
 what was registered, and runs without any of it. `CrystalCode.Searching`
-(the web search backends) also references CrystalCode.Engine, and the
-executable registers it through `SearchingHost.Register`, which hands the
-engine a plugin that contributes the backends; the engine ships no search
-backend and offers `websearch` only while its plugin registry holds one. The engine knows an
-integration only as a registered id and holds no vendor name. It knows a
-search backend only as a registered `IWebSearchBackend` and holds no service
-name, endpoint, or service-specific field. Protocol names
+references only `CrystalCode.Plugins` directly. The executable supplies
+`SearchBackends.Create` with the session launch request on each operator surface
+and in `crystal run`.
+The engine knows an integration only as a registered id and a search
+backend only as a registered `IPluginSearchBackend`. It holds no search
+service name, endpoint, or service-specific field. Protocol names
 (`responses`, `anthropic`, and so on) are configuration vocabulary and stay in
 the engine.
 
@@ -539,19 +538,22 @@ provider name.
 
 ### CrystalCode.Searching
 
-The web search backends behind the engine's `IWebSearchBackend` contract. It
-references CrystalCode.Engine and Crystal.Tools. Each backend owns its
-endpoint, its request body, its response parser, the environment variable that
-supplies its key, and whether a call needs a key. Parsed results are rendered
-as one block format for every backend. A backend marks a failure as one that
-another backend may answer (unreachable, timed out, HTTP 429 or 5xx) through
-`WebToolException.CanFallBack`. The assembly reads no configuration file and
-holds no key; the engine hands the key to the call. It does not touch the
-console. `SearchingPlugin` contributes the backends through
-`PluginContribution.SearchBackends`, so each session's `PluginRegistry` holds
-its own list and no static state is shared. `CrystalCode.Searching.Tests` covers request bodies,
-response parsing, key resolution, the size cap, and timeouts with a scripted
-HTTP handler; no test reaches the network.
+The built-in adapters for the `IPluginSearchBackend` contract in
+`CrystalCode.Plugins.Search`. Each service has its own namespace and owns its
+endpoint, request fields, credential header, and response field mapping.
+`SearchBackends` composes the adapters in default selection and fallback order.
+The shared HTTP transport sets a 25-second deadline and a 512 KiB response
+limit, and reports transient network failures and HTTP 429 or 5xx through
+`PluginSearchException.CanFallBack`. MCP JSON-RPC envelope handling, REST
+JSON handling, and rendering of normalized results are shared. Converting
+Parallel's structured result text is part of its adapter. The host passes an
+already resolved credential to each call.
+
+The executable supplies the adapter factory through `SessionLaunchRequest`.
+The validated launch uses it when creating each `CodingSession`.
+`CrystalCode.Searching.Tests` checks the assembly boundary, request bodies,
+response parsing, endpoint overrides, and response size with scripted HTTP.
+A loopback test checks the real HTTP handler's redirect behavior.
 
 ### Provider authentication
 
@@ -607,13 +609,11 @@ receives the handler in `PluginClientRequest.Handler` with an empty key.
 `crystal login` and `crystal logout` load only home plugins, and only for an
 integration that is not first-party.
 
-A disk plugin supplies a search provider with `IPluginSearchBackend`
-(`CrystalCode.Plugins.Search`), which the engine serves through
-`DiskSearchBackend` as an `IWebSearchBackend`. `CodingSession` lists the
-first-party backends, then the plugin's, and ignores a plugin backend whose
-name a first-party one already uses. A `PluginSearchException` message reaches
-the model; any other plugin exception becomes a generic failure naming the
-plugin.
+A disk plugin supplies a search provider with the same `IPluginSearchBackend`
+contract as a first-party adapter. `DiskSearchBackend` preserves explicit
+`PluginSearchException` failures and cancellation, and replaces unexpected
+exceptions with a generic failure naming the plugin. `CodingSession` lists
+first-party backends ahead of disk backends and reserves first-party names.
 
 ### CrystalCode.Tests
 
@@ -668,7 +668,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 | `Tools/Todos` | Todo storage, records, and read and write tools |
 | `Tools/Images` | Image access, viewing, and description tools |
 | `Tools/Questions` | Question tool, request and response values, and `Interfaces/IUserPrompt` |
-| `Tools/Web` | `websearch`, `webfetch`, the `IWebSearchBackend` contract, the fallback chain, and the HTML-to-text and HTML-to-Markdown converters |
+| `Tools/Web` | `websearch`, `webfetch`, the search fallback chain, and the HTML-to-text and HTML-to-Markdown converters |
 | `Tools/External` | Operator tool sets (`tools.json`), exec and isolated `ITool` / `IMultimodalTool` loaders, and host-context dispatch |
 | `Prompts` | Caller-owned system text. Built-in Work and Plan identify the assistant as Crystal Code |
 | `Modes` | Operator-defined custom modes: `modes/<name>` discovery, tool selection, prompt composition, and launch-name validation |
@@ -4090,13 +4090,19 @@ are not a plugin; the engine creates them in `WorkspaceCatalog` from
 `WebToolSettings`, so `/web off` removes both from every catalog, including
 child Agents and custom modes. `disabledBuiltInTools` may also name them.
 
-Vendor neutrality. The engine holds no search service. `IWebSearchBackend`
-(`Name`, `Title`, `RequiresKey`, `KeyVariable`, `SearchAsync`) is the whole
-contract. `PluginRegistry.SearchBackends` holds what plugins contributed;
-with none, `websearch` is not offered. `EngineVendorNeutralityTests` scans the
-engine source for service names and service-specific field names. The model
-sees `query`, `numResults`, `effort`, and `maxCharacters` only. A backend maps
-those onto its own request and ignores what it cannot use.
+Vendor neutrality. The engine consumes `IPluginSearchBackend`,
+`PluginSearchRequest`, and `PluginSearchException` from `CrystalCode.Plugins`.
+Native search backends come from session launch and take precedence over
+backends supplied by in-process or disk plugins. With web tools enabled,
+`websearch` is offered when a backend is available and `webfetch` is offered
+independently. Plugin discovery controls only the disk extensions.
+`EngineVendorNeutralityTests` scans the engine source for service names and
+service-specific field names. The shared search request and model-visible tool
+schema contain only `query`, `numResults`, `effort`, and `maxCharacters`.
+Engine rejects unknown tool arguments before invoking a backend. Service names,
+credential environment variable names, endpoints, and wire fields are declared
+by the adapters. Engine uses registered names and credential metadata through
+the common contract.
 
 Settings. `WebToolSettings` is `enabled` (default true), `provider` (null
 means the first registered backend), `fallback` (default false), and
@@ -4110,16 +4116,20 @@ plugin is not read.
 Calls. `WebSearchTool` is created with the settings in force when a catalog is
 built, so a call that has started finishes with the choice it began with. It
 tries the selected backend and, when `fallback` is on, the others in order.
-A backend is skipped, without a request, when it needs a key and none is
-available. `WebToolException.CanFallBack` ends or continues the chain: only an
-unreachable, timed-out, rate-limited, or server-faulting backend continues it.
+A missing key on the selected backend ends the call before any request. A
+fallback backend that requires a missing key is skipped.
+`PluginSearchException.CanFallBack` continues the chain for an unreachable,
+timed-out, rate-limited, or server-faulting backend. An empty result ends the
+chain successfully. The engine supplies the empty result message and applies
+the model's character cap to the returned search text.
 A result from a backend other than the selected one begins with
 `Provider: <name> (fallback after <selected> failed)`. When the chain fails, the
 tool returns one failure naming each backend and a short reason; no key, URL
 with a query, or response body appears.
 
-Keys. A backend's key is its environment variable, then the entry for its name
-in `web-credentials.json` in the Crystal home (`WebCredentialStore`, a flat
+Keys. The engine resolves a backend's key from its environment variable,
+then the entry for its name in `web-credentials.json` in the Crystal home
+(`WebCredentialStore`, a flat
 object edited by hand; the home creates no file). `Workspace` treats the file
 as a credential path. No command takes a key. Like `credentials.json`, the product
 never writes the file and does not judge its permissions.
@@ -4161,8 +4171,8 @@ elsewhere. The client
 never follows a redirect on its own; the fetcher follows up to five, and
 refuses a redirect to a scheme other than http or https or to a URL with
 credentials. A refusal tells the model that `webfetch` reaches public web
-servers only. Search backends call fixed service addresses and use
-`WebHttp.Shared`, which is not restricted. Both clients honor the system proxy
+servers only. Search backends call their configured service addresses through
+`CrystalCode.Searching`'s own HTTP transport. Both clients honor the system proxy
 and the proxy environment variables, because some networks reach the web only
 through one. A request that goes through a proxy is judged without a local
 name lookup, because the proxy resolves the name and a local answer says

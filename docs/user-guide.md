@@ -2324,8 +2324,8 @@ make a hostile page safe to read.
 with the selected one, its fallback place, and whether a key is set. With
 `/web fallback on`, a call that fails because the provider is unreachable,
 timed out, rate limited, or failing on its side goes to the next provider; a
-provider that needs a key and has none is skipped. A rejected request and an
-empty result do not fall back. `/web fallback order exa tavily` sets the order;
+fallback provider that needs a key and has none is skipped. A missing key
+on the selected provider, a rejected request, and an empty result end the call. `/web fallback order exa tavily` sets the order;
 without an order every other provider is tried in the listed order. The result
 names the provider that answered when it was not the selected one.
 
