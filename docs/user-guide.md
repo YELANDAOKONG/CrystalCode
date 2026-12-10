@@ -3027,6 +3027,8 @@ Override with `CRYSTAL_HOME` or `--home`.
       work.md
       plan.md
       review.md
+      image.system.md
+      image.user.md
       audio.system.md
       audio.user.md
       video.system.md
@@ -3089,6 +3091,8 @@ directory name win over home):
       work.md
       plan.md
       review.md
+      image.system.md
+      image.user.md
       audio.system.md
       audio.user.md
       video.system.md

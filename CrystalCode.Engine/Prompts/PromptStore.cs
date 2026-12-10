@@ -222,13 +222,10 @@ public sealed class PromptStore
             var user = ResolveNamed(prompt.UserName, prompt.UserTemplate, selected, project);
             var systemAttachments = new List<string>();
             var userAttachments = new List<string>();
-            if (prompt.SupportsAttachments)
+            foreach (var attachment in active)
             {
-                foreach (var attachment in active)
-                {
-                    AddNamed(systemAttachments, attachment.Directory, prompt.SystemName);
-                    AddNamed(userAttachments, attachment.Directory, prompt.UserName);
-                }
+                AddNamed(systemAttachments, attachment.Directory, prompt.SystemName);
+                AddNamed(userAttachments, attachment.Directory, prompt.UserName);
             }
 
             descriptions.Add(prompt with

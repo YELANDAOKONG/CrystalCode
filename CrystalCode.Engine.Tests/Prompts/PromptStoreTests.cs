@@ -704,17 +704,17 @@ public sealed class PromptStoreTests
     }
 
     [Fact]
-    public void Resolve_ImageDescriptionFilesAreOverlaysAndStayOutsidePromptAttachments()
+    public void Resolve_ImageDescriptionFilesAreOverlaysAndPromptAttachments()
     {
         using var home = new TemporaryHome();
         using var workspace = new TemporaryWorkspace();
         var project = new CrystalHome(Path.Combine(workspace.Path, PromptStore.ProjectDirectoryName));
         var store = CreateStore(home);
-        var set = Path.Combine(home.Home.PromptSetsDirectory, "image-only");
+        var set = Path.Combine(home.Home.PromptSetsDirectory, "image-set");
         WritePrompt(set, "image.system.md", "Set {{mode}}");
         WritePrompt(set, "image.user.txt", "Set {{question}}");
         WriteManifest(set, enabled: true);
-        Assert.True(store.ContainsSet("image-only"));
+        Assert.True(store.ContainsSet("image-set"));
         var selected = store.Load(workspace.Path).ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
         Assert.Equal("Set {{mode}}", selected.SystemTemplate);
         Assert.Equal("Set {{question}}", selected.UserTemplate);
@@ -731,25 +731,28 @@ public sealed class PromptStoreTests
         var only = AttachmentDirectory(home.Home, "image-only");
         WritePrompt(only, "image.system.md", "Image-only attachment");
         WriteManifest(only, enabled: true);
-        Assert.False(store.ContainsAttachment(workspace.Path, "image-only"));
+        Assert.True(store.ContainsAttachment(workspace.Path, "image-only"));
 
         var mixed = AttachmentDirectory(project, "mixed");
         WritePrompt(mixed, "work.md", "Work attachment");
-        WritePrompt(mixed, "image.system.md", "Ignored system attachment");
-        WritePrompt(mixed, "image.user.txt", "Ignored user attachment");
+        WritePrompt(mixed, "image.system.md", "Appended system");
+        WritePrompt(mixed, "image.user.txt", "Appended user");
         WriteManifest(mixed, enabled: false);
         Assert.True(store.ContainsAttachment(workspace.Path, "mixed"));
 
         var resolution = store.Resolve(workspace.Path, forcedAttachments: ["image-only", "mixed"]);
         Assert.Equal("Work attachment", Assert.Single(resolution.Prompts.WorkAttachments));
         var image = resolution.Prompts.ResourceDescriptions.Single(prompt => prompt.Kind == ResourceKind.Image);
-        Assert.Empty(image.SystemAttachments);
-        Assert.Empty(image.UserAttachments);
-        Assert.Equal("Project image", image.ComposeSystem(PromptContext.InstructionsOnly(string.Empty)));
-        Assert.Equal("Project Question: details", image.ComposeUser("details"));
+        Assert.Equal(new[] { "Image-only attachment", "Appended system" }, image.SystemAttachments);
+        Assert.Equal(new[] { "Appended user" }, image.UserAttachments);
+        Assert.Equal(
+            "Project image\n\n\nImage-only attachment\n\n\nAppended system",
+            image.ComposeSystem(PromptContext.InstructionsOnly(string.Empty)));
+        Assert.Equal("Project Question: details\n\n\nAppended user", image.ComposeUser("details"));
     }
 
     [Theory]
+    [InlineData(ResourceKind.Image, "image")]
     [InlineData(ResourceKind.Audio, "audio")]
     [InlineData(ResourceKind.Video, "video")]
     [InlineData(ResourceKind.Document, "document")]

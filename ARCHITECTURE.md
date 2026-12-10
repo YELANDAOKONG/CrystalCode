@@ -1738,11 +1738,10 @@ list|show|enable|disable` edits the same Home manifests outside a session.
 Prompt attachments append after the resolved template has been bound.
 Each attachment is a directory with `prompt.json` and any of `work.md`,
 `plan.md`, `review.md`, `pursue.system.md`, the built-in child Agent files
-in `agents/`, and the audio, video, and document `.system.md` and `.user.md`
-files. A resource description attachment appends to its matching system or
-user message. The image system and user files participate in named overrides
-only. The same stems accept `.txt`. A missing or empty file contributes
-nothing to that template. A trailing newline at the end of an
+in `agents/`, and the image, audio, video, and document `.system.md` and
+`.user.md` files. A resource description attachment appends to its matching
+system or user message. The same stems accept `.txt`. A missing or empty
+file contributes nothing to that template. A trailing newline at the end of an
 attachment file is kept. Directory names use the same 1-64 character
 hyphenated form as prompt sets. `default` is a valid attachment name.
 
@@ -2579,6 +2578,8 @@ contents of `binaries/code/`.
   prompt-attachments/<name>/work.md
   prompt-attachments/<name>/plan.md
   prompt-attachments/<name>/review.md
+  prompt-attachments/<name>/image.system.md
+  prompt-attachments/<name>/image.user.md
   prompt-attachments/<name>/audio.system.md
   prompt-attachments/<name>/audio.user.md
   prompt-attachments/<name>/video.system.md
@@ -2716,6 +2717,8 @@ Crystal skills, and tool sets of the same directory name):
   prompt-attachments/<name>/work.md
   prompt-attachments/<name>/plan.md
   prompt-attachments/<name>/review.md
+  prompt-attachments/<name>/image.system.md
+  prompt-attachments/<name>/image.user.md
   prompt-attachments/<name>/audio.system.md
   prompt-attachments/<name>/audio.user.md
   prompt-attachments/<name>/video.system.md

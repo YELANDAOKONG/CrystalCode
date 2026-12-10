@@ -9,8 +9,7 @@ namespace CrystalCode.Engine.Prompts;
 internal sealed record ResourceDescriptionPrompt(
     ResourceKind Kind,
     string SystemTemplate,
-    string UserTemplate = "{{question}}",
-    bool SupportsAttachments = true)
+    string UserTemplate = "{{question}}")
 {
     public static ImmutableArray<ResourceDescriptionPrompt> BuiltIns { get; } =
     [
@@ -26,8 +25,7 @@ internal sealed record ResourceDescriptionPrompt(
             Reply in plain English prose.
 
             {{env}}
-            """,
-            SupportsAttachments: false),
+            """),
         new(
             ResourceKind.Audio,
             """

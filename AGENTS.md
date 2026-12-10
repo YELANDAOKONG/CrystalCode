@@ -53,7 +53,7 @@ semantics. Do not copy its Demo UI into this product.
   `pursue.user`, `pursue.continue`, `compaction.system`, `compaction.user`,
   `image.system`, `image.user`, `audio.system`, `audio.user`, `video.system`,
   `video.user`, `document.system`, and `document.user`.
-  The audio, video, and document stems also accept prompt attachments.
+  The image, audio, video, and document stems also accept prompt attachments.
   Built-in child Agents add `agents/general`, `agents/work`, and `agents/plan`
   under those same prompt, prompt-set, and prompt-attachment directories.
   `AGENTS.md` and
