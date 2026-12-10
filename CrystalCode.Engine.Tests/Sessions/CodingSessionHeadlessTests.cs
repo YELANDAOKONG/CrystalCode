@@ -1,9 +1,13 @@
+using System.Globalization;
+
 using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Plugins.Clients;
 
@@ -17,6 +21,50 @@ namespace CrystalCode.Engine.Tests.Sessions;
 /// </summary>
 public sealed class CodingSessionHeadlessTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunTurn_UsesConfiguredSystemPromptLifetime(bool fixedSystemPrompt)
+    {
+        var created = new DateTimeOffset(2025, 2, 3, 4, 5, 6, TimeSpan.Zero);
+        var saved = new SessionDocument
+        {
+            CreatedUtc = created,
+            Items = TranscriptCodec.Write([new ChatMessage(ChatRole.System, "Saved system")])
+        };
+        var client = new ScriptedStreamingClient(TextRound("first"), TextRound("second"));
+        using var session = new HeadlessSession(
+            client,
+            resume: saved,
+            settings: HeadlessSession.ScriptedSettings().WithFixedSystemPrompt(fixedSystemPrompt),
+            prepare: (home, _) =>
+            {
+                var prompts = Path.Combine(home.Root, "prompts");
+                Directory.CreateDirectory(prompts);
+                File.WriteAllText(Path.Combine(prompts, "work.md"), "Git={{is_git_repo}} At={{datetime}}");
+            });
+
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("first");
+        var firstSystem = Assert.IsType<ChatMessage>(client.LastRequest!.Items[0]);
+        Assert.StartsWith("Git=no At=", firstSystem.Text, StringComparison.Ordinal);
+
+        Directory.CreateDirectory(Path.Combine(session.WorkspacePath, ".git"));
+        await session.RunTurnAsync("second");
+        var secondSystem = Assert.IsType<ChatMessage>(client.LastRequest!.Items[0]);
+        var createdText = created.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+        if (fixedSystemPrompt)
+        {
+            Assert.Equal(firstSystem.Text, secondSystem.Text);
+            Assert.Contains(createdText, secondSystem.Text, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.StartsWith("Git=yes At=", secondSystem.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain(createdText, secondSystem.Text, StringComparison.Ordinal);
+        }
+    }
+
     [Theory]
     [InlineData("/quick")]
     [InlineData("/quick list")]

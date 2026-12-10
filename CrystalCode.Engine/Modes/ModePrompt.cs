@@ -13,12 +13,12 @@ internal static class ModePrompt
 {
     private static readonly string[] Slots =
     [
-        "{{env}}",
-        "{{skills}}",
-        "{{instructions_section}}",
-        "{{disabled_tools}}",
-        "{{clock}}",
-        "{{approval_info}}"
+        PromptPlaceholder.Env,
+        PromptPlaceholder.Skills,
+        PromptPlaceholder.InstructionsSection,
+        PromptPlaceholder.DisabledTools,
+        PromptPlaceholder.Clock,
+        PromptPlaceholder.ApprovalInfo
     ];
 
     public static string Compose(
@@ -29,13 +29,22 @@ internal static class ModePrompt
         ArgumentNullException.ThrowIfNull(mode);
         ArgumentNullException.ThrowIfNull(context);
         var template = mode.Prompt;
+        var names = PromptBinder.GetPlaceholderNames(template);
+        if (names.Contains(PromptPlaceholder.Instructions))
+        {
+            names.Add(PromptPlaceholder.InstructionsSection);
+        }
+
+        if (names.Contains(PromptPlaceholder.Date) || names.Contains(PromptPlaceholder.DateTime))
+        {
+            names.Add(PromptPlaceholder.Clock);
+        }
+
         foreach (var slot in Slots)
         {
-            if (!template.Contains(slot, StringComparison.OrdinalIgnoreCase)
-                && !(slot == "{{instructions_section}}"
-                    && template.Contains("{{instructions}}", StringComparison.OrdinalIgnoreCase)))
+            if (!names.Contains(slot))
             {
-                template += "\n\n" + slot;
+                template += "\n\n{{" + slot + "}}";
             }
         }
 

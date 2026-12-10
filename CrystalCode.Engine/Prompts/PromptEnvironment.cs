@@ -48,6 +48,7 @@ public static class PromptEnvironment
             OperatingSystemDescription(),
             ArchitectureName(),
             stamp.ToString("dddd MMM d, yyyy", CultureInfo.InvariantCulture),
+            stamp.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture),
             stamp.ToString("HH:mm:ss zzz", CultureInfo.InvariantCulture),
             provider.Trim(),
             model.Trim(),
@@ -76,21 +77,10 @@ public static class PromptEnvironment
         return string.Join(Environment.NewLine, lines);
     }
 
-    public static string FormatClock(string date, string time)
+    public static string FormatClock(string date)
     {
         ArgumentNullException.ThrowIfNull(date);
-        ArgumentNullException.ThrowIfNull(time);
-        if (date.Length == 0 && time.Length == 0)
-        {
-            return string.Empty;
-        }
-
-        return string.Join(
-            Environment.NewLine,
-            "<clock>",
-            $"  Today's date: {date}",
-            $"  Local time: {time}",
-            "</clock>");
+        return date.Length == 0 ? string.Empty : $"<clock>\n  Date: {date}\n</clock>";
     }
 
     public static string FormatModel(string provider, string model)
@@ -150,6 +140,7 @@ public static class PromptEnvironment
                 context.Os,
                 context.Architecture,
                 context.Date,
+                context.DateTime,
                 context.Time,
                 context.Provider,
                 context.Model,

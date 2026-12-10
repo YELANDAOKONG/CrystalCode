@@ -11,6 +11,7 @@ public sealed record PromptEnvironmentSnapshot(
     string Os,
     string Architecture,
     string Date,
+    string DateTime,
     string Time,
     string Provider,
     string Model,

@@ -34,6 +34,8 @@ public static class PromptPlaceholder
 
     public const string Date = "date";
 
+    public const string DateTime = "datetime";
+
     public const string Time = "time";
 
     public const string Os = "os";
@@ -110,6 +112,7 @@ public static class PromptPlaceholder
         GitRoot,
         Platform,
         Date,
+        DateTime,
         Time,
         Os,
         Architecture,

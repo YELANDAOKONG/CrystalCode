@@ -507,6 +507,11 @@ separate library with no terminal code. The product can:
   override the format, and compatible gateways can opt in;
 - send session affinity by default for official ChatGPT account Responses
   calls and allow a per-model opt-in to a prompt cache key;
+- keep the live system prompt fixed between turns by default to preserve the
+  provider cache prefix. Mode and other prompt input changes still refresh it.
+  `fixedSystemPrompt: false` in `~/.crystal/config.json` recomposes it at the
+  start of each turn. The default clock block shows the local date. Templates
+  can use `{{datetime}}` when they need the date and time;
 - show provider request attempts and reported cache tokens for built-in providers and
   participating plugin providers in the detailed status report, with
   coverage for each reported metric;
@@ -742,8 +747,9 @@ with a child are not implemented.
 Children start with their own role prompt, applicable workspace instructions,
 and the delegated task, without parent history or pasted images. Their model,
 thinking, context window, service tier, and speed are resolved at creation
-and retained when continued. The system prompt's clock is a snapshot from
-the child's first run, reused on continuation. Without a configured model
+and retained when continued. The system prompt uses the child's first-run
+clock on continuation by default. With `fixedSystemPrompt` off, each child
+run samples the local clock again. Without a configured model
 they inherit the parent's current choices. Explicit models must exist and have credentials;
 an unavailable Agent is omitted with an English diagnostic. Per-model options
 without an explicit model are ignored. Invalid gears or slots are diagnosed

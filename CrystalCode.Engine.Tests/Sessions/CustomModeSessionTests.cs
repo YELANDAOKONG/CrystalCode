@@ -58,6 +58,24 @@ public sealed class CustomModeSessionTests
         Assert.DoesNotContain("coding agent running", system, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("date")]
+    [InlineData("DATETIME")]
+    public async Task CustomMode_ExplicitDateSlotSuppressesDefaultClock(string slot)
+    {
+        var client = new ScriptedStreamingClient(TextRound("ok"));
+        using var headless = new HeadlessSession(client,
+            prepare: (home, workspace) => Prepare(home, workspace, "audit", "[]", "Snapshot {{ " + slot + " }}"));
+        await headless.Session.StartAsync(CancellationToken.None);
+        Assert.True(headless.Session.TrySetMode("audit", out _));
+
+        await headless.RunTurnAsync("look");
+        var system = Assert.IsType<ChatMessage>(client.LastRequest!.Items[0]).Text;
+        Assert.StartsWith("Snapshot ", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("{{", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("<clock>", system, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task CustomMode_ListingBashDoesNotSkipApproval()
     {

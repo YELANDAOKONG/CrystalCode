@@ -15,6 +15,7 @@ public sealed record PromptContext
         string os,
         string architecture,
         string date,
+        string dateTime,
         string time,
         string provider,
         string model,
@@ -34,6 +35,7 @@ public sealed record PromptContext
         Os = os;
         Architecture = architecture;
         Date = date;
+        DateTime = dateTime;
         Time = time;
         Provider = provider;
         Model = model;
@@ -60,6 +62,8 @@ public sealed record PromptContext
     public string Architecture { get; }
 
     public string Date { get; }
+
+    public string DateTime { get; }
 
     public string Time { get; }
 
@@ -90,7 +94,7 @@ public sealed record PromptContext
             ? PromptEnvironment.FormatBlock(this)
             : string.Empty;
 
-    public string ClockBlock => PromptEnvironment.FormatClock(Date, Time);
+    public string ClockBlock => PromptEnvironment.FormatClock(Date);
 
     public string SessionBlock => PromptEnvironment.FormatSession(SessionId, Approval);
 
@@ -142,6 +146,7 @@ public sealed record PromptContext
             snapshot.Os,
             snapshot.Architecture,
             snapshot.Date,
+            snapshot.DateTime,
             snapshot.Time,
             snapshot.Provider,
             snapshot.Model,
@@ -159,6 +164,7 @@ public sealed record PromptContext
     {
         ArgumentNullException.ThrowIfNull(instructions);
         return new PromptContext(
+            string.Empty,
             string.Empty,
             string.Empty,
             string.Empty,
@@ -190,6 +196,7 @@ public sealed record PromptContext
             Os,
             Architecture,
             Date,
+            DateTime,
             Time,
             Provider,
             Model,

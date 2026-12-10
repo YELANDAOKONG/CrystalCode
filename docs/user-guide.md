@@ -1709,7 +1709,8 @@ is the system text and accepts the same `{{name}}` placeholders as Work and
 Plan, plus `{{mode}}`. When the body does not name `{{env}}`, `{{skills}}`,
 `{{instructions_section}}`, `{{disabled_tools}}`, `{{clock}}`, or
 `{{approval_info}}`, the host appends that
-slot for you. A child Agent started from a custom mode is limited to Plan's
+slot for you. `{{date}}` or `{{datetime}}` also satisfies the clock slot.
+A child Agent started from a custom mode is limited to Plan's
 tools, even when the mode lists write tools. A workspace directory replaces the Home
 directory of the same name, even when disabled or invalid. `plan`, `work`, and
 `default` are reserved.
@@ -2595,18 +2596,30 @@ available. None of these flags write `prompt.json` or `config.json`.
 Enabled attachment text is added after the body is bound, and before an
 ordinary plugin prompt hook appends its own text.
 
+`fixedSystemPrompt` in `~/.crystal/config.json` defaults to `true`. The
+session reuses the same Work, Plan, or custom system prompt between turns to
+preserve the provider cache prefix. Startup, prompt reloads, and changes such
+as `/mode`, `/model`, `/approval`, and `/access` still refresh the prompt using
+the saved session creation time for time placeholders. Set
+`"fixedSystemPrompt": false` and restart Crystal Code to recompose with the
+current local clock at the start of each turn. Tool rounds within a turn share
+that prompt. Child runs use their first-run clock by default and the current
+clock on each run with the setting off.
+
 The built-in Work and Plan assistant name is Crystal Code. Work, Plan,
 Review, compaction, and resource description templates use host-owned placeholders (`{{name}}`).
 Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`, `{{approval_info}}`,
 `{{model_info}}`, `{{skills}}`, `{{directories}}`, and
 `{{instructions_section}}` or raw `{{instructions}}`. Atomic session slots
 include `{{workspace}}`, `{{is_git_repo}}`, `{{git_root}}`, `{{platform}}`,
-`{{os}}`, `{{architecture}}`, `{{date}}`, `{{time}}`, `{{provider}}`,
+`{{os}}`, `{{architecture}}`, `{{date}}`, `{{datetime}}`, `{{time}}`, `{{provider}}`,
 `{{model}}`, `{{model_line}}`, `{{mode}}`, `{{product_name}}`,
 `{{session_id}}`, and `{{approval}}`. `{{os}}` is the operating system name
 and version. `{{architecture}}` is the process architecture, such as `x64`
-or `arm64`. `{{time}}` is the local time with a numeric offset, captured
-when that system message is composed. `{{is_git_repo}}` is `yes` when the
+or `arm64`. `{{date}}` renders the local date, such as `Thursday Dec 10, 2026`.
+`{{datetime}}` renders a local ISO 8601 timestamp with a UTC offset, such as
+`2026-12-10T15:04:05+08:00`. `{{time}}` renders the local time and offset,
+such as `15:04:05 +08:00`. `{{is_git_repo}}` is `yes` when the
 workspace directory itself contains a `.git` directory or file.
 `{{git_root}}` is the repository root found by walking parent directories,
 or empty when that walk finds none. `{{session_id}}` is the saved session
@@ -2617,11 +2630,13 @@ system text, and `image`, `audio`, `video`, or `document` for the corresponding
 description system text. The `{{env}}` block holds only stable workspace
 facts: workspace, git, platform, operating system, and architecture, plus the
 git root when one is found. It carries no provider or model. `{{clock}}`
-holds the date and local time, `{{approval_info}}` holds the approval mode,
+holds the local date, `{{approval_info}}` holds the approval mode,
 and `{{session}}` holds the session id and approval mode; each is empty when
 the host has no value. Built-in Work, Plan, and child Agent templates place
 `{{clock}}` and `{{approval_info}}` last. They do not use `{{session}}`, which
-stays available for your own templates. Review, compaction, and
+stays available for your own templates. If your template used `{{clock}}`
+for the time of day, replace it with `{{datetime}}` for the full timestamp.
+Review, compaction, and
 resource description templates use `{{env}}` for workspace facts. `{{model_info}}` holds the
 provider and model. No built-in template uses it and a custom mode does not
 get it appended, so add it to a template yourself when the model should know
@@ -2629,9 +2644,8 @@ which model it is. `{{directories}}` is empty when the session
 has no added directory rules. Otherwise it is the same session directory
 access text appended to workspace instructions. Built-in templates do not
 declare this slot. It refreshes when the live system message is replaced,
-including after `/access`. These values refresh
-on `/cd`, `/model`, `/approval`, and whenever the live system message is
-replaced. Review user templates add `{{conversation}}`,
+including after `/access`. Workspace, model, and approval values refresh
+when the live system message is replaced. Review user templates add `{{conversation}}`,
 `{{tool_name}}`, `{{tool_arguments}}`, `{{host_risk}}`, `{{host_authority}}`,
 and `{{classification_summary}}`. Compaction user templates add
 `{{conversation}}`, `{{prior_summary_section}}`, `{{summary_task}}`,
@@ -2727,8 +2741,8 @@ Project, walking from the workspace up to the git root:
 `/cd` and `/space` reload skills and external tool sets from the new
 workspace. Both, and a resume that enters another directory, reload prompts
 from that workspace. Resume refreshes the first system message from the current
-prompt files, the current `<env>`, `<clock>`, and `<approval>` blocks, and current
-skill guidance.
+prompt files, `<env>`, `<clock>`, and `<approval>` blocks, and skill guidance.
+With `fixedSystemPrompt` enabled, `<clock>` still uses the saved creation time.
 
 ## Sessions
 

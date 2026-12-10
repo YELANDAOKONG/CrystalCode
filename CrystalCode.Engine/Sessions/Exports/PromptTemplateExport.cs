@@ -61,7 +61,7 @@ public static class PromptTemplateExport
         ## Session
 
         - {{env}}
-        - {{clock}}
+        - {{clock}} — local date in a `<clock>` block
         - {{session}}
         - {{approval_info}}
         - {{model_info}}
@@ -75,8 +75,9 @@ public static class PromptTemplateExport
         - {{platform}}
         - {{os}}
         - {{architecture}}
-        - {{date}}
-        - {{time}}
+        - {{date}} — local date
+        - {{datetime}} — local date and time to the second with a UTC offset
+        - {{time}} — local time to the second with a UTC offset
         - {{provider}}
         - {{model}}
         - {{model_line}}

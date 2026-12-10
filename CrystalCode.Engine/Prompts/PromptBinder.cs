@@ -32,6 +32,11 @@ public static partial class PromptBinder
             match => Resolve(match.Groups[1].Value, binding));
     }
 
+    internal static HashSet<string> GetPlaceholderNames(string template) =>
+        PlaceholderPattern().Matches(template)
+            .Select(static match => match.Groups[1].Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     private static string Resolve(string rawName, PromptBinding binding)
     {
         var name = rawName.ToLowerInvariant();
@@ -156,6 +161,9 @@ public static partial class PromptBinder
                 return true;
             case PromptPlaceholder.Date:
                 value = context.Date;
+                return true;
+            case PromptPlaceholder.DateTime:
+                value = context.DateTime;
                 return true;
             case PromptPlaceholder.Time:
                 value = context.Time;

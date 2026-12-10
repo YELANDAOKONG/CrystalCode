@@ -108,6 +108,10 @@
 - Direct and queued input share the busy rules for built-in settings.
   A next-turn setting is validated when submitted and changes active state
   and disk only when the Engine applies the pending value.
+- Built-in session prompts use date-granularity clock text. Compose the live
+  prompt at input changes and keep its clock stable across those refreshes in
+  fixed mode. Dynamic mode refreshes at turn boundaries and preserves the
+  composed prompt through that turn's tool rounds and request retries.
 - Bridge slash input uses the shared engine command path. Refuse commands
   whose output or picker the client cannot display before model execution,
   and keep available-command descriptions consistent with client capabilities.

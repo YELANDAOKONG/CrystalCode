@@ -25,7 +25,7 @@ public sealed class PromptEnvironmentTests
         Assert.Contains(Path.GetFullPath(workspace.Path), text, StringComparison.Ordinal);
         Assert.Contains("Is git repo: no", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Git root:", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Today's date", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Date:", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Local time", text, StringComparison.Ordinal);
         Assert.Contains("OS: " + RuntimeInformation.OSDescription.Trim(), text, StringComparison.Ordinal);
         Assert.Contains(

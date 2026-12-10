@@ -130,7 +130,8 @@ public sealed record HarnessSettings
         PursueLimits? pursueLimits = null,
         IReadOnlyDictionary<string, string?>? httpHeaders = null,
         FormatterSettings? formatter = null,
-        SessionStorageOptions? sessionStorage = null)
+        SessionStorageOptions? sessionStorage = null,
+        bool fixedSystemPrompt = true)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -224,6 +225,7 @@ public sealed record HarnessSettings
         VerboseReview = verboseReview;
         VerboseThinking = verboseThinking;
         PromptSet = promptSet.Trim();
+        FixedSystemPrompt = fixedSystemPrompt;
         ExternalToolApproval = externalToolApproval ?? ExternalToolApprovalSettings.Default;
         ExportDirectory = string.IsNullOrWhiteSpace(exportDirectory) ? null : exportDirectory.Trim();
         StatusLine = statusLine ?? new StatusLineSettings();
@@ -475,6 +477,8 @@ public sealed record HarnessSettings
     public bool VerboseThinking { get; }
 
     public string PromptSet { get; }
+
+    public bool FixedSystemPrompt { get; }
 
     /// <summary>
     /// Process-only attachment names appended after the enabled set, even when
@@ -748,6 +752,9 @@ public sealed record HarnessSettings
 
     public HarnessSettings WithUsePromptAttachments(bool usePromptAttachments) =>
         Copy(usePromptAttachments: usePromptAttachments, setUsePromptAttachments: true);
+
+    public HarnessSettings WithFixedSystemPrompt(bool fixedSystemPrompt) =>
+        Copy(fixedSystemPrompt: fixedSystemPrompt);
 
     public HarnessSettings WithDisabledBuiltInTools(IReadOnlyList<string> disabledBuiltInTools)
     {
@@ -1078,7 +1085,8 @@ public sealed record HarnessSettings
         PursueModelSettings? pursueModel = null,
         PursueLimits? pursueLimits = null,
         FormatterSettings? formatter = null,
-        SessionStorageOptions? sessionStorage = null) =>
+        SessionStorageOptions? sessionStorage = null,
+        bool? fixedSystemPrompt = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1144,7 +1152,8 @@ public sealed record HarnessSettings
             pursueLimits ?? PursueLimits,
             HttpHeaders,
             formatter ?? Formatter,
-            sessionStorage ?? SessionStorage);
+            sessionStorage ?? SessionStorage,
+            fixedSystemPrompt ?? FixedSystemPrompt);
 
     public override string ToString() => nameof(HarnessSettings);
 

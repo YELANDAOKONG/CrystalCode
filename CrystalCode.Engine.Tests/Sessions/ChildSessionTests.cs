@@ -256,8 +256,10 @@ public sealed class ChildSessionTests
         Assert.Single(new SessionStore(session.Home).List(session.WorkspacePath));
     }
 
-    [Fact]
-    public async Task Task_ResumeUsesSameChildAndPreservesHistory()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Task_ResumeUsesSameChildAndPreservesHistory(bool fixedSystemPrompt)
     {
         using var session = new HeadlessSession(new ScriptedStreamingClient(
             Tool("task", """{"agent":"explore","label":"first","prompt":"First question"}"""),
@@ -275,7 +277,7 @@ public sealed class ChildSessionTests
         var contexts = new ConcurrentQueue<ProviderRequestContext>();
         using var resumed = new HeadlessSession(new ScriptedStreamingClient(Tool("task", arguments),
                 Tool("read", """{"path":"missing.txt"}"""), Text("second answer"), Text("parent")),
-            resume: original, settings: Settings(), observeRequest: contexts.Enqueue);
+            resume: original, settings: Settings().WithFixedSystemPrompt(fixedSystemPrompt), observeRequest: contexts.Enqueue);
         await resumed.Session.StartAsync(CancellationToken.None);
         await resumed.RunTurnAsync("continue delegation");
         var saved = resumed.ReadSaved();
@@ -285,8 +287,16 @@ public sealed class ChildSessionTests
         Assert.Equal(2, contexts.Count(context => context.SessionId == original.Id && context.ParentSessionId is null));
         Assert.Equal(promptClock, child.PromptClock);
         var system = Assert.Single(child.Items, item => item.Role == "system");
-        Assert.Contains("Today's date: Monday Feb 3, 2025", system.Text, StringComparison.Ordinal);
-        Assert.Contains("Local time: 04:05:06 +08:00", system.Text, StringComparison.Ordinal);
+        const string originalDate = "Date: Monday Feb 3, 2025";
+        if (fixedSystemPrompt)
+        {
+            Assert.Contains(originalDate, system.Text, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.DoesNotContain(originalDate, system.Text, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("04:05:06", system.Text, StringComparison.Ordinal);
         Assert.Contains(child.Archive, item => item.Text == "first answer");
         Assert.Contains(child.Archive, item => item.Text == "second answer");
         Assert.Equal(60, child.CumulativeUsage!.InputTokenCount);

@@ -862,9 +862,11 @@ concurrency slot.
 Child clients are cached independently of parent, review, and compaction
 clients by resolved provider, model, service tier, speed, and fitted output cap.
 The first run saves a local clock snapshot, including its offset, in the
-child document. Continuations reuse it when rendering date and time
-placeholders, while recomposing live instructions and approval and directory
-context. Older child documents sample the clock on their first continuation.
+child document. With `fixedSystemPrompt` enabled, continuations reuse it
+when rendering date and time placeholders. Older child documents sample
+the clock on their first continuation. With the setting disabled, each run
+uses the current clock. Both paths compose live instructions, approval, and
+directory context.
 Changing thinking does not create a client. Parent model changes leave child
 clients alive. Child images require both model `imageInput` and adapter image
 capabilities. The multimodal path reuses `MultimodalStreamingTurn` and the
@@ -1485,8 +1487,9 @@ uses the same `{{name}}` placeholders as Work and Plan, plus `{{mode}}` set to
 the mode name. It is not replaced by prompt sets, direct prompt overrides, or
 prompt attachments. The host appends `{{env}}`, `{{skills}}`,
 `{{instructions_section}}`, `{{disabled_tools}}`, `{{clock}}`, and
-`{{approval_info}}` when the body does not name that slot, so a short prompt still receives the same workspace facts as
-Plan and Work.
+`{{approval_info}}` when the body does not name that slot, so a short prompt
+still receives the same workspace facts as Plan and Work. The body can
+use `{{date}}` or `{{datetime}}` in place of the automatic `{{clock}}` block.
 
 A custom mode's catalog is built from the built-in tool set for Work, then
 filtered to the listed names, then the merged disabled list for Work is
@@ -1584,17 +1587,28 @@ allow, including after a primary allow. It changes prompt guidance only;
 classification, grants, automatic passes, and prompt overrides still apply.
 
 Live Work and Plan system text is assembled from overlayable templates using
-host-owned placeholders (`{{name}}`). Review and compaction prompts use the
+host-owned placeholders (`{{name}}`). `fixedSystemPrompt` in the Home
+`config.json` defaults to true. Work, Plan, and custom modes reuse the live
+system message between turns. Startup and changes to inputs such as mode,
+model, approval, directory access, and prompt reloads still recompose it.
+Time slots use the saved session creation time in the local timezone, so
+recomposition alone does not advance the clock. With the setting off, the
+host composes the live message with the current clock at each new turn.
+Tool rounds share the turn's message and request retries reuse the prepared
+request. Side questions reuse the live message in fixed mode and compose
+their own with the current clock in dynamic mode. Review and compaction prompts use the
 same placeholder syntax. Composite session slots are `{{env}}`, `{{clock}}`, `{{session}}`, `{{approval_info}}`,
 `{{model_info}}`, `{{skills}}`, `{{directories}}`, and
 `{{instructions_section}}` or raw `{{instructions}}`. Atomic session slots
 include `{{workspace}}`, `{{is_git_repo}}`, `{{git_root}}`, `{{platform}}`,
-`{{os}}`, `{{architecture}}`, `{{date}}`, `{{time}}`, `{{provider}}`,
+`{{os}}`, `{{architecture}}`, `{{date}}`, `{{datetime}}`, `{{time}}`, `{{provider}}`,
 `{{model}}`, `{{model_line}}`, `{{mode}}`, `{{product_name}}`,
 `{{session_id}}`, and `{{approval}}`. `{{os}}` is the operating system name
-and version. `{{architecture}}` is the process architecture. `{{time}}` is
-the local time with a numeric offset, captured when that system message is
-composed. `{{is_git_repo}}` is `yes` when the workspace directory itself
+and version. `{{architecture}}` is the process architecture. `{{date}}`
+is the local date, `{{datetime}}` is a local ISO 8601 date and time to the
+second with a numeric UTC offset, and `{{time}}` is the local time to the
+second with a numeric UTC offset. Each binding uses a single clock sample.
+`{{is_git_repo}}` is `yes` when the workspace directory itself
 contains a `.git` directory or file. `{{git_root}}` is the repository root
 found by walking parent directories, or empty when that walk finds none.
 `{{session_id}}` is the saved session id. `{{approval}}` is the approval
@@ -1604,12 +1618,12 @@ is `plan` or `work` for Work and Plan, the mode name for a custom mode, `review`
 `document` for the corresponding description system text. The `{{env}}` block holds only stable
 workspace facts: workspace, git, platform, operating system, and
 architecture, plus the git root when one is found. It carries no provider or
-model. `{{clock}}` is a `<clock>` block with the date and local time,
+model. `{{clock}}` is a `<clock>` block with the local date,
 `{{approval_info}}` is an `<approval>` block with the approval mode, and
 `{{session}}` is a `<session>` block with the session id and approval mode;
 each is empty when the host has no value. The built-in Work, Plan, and child
 Agent templates place `{{clock}}` and `{{approval_info}}` last, after the
-instructions, so the volatile text sits at the end of the system message. They
+instructions. They
 do not declare `{{session}}`, which stays supported for operator templates. The
 built-in Review, compaction, and resource description templates declare only
 `{{env}}`. `{{model_info}}` is a `<model>` block with the provider and model.

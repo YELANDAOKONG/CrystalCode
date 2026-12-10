@@ -115,11 +115,11 @@ public sealed class PromptBinderTests
             "audit");
 
         var text = PromptBinder.Apply(
-            "{{session_id}}|{{approval}}|{{time}}|{{os}}|{{architecture}}\n{{env}}",
+            "{{session_id}}|{{approval}}|{{time}}|{{ DATETIME }}|{{os}}|{{architecture}}\n{{env}}",
             context);
 
         Assert.StartsWith(
-            "sess-1|audit|15:04:05 +08:00|"
+            "sess-1|audit|15:04:05 +08:00|2026-08-31T15:04:05+08:00|"
                 + RuntimeInformation.OSDescription.Trim()
                 + "|"
                 + RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
@@ -146,12 +146,13 @@ public sealed class PromptBinderTests
         var text = PromptBinder.Apply("{{clock}}\n{{session}}", context);
 
         Assert.Contains("<clock>", text, StringComparison.Ordinal);
-        Assert.Contains("Today's date: Monday Aug 31, 2026", text, StringComparison.Ordinal);
-        Assert.Contains("Local time: 15:04:05 +08:00", text, StringComparison.Ordinal);
+        Assert.Contains("Date: Monday Aug 31, 2026", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("15:04:05", text, StringComparison.Ordinal);
         Assert.Contains("<session>", text, StringComparison.Ordinal);
         Assert.Contains("Session: sess-1", text, StringComparison.Ordinal);
         Assert.Contains("Approval: audit", text, StringComparison.Ordinal);
-        Assert.Equal(string.Empty, PromptBinder.Apply("{{clock}}{{session}}", PromptContext.InstructionsOnly(string.Empty)));
+        Assert.Equal(string.Empty, PromptBinder.Apply("{{clock}}{{date}}{{datetime}}{{time}}{{session}}",
+            PromptContext.InstructionsOnly(string.Empty)));
     }
 
     [Fact]
