@@ -33,12 +33,21 @@ internal static class TestSearch
         _ => throw new ArgumentException($"Unknown test provider '{name}'.", nameof(name))
     };
 
+    public static string EmptyResponse(string provider) => provider switch
+    {
+        "bocha" => """{"code":200,"data":{"webPages":{"value":[]}}}""",
+        "firecrawl" => """{"success":true,"data":{"web":[]}}""",
+        "perplexity" or "tavily" => """{"results":[]}""",
+        "exa" or "jina" or "parallel" => """{"result":{"content":[]}}""",
+        _ => throw new ArgumentException($"Unknown test provider '{provider}'.", nameof(provider))
+    };
+
     public static async Task<JsonDocument> ReadRequestAsync(
         string provider,
         int numResults = 5,
         string effort = "auto")
     {
-        var handler = new FakeHttpMessageHandler().Respond("""{"result":{"content":[]}}""");
+        using var handler = new FakeHttpMessageHandler().Respond(EmptyResponse(provider));
         await RunAsync(handler, provider, new SearchRequest("crystal code", numResults, effort, null));
         return JsonDocument.Parse(Assert.Single(handler.Requests).Body);
     }

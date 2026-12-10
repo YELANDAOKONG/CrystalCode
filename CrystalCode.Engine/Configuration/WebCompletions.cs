@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Searching.Interfaces;
@@ -53,15 +55,20 @@ public static class WebCompletions
                 [new("paragraph", [], [], ["No search providers are available."], 0)]);
         }
 
-        var selected = settings.Provider ?? backends[0].Name;
-        var order = settings.FallbackOrder;
+        var (selected, candidates) = WebSearchOrder.Resolve(settings, backends);
+        var fallbackPlaces = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 1; index < candidates.Count; index++)
+        {
+            fallbackPlaces.TryAdd(candidates[index].Name, index.ToString(CultureInfo.InvariantCulture));
+        }
+
         var rows = backends
             .Select(backend => (IReadOnlyList<string>)
             [
                 backend.Name,
                 backend.Title,
                 backend.Name == selected ? "Selected" : "",
-                !settings.Fallback ? "-" : FallbackPlace(backend.Name, selected, order),
+                !settings.Fallback || backend.Name == selected ? "-" : fallbackPlaces.GetValueOrDefault(backend.Name, "No"),
                 !backend.RequiresKey ? "Not needed" : hasKey(backend) ? "Set" : "Missing"
             ])
             .ToArray();
@@ -71,21 +78,5 @@ public static class WebCompletions
                 new("table", ["Name", "Title", "Current", "Fallback", "Key"], rows, [], 0),
                 new("paragraph", [], [], ["Run /web provider <name> to select one."], 0)
             ]);
-    }
-
-    private static string FallbackPlace(string name, string selected, IReadOnlyList<string> order)
-    {
-        if (name == selected)
-        {
-            return "-";
-        }
-
-        if (order.Count == 0)
-        {
-            return "Yes";
-        }
-
-        var index = order.ToList().IndexOf(name);
-        return index < 0 ? "No" : (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }

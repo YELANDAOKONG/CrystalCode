@@ -35,7 +35,7 @@ internal sealed class BochaSearchBackend(SearchHttp http) : RestSearchBackend(ht
     {
         var data = SearchJson.Property(root, "data");
         var webPages = SearchJson.Property(data, "webPages");
-        foreach (var result in SearchJson.Array(webPages, "value"))
+        foreach (var result in ReadResultArray(webPages, "value"))
         {
             if (SearchJson.String(result, "url") is { } url)
             {

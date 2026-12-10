@@ -38,7 +38,7 @@ internal sealed class TavilySearchBackend(SearchHttp http) : RestSearchBackend(h
 
     protected override IEnumerable<SearchResultItem> ReadResults(JsonElement root)
     {
-        foreach (var result in SearchJson.Array(root, "results"))
+        foreach (var result in ReadResultArray(root, "results"))
         {
             if (SearchJson.String(result, "url") is { } url)
             {

@@ -1116,17 +1116,22 @@ set.
   Both native web tools are available when plugin discovery is off.
 - A search backend is a named service the product ships, or one a plugin adds
   through `IPluginSearchBackend`; a built-in name cannot be replaced. The first one needs no
-  key. `/web provider <name>` selects the backend. `/web` with no argument
-  shows the choices. `/web provider` with no name lists every provider as a
-  table with the selected one, its fallback place, and whether a key is set. The engine treats a backend name as an opaque string.
+  key. `/web provider <name>` accepts a single backend name. `/web` with no
+  argument shows the choices. `/web provider` with no name lists each provider,
+  marks the selected one, shows the order in which fallback candidates are
+  considered, and reports whether a key is set. The engine treats a backend
+  name as an opaque string.
 - Automatic fallback is off by default. `/web fallback on` turns it on and
   `/web fallback order <names>` sets the order. When it is on and the selected
   backend fails because it is unreachable, timed out, rate limited, or failing
-  on its side, the call goes to the next backend. A rejected request, an empty
-  result, and a missing key on the selected backend do not trigger it. A
-  backend that needs a key and has none is skipped. A result from a fallback
-  backend starts with a line that names it. When every backend fails, the
-  error lists each failure without a key or a response body.
+  on its side, the call goes to the next backend. A malformed successful REST
+  response counts as a backend failure. A rejected request, an empty result,
+  and a missing key on the selected backend end the search. The selected
+  backend and unavailable names are skipped when numbering fallback candidates.
+  A fallback backend that needs a key and has none is skipped at call time.
+  A result from a fallback backend starts with a line that names it. When
+  every backend fails, the error lists each failure without a key or a
+  response body.
 - A backend key comes from the backend's environment variable, then from
   `web-credentials.json` in the Crystal home. No command takes a key, so a key
   never reaches a command line or the prompt history. `web-credentials.json`

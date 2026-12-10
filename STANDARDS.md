@@ -22,7 +22,9 @@
   dispatch. Search adapters own endpoint defaults, credential variable names,
   authentication headers, and wire fields. The executable composes the
   built-in order and supplies it through session launch. The `websearch` tool
-  accepts only its shared arguments.
+  accepts only its shared arguments. Provider reports and execution share the
+  Engine's fallback order. REST adapters validate the required result array
+  before mapping its items.
 
 ## Breaking changes
 

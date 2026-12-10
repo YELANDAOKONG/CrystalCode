@@ -90,15 +90,15 @@ public sealed class WebSearchTool : ITool
             return WebToolResult.Failure(error ?? "Tool arguments are not valid.");
         }
 
-        var primaryName = _settings.Provider ?? _backends[0].Name;
-        var primary = Find(primaryName);
-        if (primary is null)
+        var (primaryName, candidates) = WebSearchOrder.Resolve(_settings, _backends);
+        if (candidates.Count == 0)
         {
             return WebToolResult.Failure($"The web search provider '{primaryName}' is not available.");
         }
 
+        var primary = candidates[0];
         var failures = new List<string>();
-        foreach (var backend in Chain(primary))
+        foreach (var backend in candidates)
         {
             var key = _key(backend);
             if (backend.RequiresKey && string.IsNullOrWhiteSpace(key))
@@ -135,29 +135,6 @@ public sealed class WebSearchTool : ITool
         return WebToolResult.Failure(failures.Count == 1
             ? failures[0]
             : "Every web search provider failed. " + string.Join(" ", failures));
-    }
-
-    private IWebSearchBackend? Find(string name) =>
-        _backends.FirstOrDefault(backend => string.Equals(backend.Name, name, StringComparison.Ordinal));
-
-    private IEnumerable<IWebSearchBackend> Chain(IWebSearchBackend primary)
-    {
-        yield return primary;
-        if (!_settings.Fallback)
-        {
-            yield break;
-        }
-
-        var ordered = _settings.FallbackOrder.Count == 0
-            ? _backends
-            : _settings.FallbackOrder.Select(Find).OfType<IWebSearchBackend>();
-        foreach (var backend in ordered)
-        {
-            if (backend != primary)
-            {
-                yield return backend;
-            }
-        }
     }
 
     private static ToolDefinition CreateTool()

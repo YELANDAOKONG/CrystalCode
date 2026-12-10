@@ -661,7 +661,7 @@ CrystalCode.Engine (namespaces below are relative to `CrystalCode.Engine`):
 
 | Folder | Owns |
 | :--- | :--- |
-| `Configuration` | Loaded options, defaults, thinking and mode labels, display-case helpers |
+| `Configuration` | Loaded options, defaults, web search backend order, thinking and mode labels, display-case helpers |
 | `Events` | Immutable session events, observer interface, chrome and preference snapshots |
 | `Home` | `~/.crystal` paths, shared file I/O, and session, access, and prompt storage |
 | `Home/Settings` | `DiskSettingsStore`, `config.json` documents and mappers, and `Interfaces/ISettingsStore` |
@@ -4163,12 +4163,18 @@ plugin is not read.
 Calls. `WebSearchTool` is created with the settings in force when a catalog is
 built, so a call that has started finishes with the choice it began with. It
 tries the selected backend and, when `fallback` is on, the others in order.
+`WebSearchOrder` resolves that order from the settings and registered backends.
+The selected backend is first. Fallback candidates exclude the selected backend
+and names that are unavailable. `/web provider` numbers the same fallback
+candidates from one.
 A missing key on the selected backend ends the call before any request. A
 fallback backend that requires a missing key is skipped.
 `SearchException.CanFallBack` continues the chain for an unreachable,
-timed-out, rate-limited, or server-faulting backend. An empty result ends the
-chain successfully. The engine supplies the empty result message and applies
-the model's character cap to the returned search text.
+timed-out, rate-limited, or server-faulting backend. REST adapters mark invalid
+JSON or a missing or malformed result array in a successful response as
+eligible for fallback. An empty result ends the chain successfully. The engine
+supplies the empty result message and applies the model's character cap to the
+returned search text.
 A result from a backend other than the selected one begins with
 `Provider: <name> (fallback after <selected> failed)`. When the chain fails, the
 tool returns one failure naming each backend and a short reason; no key, URL
@@ -4197,8 +4203,8 @@ compaction it is recorded in `SessionPendingSettings.WebTools`
 (`PendingWebTools`), reported as a pending value, and applied by
 `ApplyPendingSettings`, which saves `config.json` and rebuilds the executors and
 the live system prompt. While idle the change applies at once. Forms: `on`,
-`off`, `provider <name>`, `fallback on|off`, `fallback order <names>`. A
-provider that is not registered is refused.
+`off`, `provider <name>`, `fallback on|off`, `fallback order <names>`. The
+`provider <name>` form accepts one registered name.
 
 Front ends. The terminal needs nothing beyond the verb. `crystal server` and
 `crystal bridge` write `webTools` inside the pending object explicitly

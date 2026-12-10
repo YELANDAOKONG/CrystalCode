@@ -32,7 +32,7 @@ public sealed class SearchProvidersTests
     public async Task SearchAsync_UsesTheBackendDefaults(
         string name, string keyVariable, string endpoint, bool requiresKey)
     {
-        using var handler = new FakeHttpMessageHandler().Respond("""{"result":{"content":[]}}""");
+        using var handler = new FakeHttpMessageHandler().Respond(TestSearch.EmptyResponse(name));
         using var http = new HttpClient(handler);
         var backend = TestSearch.CreateBackend(new SearchProviders(http, TestEnvironment.Empty), name);
 
@@ -54,7 +54,7 @@ public sealed class SearchProvidersTests
     public async Task SearchAsync_ResolvesOnlyTheEndpointFromTheEnvironment(
         string variable, string name, string value, string expectedEndpoint)
     {
-        var handler = new FakeHttpMessageHandler().Respond("""{"result":{"content":[]}}""");
+        using var handler = new FakeHttpMessageHandler().Respond(TestSearch.EmptyResponse(name));
         var environment = TestEnvironment.From((variable, value), ("EXA_API_KEY", "ignored-key"));
 
         await TestSearch.RunAsync(handler, name, apiKey: "supplied-key", environment: environment);

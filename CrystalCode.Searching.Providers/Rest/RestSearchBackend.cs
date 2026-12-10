@@ -23,6 +23,17 @@ internal abstract class RestSearchBackend(SearchHttp http) : SearchBackend(http)
 
     protected abstract IEnumerable<SearchResultItem> ReadResults(JsonElement root);
 
+    protected static JsonElement.ArrayEnumerator ReadResultArray(JsonElement element, string name)
+    {
+        var value = SearchJson.Property(element, name);
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            throw new SearchException("The search provider returned an invalid results array.", canFallBack: true);
+        }
+
+        return value.EnumerateArray();
+    }
+
     protected virtual bool HasError(JsonElement root) => HasErrorValue(SearchJson.Property(root, "error"));
 
     protected static bool HasErrorValue(JsonElement value) =>
@@ -47,9 +58,9 @@ internal abstract class RestSearchBackend(SearchHttp http) : SearchBackend(http)
         }
         catch (JsonException)
         {
-            throw new SearchException(InvalidJson);
+            throw new SearchException(InvalidJson, canFallBack: true);
         }
 
-        throw new SearchException(InvalidJson);
+        throw new SearchException(InvalidJson, canFallBack: true);
     }
 }

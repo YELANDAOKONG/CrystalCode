@@ -2326,14 +2326,17 @@ make a hostile page safe to read.
 
 `/web` shows the choices. Providers are `parallel` (the default; no key),
 `exa` (no key), `tavily`, `bocha`, `perplexity`, `jina`, and `firecrawl`
-(a key is required). `/web provider <name>` selects one; `/web provider` alone lists them in a table
-with the selected one, its fallback place, and whether a key is set. With
+(a key is required). `/web provider <name>` accepts one name. `/web provider`
+alone lists the providers, marks the selected one, numbers the available
+fallback candidates in order, and shows whether a key is set. With
 `/web fallback on`, a call that fails because the provider is unreachable,
-timed out, rate limited, or failing on its side goes to the next provider; a
-fallback provider that needs a key and has none is skipped. A missing key
-on the selected provider, a rejected request, and an empty result end the call. `/web fallback order exa tavily` sets the order;
-without an order every other provider is tried in the listed order. The result
-names the provider that answered when it was not the selected one.
+timed out, rate limited, or failing on its side goes to the next provider.
+A malformed successful REST response also triggers fallback. A fallback
+provider that needs a key and has none is skipped at call time. A missing key
+on the selected provider, a rejected request, and an empty result end the call.
+`/web fallback order exa tavily` sets the order. Without a custom order, the
+remaining providers are considered in registration order. When a fallback
+provider answers, the result names it.
 
 Keys come from the provider's environment variable (`PARALLEL_API_KEY`,
 `EXA_API_KEY`, `TAVILY_API_KEY`, `BOCHA_API_KEY`, `PERPLEXITY_API_KEY`,

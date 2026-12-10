@@ -56,9 +56,10 @@ public static class WebToolArguments
             case "provider" when words.Length == 1:
                 action = Action.Providers;
                 return true;
-            case "provider" when words.Length == 2:
+            case "provider" when words.Length == 2 && WebToolSettings.IsValidName(words[1]):
                 action = Action.Provider;
-                return TryNames(words[1..], out names, out error);
+                names = [words[1].ToLowerInvariant()];
+                return true;
             case "fallback" when words.Length == 2 && words[1].Equals("on", StringComparison.OrdinalIgnoreCase):
                 action = Action.FallbackOn;
                 return true;
@@ -67,7 +68,7 @@ public static class WebToolArguments
                 return true;
             case "fallback" when words.Length >= 3 && words[1].Equals("order", StringComparison.OrdinalIgnoreCase):
                 action = Action.FallbackOrder;
-                return TryNames(words[2..], out names, out error);
+                return TryFallbackNames(words[2..], out names, out error);
             default:
                 error = Usage;
                 return false;
@@ -88,7 +89,7 @@ public static class WebToolArguments
     }
 
     // Names may be separated by spaces or commas: "alpha beta" or "alpha,beta".
-    private static bool TryNames(string[] words, out IReadOnlyList<string> names, out string error)
+    private static bool TryFallbackNames(string[] words, out IReadOnlyList<string> names, out string error)
     {
         var parsed = words
             .SelectMany(static word => word.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

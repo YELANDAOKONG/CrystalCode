@@ -44,6 +44,8 @@ public sealed class WebToolArgumentsTests
     [Theory]
     [InlineData("on now")]
     [InlineData("provider a b")]
+    [InlineData("provider exa,tavily")]
+    [InlineData("provider exa,")]
     [InlineData("fallback")]
     [InlineData("fallback maybe")]
     [InlineData("fallback order")]

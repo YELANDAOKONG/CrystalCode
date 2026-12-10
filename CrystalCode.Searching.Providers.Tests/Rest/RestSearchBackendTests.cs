@@ -25,6 +25,27 @@ public sealed class RestSearchBackendTests
             () => TestSearch.RunAsync(handler, "tavily"));
 
         Assert.Equal("The search provider returned an invalid JSON response.", failure.Message);
+        Assert.True(failure.CanFallBack);
+    }
+
+    [Theory]
+    [InlineData("tavily", """{"results":{}}""")]
+    [InlineData("tavily", """{}""")]
+    [InlineData("bocha", """{"code":200,"data":{"webPages":{"value":null}}}""")]
+    [InlineData("bocha", """{"code":200,"data":{}}""")]
+    [InlineData("perplexity", """{"results":"invalid"}""")]
+    [InlineData("perplexity", """{}""")]
+    [InlineData("firecrawl", """{"success":true,"data":{"web":{}}}""")]
+    [InlineData("firecrawl", """{"success":true,"data":{}}""")]
+    public async Task SearchAsync_MissingOrMalformedResultArray_AllowsFallback(string providerName, string body)
+    {
+        var handler = new FakeHttpMessageHandler().Respond(body);
+
+        var failure = await Assert.ThrowsAsync<SearchException>(
+            () => TestSearch.RunAsync(handler, providerName));
+
+        Assert.Equal("The search provider returned an invalid results array.", failure.Message);
+        Assert.True(failure.CanFallBack);
     }
 
     [Theory]

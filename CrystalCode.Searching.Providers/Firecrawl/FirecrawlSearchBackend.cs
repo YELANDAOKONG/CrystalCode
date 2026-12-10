@@ -33,7 +33,7 @@ internal sealed class FirecrawlSearchBackend(SearchHttp http) : RestSearchBacken
     protected override IEnumerable<SearchResultItem> ReadResults(JsonElement root)
     {
         var data = SearchJson.Property(root, "data");
-        foreach (var result in SearchJson.Array(data, "web"))
+        foreach (var result in ReadResultArray(data, "web"))
         {
             if (SearchJson.String(result, "url") is { } url)
             {
