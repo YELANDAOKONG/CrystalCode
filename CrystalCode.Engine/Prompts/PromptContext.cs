@@ -1,3 +1,5 @@
+using CrystalCode.Engine.Skills;
+
 namespace CrystalCode.Engine.Prompts;
 
 /// <summary>
@@ -45,6 +47,7 @@ public sealed record PromptContext
         Approval = approval;
         Skills = skills;
         Instructions = instructions;
+        WorkspaceInstructions = instructions;
         Directories = directories;
         DisabledTools = disabledTools;
     }
@@ -71,7 +74,7 @@ public sealed record PromptContext
 
     public string Model { get; }
 
-    public string Mode { get; }
+    public string Mode { get; private init; }
 
     public string ProductName { get; }
 
@@ -79,9 +82,15 @@ public sealed record PromptContext
 
     public string Approval { get; }
 
-    public string Skills { get; }
+    public string Skills { get; private init; }
+
+    internal string SkillInstructions { get; private init; } = string.Empty;
+
+    internal string AvailableSkills { get; private init; } = string.Empty;
 
     public string Instructions { get; }
+
+    internal string WorkspaceInstructions { get; init; }
 
     public string Directories { get; }
 
@@ -188,25 +197,22 @@ public sealed record PromptContext
     public PromptContext WithMode(string mode)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mode);
-        return new PromptContext(
-            Workspace,
-            IsGitRepo,
-            GitRoot,
-            Platform,
-            Os,
-            Architecture,
-            Date,
-            DateTime,
-            Time,
-            Provider,
-            Model,
-            mode.Trim(),
-            ProductName,
-            SessionId,
-            Approval,
-            Skills,
-            Instructions,
-            Directories,
-            DisabledTools);
+        return this with { Mode = mode.Trim() };
+    }
+
+    internal PromptContext WithSkillCatalog(SkillCatalog? catalog)
+    {
+        if (catalog is null)
+        {
+            return this;
+        }
+
+        var availableSkills = SkillGuidance.RenderAvailableSkills(catalog);
+        return this with
+        {
+            Skills = SkillGuidance.Format(availableSkills),
+            SkillInstructions = SkillGuidance.Instructions,
+            AvailableSkills = availableSkills
+        };
     }
 }

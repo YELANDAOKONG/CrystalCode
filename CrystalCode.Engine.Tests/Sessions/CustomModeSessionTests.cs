@@ -5,6 +5,8 @@ using Crystal.Tools;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Tests.Tools;
+using CrystalCode.Engine.Tools;
 
 using Xunit;
 
@@ -74,6 +76,36 @@ public sealed class CustomModeSessionTests
         Assert.StartsWith("Snapshot ", system, StringComparison.Ordinal);
         Assert.DoesNotContain("{{", system, StringComparison.Ordinal);
         Assert.DoesNotContain("<clock>", system, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{{workspace_instructions}}\n{{available_skills}}")]
+    [InlineData("{{workspace_instructions}}\n{{available_skills}}\n{{directories}}")]
+    public async Task CustomMode_UsesSeparateInstructionsAndSkillSlots(string prompt)
+    {
+        using var extra = new TemporaryWorkspace();
+        var client = new ScriptedStreamingClient(TextRound("ok"));
+        using var headless = new HeadlessSession(
+            client,
+            launchAccess: [new DirectoryAccess(extra.Path, "read")],
+            prepare: (home, workspace) =>
+            {
+                File.WriteAllText(Path.Combine(workspace, "AGENTS.md"), "Workspace rule text.");
+                var skill = Path.Combine(workspace, ".crystal", "skills", "prompt-audit");
+                Directory.CreateDirectory(skill);
+                File.WriteAllText(Path.Combine(skill, "SKILL.md"), "---\nname: prompt-audit\ndescription: Check prompts.\n---\nCheck.");
+                Prepare(home, workspace, "audit", """["skill"]""", prompt);
+            });
+        await headless.Session.StartAsync(CancellationToken.None);
+        Assert.True(headless.Session.TrySetMode("audit", out _));
+
+        await headless.RunTurnAsync("look");
+        var system = Assert.IsType<ChatMessage>(client.LastRequest!.Items[0]).Text;
+        Assert.Contains("Workspace rule text.", system, StringComparison.Ordinal);
+        Assert.Contains("<name>prompt-audit</name>", system, StringComparison.Ordinal);
+        Assert.Single(system.Split('\n'), line => line.Contains("Session directory access", StringComparison.Ordinal));
+        Assert.DoesNotContain("## Workspace instructions", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("Skills provide specialized instructions", system, StringComparison.Ordinal);
     }
 
     [Fact]

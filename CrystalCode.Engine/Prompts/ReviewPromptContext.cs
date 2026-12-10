@@ -16,6 +16,8 @@ public sealed record ReviewPromptContext(
     string ClassificationSummary,
     string PrimaryReview = "")
 {
+    internal ApprovalReviewVerdict? PrimaryVerdict { get; init; }
+
     public static ReviewPromptContext From(ApprovalReviewRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -26,7 +28,10 @@ public sealed record ReviewPromptContext(
             request.Classification.Risk.Value,
             request.Classification.Authority.Value,
             request.Classification.Summary,
-            RenderPrimary(request.PrimaryReview));
+            RenderPrimary(request.PrimaryReview))
+        {
+            PrimaryVerdict = request.PrimaryReview
+        };
     }
 
     private static string RenderPrimary(ApprovalReviewVerdict? review)

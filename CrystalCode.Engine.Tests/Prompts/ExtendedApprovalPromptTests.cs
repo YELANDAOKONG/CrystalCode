@@ -39,6 +39,21 @@ public sealed class ExtendedApprovalPromptTests
     }
 
     [Fact]
+    public void UserText_ExposesOnlyTheFieldsOfAnAttachedVerdict()
+    {
+        const string template = "{{primary_review_outcome}}|{{primary_review_risk_level}}|"
+            + "{{primary_review_user_authorization}}|{{primary_review_rationale}}|{{primary_review}}";
+        var verdict = new ApprovalReviewVerdict("allow", ReviewRiskLevel.Medium, ReviewAuthorization.High, "Requested.");
+
+        Assert.Equal(
+            "allow|medium|high|Requested.|Outcome: allow\nRisk level: medium\nUser authorization: high\nRationale: Requested.",
+            ExtendedApprovalPrompt.UserText(Request(verdict), facts: null, template: template));
+        Assert.Equal(
+            "||||" + ExtendedApprovalPrompt.PrimaryReviewOmitted,
+            ExtendedApprovalPrompt.UserText(Request(primary: null), facts: null, template: template));
+    }
+
+    [Fact]
     public void UserText_UsesAnOperatorTemplate()
     {
         var text = ExtendedApprovalPrompt.UserText(

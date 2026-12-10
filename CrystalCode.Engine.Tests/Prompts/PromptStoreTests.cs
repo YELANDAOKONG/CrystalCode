@@ -739,14 +739,14 @@ public sealed class PromptStoreTests
         WritePrompt(later, $"{name}.system.md", "Later {{mode}}");
         WriteManifest(later, enabled: true, order: 2);
         var forced = AttachmentDirectory(home.Home, "forced");
-        WritePrompt(forced, $"{name}.user.md", "Forced {{question}}");
+        WritePrompt(forced, $"{name}.user.md", "Forced {{resource_kind}}: {{resource_question}}");
         WriteManifest(forced, enabled: false);
 
         var resolution = store.Resolve(workspace.Path, forcedAttachments: ["forced"]);
         var prompt = resolution.Prompts.ResourceDescriptions.Single(prompt => prompt.Kind == kind);
         Assert.Equal($"Project {name}\n\n\nEarlier {name}\n\n\n\nLater {name}", prompt.ComposeSystem(context));
         Assert.Equal(
-            "Project Question: exact {{question}}\n\n\nForced Question: exact {{question}}",
+            "Project Question: exact {{question}}\n\n\nForced " + name + ": exact {{question}}",
             prompt.ComposeUser("  exact {{question}}  "));
 
         var disabled = store.Resolve(workspace.Path, usePromptAttachments: false);

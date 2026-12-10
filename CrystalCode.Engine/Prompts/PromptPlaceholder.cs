@@ -18,7 +18,13 @@ public static class PromptPlaceholder
 
     public const string Skills = "skills";
 
+    public const string SkillGuidance = "skill_guidance";
+
+    public const string AvailableSkills = "available_skills";
+
     public const string Instructions = "instructions";
+
+    public const string WorkspaceInstructions = "workspace_instructions";
 
     public const string InstructionsSection = "instructions_section";
 
@@ -72,6 +78,14 @@ public static class PromptPlaceholder
 
     public const string PrimaryReview = "primary_review";
 
+    public const string PrimaryReviewOutcome = "primary_review_outcome";
+
+    public const string PrimaryReviewRiskLevel = "primary_review_risk_level";
+
+    public const string PrimaryReviewUserAuthorization = "primary_review_user_authorization";
+
+    public const string PrimaryReviewRationale = "primary_review_rationale";
+
     public const string PriorSummarySection = "prior_summary_section";
 
     public const string SummaryTask = "summary_task";
@@ -81,6 +95,12 @@ public static class PromptPlaceholder
     public const string TodosSection = "todos_section";
 
     public const string Question = "question";
+
+    public const string ResourceQuestion = "resource_question";
+
+    public const string ResourceKind = "resource_kind";
+
+    public const string ResourceDefaultRequest = "resource_default_request";
 
     public const string Objective = "objective";
 
@@ -104,7 +124,10 @@ public static class PromptPlaceholder
         ApprovalInfo,
         ModelInfo,
         Skills,
+        SkillGuidance,
+        AvailableSkills,
         Instructions,
+        WorkspaceInstructions,
         InstructionsSection,
         Directories,
         Workspace,
@@ -131,11 +154,18 @@ public static class PromptPlaceholder
         HostAuthority,
         ClassificationSummary,
         PrimaryReview,
+        PrimaryReviewOutcome,
+        PrimaryReviewRiskLevel,
+        PrimaryReviewUserAuthorization,
+        PrimaryReviewRationale,
         PriorSummarySection,
         SummaryTask,
         OutputTemplate,
         TodosSection,
         Question,
+        ResourceQuestion,
+        ResourceKind,
+        ResourceDefaultRequest,
         Objective,
         ModeName,
         VerdictFormat,

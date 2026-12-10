@@ -510,6 +510,9 @@ separate library with no terminal code. The product can:
 - reuse the live system prompt across ordinary turns. Its default clock
   block shows the local date. Templates can use `{{datetime}}` for the date
   and time or `{{time}}` for the time of day;
+- let operators compose prompt templates from individual workspace rules,
+  directory rules, skill guidance, available skills, primary review fields,
+  and resource question fields. Existing combined slots keep their wording;
 - show provider request attempts and reported cache tokens for built-in providers and
   participating plugin providers in the detailed status report, with
   coverage for each reported metric;

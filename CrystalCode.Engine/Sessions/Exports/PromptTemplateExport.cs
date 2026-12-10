@@ -66,7 +66,10 @@ public static class PromptTemplateExport
         - {{approval_info}}
         - {{model_info}}
         - {{skills}}
+        - {{skill_guidance}} — guidance on using the skill tool
+        - {{available_skills}} — available skill names and descriptions
         - {{instructions}}
+        - {{workspace_instructions}} — merged instruction files
         - {{instructions_section}}
         - {{directories}}
         - {{workspace}}
@@ -101,6 +104,10 @@ public static class PromptTemplateExport
         The Review user names above, plus:
 
         - {{primary_review}}
+        - {{primary_review_outcome}}
+        - {{primary_review_risk_level}}
+        - {{primary_review_user_authorization}}
+        - {{primary_review_rationale}}
 
         ## Compaction user
 
@@ -133,6 +140,9 @@ public static class PromptTemplateExport
         Image, audio, video, and document user templates use:
 
         - {{question}}
+        - {{resource_question}} — the supplied question text
+        - {{resource_kind}} — image, audio, video, or document
+        - {{resource_default_request}} — the default description request for that resource kind
 
         A loaded plugin may add further names. Those names are not listed here.
         The host rejects a name it already owns.

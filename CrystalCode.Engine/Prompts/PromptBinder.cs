@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 
-using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Plugins.Environment;
 using CrystalCode.Plugins.Models;
@@ -61,9 +60,10 @@ public static partial class PromptBinder
             return imageValue;
         }
 
-        if (name == PromptPlaceholder.Question && binding.ResourceDescription is { } description)
+        if (binding.ResourceDescription is { } description
+            && TryGetResourceValue(name, description, out var resourceValue))
         {
-            return description.Question;
+            return resourceValue;
         }
 
         if (binding.Pursue is not null && TryGetPursueValue(name, binding.Pursue, out var pursueValue))
@@ -98,7 +98,7 @@ public static partial class PromptBinder
         }
         else if (mode.Length == 0 && binding.ResourceDescription is { } description)
         {
-            mode = ResourceKinds.Word(description.Kind);
+            mode = description.KindName;
         }
         else if (mode.Length == 0 && binding.Pursue is not null)
         {
@@ -138,8 +138,17 @@ public static partial class PromptBinder
             case PromptPlaceholder.Skills:
                 value = context.Skills;
                 return true;
+            case PromptPlaceholder.SkillGuidance:
+                value = context.SkillInstructions;
+                return true;
+            case PromptPlaceholder.AvailableSkills:
+                value = context.AvailableSkills;
+                return true;
             case PromptPlaceholder.Instructions:
                 value = context.Instructions;
+                return true;
+            case PromptPlaceholder.WorkspaceInstructions:
+                value = context.WorkspaceInstructions;
                 return true;
             case PromptPlaceholder.InstructionsSection:
                 value = context.InstructionsSection;
@@ -229,6 +238,18 @@ public static partial class PromptBinder
             case PromptPlaceholder.PrimaryReview:
                 value = context.PrimaryReview;
                 return true;
+            case PromptPlaceholder.PrimaryReviewOutcome:
+                value = context.PrimaryVerdict?.Outcome ?? string.Empty;
+                return true;
+            case PromptPlaceholder.PrimaryReviewRiskLevel:
+                value = context.PrimaryVerdict?.RiskLevel.Value ?? string.Empty;
+                return true;
+            case PromptPlaceholder.PrimaryReviewUserAuthorization:
+                value = context.PrimaryVerdict?.UserAuthorization.Value ?? string.Empty;
+                return true;
+            case PromptPlaceholder.PrimaryReviewRationale:
+                value = context.PrimaryVerdict?.Rationale ?? string.Empty;
+                return true;
             default:
                 value = string.Empty;
                 return false;
@@ -304,6 +325,28 @@ public static partial class PromptBinder
 
         value = string.Empty;
         return false;
+    }
+
+    private static bool TryGetResourceValue(string name, ResourceDescriptionContext context, out string value)
+    {
+        switch (name)
+        {
+            case PromptPlaceholder.Question:
+                value = context.Request;
+                return true;
+            case PromptPlaceholder.ResourceQuestion:
+                value = context.Question;
+                return true;
+            case PromptPlaceholder.ResourceKind:
+                value = context.KindName;
+                return true;
+            case PromptPlaceholder.ResourceDefaultRequest:
+                value = context.DefaultRequest;
+                return true;
+            default:
+                value = string.Empty;
+                return false;
+        }
     }
 
     [GeneratedRegex(

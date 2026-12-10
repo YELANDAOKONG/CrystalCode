@@ -49,4 +49,14 @@ public sealed class ImageDescriptionPromptTests
             ImageDescriptionPrompt.UserText("the color", "Focus.\n{{question}}"),
             StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("  what color  ", "what color|image|Describe this image.|Question: what color")]
+    [InlineData("  ", "|image|Describe this image.|Describe this image.")]
+    public void UserText_BindsResourceQuestionAndDefaultRequestSeparately(string question, string expected)
+    {
+        const string template = "{{resource_question}}|{{resource_kind}}|{{resource_default_request}}|{{question}}";
+
+        Assert.Equal(expected, ImageDescriptionPrompt.UserText(question, template));
+    }
 }

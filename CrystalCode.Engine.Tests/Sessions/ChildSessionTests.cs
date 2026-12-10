@@ -144,8 +144,8 @@ public sealed class ChildSessionTests
                 Directory.CreateDirectory(agentDirectory);
                 File.WriteAllText(
                     Path.Combine(agentDirectory, "agent.json"),
-                    "{\"description\":\"Custom reviewer.\",\"enabled\":true}");
-                File.WriteAllText(Path.Combine(agentDirectory, "prompt.md"), "CUSTOM ROLE {{session_id}}");
+                    """{"description":"Custom reviewer.","enabled":true,"tools":["skill"]}""");
+                File.WriteAllText(Path.Combine(agentDirectory, "prompt.md"), "CUSTOM ROLE {{session_id}}\n{{skill_guidance}}");
                 var projectAgents = Path.Combine(workspace, ".crystal", "prompts", "agents");
                 Directory.CreateDirectory(projectAgents);
                 File.WriteAllText(Path.Combine(projectAgents, "general.md"), "PROJECT AGENT general");
@@ -162,6 +162,9 @@ public sealed class ChildSessionTests
         var system = Assert.Single(child.Items, item => item.Role == "system").Text!;
         Assert.Contains("CUSTOM ROLE " + child.Id, system, StringComparison.Ordinal);
         Assert.Contains("You are a child Agent", system, StringComparison.Ordinal);
+        Assert.Equal(1, CountOccurrences(system, "Skills provide specialized instructions"));
+        Assert.DoesNotContain("<available_skills>", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("No skills are currently available.", system, StringComparison.Ordinal);
         Assert.DoesNotContain("PROJECT AGENT", system, StringComparison.Ordinal);
         Assert.DoesNotContain("ATTACHMENT AGENT", system, StringComparison.Ordinal);
         Assert.DoesNotContain("PARENT WORK", system, StringComparison.Ordinal);

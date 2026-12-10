@@ -14,5 +14,14 @@ public sealed record PromptBinding(
     ImagePromptContext? Image = null,
     PursuePromptContext? Pursue = null)
 {
-    internal (ResourceKind Kind, string Question)? ResourceDescription { get; init; }
+    internal ResourceDescriptionContext? ResourceDescription { get; init; }
+
+    internal static PromptBinding ForResourceDescription(
+        ResourceKind kind,
+        string? question,
+        PluginPlaceholderTable? placeholders) =>
+        new(Placeholders: placeholders)
+        {
+            ResourceDescription = new ResourceDescriptionContext(kind, question?.Trim() ?? string.Empty)
+        };
 }

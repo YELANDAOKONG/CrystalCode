@@ -427,23 +427,29 @@ public sealed class CodingSession : ITurnObserver
             var items = TranscriptCodec.Read(child.Items.ToList());
             var directories = DirectoryAccessText.Render(_workspace.Access.Snapshot());
             var childPlan = EffectiveChildPlanMode || agent == "explore";
-            var skills = child.Tools.Contains(SkillTool.ToolName) && _skills is not null
-                ? CrystalCode.Engine.Skills.SkillGuidance.Render(_skills) : string.Empty;
+            var skillCatalog = child.Tools.Contains(SkillTool.ToolName) ? _skills : null;
             var facts = PromptContext.Create(_workspace.Root, selectedModel.Provider.Value, selectedModel.Model,
-                childPlan ? "plan" : "work", skills, _prompts.Instructions,
+                childPlan ? "plan" : "work", string.Empty, _prompts.Instructions,
                 now: child.PromptClock,
                 sessionId: child.Id,
                 approval: _approval.Value,
                 directories: directories,
                 disabledTools: BuiltInToolSelection.Format(
-                    _settings.DisabledBuiltInTools.For(childPlan)));
-            var system = definition.ManifestPath is not null
-                ? string.Empty
-                : childPlan
-                    ? _prompts.ComposeAgentPlan(facts, _placeholders)
+                    _settings.DisabledBuiltInTools.For(childPlan)))
+                .WithSkillCatalog(skillCatalog);
+            var system = string.Empty;
+            var usesSeparateSkills = UsesSeparateSkillSlots(child.SystemPrompt);
+            if (definition.ManifestPath is null)
+            {
+                var (body, attachments) = childPlan
+                    ? (_prompts.AgentPlan, _prompts.AgentPlanAttachments)
                     : agent == "work"
-                        ? _prompts.ComposeAgentWork(facts, _placeholders)
-                        : _prompts.ComposeAgentGeneral(facts, _placeholders);
+                        ? (_prompts.AgentWork, _prompts.AgentWorkAttachments)
+                        : (_prompts.AgentGeneral, _prompts.AgentGeneralAttachments);
+                system = PromptSet.ComposeWithAttachments(body, attachments, CurrentPromptBinding(facts));
+                usesSeparateSkills |= UsesSeparateSkillSlots(body) || attachments.Any(UsesSeparateSkillSlots);
+            }
+
             system += "\n\n" + AgentPrompt.Rules + "\n\n" + PromptBinder.Apply(child.SystemPrompt, facts, _placeholders);
             // An overridden or manifest template may omit a slot the built-in templates declare. Add only what is missing.
             system = AppendMissing(system, facts.EnvironmentBlock);
@@ -452,7 +458,11 @@ public sealed class CodingSession : ITurnObserver
             system += "\n\nParent mode: " + (EffectiveChildPlanMode ? "Plan. Inspect and report only." : "Work.");
             system = AppendMissing(system, _prompts.Instructions);
             system = AppendMissing(system, directories);
-            system = AppendMissing(system, skills);
+            if (!usesSeparateSkills)
+            {
+                system = AppendMissing(system, facts.Skills);
+            }
+
             if (items.FirstOrDefault() is ChatMessage { Role: var role } && role == ChatRole.System)
             {
                 items[0] = new ChatMessage(ChatRole.System, system);
@@ -5810,18 +5820,20 @@ public sealed class CodingSession : ITurnObserver
     private PromptContext CurrentPromptContext()
     {
         var directories = DirectoryAccessText.Render(_workspace.Access.Snapshot());
-        return PromptContext.Create(
+        var context = PromptContext.Create(
             _workspace.Root,
             _settings.Provider.Value,
             _settings.Model,
             CurrentModeName(),
-            _skills is null ? string.Empty : SkillGuidance.Render(_skills),
-            _prompts.Instructions + (directories.Length == 0 ? string.Empty : "\n\n" + directories),
+            skills: string.Empty,
+            instructions: _prompts.Instructions + (directories.Length == 0 ? string.Empty : "\n\n" + directories),
             sessionId: _sessionId,
             approval: _approval.Value,
             directories: directories,
             disabledTools: BuiltInToolSelection.Format(
-                _settings.DisabledBuiltInTools.For(_planMode)));
+                _settings.DisabledBuiltInTools.For(_planMode)))
+            .WithSkillCatalog(_skills);
+        return context with { WorkspaceInstructions = _prompts.Instructions };
     }
 
     private string CurrentSystemText()
@@ -10710,6 +10722,12 @@ public sealed class CodingSession : ITurnObserver
         block.Length == 0 || system.Contains(block, StringComparison.Ordinal)
             ? system
             : system + "\n\n" + block;
+
+    private static bool UsesSeparateSkillSlots(string template)
+    {
+        var names = PromptBinder.GetPlaceholderNames(template);
+        return names.Contains(PromptPlaceholder.SkillGuidance) || names.Contains(PromptPlaceholder.AvailableSkills);
+    }
 
     private static bool StopsBusyTurn(SessionVerb verb) =>
         verb is SessionVerb.Quit

@@ -7,25 +7,24 @@ namespace CrystalCode.Engine.Skills;
 /// </summary>
 public static class SkillGuidance
 {
-    public static string Render(SkillCatalog catalog)
+    internal const string Instructions =
+        "Skills provide specialized instructions and workflows for specific tasks.\n"
+        + "When a task matches a skill's description, load it with the skill tool before you start the work and follow it.";
+
+    public static string Render(SkillCatalog catalog) =>
+        Format(RenderAvailableSkills(catalog));
+
+    internal static string Format(string availableSkills) => Instructions + "\n" + availableSkills;
+
+    internal static string RenderAvailableSkills(SkillCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         if (catalog.Count == 0)
         {
-            return
-                """
-                Skills provide specialized instructions and workflows for specific tasks.
-                When a task matches a skill's description, load it with the skill tool before you start the work and follow it.
-                No skills are currently available.
-                """;
+            return "No skills are currently available.";
         }
 
-        var lines = new List<string>
-        {
-            "Skills provide specialized instructions and workflows for specific tasks.",
-            "When a task matches a skill's description, load it with the skill tool before you start the work and follow it.",
-            "<available_skills>"
-        };
+        var lines = new List<string> { "<available_skills>" };
         foreach (var skill in catalog.Items)
         {
             lines.Add("  <skill>");

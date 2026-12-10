@@ -1,3 +1,4 @@
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Plugins;
 
 namespace CrystalCode.Engine.Prompts;
@@ -42,12 +43,9 @@ public static class ImageDescriptionPrompt
         string? template = null,
         PluginPlaceholderTable? placeholders = null)
     {
-        var request = string.IsNullOrWhiteSpace(question)
-            ? DescribeRequest
-            : "Question: " + question.Trim();
         return PromptBinder.Apply(
             Use(template, UserTemplate),
-            new PromptBinding(Image: new ImagePromptContext(request), Placeholders: placeholders));
+            PromptBinding.ForResourceDescription(ResourceKind.Image, question, placeholders));
     }
 
     private static string Use(string? template, string builtIn) =>

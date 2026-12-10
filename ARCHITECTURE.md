@@ -1634,15 +1634,33 @@ slot. `{{directories}}` is empty when
 the session has no added directory rules. Otherwise it is the same session
 directory access text appended to workspace instructions. Built-in templates
 do not declare this slot. It refreshes when the live system message is
-replaced, including after `/access`. Review user templates add `{{conversation}}`,
+replaced, including after `/access`. `{{workspace_instructions}}` contains
+the merged instruction files. The main session's `{{instructions}}` includes
+both the merged files and the session directory access block. Its
+`{{instructions_section}}` adds the workspace instructions heading. A custom
+mode that uses `{{workspace_instructions}}` in place of the combined slot
+still receives session directory access through `{{directories}}`.
+`{{skill_guidance}}` contains the usage instructions, and `{{available_skills}}`
+contains the names and descriptions or the empty catalog message. `{{skills}}`
+joins both as before. All three are empty when the context has no skill
+catalog. Custom modes and child Agent prompt fallbacks accept either skill
+slot as an explicit choice of content.
+
+Review user templates add `{{conversation}}`,
 `{{tool_name}}`, `{{tool_arguments}}`, `{{host_risk}}`, `{{host_authority}}`,
 and `{{classification_summary}}`. Extended approval user templates add those
 names plus `{{primary_review}}`, the primary verdict as plain lines, or a
-short note that it is not shown. Compaction user templates add
+short note that it is not shown. The same disclosed verdict supplies
+`{{primary_review_outcome}}`, `{{primary_review_risk_level}}`,
+`{{primary_review_user_authorization}}`, and `{{primary_review_rationale}}`.
+Those fields are empty when no verdict is attached. Compaction user templates add
 `{{conversation}}`, `{{prior_summary_section}}`, `{{summary_task}}`,
 `{{output_template}}`, and `{{todos_section}}`. Resource description user
 templates and their user attachments bind `{{question}}` to the default
-description request or the supplied question. A disk plugin may add further
+description request or the labeled question. `{{resource_question}}` holds
+the supplied question text or an empty string, `{{resource_kind}}` holds
+the resource type, and `{{resource_default_request}}` holds the default
+description request for that type. A disk plugin may add further
 names through `IPluginPlaceholder`. The host rejects a name it already owns,
 and the first loaded plugin keeps a duplicated name. Those values expand in
 the same binding pass as the host names, including attachments, Review,

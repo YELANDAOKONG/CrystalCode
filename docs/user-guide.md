@@ -1710,6 +1710,9 @@ Plan, plus `{{mode}}`. When the body does not name `{{env}}`, `{{skills}}`,
 `{{instructions_section}}`, `{{disabled_tools}}`, `{{clock}}`, or
 `{{approval_info}}`, the host appends that
 slot for you. `{{date}}` or `{{datetime}}` also satisfies the clock slot.
+`{{skill_guidance}}` or `{{available_skills}}` satisfies the skills slot.
+When you use `{{workspace_instructions}}` in place of the combined
+instructions slot, the mode also receives the directory access block.
 A child Agent started from a custom mode is limited to Plan's
 tools, even when the mode lists write tools. A workspace directory replaces the Home
 directory of the same name, even when disabled or invalid. `plan`, `work`, and
@@ -2641,14 +2644,31 @@ which model it is. `{{directories}}` is empty when the session
 has no added directory rules. Otherwise it is the same session directory
 access text appended to workspace instructions. Built-in templates do not
 declare this slot. It refreshes when the live system message is replaced,
-including after `/access`. Workspace, model, and approval values refresh
-when the live system message is replaced. Review user templates add `{{conversation}}`,
+including after `/access`. `{{workspace_instructions}}` expands to the merged
+instruction files. Use it with `{{directories}}` to place those two pieces
+independently. `{{instructions}}` still includes both in the main session,
+and `{{instructions_section}}` adds a heading. `{{skill_guidance}}` explains
+when to use the skill tool. `{{available_skills}}` lists names and descriptions
+or reports an empty catalog. `{{skills}}` still includes both.
+
+Workspace, model, and approval values refresh when the live system message
+is replaced. Review user templates add `{{conversation}}`,
 `{{tool_name}}`, `{{tool_arguments}}`, `{{host_risk}}`, `{{host_authority}}`,
 and `{{classification_summary}}`. Compaction user templates add
 `{{conversation}}`, `{{prior_summary_section}}`, `{{summary_task}}`,
 `{{output_template}}`, and `{{todos_section}}`. Resource description user
 templates and their user attachments bind `{{question}}` to the default
 description request or the supplied question.
+Use `{{resource_question}}` for the question text, `{{resource_kind}}` for
+`image`, `audio`, `video`, or `document`, and `{{resource_default_request}}`
+for the default request.
+
+For extended approval templates,
+`{{primary_review_outcome}}`, `{{primary_review_risk_level}}`,
+`{{primary_review_user_authorization}}`, and `{{primary_review_rationale}}`
+are available alongside `{{primary_review}}`. The individual fields are empty
+when the primary verdict is hidden.
+
 Use `/export prompts` to write the built-in templates. Runtime description
 calls are currently available for images.
 Placeholder names are

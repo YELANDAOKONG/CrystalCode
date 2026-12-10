@@ -111,6 +111,9 @@
 - Built-in session prompts use date-granularity clock text. The live
   system message is reused across ordinary turns and composed again on
   prompt input changes.
+- Bind detailed prompt fields from the original context values. Preserve
+  combined placeholder output for existing templates. Primary review fields
+  follow the same verdict disclosure rule as the combined review block.
 - Bridge slash input uses the shared engine command path. Refuse commands
   whose output or picker the client cannot display before model execution,
   and keep available-command descriptions consistent with client capabilities.

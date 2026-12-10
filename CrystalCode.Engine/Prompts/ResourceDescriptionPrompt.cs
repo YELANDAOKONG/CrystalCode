@@ -35,10 +35,7 @@ internal sealed record ResourceDescriptionPrompt(
 
     public string ComposeUser(string? question, PluginPlaceholderTable? placeholders = null)
     {
-        var request = string.IsNullOrWhiteSpace(question)
-            ? $"Describe this {ResourceKinds.Word(Kind)}."
-            : "Question: " + question.Trim();
-        var binding = new PromptBinding(Placeholders: placeholders) { ResourceDescription = (Kind, request) };
+        var binding = PromptBinding.ForResourceDescription(Kind, question, placeholders);
         return PromptSet.ComposeWithAttachments(UserTemplate, UserAttachments, binding);
     }
 }

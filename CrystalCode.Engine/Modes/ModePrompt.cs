@@ -30,9 +30,22 @@ internal static class ModePrompt
         ArgumentNullException.ThrowIfNull(context);
         var template = mode.Prompt;
         var names = PromptBinder.GetPlaceholderNames(template);
-        if (names.Contains(PromptPlaceholder.Instructions))
+        var usesSeparateInstructions = names.Contains(PromptPlaceholder.WorkspaceInstructions)
+            && !names.Contains(PromptPlaceholder.Instructions)
+            && !names.Contains(PromptPlaceholder.InstructionsSection);
+        if (usesSeparateInstructions && !names.Contains(PromptPlaceholder.Directories))
+        {
+            template += "\n\n{{directories}}";
+        }
+
+        if (usesSeparateInstructions || names.Contains(PromptPlaceholder.Instructions))
         {
             names.Add(PromptPlaceholder.InstructionsSection);
+        }
+
+        if (names.Contains(PromptPlaceholder.SkillGuidance) || names.Contains(PromptPlaceholder.AvailableSkills))
+        {
+            names.Add(PromptPlaceholder.Skills);
         }
 
         if (names.Contains(PromptPlaceholder.Date) || names.Contains(PromptPlaceholder.DateTime))
