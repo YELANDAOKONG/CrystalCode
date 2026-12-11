@@ -239,8 +239,9 @@ SQLite holds POSIX locks on the same database in that process. SQLite opens
 existing files itself. Session locks remain
 per-id OS file locks under `sessions/`. Schema creation is
 serialized by SQLite's immediate write transaction; a nonzero schema version
-other than the version this build supports is refused. The attachment schema
-upgrade is documented in [Session storage formats](docs/session-storage.md).
+other than the version this build supports is refused. Schema 3 can be
+upgraded to schema 4 transactionally by adding its transcript-content table.
+The attachment schema upgrade is documented in [Session storage formats](docs/session-storage.md).
 The native SQLite
 package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
 the provider's default native package requires glibc 2.34. Before release,
@@ -960,25 +961,25 @@ concurrency for ordinary tools remains deferred; do not reserve a field for it.
 ### Attachment input boundary
 
 CrystalCode.Engine owns attachment intake, MIME signature validation,
-session persistence, transcript markers, and projection onto Crystal's typed
-multimodal contracts. A front end owns how it presents and edits markers.
-Trusted numbered markers identify attachments by kind and number. Providers
-that support the modality receive typed content in place of the marker.
-The Engine's content contract is an ordered sequence of literal
-`SessionTextPart` values and `SessionAttachmentPart` references. A reference
-carries the explicit kind and session number. The model projection resolves
-references in order and leaves literal text alone. Current transcript rows
-carry legacy marker text, which the Engine decodes into those parts before
-projection. An unprefixed label stays text except when importing an archive
-that predates marker provenance and records the corresponding image number.
-Pasted markers are atomic composer spans with a distinct color: cursor movement
-and deletion cannot leave a partial attached marker. User-entered text with the
-same spelling remains plain text. On submission, only attached spans receive an
-invisible provenance prefix; only prefixed markers in transcript items can produce
-typed content. The prefix is removed for display and text-only model requests.
-Session JSON records whether markers have this prefix. Older sessions without
-that flag tag references to their saved images on load, preserving their prior
-semantics. Deleted unsent images are discarded immediately while idle and at
+session persistence, and projection onto Crystal's typed multimodal
+contracts. The Engine accepts a `SessionContent` sequence of literal
+`SessionTextPart` values and `SessionAttachmentPart` references in submitted
+order. A reference carries the explicit kind and session number. For
+structured drafts, the session checks the attachment owner and retains the
+ordered parts through the queue, retraction, and recall. User-message hooks
+rewrite individual text parts. The Engine writes ordered content parts
+beside transcript rows and keeps those parts with Crystal's text-only
+message projection while the conversation is active. Supporting models
+receive typed media in place. The text-only projection uses display labels
+for unavailable media.
+
+Current front ends use a marker bridge for input, events, and replay as
+their protocols move to structured content. At this boundary, pasted
+markers are atomic composer spans. An invisible provenance prefix
+distinguishes an attached span from user-entered text. Old transcript rows
+are decoded when the session opens. A literal label stays text except
+when restoring a session that predates provenance and records the
+corresponding saved image number. Deleted unsent images are discarded immediately while idle and at
 submission during an active turn. Workspace and clipboard images
 are checked against the 20 MiB limit and validated by MIME signature before
 they enter the session; the media store validates again before writing. Saved
@@ -992,8 +993,8 @@ remain available; the operator receives a note, and its reference is retained
 on later saves so restoring the file can repair the session. Inline `data` is
 a supported session representation; local saves move its bytes to the
 media store.
-JSON session export retains marker provenance and inlines available attachment bytes
-in `data` so its contents do
+JSON session export writes ordered content parts and inlines available
+attachment bytes in `data` so its contents do
 not depend on Home media files. If a referenced media file is unavailable, its
 metadata remains in the export but bytes cannot be included. The store does
 not automatically delete unreferenced media files.

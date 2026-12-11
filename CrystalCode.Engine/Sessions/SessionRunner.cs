@@ -43,6 +43,14 @@ public sealed class SessionRunner
         return Post(work, work.Completion.Task);
     }
 
+    /// <summary>Submits ordered content without decoding its text as attachment markers.</summary>
+    public Task<SessionInputResult> SubmitAsync(SessionContent content, string? origin = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var work = new InputWork(string.Empty, Quick: false, origin, content);
+        return Post(work, work.Completion.Task);
+    }
+
     /// <summary>
     /// Queues a quick prompt Send. It bypasses slash parsing and never takes
     /// the pending draft images.
@@ -284,7 +292,7 @@ public sealed class SessionRunner
         public abstract void Fail(Exception exception);
     }
 
-    private sealed class InputWork(string text, bool Quick, string? origin) : Work(origin)
+    private sealed class InputWork(string text, bool Quick, string? origin, SessionContent? content = null) : Work(origin)
     {
         public TaskCompletionSource<SessionInputResult> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -295,7 +303,18 @@ public sealed class SessionRunner
             var quit = false;
             var capture = new SessionInputCapture();
             using var scope = session.CaptureInput(capture);
-            if (!idle)
+            if (content is not null)
+            {
+                if (idle)
+                {
+                    quit = await runner.PumpAsync(session.SubmitAsync(content, cancellationToken), cancellationToken);
+                }
+                else
+                {
+                    session.Enqueue(content);
+                }
+            }
+            else if (!idle)
             {
                 if (Quick)
                 {

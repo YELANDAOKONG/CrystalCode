@@ -128,16 +128,40 @@ internal sealed class PluginHookPipeline
             return text;
         }
 
-        var current = AttachmentMarkerText.Display(text);
+        var rewritten = await RewriteUserTextAsync(AttachmentMarkerText.Display(text), cancellationToken);
+        return AttachmentMarkerText.PreserveBindings(text, rewritten);
+    }
+
+    public async ValueTask<SessionContent> OnUserMessageAsync(SessionContent content, CancellationToken cancellationToken)
+    {
+        if (_hooks.Count == 0)
+        {
+            return content;
+        }
+
+        var parts = new List<SessionContentPart>(content.Parts.Length);
+        foreach (var part in content.Parts)
+        {
+            parts.Add(part is SessionTextPart text
+                ? new SessionTextPart(await RewriteUserTextAsync(text.Text, cancellationToken))
+                : part);
+        }
+
+        return new SessionContent(parts);
+    }
+
+    private async ValueTask<string> RewriteUserTextAsync(string text, CancellationToken cancellationToken)
+    {
+        var current = text;
         foreach (var hook in _hooks)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var next = await hook.OnUserMessageAsync(new PluginUserMessage(current), cancellationToken);
-                if (!string.IsNullOrWhiteSpace(next))
+                if (!string.IsNullOrWhiteSpace(next) && !string.Equals(next, current, StringComparison.Ordinal))
                 {
-                    current = AttachmentMarkerText.Display(next.Trim());
+                    current = next.Trim();
                 }
             }
             catch (OperationCanceledException)
@@ -150,7 +174,7 @@ internal sealed class PluginHookPipeline
             }
         }
 
-        return AttachmentMarkerText.PreserveBindings(text, current);
+        return current;
     }
 
     public async ValueTask OnTurnStartedAsync(PluginTurn turn, CancellationToken cancellationToken)

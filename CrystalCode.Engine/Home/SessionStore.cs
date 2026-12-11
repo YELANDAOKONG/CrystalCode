@@ -567,7 +567,7 @@ public sealed class SessionStore
     private static string? FirstUserMessage(IReadOnlyList<SessionItemDocument>? items) =>
         items?.FirstOrDefault(
             item => string.Equals(item.Kind, "message", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.Text;
+                && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.BodyText;
 
     private static Func<string, bool> WorkspaceFilter(string workspace)
     {

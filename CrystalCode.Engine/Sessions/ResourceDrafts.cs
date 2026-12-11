@@ -27,11 +27,13 @@ internal sealed class ResourceDrafts
         return true;
     }
 
-    public bool Validate(string text, string? owner, Func<ResourceKind, bool> accepts, out string error)
+    public bool Validate(SessionContent content, string? owner, Func<ResourceKind, bool> accepts, out string error)
     {
         long bytes = 0;
-        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
+        foreach (var positions in content.Attachments.Where(part => part.Kind != ResourceKind.Image)
+                     .GroupBy(part => (part.Kind, part.Number)))
         {
+            var marker = positions.Key;
             if (!_drafts.TryGetValue(marker, out var draft) || draft.Queued || draft.Owner != owner)
             {
                 error = "The prompt contains an unavailable resource attachment.";
@@ -44,23 +46,24 @@ internal sealed class ResourceDrafts
                 return false;
             }
 
-            bytes += draft.Bytes;
+            bytes += draft.Bytes * (long)positions.Count();
         }
 
         error = bytes > ResourceFile.MaximumBytes ? "Prompt attachments exceed the 20 MiB combined limit." : string.Empty;
         return error.Length == 0;
     }
 
-    public bool FitsQueue(string text, IReadOnlyList<string> queued) =>
-        queued.Append(text)
-            .SelectMany(AttachmentMarkerText.DraftMatches)
-            .Distinct()
+    public bool FitsQueue(SessionContent content, IReadOnlyList<SessionContent> queued) =>
+        queued.Append(content)
+            .SelectMany(message => message.Attachments)
+            .Where(part => part.Kind != ResourceKind.Image)
+            .Select(part => (part.Kind, part.Number))
             .Sum(key => _drafts.TryGetValue(key, out var draft) ? (long)draft.Bytes : 0)
             <= ResourceFile.MaximumBytes;
 
-    public void MarkQueued(string text, string? owner)
+    public void MarkQueued(SessionContent content, string? owner)
     {
-        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
+        foreach (var marker in Keys(content))
         {
             if (_drafts.TryGetValue(marker, out var draft) && draft.Owner == owner)
             {
@@ -69,10 +72,10 @@ internal sealed class ResourceDrafts
         }
     }
 
-    public Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Take(string text, bool fromQueue)
+    public Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Take(SessionContent content, bool fromQueue)
     {
         var contents = new Dictionary<(ResourceKind Kind, int Number), MultimodalContent>();
-        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
+        foreach (var marker in Keys(content))
         {
             if (_drafts.TryGetValue(marker, out var draft) && draft.Queued == fromQueue)
             {
@@ -84,9 +87,9 @@ internal sealed class ResourceDrafts
         return contents;
     }
 
-    public void Prune(string text, string? owner, IReadOnlyList<string> queued)
+    public void Prune(SessionContent content, string? owner, IReadOnlyList<SessionContent> queued)
     {
-        var referenced = queued.Append(text).SelectMany(AttachmentMarkerText.DraftMatches).ToHashSet();
+        var referenced = queued.Append(content).SelectMany(Keys).ToHashSet();
         foreach (var (key, draft) in _drafts.ToArray())
         {
             if (draft.Owner == owner && !referenced.Contains(key))
@@ -107,9 +110,9 @@ internal sealed class ResourceDrafts
         }
     }
 
-    public void Unqueue(string text)
+    public void Unqueue(SessionContent content)
     {
-        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
+        foreach (var marker in Keys(content))
         {
             if (_drafts.TryGetValue(marker, out var draft))
             {
@@ -117,6 +120,10 @@ internal sealed class ResourceDrafts
             }
         }
     }
+
+    internal static IEnumerable<(ResourceKind Kind, int Number)> Keys(SessionContent content) =>
+        content.Attachments.Where(part => part.Kind != ResourceKind.Image)
+            .Select(part => (part.Kind, part.Number)).Distinct();
 
     public void Restore((ResourceKind Kind, int Number) key, MultimodalContent content, string? owner, int bytes) =>
         _drafts.Add(key, (content, owner, bytes, false));

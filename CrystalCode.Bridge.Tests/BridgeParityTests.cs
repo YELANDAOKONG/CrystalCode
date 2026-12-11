@@ -30,6 +30,7 @@ public sealed class BridgeParityTests
         ["FinishTurnAsync"] = "SessionRunner shutdown",
         ["TryInterrupt"] = "session/cancel",
         ["TryRecall"] = "Phase 4: _crystal/recall",
+        ["TryRetractQueuedContent"] = "Used by the existing queue retraction operation",
         ["TryRetractQueued"] = "_crystal/queue/retract",
         ["RecallPending"] = "Phase 4: _crystal/recall",
         ["TogglePlan"] = "Phase 4: _crystal/mode/togglePlan; /plan works as text",

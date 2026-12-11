@@ -77,10 +77,11 @@ public static partial class AttachmentMarkerText
     [
         .. items.Select(item => item switch
         {
-            ChatMessage message => new ChatMessage(message.Role, Display(message.Text)),
+            ChatMessage message => new ChatMessage(message.Role,
+                SessionContent.TryGet(message, out var content) ? content.ToModelText() : Display(message.Text)),
             ToolResult result => new ToolResult(
                 result.CallId,
-                Display(result.Text),
+                SessionContent.FromToolResult(result).ToModelText(),
                 result.Status),
             _ => item
         })
@@ -106,7 +107,7 @@ public static partial class AttachmentMarkerText
         ];
     }
 
-    private static string TagLegacyText(string text, IReadOnlySet<int> imageNumbers) =>
+    internal static string TagLegacyText(string text, IReadOnlySet<int> imageNumbers) =>
         MarkerPattern().Replace(text, match =>
             !match.Groups["trusted"].Success
             && match.Groups["kind"].Value == ResourceKinds.Title(ResourceKind.Image)

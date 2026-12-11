@@ -418,7 +418,9 @@ public sealed class PluginHookPipelineTests
 
         Assert.Equal(3, carrying.Count);
         var moved = Assert.IsType<ChatMessage>(carrying[2]);
-        Assert.Equal(marker, moved.Text);
+        Assert.Empty(moved.Text);
+        Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 1),
+            Assert.Single(SessionContent.FromMessage(moved).Parts.OfType<SessionAttachmentPart>()));
         Assert.Equal(2, textOnly.Count);
         var note = Assert.Single(notes);
         Assert.EndsWith("it added an image to a request that cannot carry images.", note, StringComparison.Ordinal);

@@ -45,10 +45,14 @@ below are not part of this session document contract.
 | `topic`, `topicSource` | string or null | Session title and whether it was model- or operator-set. |
 | `pursue` | object or null | Pursued objective and retained checker history. |
 
-Transcript items are typed by `kind`. Message items use `role` and `text`; tool
-calls use `callId`, `name`, `arguments`, and `inputKind`; tool results use
-`callId`, `text`, and `status`; reasoning items use `segments`, `stateFormat`,
-and opaque base64 `stateData`. Fields not used by a kind are omitted when null.
+Transcript items are typed by `kind`. Messages have `role`. Tool calls have
+`callId`, `name`, `arguments`, and `inputKind`. Tool results have `callId`
+and `status`. Reasoning items have `segments`, `stateFormat`, and opaque
+base64 `stateData`. Messages and tool results store `text` for ordinary
+text-only items. Items with attachments store an ordered `content` array
+of `{ text }` and `{ attachmentKind, attachmentNumber }` parts. A literal
+text part can contain a marker-shaped string. A saved reference may remain
+after its media file disappears. Unused fields are omitted when null.
 
 Image, audio, video, and document bytes are stored separately under
 `~/.crystal/media` by content hash. The required `kind` is `image`, `audio`,
@@ -65,10 +69,19 @@ holds the document filename, and `Uri` holds the absolute URL of a remote
 image. Dates are stored as UTC ticks, provider reasoning state as a BLOB,
 and attachment bytes remain in the shared content-addressed media files.
 
+## Upgrade from SQLite schema 3
+
+SQLite session schema 4 adds the `TranscriptContentParts` table. Opening a
+schema 3 database creates this table and updates the schema number in one
+transaction. Legacy transcript rows keep their contents until the next
+save. Reading them restores trusted attachment associations in order, and
+saving a resumed session writes the recovered parts. Older JSON with saved
+marker text is also read and converted on save.
+
 ## Upgrade from SQLite schema 1 or 2
 
-SQLite session schema 3 adds the required attachment `Kind`. This build
-refuses older SQLite schemas and JSON attachment rows missing `kind`.
+Schema 3 introduced the required attachment `Kind`. This build requires the
+conversion below for schemas 1 and 2 and JSON attachment rows missing `kind`.
 
 1. Stop CrystalCode and back up its Home, including `sessions.db`,
    `sessions/`, and `media/`. Work on a copy first.
@@ -87,6 +100,6 @@ refuses older SQLite schemas and JSON attachment rows missing `kind`.
    inside `session`.
 4. Move the old SQLite database and its sidecars out of the copied Home.
    With the new executable, run `crystal sessions convert --from json --to sqlite`
-   to create schema 3, or keep the converted JSON in `sessions/`.
+   to create the current schema, or keep the converted JSON in `sessions/`.
    Keep `media/` with either backend and verify a resumed session before
    replacing the active Home.

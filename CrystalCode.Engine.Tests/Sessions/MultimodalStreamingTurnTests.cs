@@ -38,7 +38,9 @@ public sealed class MultimodalStreamingTurnTests
         Assert.Equal((result.ModelCallCount, result.ToolCallCount), observer.Counts[^1]);
         Assert.Equal(["start", "issued", "result", "completed", "start", "completed"], observer.Rounds);
         var toolResult = Assert.Single(result.Transcript.OfType<ToolResult>());
-        Assert.Contains("[Image #1]", toolResult.Text, StringComparison.Ordinal);
+        var reference = Assert.Single(SessionContent.FromToolResult(toolResult).Parts.OfType<SessionAttachmentPart>());
+        Assert.Equal(1, reference.Number);
+        Assert.Equal("rendered\n\n", toolResult.Text);
         Assert.Single(images);
         Assert.Equal(2, client.Requests.Count);
         var replay = Assert.IsType<MultimodalToolResult>(

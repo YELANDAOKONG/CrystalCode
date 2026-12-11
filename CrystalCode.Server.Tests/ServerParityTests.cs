@@ -68,6 +68,7 @@ public sealed class ServerParityTests
         ["FinishTurnAsync"] = "SessionRunner shutdown",
         ["TryInterrupt"] = "POST /interrupt",
         ["TryRecall"] = "POST /recall",
+        ["TryRetractQueuedContent"] = "Used by the existing queue retraction operation",
         ["TryRetractQueued"] = "POST /queue/retract",
         ["RecallPending"] = "Recall state is part of POST /recall and message.recalled",
         ["TogglePlan"] = "POST /mode toggle-plan",

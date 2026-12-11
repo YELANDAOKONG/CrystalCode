@@ -20,6 +20,7 @@ internal static class SessionReader
         var items = db.TranscriptItems
             .AsNoTracking()
             .Include(item => item.Segments)
+            .Include(item => item.Content)
             .Where(item => item.SessionId == id)
             .OrderBy(item => item.ChildId)
             .ThenBy(item => item.Stream)
@@ -28,6 +29,7 @@ internal static class SessionReader
             .ToList();
         foreach (var item in items)
         {
+            item.Content.Sort(static (left, right) => left.Position.CompareTo(right.Position));
             item.Segments.Sort(static (left, right) => left.Position.CompareTo(right.Position));
         }
 

@@ -1366,7 +1366,7 @@ public sealed class SessionRenderer : IDisposable
             CommitLiveUnlocked();
             foreach (var result in results)
             {
-                var body = ToolResultText.Body(result.Text);
+                var body = ToolResultText.Body(SessionContent.FromToolResult(result).ToLegacyText());
                 var kind = result.Status == ToolResultStatus.Success
                     ? TranscriptKind.Result
                     : TranscriptKind.Error;

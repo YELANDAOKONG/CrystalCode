@@ -2,6 +2,7 @@ using System.Data;
 
 using CrystalCode.Storage.Infrastructure;
 using CrystalCode.Storage.Sessions.Entities;
+using CrystalCode.Storage.Sessions.Models;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -17,8 +18,8 @@ namespace CrystalCode.Storage.Sessions;
 /// </summary>
 public sealed class SessionDatabase
 {
-    /// <summary>Raised when a table or column changes. There are no migrations.</summary>
-    public const int SchemaVersion = 3;
+    /// <summary>The current session schema version.</summary>
+    public const int SchemaVersion = 4;
 
     private static readonly object PrepareGate = new();
     private static readonly HashSet<string> Prepared = new(StringComparer.Ordinal);
@@ -198,7 +199,7 @@ public sealed class SessionDatabase
 
             SqliteDatabaseFile.EnsureExists(_path);
             using var db = new SessionDbContext(_options);
-            SqliteSchema.Ensure(db, SchemaVersion);
+            SqliteSchema.Ensure(db, SchemaVersion, TranscriptModel.UpgradeContentParts);
             Prepared.Add(_path);
         }
     }

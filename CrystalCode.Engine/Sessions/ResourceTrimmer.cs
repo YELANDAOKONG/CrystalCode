@@ -141,21 +141,21 @@ public sealed class ResourceTrimmer
         var seen = new HashSet<(ResourceKind Kind, int Number)>();
         foreach (var item in transcript)
         {
-            var (text, trimmable) = item switch
+            var (content, trimmable) = item switch
             {
-                ToolResult result => (result.Text, true),
+                ToolResult result => (SessionContent.FromToolResult(result), true),
                 ChatMessage { Role: var role } message when role == ChatRole.User =>
-                    (message.Text, includeUserResources),
+                    (SessionContent.FromMessage(message), includeUserResources),
                 _ => (null, false)
             };
-            if (text is null)
+            if (content is null)
             {
                 continue;
             }
 
-            foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
+            foreach (var attachment in content.Attachments)
             {
-                var key = (kind, number);
+                var key = (attachment.Kind, attachment.Number);
                 if (bytes.TryGetValue(key, out var byteCount) && seen.Add(key) && !_omitted.Contains(key))
                 {
                     references.Add(new Reference(key, byteCount, trimmable));

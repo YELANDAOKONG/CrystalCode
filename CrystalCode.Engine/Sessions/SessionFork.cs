@@ -56,6 +56,7 @@ internal static class SessionFork
             Kind = item.Kind,
             Role = item.Role,
             Text = item.Text,
+            Content = item.Content?.ToList(),
             CallId = item.CallId,
             Name = item.Name,
             Arguments = item.Arguments,

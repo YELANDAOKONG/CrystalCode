@@ -235,7 +235,7 @@ public sealed class ConversationArchiveTests
         Assert.Contains(saved.Attachments, image => image.Number == 1);
         Assert.Contains(
             saved.Archive!,
-            item => item.Text is not null && item.Text.Contains(marker, StringComparison.Ordinal));
+            item => item.Content?.Any(part => part.AttachmentKind == ResourceKind.Image && part.AttachmentNumber == 1) == true);
     }
 
     private static string[] Notes(HeadlessSession headless) =>

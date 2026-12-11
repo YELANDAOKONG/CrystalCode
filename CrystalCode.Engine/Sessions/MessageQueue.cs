@@ -7,7 +7,7 @@ namespace CrystalCode.Engine.Sessions;
 public sealed class MessageQueue
 {
     private readonly object _gate = new();
-    private readonly List<(string Text, bool Interrupts, string? Origin)> _items = [];
+    private readonly List<(SessionContent Content, bool Interrupts, string? Origin)> _items = [];
     private TaskCompletionSource? _inputAvailable;
 
     internal Task WhenNotEmpty()
@@ -46,31 +46,42 @@ public sealed class MessageQueue
     {
         lock (_gate)
         {
-            return [.. _items.Select(static item => item.Text)];
+            return [.. _items.Select(static item => item.Content.ToLegacyText())];
         }
     }
 
-    public void Enqueue(string text, bool interruptAfterTools = true, bool preserveText = false) =>
-        Enqueue(text, null, interruptAfterTools, preserveText);
+    internal IReadOnlyList<SessionContent> Contents()
+    {
+        lock (_gate)
+        {
+            return [.. _items.Select(static item => item.Content)];
+        }
+    }
 
-    internal void Enqueue(string text, string? origin, bool interruptAfterTools = true, bool preserveText = false)
+    public void Enqueue(string text, bool interruptAfterTools = true, bool preserveText = false)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var trimmed = text.Trim();
-        if (trimmed.Length == 0)
+        Enqueue(preserveText ? SessionContent.Literal(text) : SessionContent.Legacy(text.Trim()), null, interruptAfterTools);
+    }
+
+    internal void Enqueue(SessionContent content, string? origin, bool interruptAfterTools)
+    {
+        if (content.IsEmpty)
         {
             return;
         }
 
         lock (_gate)
         {
-            _items.Add((preserveText ? text : trimmed, interruptAfterTools, origin));
+            _items.Add((content, interruptAfterTools, origin));
             _inputAvailable?.SetResult();
             _inputAvailable = null;
         }
     }
 
-    public string? Drain()
+    public string? Drain() => DrainContent()?.ToLegacyText();
+
+    internal SessionContent? DrainContent()
     {
         lock (_gate)
         {
@@ -79,9 +90,19 @@ public sealed class MessageQueue
                 return null;
             }
 
-            var text = string.Join("\n\n", _items.Select(static item => item.Text));
+            var parts = new List<SessionContentPart>();
+            foreach (var item in _items)
+            {
+                if (parts.Count > 0)
+                {
+                    parts.Add(new SessionTextPart("\n\n"));
+                }
+
+                parts.AddRange(item.Content.Parts);
+            }
+
             _items.Clear();
-            return text;
+            return new SessionContent(parts);
         }
     }
 
@@ -89,9 +110,9 @@ public sealed class MessageQueue
     /// Removes the most recently queued message and returns it, or null when
     /// the queue is empty.
     /// </summary>
-    public string? RemoveLast() => RetractLast()?.Text;
+    public string? RemoveLast() => RetractLast()?.Content.ToLegacyText();
 
-    internal (string Text, string? Origin)? RetractLast()
+    internal (SessionContent Content, string? Origin)? RetractLast()
     {
         lock (_gate)
         {
@@ -102,7 +123,7 @@ public sealed class MessageQueue
 
             var item = _items[^1];
             _items.RemoveAt(_items.Count - 1);
-            return (item.Text, item.Origin);
+            return (item.Content, item.Origin);
         }
     }
 

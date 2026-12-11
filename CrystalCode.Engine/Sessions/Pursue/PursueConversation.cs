@@ -101,7 +101,7 @@ internal static class PursueConversation
         {
             case ToolResult result:
                 var label = result.Status == ToolResultStatus.Failure ? "[Tool error]: " : "[Tool result]: ";
-                return label + Cap(AttachmentMarkerText.Display(result.Text), PursuePrompt.ToolOutputMaxChars);
+                return label + Cap(AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText()), PursuePrompt.ToolOutputMaxChars);
             case ChatMessage message when message.Role == ChatRole.System && !CompactionSelection.IsSummary(message):
                 return string.Empty;
             case ChatReasoningItem:

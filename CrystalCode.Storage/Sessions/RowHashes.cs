@@ -20,6 +20,15 @@ internal static class RowHashes
             hash.Add(item.StateData);
         }
 
+        if (item.Content.Count > 0)
+        {
+            hash.Add(item.Content.Count);
+            foreach (var part in item.Content)
+            {
+                hash.Add(part.Text).Add(part.AttachmentKind).Add(part.AttachmentNumber);
+            }
+        }
+
         hash.Add(item.Segments.Count);
         foreach (var segment in item.Segments)
         {

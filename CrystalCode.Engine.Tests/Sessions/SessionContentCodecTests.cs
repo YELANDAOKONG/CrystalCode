@@ -67,6 +67,17 @@ public sealed class SessionContentCodecTests
     }
 
     [Fact]
+    public void CompatibilityText_DoesNotBindAMarkerSplitAcrossLiteralParts()
+    {
+        var content = new SessionContent(
+            [new SessionTextPart($"{AttachmentMarkerText.Prefix}[Im"), new SessionTextPart("age #1]")]);
+
+        Assert.Equal("[Image #1]", content.ToLegacyText());
+        Assert.Empty(AttachmentMarkerText.Matches(content.ToLegacyText()));
+        Assert.Equal($"{AttachmentMarkerText.Prefix}[Image #1]", content.Text);
+    }
+
+    [Fact]
     public void DecodeLegacy_KeepsAttachmentOnlyMessages()
     {
         var tagged = AttachmentMarkerText.Tag(ResourceKind.Document, 8);

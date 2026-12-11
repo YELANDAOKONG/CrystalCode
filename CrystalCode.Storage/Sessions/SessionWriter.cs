@@ -117,6 +117,16 @@ internal static class SessionWriter
                 segment.Position = ordinal;
             }
 
+            for (var ordinal = 0; ordinal < item.Content.Count; ordinal++)
+            {
+                var part = item.Content[ordinal];
+                part.SessionId = id;
+                part.ChildId = childId;
+                part.Stream = stream;
+                part.ItemPosition = position;
+                part.Position = ordinal;
+            }
+
             item.Hash = RowHashes.Of(item);
         }
 

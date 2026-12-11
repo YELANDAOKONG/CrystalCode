@@ -34,17 +34,17 @@ public static class CompactionText
         return item switch
         {
             ChatMessage message when message.Role == ChatRole.User =>
-                "[User]: " + AttachmentMarkerText.Display(message.Text),
+                "[User]: " + AttachmentMarkerText.Display(SessionContent.FromMessage(message).ToLegacyText()),
             ChatMessage message when message.Role == ChatRole.Assistant =>
                 "[Assistant]: " + AttachmentMarkerText.Display(message.Text),
             ChatMessage message when CompactionSelection.IsSummary(message) =>
                 AttachmentMarkerText.Display(message.Text),
             ToolCall call => "[Assistant tool call]: " + call.Name + "(" + call.Arguments + ")",
             ToolResult result when result.Status == ToolResultStatus.Failure =>
-                "[Tool error]: " + Truncate(AttachmentMarkerText.Display(result.Text)),
+                "[Tool error]: " + Truncate(AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText())),
             ToolResult result when result.Text == ContextCompactor.OmittedResultText =>
                 "[Tool result]: [Old tool result content cleared]",
-            ToolResult result => "[Tool result]: " + Truncate(AttachmentMarkerText.Display(result.Text)),
+            ToolResult result => "[Tool result]: " + Truncate(AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText())),
             ChatReasoningItem reasoning => ReadableReasoning(reasoning),
             _ => string.Empty
         };

@@ -293,6 +293,12 @@ internal static class SessionStorageMapper
             Status = item.Status,
             StateFormat = item.StateFormat,
             StateData = DecodeState(item.StateData),
+            Content = item.Content?.Select(part => new TranscriptContentPartEntity
+            {
+                Text = part.Text,
+                AttachmentKind = part.AttachmentKind is { } kind ? ResourceKinds.Word(kind) : null,
+                AttachmentNumber = part.AttachmentNumber
+            }).ToList() ?? [],
             Segments = item.Segments?.Select(segment => new ReasoningSegmentEntity
             {
                 Text = segment.Text,
@@ -315,6 +321,12 @@ internal static class SessionStorageMapper
             Status = item.Status,
             StateFormat = item.StateFormat,
             StateData = item.StateData is null ? null : Convert.ToBase64String(item.StateData),
+            Content = item.Content.Count == 0 ? null : item.Content.Select(part => new SessionContentPartDocument
+            {
+                Text = part.Text,
+                AttachmentKind = ResourceKinds.TryParse(part.AttachmentKind, out var kind) ? kind : null,
+                AttachmentNumber = part.AttachmentNumber
+            }).ToList(),
             Segments = item.Segments.Select(segment => new SessionReasoningSegment
             {
                 Text = segment.Text,
@@ -490,5 +502,5 @@ internal static class SessionStorageMapper
     private static string? FirstUserMessage(IEnumerable<SessionItemDocument>? items) =>
         items?.FirstOrDefault(static item =>
             string.Equals(item.Kind, "message", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.Text;
+            && string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))?.BodyText;
 }

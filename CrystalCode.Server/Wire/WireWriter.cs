@@ -571,7 +571,7 @@ public static class WireWriter
             case ChatMessage message:
                 writer.WriteString("kind", "message");
                 writer.WriteString("role", message.Role.Value);
-                Text(writer, "text", message.Text);
+                Text(writer, "text", message.Role == ChatRole.User ? SessionContent.FromMessage(message).ToLegacyText() : message.Text);
                 break;
             case ChatReasoningItem reasoning:
                 writer.WriteString("kind", "reasoning");
@@ -628,7 +628,7 @@ public static class WireWriter
     {
         writer.WriteString("callId", result.CallId);
         writer.WriteString("status", result.Status.Value);
-        Text(writer, "text", result.Text);
+        Text(writer, "text", SessionContent.FromToolResult(result).ToLegacyText());
     }
 
     /// <summary>

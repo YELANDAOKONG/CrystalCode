@@ -776,7 +776,7 @@ internal sealed class SessionUpdates
                     }, crystal => crystal.WriteString("replay", "compaction"));
                     break;
                 case ChatMessage { Role.Value: "user" } user:
-                    UserReplay(user.Text, id);
+                    UserReplay(SessionContent.FromMessage(user).ToLegacyText(), id);
                     break;
                 case ChatMessage { Role.Value: "assistant" } assistant when assistant.Text.Length > 0:
                     Update("agent_message_chunk", "HistoryReplayed", writer =>

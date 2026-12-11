@@ -126,10 +126,10 @@ public sealed class SessionState
                 _cacheUsage = cache.Usage;
                 break;
             case UserMessageSent sent:
-                _conversation.Add(new ChatMessage(ChatRole.User, sent.Text));
+                _conversation.Add((sent.Content ?? SessionContent.Legacy(sent.Text)).ToMessage(ChatRole.User));
                 break;
             case UserMessageRecalled recalled:
-                RemoveRecalled(recalled.Text);
+                RemoveRecalled(recalled.Content ?? SessionContent.Legacy(recalled.Text));
                 break;
             case TurnStarted:
                 _turnActive = true;
@@ -234,12 +234,12 @@ public sealed class SessionState
         _conversation.AddRange(calls);
     }
 
-    private void RemoveRecalled(string text)
+    private void RemoveRecalled(SessionContent content)
     {
         var index = _conversation.FindLastIndex(item =>
             item is ChatMessage message
             && message.Role == ChatRole.User
-            && string.Equals(message.Text, text, StringComparison.Ordinal));
+            && SessionContent.FromMessage(message).Parts.SequenceEqual(content.Parts));
         if (index >= 0)
         {
             _conversation.RemoveAt(index);

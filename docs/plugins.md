@@ -723,7 +723,7 @@ external tools. A hook that throws is skipped with an English note.
 | :--- | :--- | :--- |
 | `OnSessionStartedAsync` / `OnSessionEndedAsync` | Read workspace root, session id, and approval mode | Prompt the operator, or write `config.json` |
 | `OnPrompt` | Append text to the instruction block | Replace Work, Plan, or Review |
-| `OnUserMessageAsync` | Replace the visible user text before it is stored | Leave the stored message blank, change its attachment bindings, or run for a side question |
+| `OnUserMessageAsync` | Rewrite each literal user text part before it is stored | Leave the stored message blank, change its attachment bindings, or run for a side question |
 | `OnTurnStartedAsync` / `OnTurnFinishedAsync` | Read the stored user text, mode (`plan`, `work`, or a custom mode name), and, when the turn ends, the stop reason | Change the transcript |
 | `TransformModelAsync` | Change user, assistant, or tool-result text for one outbound call, or drop image references already on an item | Reorder, add, or drop items, edit a system message, add an image, or write the archive |
 | `OnModelResponseAsync` | Read the purpose, finish reason, returned items, and usage of one completed work, plan, side, or compaction call | Change the transcript, the archive, or the response the host uses |

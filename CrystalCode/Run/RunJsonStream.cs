@@ -271,7 +271,7 @@ internal sealed class RunJsonStream
     private void WriteTool(ToolResult result)
     {
         _calls.Remove(result.CallId, out var call);
-        var images = AttachmentMarkerText.Matches(result.Text)
+        var images = AttachmentMarkerText.Matches(SessionContent.FromToolResult(result).ToLegacyText())
             .Where(static marker => marker.Kind == ResourceKind.Image)
             .Select(static marker => marker.Number)
             .Distinct()
@@ -300,7 +300,7 @@ internal sealed class RunJsonStream
                     result.Status == ToolResultStatus.Success ? "success" : "failure");
                 writer.WriteString(
                     "output",
-                    AttachmentMarkerText.Display(result.Text).Replace("\r\n", "\n", StringComparison.Ordinal));
+                    AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText()).Replace("\r\n", "\n", StringComparison.Ordinal));
                 if (images.Length > 0)
                 {
                     writer.WritePropertyName("images");

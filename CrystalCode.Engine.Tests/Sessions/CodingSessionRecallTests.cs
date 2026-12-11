@@ -103,7 +103,10 @@ public sealed class CodingSessionRecallTests
 
         Assert.Empty(headless.Observer.Events.OfType<UserMessageRecalled>());
         var saved = headless.ReadSaved();
-        Assert.Contains(saved.Archive!, item => item.Text == text);
+        var savedMessage = Assert.Single(saved.Archive!);
+        Assert.Null(savedMessage.Text);
+        Assert.Equal("see ", savedMessage.Content![0].Text);
+        Assert.Equal(4, savedMessage.Content[1].AttachmentNumber);
     }
 
     [Fact]

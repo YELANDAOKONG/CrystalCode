@@ -41,5 +41,7 @@ public sealed class TranscriptItemEntity : ISequenceRow
     /// <summary>Opaque provider reasoning state, stored as bytes.</summary>
     public byte[]? StateData { get; set; }
 
+    public List<TranscriptContentPartEntity> Content { get; set; } = [];
+
     public List<ReasoningSegmentEntity> Segments { get; set; } = [];
 }

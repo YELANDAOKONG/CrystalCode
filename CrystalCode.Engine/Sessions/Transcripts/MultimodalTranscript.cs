@@ -58,7 +58,7 @@ public static class MultimodalTranscript
         ChatMessage message => new MultimodalMessage(
             new MultimodalChatRole(message.Role.Value),
             message.Role == ChatRole.User
-                ? ConvertContent(SessionContentCodec.DecodeLegacy(message.Text), images, resources)
+                ? ConvertContent(SessionContent.FromMessage(message).Parts, images, resources)
                 : [new TextContent(AttachmentMarkerText.Display(message.Text))]),
         ChatReasoningItem reasoning => new MultimodalReasoningItem(
             new MultimodalReasoningContent(
@@ -76,7 +76,7 @@ public static class MultimodalTranscript
             call.InputKind),
         ToolResult result => new MultimodalToolResult(
             result.CallId,
-            ConvertContent(SessionContentCodec.DecodeLegacy(result.Text), images),
+            ConvertContent(SessionContent.FromToolResult(result).Parts, images),
             result.Status == ToolResultStatus.Success
                 ? MultimodalToolResultStatus.Success
                 : MultimodalToolResultStatus.Failure),

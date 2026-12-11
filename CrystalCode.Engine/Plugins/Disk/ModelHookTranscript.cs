@@ -228,8 +228,8 @@ internal static class ModelHookTranscript
         ChatMessage message => new PluginModelMessage(
             id,
             message.Role,
-            AttachmentMarkerText.Display(message.Text),
-            ProjectImages(message.Text, mediaTypes)),
+            SessionContent.TryGet(message, out var content) ? content.Text : AttachmentMarkerText.Display(message.Text),
+            ProjectImages(SessionContent.FromMessage(message), mediaTypes)),
         ToolCall call => new PluginModelToolCall(id, call.CallId, call.Name, call.Arguments)
         {
             InputKind = call.InputKind
@@ -238,9 +238,9 @@ internal static class ModelHookTranscript
             id,
             result.CallId,
             toolNames.TryGetValue(result.CallId, out var name) ? name : string.Empty,
-            AttachmentMarkerText.Display(result.Text),
+            SessionContent.TryGet(result, out var content) ? content.Text : AttachmentMarkerText.Display(result.Text),
             result.Status == ToolResultStatus.Success,
-            ProjectImages(result.Text, mediaTypes)),
+            ProjectImages(SessionContent.FromToolResult(result), mediaTypes)),
         ChatReasoningItem reasoning => new PluginModelReasoning(id, ReasoningText(reasoning)),
         _ => throw new NotSupportedException(
             $"Model hook transcript does not support {item.GetType().Name}.")
@@ -263,32 +263,97 @@ internal static class ModelHookTranscript
 
     private static ChatItem CreateItem(PluginModelItem item) => item switch
     {
-        PluginModelMessage message => new ChatMessage(
-            message.Role,
-            Compose(message.Text, [], message.Images)),
+        PluginModelMessage message => FromPluginText(message.Text, message.Images).ToMessage(message.Role),
         PluginModelToolCall call => new ToolCall(
             call.CallId,
             call.Name,
             call.Arguments,
             call.InputKind),
-        PluginModelToolResult result => new ToolResult(
+        PluginModelToolResult result => FromPluginText(result.Text, result.Images).ToToolResult(
             result.CallId,
-            Compose(result.Text, [], result.Images),
             result.Success ? ToolResultStatus.Success : ToolResultStatus.Failure),
         PluginModelReasoning reasoning => new ChatReasoningItem(
             new ReasoningContent([new ReasoningText(reasoning.Text, ReasoningTextKind.Summary)])),
         _ => throw new InvalidOperationException("Model hook returned an item the host cannot build.")
     };
 
+    private static SessionContent FromPluginText(string text, IReadOnlyList<PluginModelImage> images) =>
+        new([new SessionTextPart(text), .. images.Select(image => new SessionAttachmentPart(ResourceKind.Image, image.Number))]);
+
     private static ChatItem ApplyMessage(
         ChatMessage origin,
         PluginModelMessage projected,
         PluginModelMessage final)
     {
+        if (SessionContent.TryGet(origin, out var content))
+        {
+            return ApplyStructuredMessage(origin, content, projected, final);
+        }
+
         var text = ApplyText(origin.Text, projected.Text, projected.Images, final.Text, final.Images);
         return final.Role == origin.Role && string.Equals(text, origin.Text, StringComparison.Ordinal)
             ? origin
             : new ChatMessage(final.Role, text);
+    }
+
+    private static ChatItem ApplyStructuredMessage(
+        ChatMessage origin,
+        SessionContent content,
+        PluginModelMessage projected,
+        PluginModelMessage final)
+    {
+        var rewritten = RewriteContent(content, projected.Images, final.Text, final.Images);
+        return ReferenceEquals(rewritten, content) && final.Role == origin.Role
+            ? origin : rewritten.ToMessage(final.Role);
+    }
+
+    private static SessionContent RewriteContent(
+        SessionContent content,
+        IReadOnlyList<PluginModelImage> previousImages,
+        string text,
+        IReadOnlyList<PluginModelImage> images)
+    {
+        var keep = images.Select(image => image.Number).ToHashSet();
+        var removed = previousImages.Where(image => !keep.Contains(image.Number)).Select(image => image.Number).ToHashSet();
+        var existing = content.Attachments.Where(part => part.Kind == ResourceKind.Image).Select(part => part.Number).ToHashSet();
+        var added = images.Where(image => !existing.Contains(image.Number)).ToArray();
+        if (text == content.Text && removed.Count == 0 && added.Length == 0)
+        {
+            return content;
+        }
+
+        // The model hook API rewrites a flat string. Keep attachment offsets
+        // relative to that string and clamp them if the replacement is shorter.
+        var parts = new List<SessionContentPart>();
+        var offset = 0;
+        var written = 0;
+        foreach (var part in content.Parts)
+        {
+            if (part is SessionTextPart literal)
+            {
+                offset += literal.Text.Length;
+            }
+            else if (part is SessionAttachmentPart attachment
+                && (attachment.Kind != ResourceKind.Image || !removed.Contains(attachment.Number)))
+            {
+                var position = Math.Min(offset, text.Length);
+                if (position > written)
+                {
+                    parts.Add(new SessionTextPart(text[written..position]));
+                    written = position;
+                }
+
+                parts.Add(attachment);
+            }
+        }
+
+        if (written < text.Length)
+        {
+            parts.Add(new SessionTextPart(text[written..]));
+        }
+
+        parts.AddRange(added.Select(image => new SessionAttachmentPart(ResourceKind.Image, image.Number)));
+        return new SessionContent(parts);
     }
 
     private static ChatItem ApplyCall(ToolCall origin, PluginModelToolCall final) =>
@@ -308,10 +373,17 @@ internal static class ModelHookTranscript
         PluginModelToolResult projected,
         PluginModelToolResult final)
     {
-        var text = ApplyText(origin.Text, projected.Text, projected.Images, final.Text, final.Images);
         var status = final.Success == projected.Success
             ? origin.Status
             : final.Success ? ToolResultStatus.Success : ToolResultStatus.Failure;
+        if (SessionContent.TryGet(origin, out var content))
+        {
+            var rewritten = RewriteContent(content, projected.Images, final.Text, final.Images);
+            return ReferenceEquals(rewritten, content) && status == origin.Status && final.CallId == origin.CallId
+                ? origin : rewritten.ToToolResult(final.CallId, status);
+        }
+
+        var text = ApplyText(origin.Text, projected.Text, projected.Images, final.Text, final.Images);
         return string.Equals(final.CallId, origin.CallId, StringComparison.Ordinal)
             && string.Equals(text, origin.Text, StringComparison.Ordinal)
             && status == origin.Status
@@ -398,21 +470,21 @@ internal static class ModelHookTranscript
     private static string DisplayMarker(int number) => $"[Image #{number}]";
 
     private static List<PluginModelImage> ProjectImages(
-        string text,
+        SessionContent content,
         IReadOnlyDictionary<int, string> mediaTypes)
     {
         var images = new List<PluginModelImage>();
         var seen = new HashSet<int>();
-        foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
+        foreach (var part in content.Attachments)
         {
-            if (kind != ResourceKind.Image
-                || !seen.Add(number)
-                || !mediaTypes.TryGetValue(number, out var mediaType))
+            if (part.Kind != ResourceKind.Image
+                || !seen.Add(part.Number)
+                || !mediaTypes.TryGetValue(part.Number, out var mediaType))
             {
                 continue;
             }
 
-            images.Add(new PluginModelImage(number, mediaType));
+            images.Add(new PluginModelImage(part.Number, mediaType));
         }
 
         return images;

@@ -16,6 +16,8 @@ using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Plugins;
+using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Sessions.Transcripts;
 
 using Xunit;
 
@@ -44,6 +46,69 @@ public sealed class CodingSessionResourceModelTests
         await headless.RunTurnAsync("Keep looking at the same image.");
         Assert.Contains(Assert.Single(client.Requests[2].Items.OfType<MultimodalToolResult>()).Contents,
             part => part is ImageContent);
+    }
+
+    [Fact]
+    public async Task StructuredFollowUp_RetainsOrderThroughQueueRetractionAndPersistence()
+    {
+        var client = new ViewingClient("view_image", "sample.png",
+            [ContentModality.Image, ContentModality.Audio, ContentModality.File]);
+        using var headless = new HeadlessSession(new ScriptedStreamingClient(),
+            settings: Settings().WithSelection(new ProviderName("scripted"), "multimodal"), images: client);
+        byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        File.WriteAllBytes(Path.Combine(headless.WorkspacePath, "sample.png"), png);
+        var session = headless.Session;
+        await session.StartAsync(CancellationToken.None);
+        await session.SubmitAsync("first turn", CancellationToken.None);
+
+        SessionContent prompt;
+        using (session.BeginOrigin("owner"))
+        {
+            Assert.True(session.TryAttachResource(ResourceKind.Audio, "RIFF0000WAVE"u8.ToArray(), null, out var audio, out _));
+            Assert.True(session.TryAttachResource(ResourceKind.Document, "%PDF-1.7"u8.ToArray(), "sample.pdf", out var document, out _));
+            prompt = new SessionContent(
+                [
+                    new SessionTextPart("before [Image #1] "),
+                    new SessionAttachmentPart(ResourceKind.Audio, audio.Number),
+                    new SessionTextPart(" between "),
+                    new SessionAttachmentPart(ResourceKind.Document, document.Number),
+                    new SessionTextPart(" after")
+                ]);
+        }
+
+        using (session.BeginOrigin("other"))
+        {
+            await session.SubmitAsync(prompt, CancellationToken.None);
+            Assert.Contains("unavailable", LastError(headless), StringComparison.Ordinal);
+            Assert.False(session.TryRetractQueuedContent(out _, out _));
+        }
+
+        using (session.BeginOrigin("owner"))
+        {
+            await session.SubmitAsync(prompt, CancellationToken.None);
+            Assert.True(session.TryRetractQueuedContent(out var recalled, out var origin));
+            Assert.Equal("owner", origin);
+            Assert.NotNull(recalled);
+            Assert.Equal<SessionContentPart>(prompt.Parts, recalled.Parts);
+            await session.SubmitAsync(recalled, CancellationToken.None);
+        }
+
+        while (session.TurnTask is { } turn)
+        {
+            await turn;
+            await session.CompleteTurnAsync(CancellationToken.None);
+        }
+
+        var saved = headless.ReadSaved();
+        var stored = Assert.Single(saved.Archive!, item => item.Role == "user" && item.Content is not null);
+        Assert.Null(stored.Text);
+        var restored = Assert.IsType<ChatMessage>(Assert.Single(TranscriptCodec.Read([stored])));
+        Assert.Equal(prompt.Text, restored.Text);
+        Assert.Equal<SessionContentPart>(prompt.Parts, SessionContent.FromMessage(restored).Parts);
+        Assert.Equal(
+            [typeof(TextContent), typeof(AudioContent), typeof(TextContent), typeof(FileContent), typeof(TextContent)],
+            client.Requests.Last().Items.OfType<MultimodalMessage>().Last(message => message.Role == MultimodalChatRole.User)
+                .Contents.Select(part => part.GetType()));
     }
 
     [Theory]

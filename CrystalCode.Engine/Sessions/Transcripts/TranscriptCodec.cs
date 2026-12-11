@@ -2,6 +2,7 @@ using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 using CrystalCode.Engine.Compaction;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 
 namespace CrystalCode.Engine.Sessions.Transcripts;
@@ -20,13 +21,7 @@ public static class TranscriptCodec
             switch (item)
             {
                 case ChatMessage message:
-                    documents.Add(
-                        new SessionItemDocument
-                        {
-                            Kind = "message",
-                            Role = message.Role.Value,
-                            Text = message.Text
-                        });
+                    documents.Add(WriteMessage(message));
                     break;
                 case ToolCall call:
                     documents.Add(
@@ -40,14 +35,12 @@ public static class TranscriptCodec
                         });
                     break;
                 case ToolResult result:
-                    documents.Add(
-                        new SessionItemDocument
-                        {
-                            Kind = "tool_result",
-                            CallId = result.CallId,
-                            Text = result.Text,
-                            Status = result.Status.Value
-                        });
+                    documents.Add(WriteContent(new SessionItemDocument
+                    {
+                        Kind = "tool_result",
+                        CallId = result.CallId,
+                        Status = result.Status.Value
+                    }, SessionContent.FromToolResult(result)));
                     break;
                 case ChatReasoningItem reasoning:
                     documents.Add(WriteReasoning(reasoning));
@@ -60,13 +53,43 @@ public static class TranscriptCodec
         return documents;
     }
 
-    public static List<ChatItem> Read(IEnumerable<SessionItemDocument> documents)
+    private static SessionItemDocument WriteMessage(ChatMessage message)
+    {
+        var document = new SessionItemDocument { Kind = "message", Role = message.Role.Value };
+        return WriteContent(document, SessionContent.FromMessage(message));
+    }
+
+    private static SessionItemDocument WriteContent(SessionItemDocument document, SessionContent content)
+    {
+        if (!content.Attachments.Any() && !content.Text.Contains(AttachmentMarkerText.Prefix))
+        {
+            document.Text = content.Text;
+            return document;
+        }
+
+        document.Content =
+        [
+            .. content.Parts.Select(part => part switch
+            {
+                SessionTextPart text => new SessionContentPartDocument { Text = text.Text },
+                SessionAttachmentPart media => new SessionContentPartDocument
+                {
+                    AttachmentKind = media.Kind,
+                    AttachmentNumber = media.Number
+                },
+                _ => throw new InvalidOperationException("Unsupported session content part.")
+            })
+        ];
+        return document;
+    }
+
+    public static List<ChatItem> Read(IEnumerable<SessionItemDocument> documents, IReadOnlySet<int>? legacyImageNumbers = null)
     {
         ArgumentNullException.ThrowIfNull(documents);
         var items = new List<ChatItem>();
         foreach (var document in documents)
         {
-            if (TryRead(document, out var item))
+            if (TryRead(document, legacyImageNumbers, out var item))
             {
                 items.Add(item);
             }
@@ -94,7 +117,7 @@ public static class TranscriptCodec
         return false;
     }
 
-    private static bool TryRead(SessionItemDocument document, out ChatItem item)
+    private static bool TryRead(SessionItemDocument document, IReadOnlySet<int>? legacyImageNumbers, out ChatItem item)
     {
         item = null!;
         var kind = document.Kind?.Trim().ToLowerInvariant();
@@ -103,14 +126,7 @@ public static class TranscriptCodec
             switch (kind)
             {
                 case "message":
-                    if (string.IsNullOrWhiteSpace(document.Role)
-                        || document.Text is null)
-                    {
-                        return false;
-                    }
-
-                    item = new ChatMessage(new ChatRole(document.Role), document.Text);
-                    return true;
+                    return TryReadMessage(document, legacyImageNumbers, out item);
                 case "tool_call":
                     if (string.IsNullOrWhiteSpace(document.CallId)
                         || string.IsNullOrWhiteSpace(document.Name)
@@ -137,7 +153,7 @@ public static class TranscriptCodec
                     return true;
                 case "tool_result":
                     if (string.IsNullOrWhiteSpace(document.CallId)
-                        || document.Text is null)
+                        || (document.Text is null && document.Content is null))
                     {
                         return false;
                     }
@@ -145,7 +161,7 @@ public static class TranscriptCodec
                     var status = string.IsNullOrWhiteSpace(document.Status)
                         ? ToolResultStatus.Success
                         : new ToolResultStatus(document.Status);
-                    item = new ToolResult(document.CallId, document.Text, status);
+                    item = ReadContent(document, legacyImageNumbers).ToToolResult(document.CallId, status);
                     return true;
                 case "reasoning":
                     return TryReadReasoning(document, out item);
@@ -157,6 +173,59 @@ public static class TranscriptCodec
         {
             return false;
         }
+    }
+
+    private static bool TryReadMessage(
+        SessionItemDocument document,
+        IReadOnlySet<int>? legacyImageNumbers,
+        out ChatItem item)
+    {
+        item = null!;
+        if (string.IsNullOrWhiteSpace(document.Role))
+        {
+            return false;
+        }
+
+        var role = new ChatRole(document.Role);
+        if (document.Content is null && document.Text is null)
+        {
+            return false;
+        }
+
+        item = role == ChatRole.User || document.Content is not null
+            ? ReadContent(document, role == ChatRole.User ? legacyImageNumbers : null).ToMessage(role)
+            : new ChatMessage(role, document.Text!);
+        return true;
+    }
+
+    private static SessionContent ReadContent(SessionItemDocument document, IReadOnlySet<int>? legacyImageNumbers)
+    {
+        if (document.Content is not { } saved)
+        {
+            var body = document.Text!;
+            if (legacyImageNumbers is not null)
+            {
+                body = AttachmentMarkerText.TagLegacyText(body, legacyImageNumbers);
+            }
+
+            return SessionContent.Legacy(body);
+        }
+
+        var parts = new List<SessionContentPart>();
+        foreach (var part in saved)
+        {
+            if (part is { Text: { } text, AttachmentKind: null, AttachmentNumber: null })
+            {
+                parts.Add(new SessionTextPart(text));
+            }
+            else if (part is { Text: null, AttachmentKind: { } kind, AttachmentNumber: > 0 }
+                && ResourceKinds.All.Contains(kind))
+            {
+                parts.Add(new SessionAttachmentPart(kind, part.AttachmentNumber.Value));
+            }
+        }
+
+        return new SessionContent(parts);
     }
 
     private static SessionItemDocument WriteReasoning(ChatReasoningItem reasoning)

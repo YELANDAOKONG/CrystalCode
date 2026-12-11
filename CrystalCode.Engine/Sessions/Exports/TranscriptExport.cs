@@ -95,13 +95,13 @@ public static class TranscriptExport
                 var automatic = message.Text.StartsWith(PursuePrompt.ContinuationMarker, StringComparison.Ordinal);
                 lines.Add(automatic ? "### Automatic continuation" : "### User");
                 lines.Add(string.Empty);
-                lines.Add(AttachmentMarkerText.Display(message.Text).Trim());
+                lines.Add(AttachmentMarkerText.Display(message.Role == ChatRole.User ? SessionContent.FromMessage(message).ToLegacyText() : message.Text).Trim());
                 lines.Add(string.Empty);
                 break;
             case ChatMessage message when message.Role == ChatRole.Assistant:
                 lines.Add("### Assistant");
                 lines.Add(string.Empty);
-                lines.Add(AttachmentMarkerText.Display(message.Text).Trim());
+                lines.Add(AttachmentMarkerText.Display(message.Role == ChatRole.User ? SessionContent.FromMessage(message).ToLegacyText() : message.Text).Trim());
                 lines.Add(string.Empty);
                 break;
             case ChatMessage message when CompactionSelection.IsSummary(message):
@@ -126,7 +126,7 @@ public static class TranscriptExport
                     : "### Tool error");
                 lines.Add(string.Empty);
                 lines.Add("```");
-                lines.Add(AttachmentMarkerText.Display(result.Text).Trim());
+                lines.Add(AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText()).Trim());
                 lines.Add("```");
                 lines.Add(string.Empty);
                 break;

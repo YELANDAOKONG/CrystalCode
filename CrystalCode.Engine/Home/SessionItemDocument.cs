@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CrystalCode.Engine.Home;
 
 /// <summary>
@@ -10,6 +12,11 @@ public sealed class SessionItemDocument
     public string? Role { get; set; }
 
     public string? Text { get; set; }
+
+    public List<SessionContentPartDocument>? Content { get; set; }
+
+    [JsonIgnore]
+    internal string? BodyText => Content is { } parts ? string.Concat(parts.Select(part => part.Text)) : Text;
 
     public string? CallId { get; set; }
 

@@ -7,6 +7,7 @@ using Crystal.Multimodal.Tools;
 using Crystal.Reasoning;
 using Crystal.Tools;
 using CrystalCode.Engine.Compaction;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions.Interfaces;
 using CrystalCode.Engine.Sessions.Transcripts;
 
@@ -469,7 +470,7 @@ public sealed class MultimodalStreamingTurn
         var converted = new List<ToolResult>(results.Count);
         foreach (var result in results)
         {
-            var blocks = new List<string>();
+            var blocks = new List<SessionContentPart>();
             List<MultimodalContent> resources = [];
             var unsupported = false;
             foreach (var content in result.Contents)
@@ -477,19 +478,19 @@ public sealed class MultimodalStreamingTurn
                 switch (content)
                 {
                     case TextContent text:
-                        blocks.Add(text.Text);
+                        blocks.Add(new SessionTextPart(text.Text));
                         break;
                     case ImageContent image:
                         try
                         {
                             var attachment = CreateAttachment(image.Image);
                             _addImage(attachment);
-                            blocks.Add(attachment.TrustedMarker);
+                            blocks.Add(new SessionAttachmentPart(ResourceKind.Image, attachment.Number));
                         }
                         catch (Exception exception) when (exception is ArgumentException
                             or NotSupportedException)
                         {
-                            blocks.Add("Tool returned an unsupported image source.");
+                            blocks.Add(new SessionTextPart("Tool returned an unsupported image source."));
                             unsupported = true;
                         }
 
@@ -502,8 +503,7 @@ public sealed class MultimodalStreamingTurn
                         resources.Add(content);
                         break;
                     default:
-                        blocks.Add(
-                            $"Tool returned unsupported {content.Modality.Value} content.");
+                        blocks.Add(new SessionTextPart($"Tool returned unsupported {content.Modality.Value} content."));
                         unsupported = true;
                         break;
                 }
@@ -515,7 +515,18 @@ public sealed class MultimodalStreamingTurn
                 pendingResources[result.CallId] = resources;
             }
 
-            converted.Add(new ToolResult(result.CallId, string.Join("\n\n", blocks),
+            var parts = new List<SessionContentPart>();
+            foreach (var block in blocks)
+            {
+                if (parts.Count > 0)
+                {
+                    parts.Add(new SessionTextPart("\n\n"));
+                }
+
+                parts.Add(block);
+            }
+
+            converted.Add(new SessionContent(parts).ToToolResult(result.CallId,
                 succeeded ? ToolResultStatus.Success : ToolResultStatus.Failure));
         }
 
