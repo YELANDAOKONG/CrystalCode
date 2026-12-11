@@ -697,7 +697,7 @@ public sealed class CodingSession : ITurnObserver
                 Attachments =
                 [
                     .. SessionMapper.WriteAttachments(images.Values),
-                    .. child.Attachments.Where(attachment => SessionMapper.KindOf(attachment) != ResourceKind.Image
+                    .. child.Attachments.Where(attachment => attachment.Kind != ResourceKind.Image
                         || !images.ContainsKey(attachment.Number))
                 ],
                 Status = result?.StopReason.Value ?? (cancellationToken.IsCancellationRequested ? "interrupted" : "failed"),
@@ -6431,7 +6431,7 @@ public sealed class CodingSession : ITurnObserver
                     ImageSnapshot().Values.Where(image => referencedMarkers.Contains((ResourceKind.Image, image.Number))),
                     ResourceSnapshot().Where(pair => referencedMarkers.Contains(pair.Key))),
                 .. _unavailableAttachments.Where(attachment => referencedMarkers.Contains(
-                    (SessionMapper.KindOf(attachment), attachment.Number)))
+                    (attachment.Kind, attachment.Number)))
             ],
             Todos = SessionMapper.WriteTodos(_todos.Snapshot()),
             UserTurns = _ledger.UserTurns + (_turnActive ? 1 : 0),
@@ -6955,7 +6955,7 @@ public sealed class CodingSession : ITurnObserver
             }
         }
 
-        var imageNumbers = document.Attachments.Where(static image => image is not null && SessionMapper.KindOf(image) == ResourceKind.Image)
+        var imageNumbers = document.Attachments.Where(static image => image is not null && image.Kind == ResourceKind.Image)
             .Select(static image => image.Number)
             .ToHashSet();
         _transcript = document.AttachmentMarkersTagged
@@ -6980,15 +6980,15 @@ public sealed class CodingSession : ITurnObserver
         }
 
         _resourceDrafts.ReserveThrough(document.Attachments
-            .Where(static attachment => attachment is not null && SessionMapper.KindOf(attachment) != ResourceKind.Image)
+            .Where(static attachment => attachment is not null && attachment.Kind != ResourceKind.Image)
             .Select(static attachment => attachment.Number).DefaultIfEmpty(0).Max());
         _resourceTrimmer.Reset();
         _unavailableAttachments = document.Attachments
             .Where(image => image is not null
                 && image.Number > 0
-                && (SessionMapper.KindOf(image) == ResourceKind.Image
+                && (image.Kind == ResourceKind.Image
                     ? !availableImages.ContainsKey(image.Number)
-                    : !availableResources.ContainsKey((SessionMapper.KindOf(image), image.Number))))
+                    : !availableResources.ContainsKey((image.Kind, image.Number))))
             .ToList();
         _pendingImages.Clear();
         _draftImages.Clear();
@@ -6996,7 +6996,7 @@ public sealed class CodingSession : ITurnObserver
         {
             _nextImageNumber = Math.Max(NextImageNumber(), (document.Children ?? [])
                 .Where(child => child is not null).SelectMany(child => child.Attachments ?? [])
-                .Where(attachment => SessionMapper.KindOf(attachment) == ResourceKind.Image).Select(attachment => attachment.Number).DefaultIfEmpty(0).Max() + 1);
+                .Where(attachment => attachment.Kind == ResourceKind.Image).Select(attachment => attachment.Number).DefaultIfEmpty(0).Max() + 1);
         }
         ReplaceLiveSystem();
 
@@ -10390,7 +10390,7 @@ public sealed class CodingSession : ITurnObserver
 
     private int NextImageNumber() =>
         ImageSnapshot().Keys.Concat(_unavailableAttachments
-            .Where(static attachment => SessionMapper.KindOf(attachment) == ResourceKind.Image)
+            .Where(static attachment => attachment.Kind == ResourceKind.Image)
             .Select(static attachment => attachment.Number))
             .DefaultIfEmpty(0)
             .Max() + 1;

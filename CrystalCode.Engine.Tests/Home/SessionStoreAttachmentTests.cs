@@ -27,6 +27,7 @@ public sealed class SessionStoreAttachmentTests
         using var saved = JsonDocument.Parse(File.ReadAllText(
             Path.Combine(root.Home.SessionsDirectory, "image-session.json")));
         var image = saved.RootElement.GetProperty("attachments")[0];
+        Assert.Equal("image", image.GetProperty("kind").GetString());
         Assert.False(image.TryGetProperty("data", out _));
         var hash = image.GetProperty("contentHash").GetString();
         Assert.NotNull(hash);
@@ -128,7 +129,7 @@ public sealed class SessionStoreAttachmentTests
         using var root = new TemporaryHome();
         var store = new AttachmentBlobStore(root.Home);
 
-        Assert.Throws<InvalidDataException>(() => store.Store(Png, "image/jpeg"));
+        Assert.Throws<InvalidDataException>(() => store.Store(ResourceKind.Image, Png, "image/jpeg"));
         Assert.False(Directory.Exists(root.Home.MediaDirectory));
     }
 
@@ -142,10 +143,10 @@ public sealed class SessionStoreAttachmentTests
         var document = CreateSession();
         document.Attachments.AddRange(
         [
-            new() { Number = 1, MimeType = "audio/wav", Data = "RIFF0000WAVE"u8.ToArray() },
-            new() { Number = 2, MimeType = "video/mp4", Data = "0000ftypisom"u8.ToArray() },
-            new() { Number = 3, MimeType = "text/plain", Data = "hello"u8.ToArray(), FileName = "资料 100%.txt" },
-            new() { Number = 4, MimeType = "text/plain", Data = "hello"u8.ToArray(), FileName = "copy.txt" }
+            new() { Kind = ResourceKind.Audio, Number = 1, MimeType = "audio/wav", Data = "RIFF0000WAVE"u8.ToArray() },
+            new() { Kind = ResourceKind.Video, Number = 2, MimeType = "video/mp4", Data = "0000ftypisom"u8.ToArray() },
+            new() { Kind = ResourceKind.Document, Number = 3, MimeType = "text/plain", Data = "hello"u8.ToArray(), FileName = "资料 100%.txt" },
+            new() { Kind = ResourceKind.Document, Number = 4, MimeType = "text/plain", Data = "hello"u8.ToArray(), FileName = "copy.txt" }
         ]);
         store.Save(document);
 
@@ -169,11 +170,12 @@ public sealed class SessionStoreAttachmentTests
             }.ToString());
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT FileName, Uri FROM Attachments WHERE MimeType = 'text/plain' AND Number = 3";
+            command.CommandText = "SELECT Kind, FileName, Uri FROM Attachments WHERE MimeType = 'text/plain' AND Number = 3";
             using var row = command.ExecuteReader();
             Assert.True(row.Read());
-            Assert.Equal("资料 100%.txt", row.GetString(0));
-            Assert.True(row.IsDBNull(1));
+            Assert.Equal("document", row.GetString(0));
+            Assert.Equal("资料 100%.txt", row.GetString(1));
+            Assert.True(row.IsDBNull(2));
         }
 
         var hash = loaded.Attachments[^1].ContentHash!;
@@ -200,6 +202,46 @@ public sealed class SessionStoreAttachmentTests
         Assert.Equal(legacy, File.ReadAllText(path));
     }
 
+    [Theory]
+    [InlineData("""{"number":1,"mimeType":"image/png"}""")]
+    [InlineData("""{"kind":"unknown","number":1,"mimeType":"image/png"}""")]
+    [InlineData("""{"kind":0,"number":1,"mimeType":"image/png"}""")]
+    public void TryLoad_RequiresAnExplicitKnownAttachmentKind(string row)
+    {
+        using var root = new TemporaryHome();
+        root.Home.EnsureCreated();
+        const string id = "invalid-kind";
+        var path = Path.Combine(root.Home.SessionsDirectory, id + ".json");
+        File.WriteAllText(path, $$"""
+            {"id":"{{id}}","items":[],"attachments":[{{row}}]}
+            """);
+        var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
+
+        Assert.False(store.TryLoad(id, out _));
+    }
+
+    [Fact]
+    public void ReadAttachments_NeverSubstitutesAMimeInferredKind()
+    {
+        using var root = new TemporaryHome();
+        var blobs = new AttachmentBlobStore(root.Home);
+        var hash = blobs.Store(ResourceKind.Image, Png, "image/png");
+        var attachments = new SessionAttachmentDocument[]
+        {
+            new() { Kind = ResourceKind.Image, Number = 1, MimeType = "image/png", ContentHash = hash },
+            new() { Kind = ResourceKind.Document, Number = 2, MimeType = "image/png", ContentHash = hash },
+            new() { Kind = ResourceKind.Document, Number = 3, MimeType = "image/png", Data = Png },
+            new() { Kind = ResourceKind.Document, Number = 4, MimeType = "application/x-unknown", Data = "%PDF-1.7"u8.ToArray() },
+            new() { Kind = ResourceKind.Document, Number = 5, MimeType = "image/png", Uri = "https://example.test/image.png" },
+            new() { Kind = ResourceKind.Image, Number = 6, MimeType = "application/x-unknown", Uri = "https://example.test/x" }
+        };
+
+        var (images, resources) = SessionMapper.ReadAttachments(attachments, blobs);
+
+        Assert.Equal(1, Assert.Single(images).Key);
+        Assert.Empty(resources);
+    }
+
     private static SessionDocument CreateSession() => new()
     {
         Id = "image-session",
@@ -215,9 +257,10 @@ public sealed class SessionStoreAttachmentTests
         ],
         Attachments =
         [
-            new SessionAttachmentDocument { Number = 1, MimeType = "image/png", Data = Png },
+            new SessionAttachmentDocument { Kind = ResourceKind.Image, Number = 1, MimeType = "image/png", Data = Png },
             new SessionAttachmentDocument
             {
+                Kind = ResourceKind.Image,
                 Number = 2,
                 MimeType = "image/webp",
                 Uri = "https://example.test/image.webp"

@@ -4,6 +4,7 @@ using System.Text;
 
 using Xunit;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Tests.Home;
@@ -79,8 +80,8 @@ public sealed class FileReferencePreparationTests
     {
         using var home = new TemporaryHome();
         var media = new AttachmentBlobStore(home.Home);
-        var hash = media.Store(Png, "image/png");
-        var content = Assert.IsType<StoredAttachmentContent>(media.ReadAttachment(hash, "image/png", Png.Length));
+        var hash = media.Store(ResourceKind.Image, Png, "image/png");
+        var content = Assert.IsType<StoredAttachmentContent>(media.ReadAttachment(ResourceKind.Image, hash, "image/png", Png.Length));
         var mediaPath = Path.Combine(home.Home.MediaDirectory, hash);
 
         await using var reader = content.OpenRead();
@@ -119,20 +120,20 @@ public sealed class FileReferencePreparationTests
     {
         using var home = new TemporaryHome();
         var media = new AttachmentBlobStore(home.Home);
-        var hash = media.Store(Png, "image/png");
+        var hash = media.Store(ResourceKind.Image, Png, "image/png");
         var mediaPath = Path.Combine(home.Home.MediaDirectory, hash);
 
-        Assert.Null(media.ReadAttachment(hash, "image/jpeg", Png.Length));
-        Assert.Null(media.ReadAttachment(hash, "image/png", Png.Length - 1));
-        Assert.Null(media.ReadAttachment("../not-a-hash", "image/png", Png.Length));
+        Assert.Null(media.ReadAttachment(ResourceKind.Image, hash, "image/jpeg", Png.Length));
+        Assert.Null(media.ReadAttachment(ResourceKind.Image, hash, "image/png", Png.Length - 1));
+        Assert.Null(media.ReadAttachment(ResourceKind.Image, "../not-a-hash", "image/png", Png.Length));
 
         var modified = Png.ToArray();
         modified[^1] ^= 1;
         File.WriteAllBytes(mediaPath, modified);
-        Assert.Null(media.ReadAttachment(hash, "image/png", Png.Length));
+        Assert.Null(media.ReadAttachment(ResourceKind.Image, hash, "image/png", Png.Length));
 
         File.Delete(mediaPath);
-        Assert.Null(media.ReadAttachment(hash, "image/png", Png.Length));
+        Assert.Null(media.ReadAttachment(ResourceKind.Image, hash, "image/png", Png.Length));
     }
 
     [Fact]

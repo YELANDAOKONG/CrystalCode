@@ -217,9 +217,9 @@ Tables are normalized by concern: `Sessions` contains list and stats metadata;
 `TranscriptItems` contains typed live and archive rows keyed by session, child,
 stream, and position; reasoning segments, access rules, disabled tools, todos,
 attachment references, child state, cache data, and Pursue history use separate
-tables with cascading ownership. `Attachments` stores all MIME kinds and
-keeps document filenames and remote image URLs in separate columns. No model-bound content is stored in a JSON
-column. Ordered transcript, cache-sample, and Pursue-check rows carry stable
+tables with cascading ownership. `Attachments` stores an explicit kind,
+the MIME type, and separate columns for document filenames and remote
+image URLs. No model-bound content is stored in a JSON column. Ordered transcript, cache-sample, and Pursue-check rows carry stable
 content hashes so an unchanged prefix is not rewritten.
 
 The active database is `~/.crystal/sessions.db`; JSON sessions remain in
@@ -1086,8 +1086,9 @@ drained or the operator discards it. On submission the Engine claims the
 draft attachments before the user-message hooks and archives their trusted
 markers. Hooks rewrite visible text while the original bindings stay
 attached. Bridge releases unused drafts under the ACP prompt's origin.
-The common media store preserves its bytes and MIME type, and retains the
-document filename. Requests replay attachments in transcript order. An
+The common media store preserves the bytes. The session record keeps the
+attachment kind, MIME type, and document filename. The kind selects which
+detector validates the bytes against their recorded MIME type. Requests replay attachments in transcript order. An
 unavailable attachment or unsupported modality renders as its text label,
 and retries replay the same request. Session references are shared by
 resume, fork, and JSON export. The cap is 20 MiB per file and per prompt for non-image

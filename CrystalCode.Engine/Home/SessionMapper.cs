@@ -21,6 +21,7 @@ internal static class SessionMapper
         {
             yield return new SessionAttachmentDocument
             {
+                Kind = ResourceKind.Image,
                 Number = image.Number,
                 MimeType = image.MimeType,
                 Data = image.Data?.ToArray(),
@@ -33,6 +34,7 @@ internal static class SessionMapper
             var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
             yield return new SessionAttachmentDocument
             {
+                Kind = key.Kind,
                 Number = key.Number,
                 MimeType = mimeType,
                 FileName = fileName,
@@ -50,12 +52,13 @@ internal static class SessionMapper
         var resources = new Dictionary<(ResourceKind, int), MultimodalContent>();
         foreach (var document in documents ?? [])
         {
-            if (document is null || document.Number <= 0 || string.IsNullOrWhiteSpace(document.MimeType))
+            if (document is null || document.Number <= 0 || string.IsNullOrWhiteSpace(document.MimeType)
+                || !ResourceKinds.All.Contains(document.Kind))
             {
                 continue;
             }
 
-            var kind = KindOf(document);
+            var kind = document.Kind;
             var data = ReadData(document, store);
             if (kind == ResourceKind.Image)
             {
@@ -83,6 +86,7 @@ internal static class SessionMapper
 
         // Invalid inline data takes precedence over a legacy remote locator.
         if (document.Data is not { Length: > 0 }
+            && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
             && Uri.TryCreate(document.Uri, UriKind.Absolute, out var uri)
             && uri.Scheme is "http" or "https"
             && uri.AbsoluteUri.Length <= 8192)
@@ -93,9 +97,6 @@ internal static class SessionMapper
         return null;
     }
 
-    public static ResourceKind KindOf(SessionAttachmentDocument document) =>
-        ResourceKinds.FromAttachmentMimeType(document.MimeType ?? string.Empty);
-
     public static byte[]? ReadData(SessionAttachmentDocument document, AttachmentBlobStore? store)
     {
         if (document.MimeType is not { } mimeType)
@@ -105,11 +106,10 @@ internal static class SessionMapper
 
         if (document.Data is { Length: > 0 } data)
         {
-            return data.Length <= ResourceFile.MaximumBytes
-                && ResourceFile.DetectMimeType(KindOf(document), data) == mimeType ? data : null;
+            return ResourceFile.MatchesMimeType(document.Kind, mimeType, data) ? data : null;
         }
 
-        return store is not null && store.TryLoad(document.ContentHash, mimeType, out var stored) ? stored : null;
+        return store is not null && store.TryLoad(document.Kind, document.ContentHash, mimeType, out var stored) ? stored : null;
     }
 
     public static BuiltInToolDisablementDocument? WriteDisabledBuiltInTools(

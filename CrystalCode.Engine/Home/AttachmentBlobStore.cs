@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
-using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Home;
@@ -19,14 +19,14 @@ internal sealed class AttachmentBlobStore
         _home = home;
     }
 
-    public string Store(ReadOnlySpan<byte> data, string mimeType)
+    public string Store(ResourceKind kind, ReadOnlySpan<byte> data, string mimeType)
     {
         if (data.IsEmpty || data.Length > ResourceFile.MaximumBytes)
         {
             throw new InvalidDataException("Attachment data must be between 1 byte and 20 MiB.");
         }
 
-        if (!string.Equals(ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(mimeType), data), mimeType, StringComparison.Ordinal))
+        if (!ResourceFile.MatchesMimeType(kind, mimeType, data))
         {
             throw new InvalidDataException("Attachment MIME type does not match its content.");
         }
@@ -44,7 +44,7 @@ internal sealed class AttachmentBlobStore
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        if (TryLoad(hash, mimeType, out _))
+        if (TryLoad(kind, hash, mimeType, out _))
         {
             if (!OperatingSystem.IsWindows())
             {
@@ -59,19 +59,19 @@ internal sealed class AttachmentBlobStore
     }
 
     /// <summary>Loads the bytes for an authorized saved attachment without creating a temporary file.</summary>
-    public IAttachmentContent? ReadAttachment(string? hash, string mimeType, long maximumBytes)
+    public IAttachmentContent? ReadAttachment(ResourceKind kind, string? hash, string mimeType, long maximumBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
         var limit = Math.Min(maximumBytes, ResourceFile.MaximumBytes);
-        return hash is not null && TryLoad(hash, mimeType, limit, out var bytes)
+        return hash is not null && TryLoad(kind, hash, mimeType, limit, out var bytes)
             ? new StoredAttachmentContent(bytes, Convert.FromHexString(hash).ToImmutableArray())
             : null;
     }
 
-    public bool TryLoad(string? hash, string mimeType, out byte[] data) =>
-        TryLoad(hash, mimeType, ResourceFile.MaximumBytes, out data);
+    public bool TryLoad(ResourceKind kind, string? hash, string mimeType, out byte[] data) =>
+        TryLoad(kind, hash, mimeType, ResourceFile.MaximumBytes, out data);
 
-    private bool TryLoad(string? hash, string mimeType, long maximumBytes, out byte[] data)
+    private bool TryLoad(ResourceKind kind, string? hash, string mimeType, long maximumBytes, out byte[] data)
     {
         data = [];
         if (hash is not { Length: 64 }
@@ -109,10 +109,7 @@ internal sealed class AttachmentBlobStore
                     Convert.ToHexString(SHA256.HashData(bytes)),
                     hash,
                     StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(
-                    ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(mimeType), bytes),
-                    mimeType,
-                    StringComparison.Ordinal))
+                || !ResourceFile.MatchesMimeType(kind, mimeType, bytes))
             {
                 return false;
             }

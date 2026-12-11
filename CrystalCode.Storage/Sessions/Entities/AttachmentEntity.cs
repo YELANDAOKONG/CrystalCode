@@ -16,6 +16,8 @@ public sealed class AttachmentEntity : ISessionOwned
 
     public int Number { get; set; }
 
+    public required string Kind { get; set; }
+
     public string MimeType { get; set; } = string.Empty;
 
     public string? ContentHash { get; set; }

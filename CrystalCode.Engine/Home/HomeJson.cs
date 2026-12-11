@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using CrystalCode.Engine.Configuration;
+
 namespace CrystalCode.Engine.Home;
 
 internal static class HomeJson
@@ -10,7 +12,8 @@ internal static class HomeJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter<ResourceKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
     };
 
     /// <summary>

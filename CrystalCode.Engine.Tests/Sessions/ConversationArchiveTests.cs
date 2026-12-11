@@ -3,6 +3,7 @@ using Crystal.Chat;
 
 using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Sessions;
@@ -223,7 +224,7 @@ public sealed class ConversationArchiveTests
             AttachmentMarkersTagged = true,
             Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "tail" }],
             Archive = [new SessionItemDocument { Kind = "message", Role = "user", Text = "shot " + marker }],
-            Attachments = [new SessionAttachmentDocument { Number = 1, MimeType = "image/png", Data = Png }]
+            Attachments = [new SessionAttachmentDocument { Kind = ResourceKind.Image, Number = 1, MimeType = "image/png", Data = Png }]
         };
         using var headless = new HeadlessSession(new ScriptedStreamingClient(TextRound("ok")), resume);
         await headless.Session.StartAsync(CancellationToken.None);

@@ -88,7 +88,7 @@ internal static class SessionStorageMapper
             DisabledBuiltInTools = ReadDisabled(session.DisabledTools),
             Items = ReadItems(session.Items),
             Archive = ReadItems(session.Archive),
-            Attachments = session.Attachments.Select(ReadAttachment).ToList(),
+            Attachments = session.Attachments.Select(ReadAttachment).OfType<SessionAttachmentDocument>().ToList(),
             Todos = session.Todos.Select(ReadTodo).ToList(),
             Usage = ReadUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
             CumulativeUsage = ReadUsage(
@@ -187,7 +187,7 @@ internal static class SessionStorageMapper
             Items = ReadItems(child.Items).ToArray(),
             Archive = ReadItems(child.Archive).ToArray(),
             Todos = child.Todos.Select(ReadTodo).ToArray(),
-            Attachments = child.Attachments.Select(ReadAttachment).ToArray(),
+            Attachments = child.Attachments.Select(ReadAttachment).OfType<SessionAttachmentDocument>().ToArray(),
             Usage = ReadUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
             CumulativeUsage = ReadUsage(header.CumulativeInputTokens, header.CumulativeOutputTokens, header.CumulativeReasoningTokens),
             ModelCalls = header.ModelCalls,
@@ -365,6 +365,7 @@ internal static class SessionStorageMapper
 
     private static AttachmentEntity WriteAttachment(SessionAttachmentDocument attachment) => new()
     {
+        Kind = ResourceKinds.Word(attachment.Kind),
         Number = attachment.Number,
         MimeType = attachment.MimeType ?? string.Empty,
         ContentHash = attachment.ContentHash,
@@ -372,14 +373,18 @@ internal static class SessionStorageMapper
         Uri = attachment.Uri
     };
 
-    private static SessionAttachmentDocument ReadAttachment(AttachmentEntity attachment) => new()
-    {
-        Number = attachment.Number,
-        MimeType = attachment.MimeType,
-        ContentHash = attachment.ContentHash,
-        FileName = attachment.FileName,
-        Uri = attachment.Uri
-    };
+    private static SessionAttachmentDocument? ReadAttachment(AttachmentEntity attachment) =>
+        ResourceKinds.TryParse(attachment.Kind, out var kind)
+            ? new SessionAttachmentDocument
+            {
+                Kind = kind,
+                Number = attachment.Number,
+                MimeType = attachment.MimeType,
+                ContentHash = attachment.ContentHash,
+                FileName = attachment.FileName,
+                Uri = attachment.Uri
+            }
+            : null;
 
     private static TodoEntity WriteTodo(SessionTodoDocument todo) => new()
     {

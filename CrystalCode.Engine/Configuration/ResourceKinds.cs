@@ -65,9 +65,6 @@ public static class ResourceKinds
         return kind != ResourceKind.Image;
     }
 
-    internal static ResourceKind FromAttachmentMimeType(string mimeType) =>
-        TryIdentifyAttachment(mimeType, null, out var kind) ? kind : ResourceKind.Image;
-
     /// <summary>Whether the catalog model accepts the input the kind describes.</summary>
     public static bool Accepts(ModelSettings model, ResourceKind kind)
     {

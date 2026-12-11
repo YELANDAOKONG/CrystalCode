@@ -904,6 +904,7 @@ public sealed class ServerSessionTests
 
         var exported = await fixture.GetAsync(fixture.Http, "/export?format=json");
         var exportedAttachment = Assert.Single(exported.GetProperty("session").GetProperty("attachments").EnumerateArray());
+        Assert.Equal("document", exportedAttachment.GetProperty("kind").GetString());
         Assert.Equal(bytes, exportedAttachment.GetProperty("data").GetBytesFromBase64());
         var forked = await fixture.PostAsync(fixture.Http, "/input", new { text = "/fork" });
         Assert.True(forked.GetProperty("accepted").GetBoolean());

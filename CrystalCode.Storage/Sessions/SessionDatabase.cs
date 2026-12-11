@@ -18,7 +18,7 @@ namespace CrystalCode.Storage.Sessions;
 public sealed class SessionDatabase
 {
     /// <summary>Raised when a table or column changes. There are no migrations.</summary>
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private static readonly object PrepareGate = new();
     private static readonly HashSet<string> Prepared = new(StringComparer.Ordinal);

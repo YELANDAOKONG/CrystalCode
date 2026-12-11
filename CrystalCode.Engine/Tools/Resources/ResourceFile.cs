@@ -129,7 +129,11 @@ internal static class ResourceFile
         };
     }
 
-    internal static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
+    internal static bool MatchesMimeType(ResourceKind kind, string mimeType, ReadOnlySpan<byte> data) =>
+        ResourceKinds.All.Contains(kind) && !data.IsEmpty && data.Length <= MaximumBytes
+        && string.Equals(DetectMimeType(kind, data), mimeType, StringComparison.Ordinal);
+
+    private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
     {
         ResourceKind.Image => ImageFormat.DetectMimeType(data),
         ResourceKind.Audio => AudioFormat.DetectMimeType(data),

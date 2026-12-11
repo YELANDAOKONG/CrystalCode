@@ -627,25 +627,22 @@ public sealed class SessionStore
         {
             if (attachment is null
                 || attachment.Number <= 0
-                || string.IsNullOrWhiteSpace(attachment.MimeType))
+                || string.IsNullOrWhiteSpace(attachment.MimeType)
+                || !ResourceKinds.All.Contains(attachment.Kind))
             {
                 continue;
             }
 
             if (attachment.Data is { Length: > 0 } data)
             {
-                if (data.Length > ResourceFile.MaximumBytes
-                    || !string.Equals(
-                        ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(attachment.MimeType), data),
-                        attachment.MimeType,
-                        StringComparison.Ordinal))
+                if (!ResourceFile.MatchesMimeType(attachment.Kind, attachment.MimeType, data))
                 {
                     continue;
                 }
 
                 persisted.Add(attachment with
                 {
-                    ContentHash = store.Store(data, attachment.MimeType),
+                    ContentHash = store.Store(attachment.Kind, data, attachment.MimeType),
                     Data = null,
                     Uri = null
                 });

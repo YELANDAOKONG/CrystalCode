@@ -5,6 +5,7 @@ using System.Text.Json;
 
 using Crystal;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
@@ -200,7 +201,7 @@ internal sealed class RunJsonLog : IRunLog
                 writer.WritePropertyName("images");
                 writer.WriteStartArray();
                 foreach (var image in child.Attachments.Where(static attachment =>
-                    attachment.MimeType?.StartsWith("image/", StringComparison.Ordinal) == true))
+                    attachment.Kind == ResourceKind.Image))
                 {
                     writer.WriteStartObject();
                     writer.WriteNumber("number", image.Number);

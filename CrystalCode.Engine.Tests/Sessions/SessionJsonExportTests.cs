@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Exports;
@@ -77,6 +78,7 @@ public sealed class SessionJsonExportTests
             [
                 new SessionAttachmentDocument
                 {
+                    Kind = ResourceKind.Image,
                     Number = 1,
                     MimeType = "image/png",
                     Data = png
