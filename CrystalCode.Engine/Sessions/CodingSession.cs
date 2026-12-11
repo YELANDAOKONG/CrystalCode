@@ -8861,13 +8861,13 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (PrepareSubmittedDraft(trimmed))
+        if (PrepareSubmittedDraft(trimmed, forQueue: true))
         {
             QueueFollowUp(AttachPendingImages(trimmed));
         }
     }
 
-    private bool PrepareSubmittedDraft(string text)
+    private bool PrepareSubmittedDraft(string text, bool forQueue = false)
     {
         if (!AcceptsSessionImages && ReferencesImage(text, ImageSnapshot()))
         {
@@ -8875,14 +8875,21 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        if (!_resourceDrafts.Validate(text, CurrentOrigin, fromQueue: false, AcceptsResourceInput, out var resourceError))
+        if (!_resourceDrafts.Validate(text, CurrentOrigin, AcceptsResourceInput, out var resourceError))
         {
             Error(resourceError);
             return false;
         }
 
+        var queued = _queue.Snapshot();
+        if (forQueue && !_resourceDrafts.FitsQueue(text, queued))
+        {
+            Error("Queued prompt attachments exceed the 20 MiB combined limit.");
+            return false;
+        }
+
         PruneDraftImages(text);
-        _resourceDrafts.Prune(text, CurrentOrigin, _queue.Snapshot());
+        _resourceDrafts.Prune(text, CurrentOrigin, queued);
         return true;
     }
 
@@ -9255,42 +9262,35 @@ public sealed class CodingSession : ITurnObserver
         if (!resumePursuit && retryFailedRequest is null)
         {
             message = attachPendingImages ? AttachPendingImages(input) : input;
-            if (!_resourceDrafts.Validate(message, CurrentOrigin, fromQueue, AcceptsResourceInput, out var resourceError))
+            // Queued submissions were validated together before acceptance.
+            // The outbound projection can fall back to labels after a model change.
+            if (!fromQueue && !_resourceDrafts.Validate(message, CurrentOrigin, AcceptsResourceInput, out var resourceError))
             {
-                if (fromQueue)
-                {
-                    _resourceDrafts.DiscardQueued();
-                }
-
                 Error(resourceError);
                 return;
             }
 
-            var draft = message;
+            var resources = _resourceDrafts.Take(message, fromQueue);
+            foreach (var (_, kind, number) in AttachmentMarkerText.Matches(message))
+            {
+                if (kind == ResourceKind.Image)
+                {
+                    _draftImages.Remove(number);
+                }
+            }
+
             message = await _hooks.OnUserMessageAsync(message, cancellationToken);
-            var submitted = AttachmentMarkerText.DraftMatches(message).ToHashSet();
             lock (_attachmentsGate)
             {
-                foreach (var (key, content) in _resourceDrafts.Take(draft))
+                foreach (var (key, content) in resources)
                 {
-                    if (submitted.Contains(key))
-                    {
-                        _resources.Add(key, content);
-                    }
+                    _resources.Add(key, content);
                 }
             }
             Publish(new UserMessageSent(message));
             var user = new ChatMessage(ChatRole.User, message);
             _transcript.Add(user);
             CommitArchive([user]);
-            var images = ImageSnapshot();
-            foreach (var number in _draftImages.Keys.ToArray())
-            {
-                if (message.Contains(images[number].TrustedMarker, StringComparison.Ordinal))
-                {
-                    _draftImages.Remove(number);
-                }
-            }
         }
 
         _pursueResume = resumePursuit;

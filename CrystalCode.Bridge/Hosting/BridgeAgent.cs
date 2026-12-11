@@ -446,30 +446,47 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             throw JsonRpcException.InvalidParams("prompt must be a non-empty array of content blocks.");
         }
 
-        var runner = bridge.Runner!;
-        // Each prompt is its own origin, so its images stay in its draft and a
-        // refusal of its command can be told apart from other errors.
+        // Each prompt has an independent origin. Cleanup preserves entries
+        // accepted into the queue and releases everything else for this origin.
         var origin = NextOrigin();
-        PromptText content;
+        var runner = bridge.Runner!;
         try
         {
-            content = await PromptContent.ReadAsync(
-                prompt,
-                bytes => runner.InvokeAsync(session => Attached(session.TryAttachImage(bytes, out var image, out var error), image, error), origin),
-                path => runner.InvokeAsync(session => Attached(session.TryAttachImageFile(path, out var image, out var error), image, error), origin),
-                (kind, data, fileName) => runner.InvokeAsync(session =>
-                    session.TryAttachResource(kind, data, fileName, out var attachment, out var error) ? (attachment.TrustedMarker, string.Empty) : ((string?)null, error), origin),
-                (kind, path) => runner.InvokeAsync(session => session.TryAttachResourceFile(kind, path), origin));
+            return await SubmitPromptAsync(bridge, runner, prompt, origin, cancellationToken);
         }
-        catch (JsonRpcException)
+        finally
         {
-            await runner.InvokeAsync(session =>
+            try
             {
-                session.NotifyDraftChanged(string.Empty);
-                return true;
-            }, origin);
-            throw;
+                await runner.InvokeAsync(session =>
+                {
+                    session.NotifyDraftChanged(string.Empty);
+                    return true;
+                }, origin);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or OperationCanceledException)
+            {
+                // Closing the session releases its drafts.
+            }
         }
+    }
+
+    private async Task<JsonRpcReply> SubmitPromptAsync(
+        BridgeSession bridge,
+        SessionRunner runner,
+        JsonElement prompt,
+        string origin,
+        CancellationToken cancellationToken)
+    {
+        var content = await PromptContent.ReadAsync(
+            prompt,
+            bytes => runner.InvokeAsync(session => Attached(session.TryAttachImage(bytes, out var image, out var error), image, error), origin),
+            path => runner.InvokeAsync(session => Attached(session.TryAttachImageFile(path, out var image, out var error), image, error), origin),
+            (kind, data, fileName) => runner.InvokeAsync(session =>
+                session.TryAttachResource(kind, data, fileName, out var attachment, out var error)
+                    ? (attachment.TrustedMarker, string.Empty) : ((string?)null, error), origin),
+            (kind, path) => runner.InvokeAsync(session => session.TryAttachResourceFile(kind, path), origin));
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (string.IsNullOrWhiteSpace(content.Text))
         {

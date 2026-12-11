@@ -981,7 +981,8 @@ implemented in the current build.
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat;
 - persistence of audio, video, and document results from viewing tools,
-  and audio or video model output. Image model output is High priority (Image generation);
+  and audio or video model output. Operator-submitted attachments are already
+  persistent. Image model output is High priority (Image generation);
 - editing provider definitions in the TUI;
 - workspace-level configuration, read from `<workspace>/.crystal/config.json`
   once its field scope, precedence, write policy, and trust semantics are
@@ -1034,10 +1035,7 @@ storage and replay, and approval and cost behavior are defined. Do not reserve
 a configuration field, command, public type, event, wire field, or tool-set
 format.
 
-TODO: persist audio, video, and document results from viewing tools and
-audio or video model output after their interaction, persistence, size,
-and provider semantics are defined. ACP (Bridge)
-stays the front end described in docs/bridge.md. Do not put that protocol in
+ACP (Bridge) stays the front end described in docs/bridge.md. Do not put that protocol in
 the engine and do not bypass approval, trust, or the tool boundary. ACP does
 not speak MCP itself. Editor-supplied MCP servers use the same MCP client as
 local servers.
@@ -1347,7 +1345,9 @@ current model must declare the matching input and its adapter must accept
 inline bytes for that modality. Terminal paste accepts supported copied
 local files. Server accepts raw bytes, and Bridge accepts ACP audio,
 embedded resources, and supported local file links. The input is bounded
-to 20 MiB of non-image attachments per prompt. Images, audio, video, and
+to 20 MiB of non-image attachments per prompt, including a batch of queued
+follow-ups. New follow-ups that exceed the batch limit are refused at
+submission. Images, audio, video, and
 documents submitted in a prompt share one session media store. Resume and
 fork restore the attachments, and later requests replay them when the
 current model and adapter accept the corresponding input. History uses

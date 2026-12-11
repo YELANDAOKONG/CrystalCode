@@ -3,6 +3,7 @@ using Crystal.Chat;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Approvals;
 using CrystalCode.Plugins.Hooks;
 using CrystalCode.Plugins.Hooks.Interfaces;
@@ -122,7 +123,12 @@ internal sealed class PluginHookPipeline
     public async ValueTask<string> OnUserMessageAsync(string text, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var current = text;
+        if (_hooks.Count == 0)
+        {
+            return text;
+        }
+
+        var current = AttachmentMarkerText.Display(text);
         foreach (var hook in _hooks)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -131,7 +137,7 @@ internal sealed class PluginHookPipeline
                 var next = await hook.OnUserMessageAsync(new PluginUserMessage(current), cancellationToken);
                 if (!string.IsNullOrWhiteSpace(next))
                 {
-                    current = next.Trim();
+                    current = AttachmentMarkerText.Display(next.Trim());
                 }
             }
             catch (OperationCanceledException)
@@ -144,7 +150,7 @@ internal sealed class PluginHookPipeline
             }
         }
 
-        return current;
+        return AttachmentMarkerText.PreserveBindings(text, current);
     }
 
     public async ValueTask OnTurnStartedAsync(PluginTurn turn, CancellationToken cancellationToken)

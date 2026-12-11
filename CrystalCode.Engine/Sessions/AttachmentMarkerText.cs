@@ -46,6 +46,33 @@ public static partial class AttachmentMarkerText
     public static string Display(string text) =>
         MarkerPattern().Replace(text, static match => match.Groups["trusted"].Success ? match.Value[1..] : match.Value);
 
+    /// <summary>Keeps the submitted attachment bindings when a user-message hook rewrites the text.</summary>
+    internal static string PreserveBindings(string submitted, string rewritten)
+    {
+        var text = Display(rewritten);
+        if (string.Equals(text, Display(submitted), StringComparison.Ordinal))
+        {
+            return submitted;
+        }
+
+        var attachments = Matches(submitted).Select(marker => (marker.Kind, marker.Number)).Distinct();
+        foreach (var (kind, number) in attachments)
+        {
+            var marker = Tag(kind, number);
+            var index = text.IndexOf(marker[1..], StringComparison.Ordinal);
+            if (index >= 0)
+            {
+                text = text.Insert(index, Prefix.ToString());
+            }
+            else
+            {
+                text = text.Length == 0 ? marker : $"{text}\n\n{marker}";
+            }
+        }
+
+        return text;
+    }
+
     public static IReadOnlyList<ChatItem> ForTextModel(IReadOnlyList<ChatItem> items) =>
     [
         .. items.Select(item => item switch

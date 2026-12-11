@@ -27,12 +27,12 @@ internal sealed class ResourceDrafts
         return true;
     }
 
-    public bool Validate(string text, string? owner, bool fromQueue, Func<ResourceKind, bool> accepts, out string error)
+    public bool Validate(string text, string? owner, Func<ResourceKind, bool> accepts, out string error)
     {
         long bytes = 0;
         foreach (var marker in AttachmentMarkerText.DraftMatches(text))
         {
-            if (!_drafts.TryGetValue(marker, out var draft) || (fromQueue ? !draft.Queued : draft.Owner != owner))
+            if (!_drafts.TryGetValue(marker, out var draft) || draft.Queued || draft.Owner != owner)
             {
                 error = "The prompt contains an unavailable resource attachment.";
                 return false;
@@ -51,6 +51,13 @@ internal sealed class ResourceDrafts
         return error.Length == 0;
     }
 
+    public bool FitsQueue(string text, IReadOnlyList<string> queued) =>
+        queued.Append(text)
+            .SelectMany(AttachmentMarkerText.DraftMatches)
+            .Distinct()
+            .Sum(key => _drafts.TryGetValue(key, out var draft) ? (long)draft.Bytes : 0)
+            <= ResourceFile.MaximumBytes;
+
     public void MarkQueued(string text, string? owner)
     {
         foreach (var marker in AttachmentMarkerText.DraftMatches(text))
@@ -62,13 +69,14 @@ internal sealed class ResourceDrafts
         }
     }
 
-    public Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Take(string text)
+    public Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Take(string text, bool fromQueue)
     {
         var contents = new Dictionary<(ResourceKind Kind, int Number), MultimodalContent>();
         foreach (var marker in AttachmentMarkerText.DraftMatches(text))
         {
-            if (_drafts.Remove(marker, out var draft))
+            if (_drafts.TryGetValue(marker, out var draft) && draft.Queued == fromQueue)
             {
+                _drafts.Remove(marker);
                 contents.Add(marker, draft.Content);
             }
         }
@@ -78,11 +86,10 @@ internal sealed class ResourceDrafts
 
     public void Prune(string text, string? owner, IReadOnlyList<string> queued)
     {
+        var referenced = queued.Append(text).SelectMany(AttachmentMarkerText.DraftMatches).ToHashSet();
         foreach (var (key, draft) in _drafts.ToArray())
         {
-            var marker = AttachmentMarkerText.Tag(key.Kind, key.Number);
-            if (draft.Owner == owner && !text.Contains(marker, StringComparison.Ordinal)
-                && !queued.Any(value => value.Contains(marker, StringComparison.Ordinal)))
+            if (draft.Owner == owner && !referenced.Contains(key))
             {
                 _drafts.Remove(key);
             }

@@ -221,6 +221,51 @@ public sealed class PromptContentTests
     }
 
     [Fact]
+    public async Task RefusedPrompts_ReleaseTheirStagedDocuments()
+    {
+        var vision = new VisionModel();
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: launch => launch with { Provider = "seen", Model = "media" },
+            prepare: (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
+                """
+                { "seen": { "protocol": "ollama", "baseUri": "http://127.0.0.1:9/",
+                  "models": { "media": { "contextWindow": 8192, "fileInput": true } } } }
+                """));
+        var id = await fixture.OpenAsync();
+        var document = new
+        {
+            type = "resource",
+            resource = new
+            {
+                uri = "memory://sample.pdf",
+                mimeType = "application/pdf",
+                blob = Convert.ToBase64String("%PDF-1.7"u8)
+            }
+        };
+
+        for (var index = 0; index < 18; index++)
+        {
+            var refused = await fixture.RequestAsync("session/prompt", new
+            {
+                sessionId = id,
+                prompt = new object[] { new { type = "text", text = "/edit unavailable" }, document }
+            });
+            Assert.True(refused.TryGetProperty("error", out _));
+        }
+
+        var accepted = await fixture.RequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new object[] { new { type = "text", text = "Read this" }, document }
+        });
+
+        Assert.Equal("end_turn", accepted.GetProperty("result").GetProperty("stopReason").GetString());
+        Assert.Single(Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
+    }
+
+    [Fact]
     public async Task ImageOnATextModel_IsMentionedWithANotice()
     {
         var model = new ScriptedModel(false, ScriptedModel.TextRound("no eyes"));

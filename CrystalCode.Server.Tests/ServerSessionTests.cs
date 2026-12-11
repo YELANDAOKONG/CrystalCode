@@ -887,8 +887,11 @@ public sealed class ServerSessionTests
         Assert.Equal(HttpStatusCode.NotFound, wrongKind.StatusCode);
 
         await fixture.PostAsync(fixture.Http, "/input", new { text = "What did I attach?" });
+        var followUp = await events.WaitForAsync("message.sent",
+            value => value.GetProperty("data").GetProperty("text").GetString() == "What did I attach?");
+        var followUpSequence = followUp.GetProperty("seq").GetInt64();
         await events.WaitForAsync("turn.finished",
-            _ => events.Types().Count(static type => type == "turn.finished") == 2);
+            value => value.GetProperty("seq").GetInt64() > followUpSequence);
         Assert.Equal(2, vision.Requests.Count);
         var restoredFile = Assert.Single(vision.Requests[1].Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
             .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
@@ -907,6 +910,48 @@ public sealed class ServerSessionTests
         Assert.Equal(bytes, await fixture.Http.GetByteArrayAsync("/resources/document/1"));
         var forkSnapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
         Assert.NotEqual(sessionId, forkSnapshot.GetProperty("sessionId").GetString());
+    }
+
+    [Fact]
+    public async Task QueuedAttachments_RejectAnOversizedAdditionWithoutLosingAcceptedPrompts()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vision = new VisionModel { BeforeFirstResponse = release.Task };
+        await using var fixture = await ServerFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: launch => launch with { Provider = "seen", Model = "files" },
+            prepare: (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
+                """
+                { "seen": { "protocol": "ollama", "baseUri": "http://127.0.0.1:9/",
+                  "models": { "files": { "contextWindow": 8192, "fileInput": true } } } }
+                """));
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "first turn" });
+        await events.WaitForAsync("turn.started");
+
+        var bytes = new byte[11 * 1024 * 1024];
+        "%PDF-1.7"u8.CopyTo(bytes);
+        var first = await ServerFixture.ReadJsonAsync(
+            await fixture.Http.PostAsync("/resources/document", new ByteArrayContent(bytes)));
+        var accepted = await fixture.PostAsync(fixture.Http, "/input",
+            new { text = "keep " + first.GetProperty("trustedMarker").GetString() });
+        var second = await ServerFixture.ReadJsonAsync(
+            await fixture.Http.PostAsync("/resources/document", new ByteArrayContent(bytes)));
+        var refused = await fixture.PostAsync(fixture.Http, "/input",
+            new { text = "would overflow " + second.GetProperty("trustedMarker").GetString() });
+        release.TrySetResult();
+
+        Assert.True(accepted.GetProperty("accepted").GetBoolean());
+        Assert.False(refused.GetProperty("accepted").GetBoolean());
+        Assert.Contains("20 MiB", refused.GetProperty("error").GetString(), StringComparison.Ordinal);
+        var sent = await events.WaitForAsync("message.sent",
+            value => value.GetProperty("data").GetProperty("text").GetString() == "keep [Document #1]");
+        await events.WaitForAsync("turn.finished",
+            value => value.GetProperty("seq").GetInt64() > sent.GetProperty("seq").GetInt64());
+        var request = vision.Requests[1];
+        Assert.Single(request.Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
     }
 
     [Fact]

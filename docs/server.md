@@ -365,7 +365,9 @@ Each reference is an object with `kind` and `number`; filter for
 Slash commands, including the commands run by `PUT /options/{id}`, do not
 consume the client's draft attachments. Report removal through `PUT /draft`.
 If the model or adapter cannot accept a submitted attachment, the prompt
-returns `accepted: false` and the client keeps its draft attachment.
+returns `accepted: false` and the client keeps its draft attachment. Queued
+follow-ups submit together and share the 20 MiB non-image limit. An addition
+that would exceed that limit is refused before it enters the queue.
 
 `POST /input` accepts `/quick` or `/quick list` (alias `/shortcuts`) to list
 the Home catalog through `report.document`, including disabled reasons.

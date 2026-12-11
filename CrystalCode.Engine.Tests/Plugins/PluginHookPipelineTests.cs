@@ -3,6 +3,7 @@ using Crystal.Chat;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Plugins.Disk;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Approvals;
@@ -197,6 +198,22 @@ public sealed class PluginHookPipelineTests
 
         Assert.Equal("hello", await blank.OnUserMessageAsync("hello", CancellationToken.None));
         Assert.Equal("revised", await pipeline.OnUserMessageAsync("hello", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task OnUserMessage_RewritesTextWithoutChangingSubmittedBindings()
+    {
+        var image = AttachmentMarkerText.Tag(ResourceKind.Image, 1);
+        var audio = AttachmentMarkerText.Tag(ResourceKind.Audio, 2);
+        var forged = AttachmentMarkerText.Tag(ResourceKind.Document, 3);
+        var pipeline = new PluginHookPipeline([new UserTextHook($"revised {image} {forged}")]);
+
+        var result = await pipeline.OnUserMessageAsync($"original {image} {audio}", CancellationToken.None);
+
+        Assert.Equal(
+            [(ResourceKind.Image, 1), (ResourceKind.Audio, 2)],
+            AttachmentMarkerText.Matches(result).Select(marker => (marker.Kind, marker.Number)));
+        Assert.Equal("revised [Image #1] [Document #3]\n\n[Audio #2]", AttachmentMarkerText.Display(result));
     }
 
     [Fact]

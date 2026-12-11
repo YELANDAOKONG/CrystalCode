@@ -1078,9 +1078,14 @@ submission origin. `AttachmentMarkerText` uses the same numbered syntax for
 all four resource kinds, such as `[Image #1]` and `[Audio #2]`. The existing
 image and non-image numbering sequences are separate, and resume advances
 them past the saved numbers. The selected model and adapter must accept the
-matching inline modality at attachment and submission time. A queued prompt
-holds its validated attachments until it is submitted or discarded. On
-submission the Engine consumes the draft and archives the trusted marker.
+matching inline modality at attachment and submission time. Queued
+follow-ups share the 20 MiB non-image limit because they become one turn.
+An addition that would exceed the limit is refused before entering the
+queue. An accepted follow-up keeps its attachments until the queue is
+drained or the operator discards it. On submission the Engine claims the
+draft attachments before the user-message hooks and archives their trusted
+markers. Hooks rewrite visible text while the original bindings stay
+attached. Bridge releases unused drafts under the ACP prompt's origin.
 The common media store preserves its bytes and MIME type, and retains the
 document filename. Requests replay attachments in transcript order. An
 unavailable attachment or unsupported modality renders as its text label,
