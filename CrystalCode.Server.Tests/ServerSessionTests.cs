@@ -751,9 +751,11 @@ public sealed class ServerSessionTests
         await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false));
         await fixture.WaitReadyAsync();
 
-        var upload = await fixture.Http.PostAsync("/images", new ByteArrayContent([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
-        var missing = await fixture.Http.GetAsync("/images/7");
+        var upload = await fixture.Http.PostAsync("/resources/image", new ByteArrayContent([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
+        var missing = await fixture.Http.GetAsync("/resources/image/7");
+        using var legacy = await fixture.Http.GetAsync("/images/7");
 
+        Assert.Equal(HttpStatusCode.NotFound, legacy.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, upload.StatusCode);
         Assert.Contains("do not support image input", await upload.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -785,13 +787,13 @@ public sealed class ServerSessionTests
         using var events = await fixture.OpenEventsAsync(fixture.Http);
         byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0];
 
-        var attached = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/images", new ByteArrayContent(png)));
+        var attached = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/resources/image", new ByteArrayContent(png)));
         var number = attached.GetProperty("number").GetInt32();
         var marker = attached.GetProperty("trustedMarker").GetString();
-        var route = $"/images/{number}";
-        var removed = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/images", new ByteArrayContent(png)));
+        var route = $"/resources/image/{number}";
+        var removed = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/resources/image", new ByteArrayContent(png)));
         await PutAsync(fixture, fixture.Http, "/draft", new { text = marker });
-        using var discarded = await fixture.Http.GetAsync($"/images/{removed.GetProperty("number").GetInt32()}");
+        using var discarded = await fixture.Http.GetAsync($"/resources/image/{removed.GetProperty("number").GetInt32()}");
         Assert.Equal(HttpStatusCode.NotFound, discarded.StatusCode);
 
         var directMode = await fixture.PostAsync(fixture.Http, "/mode", new { action = "set", name = "plan" });
@@ -820,14 +822,16 @@ public sealed class ServerSessionTests
         await events.WaitForAsync("turn.finished");
 
         Assert.Equal("what is this [Image #" + number + "]", sent.GetProperty("data").GetProperty("text").GetString());
-        Assert.Equal(number, sent.GetProperty("data").GetProperty("images")[0].GetInt32());
+        var reference = Assert.Single(sent.GetProperty("data").GetProperty("resources").EnumerateArray());
+        Assert.Equal("image", reference.GetProperty("kind").GetString());
+        Assert.Equal(number, reference.GetProperty("number").GetInt32());
         Assert.Contains(
             Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>().SelectMany(static message => message.Contents),
             content => content is Crystal.Multimodal.ImageContent);
     }
 
     [Fact]
-    public async Task ResourceUpload_SendsTypedContentOnceAndKeepsOnlyTheLabelInHistory()
+    public async Task ResourceUpload_RestoresBytesAndTypedHistoryAfterResume()
     {
         var vision = new VisionModel();
         await using var fixture = await ServerFixture.StartAsync(
@@ -844,18 +848,63 @@ public sealed class ServerSessionTests
         var attached = await ServerFixture.ReadJsonAsync(
             await fixture.Http.PostAsync("/resources/document?name=sample.pdf", new ByteArrayContent(bytes)));
         Assert.Equal("[Document #1]", attached.GetProperty("marker").GetString());
+        Assert.Equal(1, attached.GetProperty("number").GetInt32());
+        Assert.Equal("application/pdf", attached.GetProperty("mimeType").GetString());
         var marker = attached.GetProperty("trustedMarker").GetString();
         var submitted = await fixture.PostAsync(fixture.Http, "/input", new { text = "read " + marker });
         Assert.True(submitted.GetProperty("accepted").GetBoolean());
-        var sent = await events.WaitForAsync("message.sent");
+        var sent = (await events.WaitForAsync("message.sent")).GetProperty("data");
         await events.WaitForAsync("turn.finished");
-        Assert.Equal("read [Document #1]", sent.GetProperty("data").GetProperty("text").GetString());
+        Assert.Equal("read [Document #1]", sent.GetProperty("text").GetString());
+        var reference = Assert.Single(sent.GetProperty("resources").EnumerateArray());
+        Assert.Equal("document", reference.GetProperty("kind").GetString());
+        Assert.Equal(1, reference.GetProperty("number").GetInt32());
         var file = Assert.Single(Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
             .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
         Assert.Equal(bytes, Assert.IsType<Crystal.Media.InlineMediaSource>(file.File.Source).Data.ToArray());
 
         var replay = await fixture.PostAsync(fixture.Http, "/input", new { text = marker });
         Assert.False(replay.GetProperty("accepted").GetBoolean());
+
+        var snapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
+        var sessionId = snapshot.GetProperty("sessionId").GetString();
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "/clear" });
+        using var cleared = await fixture.Http.GetAsync("/resources/document/1");
+        Assert.Equal(HttpStatusCode.NotFound, cleared.StatusCode);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "/resume " + sessionId });
+        await events.WaitForAsync("conversation.replayed");
+
+        using var download = await fixture.Http.GetAsync("/resources/document/1");
+        download.EnsureSuccessStatusCode();
+        Assert.Equal("application/pdf", download.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("sample.pdf", download.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.Equal(bytes, await download.Content.ReadAsByteArrayAsync());
+        var restored = await fixture.GetAsync(fixture.Http, "/snapshot");
+        Assert.Contains(restored.GetProperty("conversation").EnumerateArray(),
+            item => item.TryGetProperty("resources", out var attachments)
+                && attachments[0].GetProperty("number").GetInt32() == 1);
+        using var wrongKind = await fixture.Http.GetAsync("/resources/audio/1");
+        Assert.Equal(HttpStatusCode.NotFound, wrongKind.StatusCode);
+
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "What did I attach?" });
+        await events.WaitForAsync("turn.finished", _ => vision.Requests.Count == 2);
+        var restoredFile = Assert.Single(vision.Requests[1].Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
+        Assert.Equal("sample.pdf", restoredFile.File.FileName);
+        Assert.Equal(bytes, Assert.IsType<Crystal.Media.InlineMediaSource>(restoredFile.File.Source).Data.ToArray());
+
+        var next = await ServerFixture.ReadJsonAsync(
+            await fixture.Http.PostAsync("/resources/document", new ByteArrayContent(bytes)));
+        Assert.Equal("[Document #2]", next.GetProperty("marker").GetString());
+
+        var exported = await fixture.GetAsync(fixture.Http, "/export?format=json");
+        var exportedAttachment = Assert.Single(exported.GetProperty("session").GetProperty("images").EnumerateArray());
+        Assert.Equal(bytes, exportedAttachment.GetProperty("data").GetBytesFromBase64());
+        var forked = await fixture.PostAsync(fixture.Http, "/input", new { text = "/fork" });
+        Assert.True(forked.GetProperty("accepted").GetBoolean());
+        Assert.Equal(bytes, await fixture.Http.GetByteArrayAsync("/resources/document/1"));
+        var forkSnapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
+        Assert.NotEqual(sessionId, forkSnapshot.GetProperty("sessionId").GetString());
     }
 
     [Fact]

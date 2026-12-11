@@ -31,12 +31,8 @@ public sealed class MultimodalStreamingTurn
     private readonly Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>?
         _prepareModel;
     private readonly Func<ChatResponse, CancellationToken, Task>? _onModelResponse;
-    private readonly Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, IDictionary<int, ImageAttachment>>?
-        _selectImages;
+    private readonly Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, RequestAttachments>? _selectAttachments;
     private readonly Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? _onRequestFailed;
-
-    private readonly IReadOnlyList<MultimodalContent>? _userResources;
-    private readonly string? _resourceUserText;
 
     public MultimodalStreamingTurn(
         IStreamingMultimodalChatClient client,
@@ -102,11 +98,8 @@ public sealed class MultimodalStreamingTurn
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>? prepareModel = null,
         Func<ChatResponse, CancellationToken, Task>? onModelResponse = null,
         SharedTurnBudget? budget = null,
-        Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, IDictionary<int, ImageAttachment>>?
-            selectImages = null,
-        Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null,
-        IReadOnlyList<MultimodalContent>? userResources = null,
-        string? resourceUserText = null)
+        Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, RequestAttachments>? selectAttachments = null,
+        Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null)
         : this(client, executor, limits, images, observer, reasoning, compactBeforeRound, retry)
     {
         _reserveImageNumber = reserveImageNumber;
@@ -116,10 +109,8 @@ public sealed class MultimodalStreamingTurn
         _prepareModel = prepareModel;
         _budget = budget;
         _onModelResponse = onModelResponse;
-        _selectImages = selectImages;
+        _selectAttachments = selectAttachments;
         _onRequestFailed = onRequestFailed;
-        _userResources = userResources;
-        _resourceUserText = resourceUserText;
     }
 
     public async Task<TurnResult> RunAsync(
@@ -200,12 +191,11 @@ public sealed class MultimodalStreamingTurn
                 {
                     var outbound = await PrepareOutboundAsync(transcript, linked.Token);
                     var held = _imageSnapshot();
+                    var attachments = _selectAttachments?.Invoke(outbound, held) ?? new RequestAttachments(held);
                     var converted = MultimodalTranscript.Convert(
-                        outbound,
-                        _selectImages is null ? held : _selectImages(outbound, held),
-                        pendingResources);
+                        outbound, attachments.Images, pendingResources, attachments.Resources);
                     request = new MultimodalChatRequest(
-                        AttachUserResources(outbound, converted),
+                        converted,
                         _executor.Definitions,
                         _reasoning);
                 }
@@ -470,34 +460,6 @@ public sealed class MultimodalStreamingTurn
             usage.Last,
             transcript,
             usage.Build());
-    }
-
-    private IReadOnlyList<MultimodalChatItem> AttachUserResources(
-        IReadOnlyList<ChatItem> outbound, IReadOnlyList<MultimodalChatItem> items)
-    {
-        if (_userResources is not { Count: > 0 })
-        {
-            return items;
-        }
-
-        for (var index = outbound.Count - 1; index >= 0; index--)
-        {
-            if (outbound[index] is not ChatMessage message || message.Role != ChatRole.User)
-            {
-                continue;
-            }
-
-            if (message.Text == _resourceUserText && items[index] is MultimodalMessage user)
-            {
-                var attached = items.ToArray();
-                attached[index] = new MultimodalMessage(user.Role, user.Contents.Concat(_userResources));
-                return attached;
-            }
-
-            break;
-        }
-
-        return items;
     }
 
     private IReadOnlyList<ToolResult> ConvertToolResults(

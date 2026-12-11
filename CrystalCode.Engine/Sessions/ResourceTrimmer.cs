@@ -1,16 +1,15 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
-
 using Crystal.Chat;
+using Crystal.Multimodal;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Sessions;
 
 /// <summary>
-/// Chooses which session resources a model request carries. Only images
-/// exist today. An omitted resource is never deleted: the transcript and the
+/// Chooses which session resources a model request carries. An omitted
+/// resource is never deleted: the transcript and the
 /// session keep it, and the request shows only its marker text. Omission is
 /// one-way for the life of the trimmer, so a trimmed resource does not come
 /// back when new ones arrive and the request prefix changes only when a trim
@@ -18,7 +17,7 @@ namespace CrystalCode.Engine.Sessions;
 /// </summary>
 public sealed class ResourceTrimmer
 {
-    private readonly HashSet<int> _omitted = [];
+    private readonly HashSet<(ResourceKind Kind, int Number)> _omitted = [];
 
     /// <summary>
     /// Trims by the automatic limits when they are enabled, then returns the
@@ -32,22 +31,28 @@ public sealed class ResourceTrimmer
         ArgumentNullException.ThrowIfNull(transcript);
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(settings);
+        return Apply(transcript, images, new Dictionary<(ResourceKind, int), MultimodalContent>(), settings).Images;
+    }
+
+    internal RequestAttachments Apply(
+        IReadOnlyList<ChatItem> transcript,
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent> resources,
+        ResourceTrimSettings settings)
+    {
         if (settings.Enabled)
         {
-            TrimAutomatically(Referenced(transcript, images, settings.IncludeUserResources), settings);
+            TrimAutomatically(Referenced(transcript, ByteCounts(images, resources), settings.IncludeUserResources), settings);
         }
 
-        var visible = new Dictionary<int, ImageAttachment>(images);
-        foreach (var number in _omitted)
-        {
-            visible.Remove(number);
-        }
-
-        return visible;
+        return new RequestAttachments(
+            images.Where(pair => !_omitted.Contains((ResourceKind.Image, pair.Key))).ToDictionary(),
+            resources.Where(pair => !_omitted.Contains(pair.Key)).ToDictionary()
+        );
     }
 
     /// <summary>
-    /// Leaves all but the newest <paramref name="keep"/> trimmable images out
+    /// Leaves all but the newest <paramref name="keep"/> trimmable attachments out
     /// of later requests, whether or not automatic trimming is enabled.
     /// </summary>
     public ResourceTrimResult Trim(
@@ -58,8 +63,18 @@ public sealed class ResourceTrimmer
     {
         ArgumentNullException.ThrowIfNull(transcript);
         ArgumentNullException.ThrowIfNull(images);
+        return Trim(transcript, images, new Dictionary<(ResourceKind, int), MultimodalContent>(), keep, includeUserResources);
+    }
+
+    internal ResourceTrimResult Trim(
+        IReadOnlyList<ChatItem> transcript,
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent> resources,
+        int keep,
+        bool includeUserResources)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(keep);
-        var trimmable = Referenced(transcript, images, includeUserResources)
+        var trimmable = Referenced(transcript, ByteCounts(images, resources), includeUserResources)
             .Where(static entry => entry.Trimmable)
             .ToList();
         return Omit(trimmable.Take(Math.Max(0, trimmable.Count - keep)));
@@ -73,7 +88,7 @@ public sealed class ResourceTrimmer
         if (trimmable.Count > settings.KeepRecent + settings.Slack)
         {
             Omit(trimmable.Take(trimmable.Count - settings.KeepRecent));
-            trimmable = [.. trimmable.Where(entry => !_omitted.Contains(entry.Image.Number))];
+            trimmable = [.. trimmable.Where(entry => !_omitted.Contains(entry.Key))];
         }
 
         if (settings.MaxBytes == 0)
@@ -82,9 +97,9 @@ public sealed class ResourceTrimmer
         }
 
         var total = referenced
-            .Where(entry => !_omitted.Contains(entry.Image.Number))
-            .Sum(static entry => (long)entry.Image.ByteCount);
-        // The newest trimmable image always stays, even when it alone exceeds the budget.
+            .Where(entry => !_omitted.Contains(entry.Key))
+            .Sum(static entry => entry.ByteCount);
+        // The newest trimmable attachment always stays, even when it alone exceeds the budget.
         foreach (var entry in trimmable.Take(Math.Max(0, trimmable.Count - 1)))
         {
             if (total <= settings.MaxBytes)
@@ -92,8 +107,8 @@ public sealed class ResourceTrimmer
                 return;
             }
 
-            _omitted.Add(entry.Image.Number);
-            total -= entry.Image.ByteCount;
+            _omitted.Add(entry.Key);
+            total -= entry.ByteCount;
         }
     }
 
@@ -103,10 +118,10 @@ public sealed class ResourceTrimmer
         long bytes = 0;
         foreach (var entry in entries)
         {
-            if (_omitted.Add(entry.Image.Number))
+            if (_omitted.Add(entry.Key))
             {
                 count++;
-                bytes += entry.Image.ByteCount;
+                bytes += entry.ByteCount;
             }
         }
 
@@ -114,16 +129,16 @@ public sealed class ResourceTrimmer
     }
 
     /// <summary>
-    /// Images the transcript still shows, oldest first by first mention. An
-    /// image already omitted is left out.
+    /// Attachments in the transcript, ordered by first mention. Previously
+    /// omitted attachments are excluded.
     /// </summary>
     private List<Reference> Referenced(
         IReadOnlyList<ChatItem> transcript,
-        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), long> bytes,
         bool includeUserResources)
     {
         var references = new List<Reference>();
-        var seen = new HashSet<int>();
+        var seen = new HashSet<(ResourceKind Kind, int Number)>();
         foreach (var item in transcript)
         {
             var (text, trimmable) = item switch
@@ -138,18 +153,12 @@ public sealed class ResourceTrimmer
                 continue;
             }
 
-            foreach (Match match in AttachmentMarkerText.ImageMatches(text))
+            foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
             {
-                if (int.TryParse(
-                        match.Groups[1].Value,
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out var number)
-                    && images.TryGetValue(number, out var image)
-                    && seen.Add(number)
-                    && !_omitted.Contains(number))
+                var key = (kind, number);
+                if (bytes.TryGetValue(key, out var byteCount) && seen.Add(key) && !_omitted.Contains(key))
                 {
-                    references.Add(new Reference(image, trimmable));
+                    references.Add(new Reference(key, byteCount, trimmable));
                 }
             }
         }
@@ -157,5 +166,19 @@ public sealed class ResourceTrimmer
         return references;
     }
 
-    private readonly record struct Reference(ImageAttachment Image, bool Trimmable);
+    private static Dictionary<(ResourceKind Kind, int Number), long> ByteCounts(
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent> resources)
+    {
+        var bytes = images.ToDictionary(pair => (ResourceKind.Image, pair.Key), pair => (long)pair.Value.ByteCount);
+        foreach (var (key, content) in resources)
+        {
+            var (_, _, source) = ResourceFile.InlineDetails(content);
+            bytes.Add(key, source.Length!.Value);
+        }
+
+        return bytes;
+    }
+
+    private readonly record struct Reference((ResourceKind Kind, int Number) Key, long ByteCount, bool Trimmable);
 }

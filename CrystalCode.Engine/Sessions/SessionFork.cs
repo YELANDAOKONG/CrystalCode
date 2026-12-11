@@ -83,6 +83,7 @@ internal static class SessionFork
             MimeType = image.MimeType,
             Data = image.Data?.ToArray(),
             ContentHash = image.ContentHash,
+            FileName = image.FileName,
             Uri = image.Uri
         };
 

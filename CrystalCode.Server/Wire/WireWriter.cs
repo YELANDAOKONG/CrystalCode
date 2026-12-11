@@ -5,6 +5,7 @@ using Crystal.Chat;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
@@ -631,28 +632,26 @@ public static class WireWriter
     }
 
     /// <summary>
-    /// Text with trusted image markers shown as plain <c>[Image #N]</c>, plus
-    /// the image numbers a client may fetch from <c>/images/{number}</c>.
+    /// Text with display labels and typed references to its attachments.
     /// </summary>
     public static void Text(Utf8JsonWriter writer, string name, string text)
     {
         writer.WriteString(name, AttachmentMarkerText.Display(text));
-        var images = AttachmentMarkerText.ImageMatches(text)
-            .Select(static match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
-            .Distinct()
-            .ToArray();
-        if (images.Length == 0)
+        var resources = AttachmentMarkerText.Matches(text)
+            .Select(static marker => (marker.Kind, marker.Number)).Distinct().ToArray();
+        if (resources.Length > 0)
         {
-            return;
-        }
+            writer.WriteStartArray("resources");
+            foreach (var (kind, number) in resources)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("kind", ResourceKinds.Word(kind));
+                writer.WriteNumber("number", number);
+                writer.WriteEndObject();
+            }
 
-        writer.WriteStartArray("images");
-        foreach (var number in images)
-        {
-            writer.WriteNumberValue(number);
+            writer.WriteEndArray();
         }
-
-        writer.WriteEndArray();
     }
 
     public static void Classification(Utf8JsonWriter writer, string name, ToolClassification classification)

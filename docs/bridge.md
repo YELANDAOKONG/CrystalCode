@@ -299,7 +299,7 @@ keeps CrystalCode's narrowing rules, because a narrowing rule is not a root:
 ### Replay
 
 `session/load` streams the archive in order before it responds:
-`user_message_chunk` for user text and images, `agent_thought_chunk` for
+`user_message_chunk` for user text and attachments, `agent_thought_chunk` for
 readable reasoning, `agent_message_chunk` for assistant text, `tool_call` and
 `tool_call_update` (final status and content) for each call and result, for
 each archived `## Earlier context` block a completed `compaction_update`
@@ -309,9 +309,12 @@ with its summary when the client has `session.compaction` and otherwise
 `available_commands_update`, and `config_option_update`. Opaque reasoning
 state is never sent. Notices are not replayed.
 
-A replayed image block carries the bytes from `TryGetImage`; an image the session no
-longer holds is replayed as its plain `[Image #N]` text. `session/resume`
-sends none of this, and a `/resume` inside a session replays as `load` does.
+Inline images and audio replay as ACP `image` and `audio` blocks. Video and
+documents replay as embedded `resource` blocks with a Base64 `blob`, their
+MIME type, and a `crystal-resource` URI. The URI identifies the archived
+attachment and includes the document filename when available. Missing bytes
+replay as the plain numbered label. `session/resume` sends no archive, and
+`/resume` inside a session replays as `load` does.
 
 ## Prompt turn
 
@@ -349,7 +352,7 @@ A `resource_link` is mapped by its URI:
 `title` is used in place of `name` when present. `size` is added to the
 mention when known. `description` is not sent to the model. The archive
 stores the user message as the model saw it, so `session/load` replays a
-link as its mention text or its image, not as the original block.
+link as its mention text or its stored attachment.
 
 ### Turn results
 

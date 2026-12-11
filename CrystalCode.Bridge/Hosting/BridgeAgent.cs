@@ -458,7 +458,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
                 bytes => runner.InvokeAsync(session => Attached(session.TryAttachImage(bytes, out var image, out var error), image, error), origin),
                 path => runner.InvokeAsync(session => Attached(session.TryAttachImageFile(path, out var image, out var error), image, error), origin),
                 (kind, data, fileName) => runner.InvokeAsync(session =>
-                    session.TryAttachResource(kind, data, fileName, out var marker, out var error) ? (marker, string.Empty) : ((string?)null, error), origin),
+                    session.TryAttachResource(kind, data, fileName, out var attachment, out var error) ? (attachment.TrustedMarker, string.Empty) : ((string?)null, error), origin),
                 (kind, path) => runner.InvokeAsync(session => session.TryAttachResourceFile(kind, path), origin));
         }
         catch (JsonRpcException)

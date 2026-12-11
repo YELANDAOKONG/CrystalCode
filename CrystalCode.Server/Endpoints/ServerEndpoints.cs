@@ -27,7 +27,7 @@ public static class ServerEndpoints
     [
         "GET /health", "GET /info", "GET /snapshot", "GET /events",
         "POST /input", "POST /interrupt", "POST /recall", "POST /queue/retract", "POST /mode", "POST /verbose", "PUT /draft",
-        "POST /images", "GET /images/{number}", "GET /quick-prompts", "POST /quick-prompts/{name}/send",
+        "POST /resources/{kind}", "GET /resources/{kind}/{number}", "GET /quick-prompts", "POST /quick-prompts/{name}/send",
         "POST /side/cancel", "POST /side/clear", "GET /children", "GET /children/{id}", "GET /export",
         "GET /interactions", "POST /interactions/{id}", "POST /auth/ticket", "GET /auth/tokens",
         "POST /auth/tokens", "DELETE /auth/tokens/{id}", "POST /shutdown",
@@ -197,7 +197,7 @@ public static class ServerEndpoints
                 return RequestOutcome.Ok("{}");
             }));
 
-        ImageEndpoints.Map(app, server);
+        AttachmentEndpoints.Map(app, server);
         SessionEndpoints.Map(app, server);
         QueryEndpoints.Map(app, server);
         AuthEndpoints.Map(app, server);

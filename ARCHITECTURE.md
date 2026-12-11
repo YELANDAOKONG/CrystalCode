@@ -216,7 +216,7 @@ DbContext, PascalCase tables and columns, entities, and `SessionDatabase`.
 Tables are normalized by concern: `Sessions` contains list and stats metadata;
 `TranscriptItems` contains typed live and archive rows keyed by session, child,
 stream, and position; reasoning segments, access rules, disabled tools, todos,
-image references, child state, cache data, and Pursue history use separate
+attachment references, child state, cache data, and Pursue history use separate
 tables with cascading ownership. No model-bound content is stored in a JSON
 column. Ordered transcript, cache-sample, and Pursue-check rows carry stable
 content hashes so an unchanged prefix is not rewritten.
@@ -277,8 +277,8 @@ readable key or handle must explicitly clear affected entries.
 
 `CrystalCode.Engine.Files` owns provider-neutral request preparation.
 `IAttachmentContent` exposes the length, SHA-256 digest, and an independent
-read-only stream over already authorized, validated bytes. For a saved image,
-`ImageBlobStore.ReadAttachment` enforces the request and image-store size
+read-only stream over already authorized, validated bytes. For a saved attachment,
+`AttachmentBlobStore.ReadAttachment` enforces the request and media-store size
 limits, verifies the digest and MIME, and lets preparation read from the
 verified buffer without creating a temporary file. Missing or invalid media
 yields no content. Authorization comes from the attachment's session or the
@@ -954,35 +954,35 @@ with serial mode and concurrency one. A host wrapper permits only adjacent
 `task` groups to overlap, in both text and multimodal paths. Configurable
 concurrency for ordinary tools remains deferred; do not reserve a field for it.
 
-### Image input boundary
+### Attachment input boundary
 
-CrystalCode.Engine owns image attachment, MIME signature validation,
+CrystalCode.Engine owns attachment intake, MIME signature validation,
 session persistence, transcript markers, and projection onto Crystal's typed
-multimodal contracts. A front end owns only how it presents and edits the
-markers in its composer. `[Image #N]` is presentation and persistence metadata;
-providers receive typed `ImageContent`, never a marker in place of its bytes.
+multimodal contracts. A front end owns how it presents and edits markers.
+Trusted numbered markers identify attachments by kind and number. Providers
+that support the modality receive typed content in place of the marker.
 Pasted markers are atomic composer spans with a distinct color: cursor movement
 and deletion cannot leave a partial attached marker. User-entered text with the
 same spelling remains plain text. On submission, only attached spans receive an
-invisible provenance prefix; only prefixed markers in transcript items produce
-model images. The prefix is removed for display and text-only model requests.
+invisible provenance prefix; only prefixed markers in transcript items can produce
+typed content. The prefix is removed for display and text-only model requests.
 Session JSON records whether markers have this prefix. Older sessions without
 that flag tag references to their saved images on load, preserving their prior
 semantics. Deleted unsent images are discarded immediately while idle and at
 submission during an active turn. Workspace and clipboard images
 are checked against the 20 MiB limit and validated by MIME signature before
 they enter the session; the media store validates again before writing. Saved
-image bytes live in owner-only, content-addressed files under
+attachment bytes live in owner-only, content-addressed files under
 `~/.crystal/media/<sha256>`. Session JSON stores the hash and MIME type, not
 Base64 bytes. The media file is written before the session references it, and
 both writes use a temporary file followed by an atomic replacement. Sessions
-persist only images referenced by the archive or the model context. A missing, truncated, or
+persist only attachments referenced by the archive or the model context. A missing, truncated, or
 modified media file is skipped on resume while the text and other attachments
 remain available; the operator receives a note, and its reference is retained
 on later saves so restoring the file can repair the session. Inline `data` is
-a supported session representation; local saves move its image bytes to the
+a supported session representation; local saves move its bytes to the
 media store.
-JSON session export retains marker provenance and inlines available image bytes
+JSON session export retains marker provenance and inlines available attachment bytes
 in `data` so its contents do
 not depend on Home media files. If a referenced media file is unavailable, its
 metadata remains in the export but bytes cannot be included. The store does
@@ -1072,21 +1072,26 @@ start.
 Operator audio, video, and document inputs use `ResourceDrafts`. The Engine
 validates inline bytes with `ResourceFile` and binds each marker to its
 submission origin. `AttachmentMarkerText` uses the same numbered syntax for
-all four resource kinds, such as `[Image #1]` and `[Audio #2]`. Only image
-markers reference the persistent image store. Draft resource numbering is
-separate from image numbering. The selected model and adapter must accept the matching
-inline modality at attachment and submission time. A queued prompt holds
-its validated attachments until it is submitted or discarded. The Engine
-consumes each marker once, archives its display label, and puts the content
-on the matching user message of the active model turn. Retries of that turn
-reuse the same bytes. The raw bytes do not enter the image store, transcript,
-history, or exports. The cap is 20 MiB per file and per prompt for non-image
+all four resource kinds, such as `[Image #1]` and `[Audio #2]`. The existing
+image and non-image numbering sequences are separate, and resume advances
+them past the saved numbers. The selected model and adapter must accept the
+matching inline modality at attachment and submission time. A queued prompt
+holds its validated attachments until it is submitted or discarded. On
+submission the Engine consumes the draft and archives the trusted marker.
+The common media store preserves its bytes and MIME type, and retains the
+document filename. Requests replay attachments in transcript order. An
+unavailable attachment or unsupported modality renders as its text label,
+and retries replay the same request. Session references are shared by
+resume, fork, and JSON export. The cap is 20 MiB per file and per prompt for non-image
 attachments. Terminal paste reads copied local files and Linux audio, video,
 or PDF clipboard bytes when exposed by the clipboard reader. Local file
 paths in terminal paste and ACP links follow the workspace file attachment
 fence and reject credential paths. Server receives bytes from its client
-using `POST /resources/{kind}`. Bridge accepts ACP audio, embedded resources,
-and local resource links.
+using `POST /resources/{kind}` for all four kinds. Server history exposes
+typed attachment references
+for `GET /resources/{kind}/{number}`. Bridge accepts ACP audio, embedded
+resources, and local resource links and replays the stored bytes as ACP
+content blocks.
 
 The Responses, OpenAI-compatible Chat Completions, DeepSeek Chat Completions,
 Anthropic Messages, Gemini GenerateContent, and Ollama Chat adapters accept
@@ -2246,8 +2251,7 @@ transcript. `ResourceTrimmer` (one per session and one per image-capable child
 run) chooses which held resources `MultimodalTranscript.Convert` expands into
 bytes; `MultimodalStreamingTurn` asks it before each model call. A resource it
 omits is converted to its marker text such as `[Image #N]`, the existing
-behavior for a marker with no held image. The transcript, `_images`, the saved session,
-fork, and export are untouched. Omission is one-way for the life of the
+behavior for a marker with no held attachment. The transcript, held attachments, saved session, fork, and export are untouched. Omission is one-way for the life of the
 trimmer, so a trimmed resource does not return when a newer one arrives and the
 request prefix, which a provider may cache, changes only when a trim fires.
 Automatic trimming fires when the trimmable resources in the transcript exceed

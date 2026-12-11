@@ -78,7 +78,7 @@ public sealed class FileReferencePreparationTests
     public async Task Prepare_SavedImageKeepsVerifiedBytesAndSharesAReferenceWithATemporarySnapshot()
     {
         using var home = new TemporaryHome();
-        var media = new ImageBlobStore(home.Home);
+        var media = new AttachmentBlobStore(home.Home);
         var hash = media.Store(Png, "image/png");
         var content = Assert.IsType<StoredAttachmentContent>(media.ReadAttachment(hash, "image/png", Png.Length));
         var mediaPath = Path.Combine(home.Home.MediaDirectory, hash);
@@ -118,7 +118,7 @@ public sealed class FileReferencePreparationTests
     public void SavedImage_RejectsUnavailableDamagedOrMismatchedMedia()
     {
         using var home = new TemporaryHome();
-        var media = new ImageBlobStore(home.Home);
+        var media = new AttachmentBlobStore(home.Home);
         var hash = media.Store(Png, "image/png");
         var mediaPath = Path.Combine(home.Home.MediaDirectory, hash);
 

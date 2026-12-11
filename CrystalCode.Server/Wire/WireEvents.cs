@@ -23,7 +23,7 @@ public static class WireEvents
         [typeof(StatusFieldsChanged)] = "status-fields.changed",
         [typeof(SlashCommandsChanged)] = "commands.changed",
         [typeof(PromptHistoryLoaded)] = "prompt-history.loaded",
-        [typeof(ImageHistoryInvalidated)] = "images.invalidated",
+        [typeof(ImageHistoryInvalidated)] = "attachments.invalidated",
         [typeof(ActivityChanged)] = "activity.changed",
         [typeof(LoadingProgressed)] = "loading.progressed",
         [typeof(UserMessageSent)] = "message.sent",

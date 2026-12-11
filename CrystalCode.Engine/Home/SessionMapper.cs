@@ -1,8 +1,11 @@
 using Crystal;
+using Crystal.Multimodal;
+
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.External;
+using CrystalCode.Engine.Tools.Resources;
 using CrystalCode.Engine.Tools.Todos;
 
 namespace CrystalCode.Engine.Home;
@@ -28,66 +31,90 @@ internal static class SessionMapper
 
     public static IReadOnlyDictionary<int, ImageAttachment> ReadImages(
         IEnumerable<SessionImageDocument>? documents,
-        ImageBlobStore? store = null)
+        AttachmentBlobStore? store = null) =>
+        ReadAttachments(documents, store).Images;
+
+    public static (Dictionary<int, ImageAttachment> Images,
+        Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Resources) ReadAttachments(
+        IEnumerable<SessionImageDocument>? documents,
+        AttachmentBlobStore? store = null)
     {
         var images = new Dictionary<int, ImageAttachment>();
+        var resources = new Dictionary<(ResourceKind, int), MultimodalContent>();
         foreach (var document in documents ?? [])
         {
-            if (document is null
-                || document.Number <= 0
-                || string.IsNullOrWhiteSpace(document.MimeType)
-                || (document.Data is not { Length: > 0 }
-                    && string.IsNullOrWhiteSpace(document.ContentHash)
-                    && string.IsNullOrWhiteSpace(document.Uri))
-                || document.Data?.Length > ImageAttachment.MaximumBytes)
+            if (document is null || document.Number <= 0 || string.IsNullOrWhiteSpace(document.MimeType))
             {
                 continue;
             }
 
-            ImageAttachment image;
-            try
+            var kind = KindOf(document);
+            var data = ReadData(document, store);
+            if (kind == ResourceKind.Image)
             {
-                if (document.Data is { Length: > 0 } data)
+                if (ReadImage(document, document.MimeType, data) is { } image)
                 {
-                    image = new ImageAttachment(
-                        document.Number,
-                        document.MimeType,
-                        data);
-                }
-                else if (store is not null
-                    && store.TryLoad(document.ContentHash, document.MimeType, out var stored))
-                {
-                    image = new ImageAttachment(
-                        document.Number,
-                        document.MimeType,
-                        stored);
-                }
-                else if (System.Uri.TryCreate(
-                             document.Uri,
-                             UriKind.Absolute,
-                             out var uri)
-                         && uri.Scheme is "http" or "https"
-                         && uri.AbsoluteUri.Length <= 8192)
-                {
-                    image = new ImageAttachment(
-                        document.Number,
-                        document.MimeType,
-                        uri);
-                }
-                else
-                {
-                    continue;
+                    images.TryAdd(document.Number, image);
                 }
             }
-            catch (ArgumentException)
+            else if (data is not null)
             {
-                continue;
+                var fileName = string.IsNullOrWhiteSpace(document.FileName) ? null : document.FileName;
+                resources.TryAdd((kind, document.Number), ResourceFile.FromBytes(kind, data, fileName));
             }
-
-            images.TryAdd(document.Number, image);
         }
 
-        return images;
+        return (images, resources);
+    }
+
+    private static ImageAttachment? ReadImage(SessionImageDocument document, string mimeType, byte[]? data)
+    {
+        if (data is not null)
+        {
+            return new ImageAttachment(document.Number, mimeType, data);
+        }
+
+        // Invalid inline data takes precedence over a legacy remote locator.
+        if (document.Data is not { Length: > 0 }
+            && Uri.TryCreate(document.Uri, UriKind.Absolute, out var uri)
+            && uri.Scheme is "http" or "https"
+            && uri.AbsoluteUri.Length <= 8192)
+        {
+            return new ImageAttachment(document.Number, mimeType, uri);
+        }
+
+        return null;
+    }
+
+    public static ResourceKind KindOf(SessionImageDocument document) =>
+        ResourceKinds.FromAttachmentMimeType(document.MimeType ?? string.Empty);
+
+    public static SessionImageDocument WriteResource(int number, MultimodalContent content)
+    {
+        var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
+        return new SessionImageDocument
+        {
+            Number = number,
+            MimeType = mimeType,
+            FileName = fileName,
+            Data = source.Data.ToArray()
+        };
+    }
+
+    private static byte[]? ReadData(SessionImageDocument document, AttachmentBlobStore? store)
+    {
+        if (document.MimeType is not { } mimeType)
+        {
+            return null;
+        }
+
+        if (document.Data is { Length: > 0 } data)
+        {
+            return data.Length <= ResourceFile.MaximumBytes
+                && ResourceFile.DetectMimeType(KindOf(document), data) == mimeType ? data : null;
+        }
+
+        return store is not null && store.TryLoad(document.ContentHash, mimeType, out var stored) ? stored : null;
     }
 
     public static BuiltInToolDisablementDocument? WriteDisabledBuiltInTools(

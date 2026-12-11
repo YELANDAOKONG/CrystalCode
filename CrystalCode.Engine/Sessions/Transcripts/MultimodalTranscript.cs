@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 using Crystal.Chat;
 using Crystal.Media;
 using Crystal.Multimodal;
@@ -8,9 +6,11 @@ using Crystal.Multimodal.Tools;
 using Crystal.Reasoning;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Configuration;
+
 namespace CrystalCode.Engine.Sessions.Transcripts;
 
-/// <summary>Projects the text transcript and referenced images onto Crystal contracts.</summary>
+/// <summary>Projects the text transcript and referenced attachments onto Crystal contracts.</summary>
 public static class MultimodalTranscript
 {
     public static IReadOnlyList<MultimodalChatItem> Convert(
@@ -20,11 +20,12 @@ public static class MultimodalTranscript
     internal static IReadOnlyList<MultimodalChatItem> Convert(
         IReadOnlyList<ChatItem> items,
         IDictionary<int, ImageAttachment> images,
-        IReadOnlyDictionary<string, List<MultimodalContent>>? pendingResources)
+        IReadOnlyDictionary<string, List<MultimodalContent>>? pendingResources,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent>? resources = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(images);
-        var result = items.Select(item => ConvertItem(item, images)).ToArray();
+        var result = items.Select(item => ConvertItem(item, images, resources)).ToArray();
         if (pendingResources is null || pendingResources.Count == 0)
         {
             return result;
@@ -34,12 +35,12 @@ public static class MultimodalTranscript
         for (var index = result.Length - 1; index >= 0; index--)
         {
             if (result[index] is MultimodalToolResult toolResult
-                && pendingResources.TryGetValue(toolResult.CallId, out var resources)
+                && pendingResources.TryGetValue(toolResult.CallId, out var toolResources)
                 && attached.Add(toolResult.CallId)
                 && toolResult.Status == MultimodalToolResultStatus.Success)
             {
                 result[index] = new MultimodalToolResult(toolResult.CallId,
-                    toolResult.Contents.Concat(resources), toolResult.Status);
+                    toolResult.Contents.Concat(toolResources), toolResult.Status);
             }
         }
 
@@ -48,12 +49,13 @@ public static class MultimodalTranscript
 
     private static MultimodalChatItem ConvertItem(
         ChatItem item,
-        IDictionary<int, ImageAttachment> images) => item switch
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent>? resources) => item switch
     {
         ChatMessage message => new MultimodalMessage(
             new MultimodalChatRole(message.Role.Value),
             message.Role == ChatRole.User
-                ? ConvertMessage(message.Text, images)
+                ? ConvertMessage(message.Text, images, resources)
                 : [new TextContent(AttachmentMarkerText.Display(message.Text))]),
         ChatReasoningItem reasoning => new MultimodalReasoningItem(
             new MultimodalReasoningContent(
@@ -71,7 +73,7 @@ public static class MultimodalTranscript
             call.InputKind),
         ToolResult result => new MultimodalToolResult(
             result.CallId,
-            ConvertMessage(result.Text, images),
+            ConvertMessage(result.Text, images, null),
             result.Status == ToolResultStatus.Success
                 ? MultimodalToolResultStatus.Success
                 : MultimodalToolResultStatus.Failure),
@@ -81,14 +83,17 @@ public static class MultimodalTranscript
 
     private static IReadOnlyList<MultimodalContent> ConvertMessage(
         string text,
-        IDictionary<int, ImageAttachment> images)
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent>? resources)
     {
         var contents = new List<MultimodalContent>();
         var cursor = 0;
-        foreach (Match match in AttachmentMarkerText.ImageMatches(text))
+        var attachedResources = new HashSet<(ResourceKind Kind, int Number)>();
+        foreach (var (match, kind, number) in AttachmentMarkerText.Matches(text))
         {
-            if (!int.TryParse(match.Groups[1].Value, out var number)
-                || !images.TryGetValue(number, out var image))
+            var key = (kind, number);
+            var content = ResolveAttachment(key, images, resources);
+            if (content is null || (kind != ResourceKind.Image && !attachedResources.Add(key)))
             {
                 continue;
             }
@@ -99,11 +104,7 @@ public static class MultimodalTranscript
                     AttachmentMarkerText.Display(text[cursor..match.Index])));
             }
 
-            contents.Add(new ImageContent(new ImageMedia(
-                image.Uri is null
-                    ? new InlineMediaSource(image.Data!.Value)
-                    : new UriMediaSource(image.Uri),
-                new MediaMimeType(image.MimeType))));
+            contents.Add(content);
             cursor = match.Index + match.Length;
         }
 
@@ -114,4 +115,21 @@ public static class MultimodalTranscript
 
         return contents;
     }
+
+    private static MultimodalContent? ResolveAttachment(
+        (ResourceKind Kind, int Number) key,
+        IDictionary<int, ImageAttachment> images,
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent>? resources)
+    {
+        if (key.Kind != ResourceKind.Image)
+        {
+            return resources?.GetValueOrDefault(key);
+        }
+
+        return images.TryGetValue(key.Number, out var image) ? ImagePart(image) : null;
+    }
+
+    private static ImageContent ImagePart(ImageAttachment image) => new(new ImageMedia(
+        image.Uri is null ? new InlineMediaSource(image.Data!.Value) : new UriMediaSource(image.Uri),
+        new MediaMimeType(image.MimeType)));
 }

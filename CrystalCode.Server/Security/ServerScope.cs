@@ -5,7 +5,7 @@ namespace CrystalCode.Server.Security;
 /// </summary>
 public enum ServerScope
 {
-    /// <summary>Read the snapshot, events, images, exports, children, and quick prompts.</summary>
+    /// <summary>Read the snapshot, events, attachments, exports, children, and quick prompts.</summary>
     Observe = 0,
 
     /// <summary>Send input, answer interactions, and change modes, drafts, and verbose settings.</summary>

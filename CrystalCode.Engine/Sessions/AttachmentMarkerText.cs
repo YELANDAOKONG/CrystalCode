@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 using Crystal.Chat;
@@ -21,22 +22,32 @@ public static partial class AttachmentMarkerText
     public const char Prefix = '\u2063';
 
     public static string Tag(ResourceKind kind, int number) =>
-        $"{Prefix}[{ResourceKinds.Title(kind)} #{number}]";
+        FormattableString.Invariant($"{Prefix}[{ResourceKinds.Title(kind)} #{number}]");
 
     public static string TagImage(int number) => Tag(ResourceKind.Image, number);
 
     public static IEnumerable<Match> ImageMatches(string text) =>
         TrustedMarker().Matches(text).Where(IsImage);
 
-    internal static IEnumerable<string> DraftMatches(string text) =>
-        TrustedMarker().Matches(text).Where(match => !IsImage(match)).Select(match => match.Value)
-            .Distinct(StringComparer.Ordinal);
+    public static IEnumerable<(Match Match, ResourceKind Kind, int Number)> Matches(string text)
+    {
+        foreach (Match match in TrustedMarker().Matches(text))
+        {
+            if (int.TryParse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                && number > 0
+                && ResourceKinds.TryParse(match.Groups["kind"].Value, out var kind))
+            {
+                yield return (match, kind, number);
+            }
+        }
+    }
+
+    internal static IEnumerable<(ResourceKind Kind, int Number)> DraftMatches(string text) =>
+        Matches(text).Where(marker => marker.Kind != ResourceKind.Image)
+            .Select(marker => (marker.Kind, marker.Number)).Distinct();
 
     public static string Display(string text) =>
         TrustedMarker().Replace(text, static match => match.Value[1..]);
-
-    internal static string DisplayDrafts(string text) =>
-        TrustedMarker().Replace(text, static match => IsImage(match) ? match.Value : match.Value[1..]);
 
     private static bool IsImage(Match match) => match.Groups["kind"].Value == ResourceKinds.Title(ResourceKind.Image);
 

@@ -46,6 +46,7 @@ public sealed class BridgeParityTests
         ["PasteClipboardResourceAsync"] = "Terminal clipboard",
         ["TryAttachImage"] = "image content blocks",
         ["TryAttachImageFile"] = "file:// image resource links",
+        ["GetAttachment"] = "session/load emits ACP attachment blocks",
         ["TryGetImage"] = "Phase 4: _crystal/image/get",
         ["TryExport"] = "Phase 4: _crystal/export",
         ["TryCancelSideQuestion"] = "Phase 4: _crystal/side/cancel",

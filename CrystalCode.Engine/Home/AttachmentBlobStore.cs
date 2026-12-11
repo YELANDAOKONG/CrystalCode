@@ -3,17 +3,17 @@ using System.Security.Cryptography;
 
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
-using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Home;
 
-/// <summary>Stores validated session images as immutable content-addressed files.</summary>
-internal sealed class ImageBlobStore
+/// <summary>Stores validated session attachments as immutable content-addressed files.</summary>
+internal sealed class AttachmentBlobStore
 {
     private readonly CrystalHome _home;
 
-    public ImageBlobStore(CrystalHome home)
+    public AttachmentBlobStore(CrystalHome home)
     {
         ArgumentNullException.ThrowIfNull(home);
         _home = home;
@@ -21,14 +21,14 @@ internal sealed class ImageBlobStore
 
     public string Store(ReadOnlySpan<byte> data, string mimeType)
     {
-        if (data.IsEmpty || data.Length > ImageAttachment.MaximumBytes)
+        if (data.IsEmpty || data.Length > ResourceFile.MaximumBytes)
         {
-            throw new InvalidDataException("Image data must be between 1 byte and 20 MiB.");
+            throw new InvalidDataException("Attachment data must be between 1 byte and 20 MiB.");
         }
 
-        if (!string.Equals(ImageFormat.DetectMimeType(data), mimeType, StringComparison.Ordinal))
+        if (!string.Equals(ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(mimeType), data), mimeType, StringComparison.Ordinal))
         {
-            throw new InvalidDataException("Image MIME type does not match its content.");
+            throw new InvalidDataException("Attachment MIME type does not match its content.");
         }
 
         var hash = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
@@ -58,18 +58,18 @@ internal sealed class ImageBlobStore
         return hash;
     }
 
-    /// <summary>Loads the bytes for an authorized saved image without creating a temporary file.</summary>
+    /// <summary>Loads the bytes for an authorized saved attachment without creating a temporary file.</summary>
     public IAttachmentContent? ReadAttachment(string? hash, string mimeType, long maximumBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
-        var limit = Math.Min(maximumBytes, ImageAttachment.MaximumBytes);
+        var limit = Math.Min(maximumBytes, ResourceFile.MaximumBytes);
         return hash is not null && TryLoad(hash, mimeType, limit, out var bytes)
             ? new StoredAttachmentContent(bytes, Convert.FromHexString(hash).ToImmutableArray())
             : null;
     }
 
     public bool TryLoad(string? hash, string mimeType, out byte[] data) =>
-        TryLoad(hash, mimeType, ImageAttachment.MaximumBytes, out data);
+        TryLoad(hash, mimeType, ResourceFile.MaximumBytes, out data);
 
     private bool TryLoad(string? hash, string mimeType, long maximumBytes, out byte[] data)
     {
@@ -110,7 +110,7 @@ internal sealed class ImageBlobStore
                     hash,
                     StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(
-                    ImageFormat.DetectMimeType(bytes),
+                    ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(mimeType), bytes),
                     mimeType,
                     StringComparison.Ordinal))
             {

@@ -2,6 +2,9 @@ using System.Collections.Immutable;
 using System.Data.Common;
 using System.Text.Json;
 
+using Crystal.Multimodal;
+
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Resources;
@@ -84,7 +87,7 @@ public sealed class SessionStore
         }
         if (_options.Storage == SessionStorageKind.Sqlite)
         {
-            var sqliteDocument = CopyWithImages(document, PersistImages(document.Images));
+            var sqliteDocument = CopyWithAttachments(document, PersistAttachments(document.Images));
             try
             {
                 Database.Save(SessionStorageMapper.Write(sqliteDocument));
@@ -98,7 +101,7 @@ public sealed class SessionStore
         }
 
         var path = PathFor(id);
-        var stored = CopyWithImages(document, PersistImages(document.Images));
+        var stored = CopyWithAttachments(document, PersistAttachments(document.Images));
         AtomicFile.WriteText(path, JsonSerializer.Serialize(stored, HomeJson.Options), ownerOnly: true);
     }
 
@@ -124,7 +127,12 @@ public sealed class SessionStore
 
     internal IReadOnlyDictionary<int, ImageAttachment> ReadImages(
         IEnumerable<SessionImageDocument> images) =>
-        SessionMapper.ReadImages(images, new ImageBlobStore(_home));
+        SessionMapper.ReadImages(images, new AttachmentBlobStore(_home));
+
+    internal (Dictionary<int, ImageAttachment> Images,
+        Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Resources) ReadAttachments(
+        IEnumerable<SessionImageDocument> attachments) =>
+        SessionMapper.ReadAttachments(attachments, new AttachmentBlobStore(_home));
 
     public bool TryLoad(string id, out SessionDocument document)
     {
@@ -607,9 +615,9 @@ public sealed class SessionStore
     private string PathFor(string id) =>
         Path.Combine(_home.SessionsDirectory, id + ".json");
 
-    private List<SessionImageDocument> PersistImages(IEnumerable<SessionImageDocument> images)
+    private List<SessionImageDocument> PersistAttachments(IEnumerable<SessionImageDocument> images)
     {
-        var store = new ImageBlobStore(_home);
+        var store = new AttachmentBlobStore(_home);
         var persisted = new List<SessionImageDocument>();
         foreach (var image in images)
         {
@@ -622,9 +630,9 @@ public sealed class SessionStore
 
             if (image.Data is { Length: > 0 } data)
             {
-                if (data.Length > ImageAttachment.MaximumBytes
+                if (data.Length > ResourceFile.MaximumBytes
                     || !string.Equals(
-                        ImageFormat.DetectMimeType(data),
+                        ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(image.MimeType), data),
                         image.MimeType,
                         StringComparison.Ordinal))
                 {
@@ -635,7 +643,8 @@ public sealed class SessionStore
                 {
                     Number = image.Number,
                     MimeType = image.MimeType,
-                    ContentHash = store.Store(data, image.MimeType)
+                    ContentHash = store.Store(data, image.MimeType),
+                    FileName = image.FileName
                 });
                 continue;
             }
@@ -645,6 +654,7 @@ public sealed class SessionStore
                 Number = image.Number,
                 MimeType = image.MimeType,
                 ContentHash = image.ContentHash,
+                FileName = image.FileName,
                 Uri = image.Uri
             });
         }
@@ -652,7 +662,7 @@ public sealed class SessionStore
         return persisted;
     }
 
-    private SessionDocument CopyWithImages(
+    private SessionDocument CopyWithAttachments(
         SessionDocument source,
         List<SessionImageDocument> images) => new()
     {
@@ -682,7 +692,7 @@ public sealed class SessionStore
         Children = source.Children.Select(child => child with
         {
             Items = child.Items.ToArray(), Archive = child.Archive.ToArray(),
-            Images = PersistImages(child.Images).ToArray(),
+            Images = PersistAttachments(child.Images).ToArray(),
             Usage = CloneUsage(child.Usage),
             CumulativeUsage = CloneUsage(child.CumulativeUsage),
             Notes = child.Notes.ToArray()

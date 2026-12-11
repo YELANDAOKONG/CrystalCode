@@ -10,6 +10,7 @@ using CrystalCode.Bridge.Wire;
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Approvals.Interfaces;
 using CrystalCode.Engine.Authentication.Interfaces;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Events.Interfaces;
 using CrystalCode.Engine.Home;
@@ -67,7 +68,7 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             () => Volatile.Read(ref _workspace),
             features.Notices,
             features.BooleanOptions,
-            Image,
+            Attachment,
             features.Compaction,
             SendCrystal,
             offeredOptions,
@@ -81,7 +82,7 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
                 () => Volatile.Read(ref _workspace),
                 features.Notices,
                 features.BooleanOptions,
-                Image,
+                (kind, number) => kind == ResourceKind.Image ? Attachment(kind, number) : null,
                 features.Compaction,
                 offered: offeredOptions),
             features.Subagents);
@@ -680,11 +681,9 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
         }
     }
 
-    private (string MimeType, byte[] Data)? Image(int number) =>
-        Session is { } session
-        && session.TryGetImage(number, out var image)
-        && image is { Data: { } data }
-            ? (image.MimeType, data.ToArray())
+    private (string MimeType, string? FileName, ReadOnlyMemory<byte> Data)? Attachment(ResourceKind kind, int number) =>
+        Session?.GetAttachment(kind, number) is { Data: { } data } attachment
+            ? (attachment.MimeType, attachment.FileName, data)
             : null;
 
     private void Send(Action<Utf8JsonWriter> update)

@@ -3,8 +3,8 @@ using CrystalCode.Storage.Sessions.Interfaces;
 namespace CrystalCode.Storage.Sessions.Entities;
 
 /// <summary>
-/// An image a transcript marker refers to. The bytes live in the media store;
-/// this row keeps the hash that finds them, or the remote address.
+/// An attachment a transcript marker refers to. The bytes live in the media store.
+/// The legacy table name keeps existing session databases readable.
 /// </summary>
 public sealed class ImageEntity : ISessionOwned
 {

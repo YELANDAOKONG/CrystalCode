@@ -34,8 +34,8 @@ below are not part of this session document contract.
 | `createdUtc`, `updatedUtc` | ISO-8601 timestamp or null | Creation and latest-save timestamps. |
 | `items` | array of transcript items | Live transcript used as model context. |
 | `archive` | array of transcript items or null | Append-only operator history; null means use `items` when reading older documents. |
-| `images` | array of image references | Image number, MIME type, optional base64 `data`, content hash, or URI. |
-| `children` | array of child session objects | Child Agent metadata, model settings, transcripts, todos, images, usage, and notes. |
+| `images` | array of attachment references | Legacy property name for all four attachment kinds. Rows contain `number`, `mimeType`, optional base64 `data` or `contentHash`, optional document `fileName`, and optional remote image `uri`. |
+| `children` | array of child session objects | Child Agent metadata, model settings, transcripts, todos, attachments, usage, and notes. |
 | `imageMarkersTagged` | boolean | Whether image markers have been tagged in the transcript. |
 | `todos` | array of `{ id, content, status }` | Session todo list. |
 | `userTurns`, `modelCalls`, `toolCalls` | integer | Session activity counts. |
@@ -50,13 +50,16 @@ calls use `callId`, `name`, `arguments`, and `inputKind`; tool results use
 `callId`, `text`, and `status`; reasoning items use `segments`, `stateFormat`,
 and opaque base64 `stateData`. Fields not used by a kind are omitted when null.
 
-Image bytes are stored separately under `~/.crystal/media` by content hash in
-normal operation. Inline `data` remains accepted when reading JSON documents
-and is moved to the shared media store when saved. A remote image uses `uri`.
+Image, audio, video, and document bytes are stored separately under
+`~/.crystal/media` by content hash. MIME type identifies the attachment kind.
+Inline `data` remains accepted in JSON and moves to the shared media store on
+save. A remote image uses `uri`. JSON export inlines available bytes.
 
 The SQLite schema stores the same logical data in PascalCase relational tables
 and typed columns. Transcript items, reasoning segments, access rules, todos,
-images, child state, cache usage, and Pursue history are separate rows; no
-session document is serialized into a JSON database column. Dates are stored
-as UTC ticks, provider reasoning state as a BLOB, and image bytes remain in
-the shared content-addressed media files.
+attachments, child state, cache usage, and Pursue history are separate rows.
+The existing `Images` table stores all attachment kinds. Its `Uri` column
+holds an absolute URI for remote images or an escaped relative filename for
+documents. Dates are stored as UTC ticks, provider reasoning state as a
+BLOB, and attachment bytes remain in the shared content-addressed media
+files.

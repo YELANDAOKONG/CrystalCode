@@ -163,7 +163,7 @@ public sealed class PromptContentTests
     }
 
     [Fact]
-    public async Task AudioVideoAndLocalDocumentReachTheModel()
+    public async Task Attachments_ReachTheModelAndReplayAsAcpContentAfterLoad()
     {
         var vision = new VisionModel();
         await using var fixture = await BridgeFixture.StartAsync(
@@ -172,7 +172,7 @@ public sealed class PromptContentTests
             prepare: (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
                 """
                 { "seen": { "protocol": "ollama", "baseUri": "http://127.0.0.1:9/",
-                  "models": { "media": { "contextWindow": 8192, "audioInput": true, "videoInput": true, "fileInput": true } } } }
+                  "models": { "media": { "contextWindow": 8192, "imageInput": true, "audioInput": true, "videoInput": true, "fileInput": true } } } }
                 """));
         var id = await fixture.OpenAsync();
         var file = Path.Combine(fixture.Workspace, "sample.pdf");
@@ -184,6 +184,7 @@ public sealed class PromptContentTests
             prompt = new object[]
             {
                 new { type = "text", text = "Inspect these files" },
+                new { type = "image", data = Convert.ToBase64String(Png), mimeType = "image/png" },
                 new { type = "audio", data = Convert.ToBase64String("RIFF0000WAVE"u8), mimeType = "audio/wav" },
                 new { type = "resource", resource = new { uri = "memory://sample.mp4", mimeType = "video/mp4",
                     blob = Convert.ToBase64String("0000ftypisom"u8) } },
@@ -198,6 +199,25 @@ public sealed class PromptContentTests
         Assert.Contains(contents, content => content is Crystal.Multimodal.VideoContent);
         var document = Assert.Single(contents.OfType<Crystal.Multimodal.FileContent>());
         Assert.Equal("sample.pdf", document.File.FileName);
+        Assert.Contains(contents, content => content is Crystal.Multimodal.ImageContent);
+
+        await fixture.RequestAsync("session/close", new { sessionId = id });
+        File.Delete(file);
+        var loaded = await fixture.RequestAsync("session/load", new { sessionId = id, cwd = fixture.Workspace });
+        Assert.True(loaded.TryGetProperty("result", out _));
+        var replay = fixture.Updates()
+            .Where(update => update.GetProperty("sessionUpdate").GetString() == "user_message_chunk")
+            .Select(update => update.GetProperty("content"))
+            .Where(content => content.GetProperty("type").GetString() != "text")
+            .ToArray();
+        Assert.Equal(new[] { "image", "audio", "resource", "resource" },
+            replay.Select(content => content.GetProperty("type").GetString()));
+        Assert.Equal(Png, replay[0].GetProperty("data").GetBytesFromBase64());
+        Assert.Equal("RIFF0000WAVE"u8.ToArray(), replay[1].GetProperty("data").GetBytesFromBase64());
+        Assert.Equal("0000ftypisom"u8.ToArray(), replay[2].GetProperty("resource").GetProperty("blob").GetBytesFromBase64());
+        var restoredDocument = replay[3].GetProperty("resource");
+        Assert.EndsWith("/sample.pdf", restoredDocument.GetProperty("uri").GetString()!, StringComparison.Ordinal);
+        Assert.Equal("%PDF-1.7"u8.ToArray(), restoredDocument.GetProperty("blob").GetBytesFromBase64());
     }
 
     [Fact]

@@ -223,18 +223,18 @@
 - New provider catalog files are created with owner-only access because
   provider definitions may contain credential references or inline keys.
 - Do not log request bodies that may contain secrets.
-- Do not put image bytes, data URIs, or remote image URIs in composer text,
-  transcript rendering, logs, diagnostics, or exception messages. Use stable
-  `[Image #N]` markers.
+- Do not put attachment bytes, data URIs, or remote image URIs in composer
+  text, transcript rendering, logs, diagnostics, or exception messages. Use
+  stable numbered markers such as `[Image #N]` and `[Audio #N]`.
 - Treat attachment provenance as separate from marker spelling. User-entered
-  text that resembles an image marker is plain text, not a media reference.
+  text that resembles an attachment marker is plain text, not a media reference.
 - Prompt history persists text-only entries under `~/.crystal` with owner-only
-  permissions where supported. Do not persist image markers without their
+  permissions where supported. Do not persist attachment markers without their
   session attachment identity.
-- Validate local image content by signature, enforce the host size limit, and
+- Validate local attachment content by signature, enforce the host size limit, and
   preserve exact bytes and MIME type. Do not decode, transform, fetch, or
   execute media implicitly.
-- Validate size and MIME type again before copying session images to the
+- Validate size and MIME type again before copying session attachments to the
   owner-only media store. Persist and verify a content hash; write the media
   file before its session reference. Missing or damaged media must not make
   the remaining session unreadable.

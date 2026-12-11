@@ -79,13 +79,14 @@ public sealed class ServerParityTests
         ["CloseAsync"] = "ServerSession shutdown",
         ["Close"] = "CloseAsync covers it",
         ["TrySetDirectoryAccess"] = "/access through POST /input",
-        ["PasteClipboardImageAsync"] = "Excluded: reads the server's clipboard; POST /images instead",
+        ["PasteClipboardImageAsync"] = "Excluded: reads the server's clipboard; POST /resources/image instead",
         ["TryAttachResource"] = "POST /resources/{kind}",
         ["TryAttachResourceFile"] = "Terminal and Bridge clipboard file paths",
         ["PasteClipboardResourceAsync"] = "Terminal clipboard",
-        ["TryAttachImage"] = "POST /images",
+        ["TryAttachImage"] = "Used by TryAttachResource for POST /resources/image",
         ["TryAttachImageFile"] = "/attach <path> through POST /input",
-        ["TryGetImage"] = "GET /images/{number}",
+        ["TryGetImage"] = "Image-specific API; Server uses GetAttachment",
+        ["GetAttachment"] = "GET /resources/{kind}/{number}",
         ["TryExport"] = "GET /export",
         ["TryCancelSideQuestion"] = "POST /side/cancel",
         ["ClearSideQuestions"] = "POST /side/clear",
@@ -289,7 +290,9 @@ public sealed class ServerParityTests
         var data = document.RootElement.GetProperty("data");
 
         Assert.Equal("look [Image #3]", data.GetProperty("text").GetString());
-        Assert.Equal(3, data.GetProperty("images")[0].GetInt32());
+        var reference = Assert.Single(data.GetProperty("resources").EnumerateArray());
+        Assert.Equal("image", reference.GetProperty("kind").GetString());
+        Assert.Equal(3, reference.GetProperty("number").GetInt32());
     }
 
     [Fact]

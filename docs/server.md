@@ -46,8 +46,8 @@ front end can use too:
 - Front ends probe `GET /info` instead of a version. These fields keep their
   names: `product`, `build`, `state`, `startedUtc`, `scope`, `authentication`,
   `operations`, `eventTypes`, `interactionKinds`, and `slashCommands`. New
-  fields and new list entries may appear; a name is not changed or removed.
-  A test fixes the list.
+  fields and list entries may change as the protocol follows the build.
+  A test fixes the discovery fields.
 - `startedUtc` in `GET /health` and `GET /info` is when this server process
   started. It does not change while the process runs, including across
   `/clear` and `/resume`, so a client that sees a different value has reached
@@ -66,7 +66,7 @@ front end can use too:
 The server owns the wire shape. `WireWriter` and `WireEvents` write every
 field explicitly with `Utf8JsonWriter`. Engine records, Crystal chat types,
 and plugin interfaces are never serialized by reflection, so settings,
-provider definitions, opaque reasoning state, and image bytes cannot reach a
+provider definitions, opaque reasoning state, and attachment bytes cannot reach a
 client by accident.
 
 ## Command line
@@ -232,7 +232,7 @@ and the `server.state` event.
 - Requests send `Authorization: Bearer <token>`. `GET /health` needs no token
   and returns only the state.
 - Scopes:
-  - `observe`: snapshot, events, images, export, children, quick prompt list,
+  - `observe`: snapshot, events, attachments, export, children, quick prompt list,
     and the read-only queries (`/sessions`, `/models`, `/options`, `/agents`,
     `/skills`, `/mcp`, `/plugins`, `/tasks`, and task logs).
   - `operate`: input, interrupt, recall, queue retract, mode, options (an option whose
@@ -293,8 +293,18 @@ and the `server.state` event.
   values are added to the config values. `server.apiBase` is a single value
   and the command line replaces it. Invalid entries stop startup.
 - Twenty failed authentications from one address within a minute return 429
-  for the rest of that minute. JSON bodies are limited to 1 MiB; image
+  for the rest of that minute. JSON bodies are limited to 1 MiB; attachment
   uploads keep the 20 MiB host limit.
+
+## Attachment API upgrade
+
+Server clients that previously uploaded to `POST /images` now upload to
+`POST /resources/image`, and fetch images at `GET /resources/image/{number}`.
+Read attachment references from `resources` in snapshots and events.
+Each reference is an object with `kind` and `number`; filter for
+`kind == "image"` to render images. The former image routes and the
+`images` number array have been removed. Listen for
+`attachments.invalidated` to clear cached attachment content.
 
 ## Conventions
 
@@ -303,9 +313,9 @@ and the `server.state` event.
   for that page or window (letters, digits, `-`, `_`, `.`, at most 128). A
   browser stream that cannot set the header passes `?client=`. It routes
   targeted events and records which client started a request.
-- A state-changing JSON request may carry `clientRequestId`. Both
-  `POST /images` and `POST /resources/{kind}` take it as a query parameter. A repeat from the same client within ten
-  minutes returns the first result without running again.
+- A state-changing JSON request may carry `clientRequestId`.
+  `POST /resources/{kind}` takes it as a query parameter. A repeat from the
+  same client within ten minutes returns the first result without running again.
 - Requests that need the live session return 503 before it is ready.
 - Errors are `application/problem+json` with English text.
 - Clients ignore event types and fields they do not know.
@@ -325,9 +335,8 @@ and the `server.state` event.
 | `POST /mode` | operate | `cycle` moves forward through Work, Plan, and enabled custom modes in name order. Also accepts `toggle-plan` or `set` with a name. Returns `mode`, `planMode`, and `pending`. During a turn the change applies on the next turn |
 | `POST /verbose` | operate | `{"target","enabled"}`: `SetVerbose` (Ctrl+O and Ctrl+G) |
 | `PUT /draft` | operate | `{"text"}`: `NotifyDraftChanged` for this client's draft attachments |
-| `POST /images` | operate | Raw image bytes: `TryAttachImage`; returns `number`, `mimeType`, `marker`, and `trustedMarker` to put in the submitted text |
-| `GET /images/{number}` | observe | `TryGetImage`; bytes of a session or tool image |
-| `POST /resources/{kind}` | operate | Raw bytes for `audio`, `video`, or `document`. Optional `name` and `clientRequestId` query fields. Returns `kind`, `marker`, and `trustedMarker`. Include the trusted marker in the same client's next submitted prompt. Files are 20 MiB at most, with a 20 MiB combined non-image attachment limit per prompt. |
+| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, `mimeType`, `marker`, and `trustedMarker`. Submit the trusted marker in the same client's prompt. Each upload is limited to 20 MiB, with a 20 MiB combined non-image attachment limit per prompt. |
+| `GET /resources/{kind}/{number}` | observe | Gets a held attachment. Returns the original MIME type and bytes, with a filename for documents when available. Remote images return `{ mimeType, uri }`. Missing content returns 404. Audio and video support byte ranges. |
 | `GET /quick-prompts` | observe | The F6 catalog |
 | `POST /quick-prompts/{name}/send` | operate | `SubmitQuickPromptAsync`; Fill stays in the client |
 | `POST /side/cancel`, `POST /side/clear` | operate | Side question control; `/btw` itself goes through `/input` |
@@ -355,8 +364,8 @@ and the `server.state` event.
 
 Slash commands, including the commands run by `PUT /options/{id}`, do not
 consume the client's draft attachments. Report removal through `PUT /draft`.
-If the current model cannot take images, submitting a prompt with a held
-image returns `accepted: false` without consuming the attachment.
+If the model or adapter cannot accept a submitted attachment, the prompt
+returns `accepted: false` and the client keeps its draft attachment.
 
 `POST /input` accepts `/quick` or `/quick list` (alias `/shortcuts`) to list
 the Home catalog through `report.document`, including disabled reasons.
@@ -433,7 +442,7 @@ unwrapped, so a child's text arrives as `stream.text` with a `source`. Every
 | `PreferencesChanged`, `StatusFieldsChanged` | `preferences.changed`, `status-fields.changed` |
 | `SessionOptionsChanged` | `options.changed`: each option's `id`, `name`, `category`, `current`, `switch`, and `values` (`value`, `name`, the slash `command` that selects it, optional `description` and `group`). An empty `command` cannot be chosen directly. Send the command through `POST /input` |
 | `SlashCommandsChanged`, `PromptHistoryLoaded` | `commands.changed`, `prompt-history.loaded` |
-| `ImageHistoryInvalidated`, `ActivityChanged` | `images.invalidated`, `activity.changed` |
+| `ImageHistoryInvalidated`, `ActivityChanged` | `attachments.invalidated`, `activity.changed` |
 | `LoadingProgressed` | `loading.progressed`: `kind` (`tool_set`, `plugin`, or `mcp_server`) and `name`, sent while `activity.changed` reports a loading activity. Not part of the snapshot |
 | `UserMessageSent`, `UserMessageRecalled` | `message.sent`, `message.recalled` |
 | `TurnStarted`, `TurnFinished`, `ModelRoundClosed` | `turn.started`, `turn.finished`, `round.closed` |
@@ -507,9 +516,10 @@ whether it was saved), `interaction.opened`, `interaction.resolved`,
 `interaction.cancelled`, and `resync`.
 
 `stream.reasoning-state` reports that opaque provider state arrived, with its
-format name only. Image bytes never appear in events: trusted markers are
-written as plain `[Image #N]` and an `images` array lists the numbers to
-fetch from `GET /images/{number}`. `message.recalled` also carries the raw
+format name only. Events and snapshots show attachment labels such as
+`[Image #N]` and `[Audio #N]`. The `resources` array lists
+`{ kind, number }` for all attachment kinds. Use the attachment GET route
+to retrieve their bytes. `message.recalled` also carries the raw
 `draft` with trusted markers, so the sending client can put it back in its
 composer.
 
@@ -551,7 +561,7 @@ counts, `approvals` (each call that passed approval in this conversation,
 with the same fields as `approval.passed`), the pending interactions this
 client may answer, and `lastSeq`. A compaction summary is a `system` message
 in `conversation` whether or not it was shown, and prompt history drops
-entries with image markers after `images.invalidated`. Display settings do
+entries with attachment markers after `attachments.invalidated`. Display settings do
 not change what the snapshot holds. The
 snapshot and `lastSeq` are taken under one lock, so a client that follows
 with `GET /events?after=lastSeq` misses nothing and sees nothing twice. The
@@ -653,7 +663,7 @@ A second Ctrl+C while the server is stopping ends the process at once.
 - a public `CodingSession` member or a `SessionFrontEnd` contract has no
   endpoint or interaction and no recorded exclusion
   (`PasteClipboardImageAsync` is excluded: it reads the server's clipboard;
-  `POST /images` replaces it);
+  `POST /resources/image` replaces it);
 - a `SessionEvent` subclass or a Crystal `ChatStreamEvent` has no wire type;
 - a `SessionVerb` has no scope;
 - a provider with a literal API key leaks that key into the snapshot, the

@@ -1385,7 +1385,6 @@ are sent as written. `maximum` is not rewritten to `xhigh` or `max`.
 For an OpenAI Chat Completions, DeepSeek, Responses, or Anthropic model
 configured with `imageInput: true`, run `/attach <workspace-image-path>` and
 enter the prompt, or press Ctrl+V to attach an image from the clipboard.
-`audioInput` and `videoInput` do not attach audio or video.
 Clipboard image paste uses Windows PowerShell on Windows, the built-in
 `osascript` command on macOS, and `wl-paste` or `xclip` on Linux. If a reader
 is unavailable, Crystal Code reports that separately from a clipboard with
@@ -1400,8 +1399,11 @@ Copy a supported audio, video, PDF, or UTF-8 text file and paste it into the
 terminal composer with Ctrl+V. Linux also accepts audio, video, and PDF bytes
 when the clipboard advertises that media type. The current model and its
 adapter must accept the corresponding inline input. Non-image attachments
-are limited to 20 MiB combined per prompt and go to the model during that
-turn. The transcript keeps the attachment labels.
+are limited to 20 MiB combined per prompt. Submitted attachments are stored
+with the session. Resume and fork restore them, and later model requests
+send them when the current model and adapter support the corresponding
+input. The transcript displays numbered labels. JSON exports include the
+available attachment bytes.
 
 PNG, JPEG, GIF, and WebP input is accepted up to 20 MiB per image. Optional
 multimodal plugin tools may return generic Crystal `ImageContent`, which is

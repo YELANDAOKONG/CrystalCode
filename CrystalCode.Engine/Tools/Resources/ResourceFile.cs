@@ -6,10 +6,10 @@ using CrystalCode.Engine.Files.Interfaces;
 
 namespace CrystalCode.Engine.Tools.Resources;
 
-/// <summary>Reads and validates local media for viewing and description tools.</summary>
+/// <summary>Reads and validates resource bytes for tool and session input.</summary>
 internal static class ResourceFile
 {
-    public const int MaximumBytes = 20 * 1024 * 1024;
+    public const int MaximumBytes = ResourceKinds.MaximumAttachmentBytes;
 
     private const int SignatureBytes = 64;
 
@@ -51,7 +51,7 @@ internal static class ResourceFile
         return (FromBytes(kind, bytes, fileName), bytes);
     }
 
-    public static MultimodalContent FromBytes(ResourceKind kind, ReadOnlyMemory<byte> bytes, string fileName)
+    public static MultimodalContent FromBytes(ResourceKind kind, ReadOnlyMemory<byte> bytes, string? fileName)
     {
         var mimeType = DetectMimeType(kind, bytes.Span) ?? throw Unsupported(kind);
         return CreateContent(kind, new InlineMediaSource(bytes), mimeType, fileName);
@@ -91,6 +91,15 @@ internal static class ResourceFile
         return CreateContent(kind, source, mimeType, fileName);
     }
 
+    internal static (string MimeType, string? FileName, InlineMediaSource Source) InlineDetails(
+        MultimodalContent content) => content switch
+    {
+        AudioContent { Audio.Source: InlineMediaSource source } audio => (audio.Audio.MimeType.Value, null, source),
+        VideoContent { Video.Source: InlineMediaSource source } video => (video.Video.MimeType.Value, null, source),
+        FileContent { File.Source: InlineMediaSource source } file => (file.File.MimeType.Value, file.File.FileName, source),
+        _ => throw new ArgumentException("Expected an inline resource attachment.", nameof(content))
+    };
+
     public static ResourceInputException Changed(ResourceKind kind) =>
         new($"The {ResourceKinds.Word(kind)} file changed while it was being read.");
 
@@ -107,7 +116,7 @@ internal static class ResourceFile
     private static ResourceInputException Unsupported(ResourceKind kind) =>
         new($"The file is not a supported {Formats(kind)}.");
 
-    private static MultimodalContent CreateContent(ResourceKind kind, MediaSource source, string mime, string fileName)
+    private static MultimodalContent CreateContent(ResourceKind kind, MediaSource source, string mime, string? fileName)
     {
         var mimeType = new MediaMimeType(mime);
         return kind switch
@@ -120,7 +129,7 @@ internal static class ResourceFile
         };
     }
 
-    private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
+    internal static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
     {
         ResourceKind.Image => ImageFormat.DetectMimeType(data),
         ResourceKind.Audio => AudioFormat.DetectMimeType(data),

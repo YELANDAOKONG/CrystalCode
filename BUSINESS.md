@@ -980,8 +980,8 @@ implemented in the current build.
 - provider protocols other than DeepSeek and OpenAI-compatible Chat
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat;
-- persistence of audio, video, and document inputs from operator attachments
-  or viewing tools, and audio or video model output. Image model output is High priority (Image generation);
+- persistence of audio, video, and document results from viewing tools,
+  and audio or video model output. Image model output is High priority (Image generation);
 - editing provider definitions in the TUI;
 - workspace-level configuration, read from `<workspace>/.crystal/config.json`
   once its field scope, precedence, write policy, and trust semantics are
@@ -1347,9 +1347,13 @@ current model must declare the matching input and its adapter must accept
 inline bytes for that modality. Terminal paste accepts supported copied
 local files. Server accepts raw bytes, and Bridge accepts ACP audio,
 embedded resources, and supported local file links. The input is bounded
-to 20 MiB of non-image attachments per prompt. The model receives the
-files during the submitted turn. Session history and exports keep their
-text labels. Images retain their existing attachment and replay behavior.
+to 20 MiB of non-image attachments per prompt. Images, audio, video, and
+documents submitted in a prompt share one session media store. Resume and
+fork restore the attachments, and later requests replay them when the
+current model and adapter accept the corresponding input. History uses
+numbered labels, Server clients can fetch the associated bytes, and Bridge
+replays them as ACP content blocks. JSON exports include available attachment
+bytes. A missing or damaged file leaves its text label available.
 
 The four `view_*` tools take a local `path` and send the validated file inline
 to the current model in the next request. They follow the `read` approval and

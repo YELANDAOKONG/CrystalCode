@@ -1,9 +1,11 @@
 using Crystal.Chat;
+using Crystal.Multimodal;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Arguments;
+using CrystalCode.Engine.Tools.Resources;
 
 using Xunit;
 
@@ -98,6 +100,33 @@ public sealed class ResourceTrimmerTests
             Settings(keep: 5, slack: 5, maxBytes: 250));
 
         Assert.Equal([2, 3], visible.Keys.Order());
+    }
+
+    [Fact]
+    public void Apply_ByteBudget_UsesTheSameOrderForDifferentAttachmentKinds()
+    {
+        var trimmer = new ResourceTrimmer();
+        var audio = (ResourceKind.Audio, 1);
+        var video = (ResourceKind.Video, 2);
+        var document = (ResourceKind.Document, 3);
+        var resources = new Dictionary<(ResourceKind, int), MultimodalContent>
+        {
+            [audio] = ResourceFile.FromBytes(ResourceKind.Audio, "RIFF0000WAVE"u8.ToArray(), "sample.wav"),
+            [video] = ResourceFile.FromBytes(ResourceKind.Video, "0000ftypisom"u8.ToArray(), "sample.mp4"),
+            [document] = ResourceFile.FromBytes(ResourceKind.Document, "hello"u8.ToArray(), "sample.txt")
+        };
+        var transcript = new ChatItem[]
+        {
+            new ChatMessage(ChatRole.User, string.Join(' ', AttachmentMarkerText.TagImage(1),
+                AttachmentMarkerText.Tag(audio.Item1, audio.Item2),
+                AttachmentMarkerText.Tag(video.Item1, video.Item2),
+                AttachmentMarkerText.Tag(document.Item1, document.Item2)))
+        };
+
+        var visible = trimmer.Apply(transcript, Images(1), resources, Settings(maxBytes: 17, includeUser: true));
+
+        Assert.Empty(visible.Images);
+        Assert.Equal(new[] { video, document }, visible.Resources!.Keys);
     }
 
     [Fact]

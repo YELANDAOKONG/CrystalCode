@@ -1,6 +1,6 @@
 namespace CrystalCode.Engine.Home;
 
-/// <summary>One persisted image referenced by a transcript marker.</summary>
+/// <summary>One persisted attachment referenced by a transcript marker.</summary>
 public sealed class SessionImageDocument
 {
     public int Number { get; set; }
@@ -10,6 +10,8 @@ public sealed class SessionImageDocument
     public byte[]? Data { get; set; }
 
     public string? ContentHash { get; set; }
+
+    public string? FileName { get; set; }
 
     public string? Uri { get; set; }
 }

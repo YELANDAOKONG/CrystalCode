@@ -368,7 +368,9 @@ internal static class SessionStorageMapper
         Number = image.Number,
         MimeType = image.MimeType ?? string.Empty,
         ContentHash = image.ContentHash,
-        Uri = image.Uri
+        // The existing locator column stores remote image URLs and escaped
+        // relative document names without changing the session database schema.
+        Uri = image.FileName is { Length: > 0 } name ? Uri.EscapeDataString(name) : image.Uri
     };
 
     private static SessionImageDocument ReadImage(ImageEntity image) => new()
@@ -376,7 +378,9 @@ internal static class SessionStorageMapper
         Number = image.Number,
         MimeType = image.MimeType,
         ContentHash = image.ContentHash,
-        Uri = image.Uri
+        FileName = ResourceKinds.FromAttachmentMimeType(image.MimeType) == ResourceKind.Document
+            && image.Uri is { } name ? Uri.UnescapeDataString(name) : null,
+        Uri = ResourceKinds.FromAttachmentMimeType(image.MimeType) == ResourceKind.Image ? image.Uri : null
     };
 
     private static TodoEntity WriteTodo(SessionTodoDocument todo) => new()

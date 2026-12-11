@@ -6,6 +6,7 @@ using Crystal.Tools;
 
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Engine.Compaction;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
@@ -103,7 +104,7 @@ internal sealed class SessionUpdates
     private readonly bool _booleans;
     private readonly bool _compaction;
     private readonly Action<string, Action<Utf8JsonWriter>> _crystal;
-    private readonly Func<int, (string MimeType, byte[] Data)?> _image;
+    private readonly Func<ResourceKind, int, (string MimeType, string? FileName, ReadOnlyMemory<byte> Data)?> _attachment;
     private readonly object _gate = new();
     private readonly HashSet<string> _announced = new(StringComparer.Ordinal);
     private readonly Dictionary<int, string> _streamingCalls = [];
@@ -127,7 +128,7 @@ internal sealed class SessionUpdates
     /// <param name="workspace">The live workspace root, for locations and diffs.</param>
     /// <param name="notices">The client advertised <c>session.notices</c>.</param>
     /// <param name="booleans">The client advertised boolean config options.</param>
-    /// <param name="image">The MIME type and bytes of a session image, for replay.</param>
+    /// <param name="attachment">Media for a replayed attachment.</param>
     /// <param name="compaction">The client advertised <c>session.compaction</c>.</param>
     /// <param name="crystal">Sends one <c>_crystal/*</c> notification: method, then its fields after <c>sessionId</c>.</param>
     /// <param name="offered">The option ids the client sees, or null for every option.</param>
@@ -141,7 +142,7 @@ internal sealed class SessionUpdates
         Func<string?> workspace,
         bool notices,
         bool booleans = false,
-        Func<int, (string MimeType, byte[] Data)?>? image = null,
+        Func<ResourceKind, int, (string MimeType, string? FileName, ReadOnlyMemory<byte> Data)?>? attachment = null,
         bool compaction = false,
         Action<string, Action<Utf8JsonWriter>>? crystal = null,
         IReadOnlySet<string>? offered = null,
@@ -160,7 +161,7 @@ internal sealed class SessionUpdates
         _compaction = compaction;
         _offered = offered;
         _crystal = crystal ?? (static (_, _) => { });
-        _image = image ?? (static _ => null);
+        _attachment = attachment ?? (static (_, _) => null);
         _untitled = untitled ?? (static _ => string.Empty);
     }
 
@@ -809,15 +810,15 @@ internal sealed class SessionUpdates
         }
     }
 
-    /// <summary>User text with each trusted image marker as an image block in place.</summary>
+    /// <summary>User text with each available attachment as an ACP content block in place.</summary>
     private void UserReplay(string text, string id)
     {
         var position = 0;
-        foreach (System.Text.RegularExpressions.Match match in AttachmentMarkerText.ImageMatches(text))
+        foreach (var (match, kind, number) in AttachmentMarkerText.Matches(text))
         {
             if (match.Index > position)
             {
-                var before = text[position..match.Index];
+                var before = AttachmentMarkerText.Display(text[position..match.Index]);
                 Update("user_message_chunk", "HistoryReplayed", writer =>
                 {
                     TextContent(writer, before);
@@ -825,18 +826,19 @@ internal sealed class SessionUpdates
                 });
             }
 
-            var number = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-            if (_image(number) is { } image)
+            if (_attachment(kind, number) is { } attachment)
             {
                 Update("user_message_chunk", "HistoryReplayed", writer =>
                 {
-                    writer.WriteStartObject("content");
-                    writer.WriteString("type", "image");
-                    writer.WriteString("mimeType", image.MimeType);
-                    writer.WriteBase64String("data", image.Data);
-                    writer.WriteEndObject();
+                    WriteAttachment(writer, kind, number, attachment.MimeType, attachment.FileName, attachment.Data);
                     writer.WriteString("messageId", id);
-                }, crystal => crystal.WriteNumber("image", number));
+                }, crystal =>
+                {
+                    if (kind == ResourceKind.Image)
+                    {
+                        crystal.WriteNumber("image", number);
+                    }
+                });
             }
             else
             {
@@ -853,13 +855,37 @@ internal sealed class SessionUpdates
 
         if (position < text.Length)
         {
-            var rest = text[position..];
+            var rest = AttachmentMarkerText.Display(text[position..]);
             Update("user_message_chunk", "HistoryReplayed", writer =>
             {
                 TextContent(writer, rest);
                 writer.WriteString("messageId", id);
             });
         }
+    }
+
+    private static void WriteAttachment(
+        Utf8JsonWriter writer, ResourceKind kind, int number, string mimeType, string? fileName, ReadOnlyMemory<byte> data)
+    {
+        writer.WriteStartObject("content");
+        if (kind is ResourceKind.Image or ResourceKind.Audio)
+        {
+            writer.WriteString("type", ResourceKinds.Word(kind));
+            writer.WriteString("mimeType", mimeType);
+            writer.WriteBase64String("data", data.Span);
+        }
+        else
+        {
+            var name = Uri.EscapeDataString(fileName ?? ResourceKinds.Word(kind));
+            writer.WriteString("type", "resource");
+            writer.WriteStartObject("resource");
+            writer.WriteString("uri", $"crystal-resource://attachment/{ResourceKinds.Word(kind)}/{number}/{name}");
+            writer.WriteString("mimeType", mimeType);
+            writer.WriteBase64String("blob", data.Span);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndObject();
     }
 
     private void Stream(ChatStreamEvent streamEvent)

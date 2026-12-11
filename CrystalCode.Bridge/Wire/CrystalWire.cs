@@ -1,10 +1,10 @@
-using System.Globalization;
 using System.Text.Json;
 
 using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
@@ -414,26 +414,38 @@ internal static class CrystalWire
         writer.WriteString("inputKind", call.InputKind.Value);
     }
 
-    /// <summary>Text with trusted markers shown plain, and the image numbers it names.</summary>
+    /// <summary>Text with display labels and typed references to its attachments.</summary>
     public static void Text(Utf8JsonWriter writer, string name, string text)
     {
         writer.WriteString(name, AttachmentMarkerText.Display(text));
-        var images = AttachmentMarkerText.ImageMatches(text)
-            .Select(static match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))
-            .Distinct()
-            .ToArray();
-        if (images.Length == 0)
+        var attachments = AttachmentMarkerText.Matches(text)
+            .Select(static marker => (marker.Kind, marker.Number)).Distinct().ToArray();
+        var images = attachments.Where(static marker => marker.Kind == ResourceKind.Image).ToArray();
+        if (images.Length > 0)
         {
-            return;
+            writer.WriteStartArray("images");
+            foreach (var image in images)
+            {
+                writer.WriteNumberValue(image.Number);
+            }
+
+            writer.WriteEndArray();
         }
 
-        writer.WriteStartArray("images");
-        foreach (var number in images)
+        var resources = attachments.Where(static marker => marker.Kind != ResourceKind.Image).ToArray();
+        if (resources.Length > 0)
         {
-            writer.WriteNumberValue(number);
-        }
+            writer.WriteStartArray("resources");
+            foreach (var (kind, number) in resources)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("kind", ResourceKinds.Word(kind));
+                writer.WriteNumber("number", number);
+                writer.WriteEndObject();
+            }
 
-        writer.WriteEndArray();
+            writer.WriteEndArray();
+        }
     }
 
     public static void Side(Utf8JsonWriter writer, string name, SideQuestionSnapshot side)

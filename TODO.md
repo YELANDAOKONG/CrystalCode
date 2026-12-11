@@ -72,8 +72,8 @@ The constraints are in `BUSINESS.md` under Deferred product work.
 - Provider protocols other than DeepSeek and OpenAI-compatible Chat
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat.
-- Persistence of audio, video, and document inputs from operator attachments
-  or viewing tools, and audio or video model output. Image model output is under High priority (Image generation).
+- Persistence of audio, video, and document results from viewing tools,
+  and audio or video model output. Image model output is under High priority (Image generation).
 - Provider file uploads and reference lookup before model requests. The local
   reference store, preparation flow, and opt-in description upload path
   for official Gemini endpoints are implemented. Adoption by other

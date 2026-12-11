@@ -608,9 +608,9 @@ public sealed class CodingSession : ITurnObserver
                         image => { images.Add(image.Number, image); AddImage(image); },
                         () => new Dictionary<int, ImageAttachment>(images), archive.AddRange,
                         PrepareAsync, ReportAsync, _sharedBudget,
-                        (context, held) => acceptsImages
+                        (context, held) => new RequestAttachments(acceptsImages
                             ? childTrimmer.Apply(context, held, selectedModel.EffectiveResourceTrim)
-                            : new Dictionary<int, ImageAttachment>());
+                            : new Dictionary<int, ImageAttachment>()));
                     result = await turn.RunAsync(items, token);
                     return result;
                 }, completed => MultimodalTranscript.Convert(completed.Transcript,
@@ -1314,11 +1314,11 @@ public sealed class CodingSession : ITurnObserver
     private List<ChatItem> _archive = [];
     private Dictionary<int, ImageAttachment> _images = [];
     private readonly ResourceTrimmer _resourceTrimmer = new();
-    private readonly object _imagesGate = new();
-    private List<SessionImageDocument> _unavailableImages = [];
+    private readonly object _attachmentsGate = new();
+    private List<SessionImageDocument> _unavailableAttachments = [];
     private readonly List<(int Number, string? Origin)> _pendingImages = [];
     private readonly ResourceDrafts _resourceDrafts = new();
-    private IReadOnlyList<MultimodalContent> _turnResources = [];
+    private Dictionary<(ResourceKind Kind, int Number), MultimodalContent> _resources = [];
     private readonly Dictionary<int, string?> _draftImages = [];
     private int _nextImageNumber = 1;
     private string _sessionId;
@@ -2192,7 +2192,7 @@ public sealed class CodingSession : ITurnObserver
     /// Cancels a turn that has not shown model output and, when the turn is
     /// collected, removes that user message. Returns false when the message
     /// must stay: the model has already produced output, a follow-up is
-    /// queued, or a trusted image marker can no longer be held.
+    /// queued, or a trusted attachment is no longer held.
     /// </summary>
     public bool TryRecall()
     {
@@ -2204,7 +2204,8 @@ public sealed class CodingSession : ITurnObserver
                 || !_turnActive
                 || _turnSource is null
                 || _queue.Count > 0
-                || !HeldImagesCover(_recallText))
+                || !TryImageNumbers(_recallText, out _)
+                || !HoldsResources(AttachmentMarkerText.DraftMatches(_recallText)))
             {
                 return false;
             }
@@ -2329,6 +2330,12 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
+        var resources = AttachmentMarkerText.DraftMatches(text).ToArray();
+        if (!HoldsResources(resources))
+        {
+            return false;
+        }
+
         lock (_archiveGate)
         {
             if (_archive.Count == 0
@@ -2348,11 +2355,27 @@ public sealed class CodingSession : ITurnObserver
             _draftImages[number] = _recallOrigin;
         }
 
+        lock (_attachmentsGate)
+        {
+            foreach (var key in resources)
+            {
+                var content = _resources[key];
+                var (_, _, source) = ResourceFile.InlineDetails(content);
+                _resourceDrafts.Restore(key, content, _recallOrigin, checked((int)source.Length!.Value));
+                _resources.Remove(key);
+            }
+        }
+
         return true;
     }
 
-    private bool HeldImagesCover(string text) =>
-        TryImageNumbers(text, out _);
+    private bool HoldsResources(IEnumerable<(ResourceKind Kind, int Number)> resources)
+    {
+        lock (_attachmentsGate)
+        {
+            return resources.All(_resources.ContainsKey);
+        }
+    }
 
     private bool TryImageNumbers(string text, out List<int> numbers)
     {
@@ -4701,12 +4724,28 @@ public sealed class CodingSession : ITurnObserver
     private bool AcceptsResourceInput(ResourceKind kind) =>
         _multimodalClient is { } client && ResourceKinds.AcceptsInline(kind, _settings.ActiveModel, client.Capabilities);
 
-    /// <summary>Stages validated audio, video, or document bytes for the caller's draft.</summary>
-    public bool TryAttachResource(ResourceKind kind, ReadOnlyMemory<byte> bytes, string? fileName, out string marker, out string error)
+    /// <summary>Stages validated media bytes for the caller's draft.</summary>
+    public bool TryAttachResource(
+        ResourceKind kind,
+        ReadOnlyMemory<byte> bytes,
+        string? fileName,
+        out (int Number, string MimeType, string TrustedMarker) attachment,
+        out string error)
     {
-        marker = string.Empty;
+        attachment = default;
+        if (kind == ResourceKind.Image)
+        {
+            if (!TryAttachImage(bytes, out var image, out error) || image is null)
+            {
+                return false;
+            }
+
+            attachment = (image.Number, image.MimeType, image.TrustedMarker);
+            return true;
+        }
+
         var name = ResourceKinds.Word(kind);
-        if (kind == ResourceKind.Image || !AcceptsResourceInput(kind))
+        if (!AcceptsResourceInput(kind))
         {
             error = $"The selected model and provider do not support {name} input through this attachment path.";
             return false;
@@ -4720,8 +4759,8 @@ public sealed class CodingSession : ITurnObserver
 
         try
         {
-            var content = ResourceFile.FromBytes(kind, bytes.ToArray(), AttachmentFileName(kind, fileName));
-            return StageResource(kind, content, bytes.Length, out marker, out error);
+            var content = ResourceFile.FromBytes(kind, bytes, AttachmentFileName(kind, fileName));
+            return StageResource(kind, content, bytes.Length, out attachment, out error);
         }
         catch (ResourceInputException exception)
         {
@@ -4771,7 +4810,8 @@ public sealed class CodingSession : ITurnObserver
             }
 
             var resource = ResourceFile.FromBytes(kind, bytes, AttachmentFileName(kind, fullPath));
-            return StageResource(kind, resource, (int)length, out var marker, out error) ? (marker, string.Empty) : (null, error);
+            return StageResource(kind, resource, (int)length, out var attachment, out error)
+                ? (attachment.TrustedMarker, string.Empty) : (null, error);
         }
         catch (ResourceInputException exception)
         {
@@ -4826,9 +4866,9 @@ public sealed class CodingSession : ITurnObserver
                 return null;
             }
 
-            if (TryAttachResource(media.Kind, media.Bytes, null, out var marker, out var error))
+            if (TryAttachResource(media.Kind, media.Bytes, null, out var attachment, out var error))
             {
-                return marker;
+                return attachment.TrustedMarker;
             }
 
             Error(error);
@@ -4838,11 +4878,24 @@ public sealed class CodingSession : ITurnObserver
         return await PasteClipboardImageAsync(cancellationToken);
     }
 
-    private bool StageResource(ResourceKind kind, MultimodalContent content, int bytes, out string marker, out string error)
+    private bool StageResource(
+        ResourceKind kind,
+        MultimodalContent content,
+        int bytes,
+        out (int Number, string MimeType, string TrustedMarker) attachment,
+        out string error)
     {
-        var added = _resourceDrafts.TryAdd(kind, content, CurrentOrigin, bytes, out marker);
-        error = added ? string.Empty : "Too many resource attachments are waiting to be sent.";
-        return added;
+        if (!_resourceDrafts.TryAdd(kind, content, CurrentOrigin, bytes, out var number))
+        {
+            attachment = default;
+            error = "Too many resource attachments are waiting to be sent.";
+            return false;
+        }
+
+        var (mimeType, _, _) = ResourceFile.InlineDetails(content);
+        attachment = (number, mimeType, AttachmentMarkerText.Tag(kind, number));
+        error = string.Empty;
+        return true;
     }
 
     private static string AttachmentFileName(ResourceKind kind, string? path)
@@ -4956,9 +5009,31 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     public bool TryGetImage(int number, out ImageAttachment? image)
     {
-        lock (_imagesGate)
+        lock (_attachmentsGate)
         {
             return _images.TryGetValue(number, out image);
+        }
+    }
+
+    /// <summary>Gets media for a held attachment in the parent session.</summary>
+    public (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)? GetAttachment(ResourceKind kind, int number)
+    {
+        lock (_attachmentsGate)
+        {
+            if (kind == ResourceKind.Image)
+            {
+                return _images.TryGetValue(number, out var image)
+                    ? (image.MimeType, null, image.Data, image.Uri)
+                    : null;
+            }
+
+            if (!_resources.TryGetValue((kind, number), out var content))
+            {
+                return null;
+            }
+
+            var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
+            return (mimeType, fileName, source.Data, null);
         }
     }
 
@@ -6325,11 +6400,11 @@ public sealed class CodingSession : ITurnObserver
     private SessionDocument CreateDocument()
     {
         var (archiveSnapshot, archiveCount) = ArchiveSnapshotWithCount();
-        var referencedMarkers = ReferencedImageMarkers(archiveSnapshot);
+        var referencedMarkers = ReferencedAttachmentMarkers(archiveSnapshot);
         if (ArchiveCount() != archiveCount)
         {
             archiveSnapshot = ArchiveSnapshot();
-            referencedMarkers = ReferencedImageMarkers(archiveSnapshot);
+            referencedMarkers = ReferencedAttachmentMarkers(archiveSnapshot);
         }
 
         var cache = Volatile.Read(ref _providerUsage).CacheSnapshot();
@@ -6349,8 +6424,12 @@ public sealed class CodingSession : ITurnObserver
             Images =
             [
                 .. SessionMapper.WriteImages(
-                    ImageSnapshot().Values.Where(image => referencedMarkers.Contains(image.TrustedMarker))),
-                .. _unavailableImages.Where(image => referencedMarkers.Contains(AttachmentMarkerText.TagImage(image.Number)))
+                    ImageSnapshot().Values.Where(image => referencedMarkers.Contains((ResourceKind.Image, image.Number)))),
+                .. ResourceSnapshot()
+                    .Where(pair => referencedMarkers.Contains(pair.Key))
+                    .Select(pair => SessionMapper.WriteResource(pair.Key.Number, pair.Value)),
+                .. _unavailableAttachments.Where(attachment => referencedMarkers.Contains(
+                    (SessionMapper.KindOf(attachment), attachment.Number)))
             ],
             Todos = SessionMapper.WriteTodos(_todos.Snapshot()),
             UserTurns = _ledger.UserTurns + (_turnActive ? 1 : 0),
@@ -6391,14 +6470,15 @@ public sealed class CodingSession : ITurnObserver
             _archive = [];
         }
 
-        lock (_imagesGate)
+        lock (_attachmentsGate)
         {
             _images.Clear();
+            _resources.Clear();
             _resourceDrafts.Clear();
             _nextImageNumber = 1;
         }
         _resourceTrimmer.Reset();
-        _unavailableImages.Clear();
+        _unavailableAttachments.Clear();
         _pendingImages.Clear();
         _draftImages.Clear();
         _children.Clear();
@@ -6873,7 +6953,7 @@ public sealed class CodingSession : ITurnObserver
             }
         }
 
-        var imageNumbers = document.Images.Where(static image => image is not null)
+        var imageNumbers = document.Images.Where(static image => image is not null && SessionMapper.KindOf(image) == ResourceKind.Image)
             .Select(static image => image.Number)
             .ToHashSet();
         _transcript = document.ImageMarkersTagged
@@ -6890,21 +6970,27 @@ public sealed class CodingSession : ITurnObserver
                     ? [.. archive]
                     : AttachmentMarkerText.TagLegacy(archive, imageNumbers);
         }
-        lock (_imagesGate)
+        var (availableImages, availableResources) = _sessionStore.ReadAttachments(document.Images);
+        lock (_attachmentsGate)
         {
-            _images = new Dictionary<int, ImageAttachment>(
-                _sessionStore.ReadImages(document.Images));
+            _images = availableImages;
+            _resources = availableResources;
         }
+
+        _resourceDrafts.ReserveThrough(document.Images
+            .Where(static attachment => attachment is not null && SessionMapper.KindOf(attachment) != ResourceKind.Image)
+            .Select(static attachment => attachment.Number).DefaultIfEmpty(0).Max());
         _resourceTrimmer.Reset();
-        var availableImages = ImageSnapshot();
-        _unavailableImages = document.Images
+        _unavailableAttachments = document.Images
             .Where(image => image is not null
                 && image.Number > 0
-                && !availableImages.ContainsKey(image.Number))
+                && (SessionMapper.KindOf(image) == ResourceKind.Image
+                    ? !availableImages.ContainsKey(image.Number)
+                    : !availableResources.ContainsKey((SessionMapper.KindOf(image), image.Number))))
             .ToList();
         _pendingImages.Clear();
         _draftImages.Clear();
-        lock (_imagesGate)
+        lock (_attachmentsGate)
         {
             _nextImageNumber = Math.Max(NextImageNumber(), (document.Children ?? [])
                 .Where(child => child is not null).SelectMany(child => child.Images ?? []).Select(image => image.Number).DefaultIfEmpty(0).Max() + 1);
@@ -6936,10 +7022,10 @@ public sealed class CodingSession : ITurnObserver
         PublishCacheUsage();
         Note("Resumed  " + _sessionId);
         FlushModeNote();
-        if (_unavailableImages.Count > 0)
+        if (_unavailableAttachments.Count > 0)
         {
             Note(
-                $"{_unavailableImages.Count} saved image attachment(s) unavailable; "
+                $"{_unavailableAttachments.Count} saved attachment(s) unavailable; "
                 + "session text remains available.");
         }
 
@@ -9177,8 +9263,19 @@ public sealed class CodingSession : ITurnObserver
                 return;
             }
 
-            _turnResources = _resourceDrafts.Take(message);
-            message = await _hooks.OnUserMessageAsync(AttachmentMarkerText.DisplayDrafts(message), cancellationToken);
+            var draft = message;
+            message = await _hooks.OnUserMessageAsync(message, cancellationToken);
+            var submitted = AttachmentMarkerText.DraftMatches(message).ToHashSet();
+            lock (_attachmentsGate)
+            {
+                foreach (var (key, content) in _resourceDrafts.Take(draft))
+                {
+                    if (submitted.Contains(key))
+                    {
+                        _resources.Add(key, content);
+                    }
+                }
+            }
             Publish(new UserMessageSent(message));
             var user = new ChatMessage(ChatRole.User, message);
             _transcript.Add(user);
@@ -9841,7 +9938,8 @@ public sealed class CodingSession : ITurnObserver
         public void ReloadPrompts() => session.ReloadPrompts();
 
         public ResourceTrimResult TrimResources(int keep, bool includeUserResources) =>
-            session._resourceTrimmer.Trim(session._transcript, session.ImageSnapshot(), keep, includeUserResources);
+            session._resourceTrimmer.Trim(session._transcript, session.ImageSnapshot(), session.ResourceSnapshot(),
+                keep, includeUserResources);
 
         public IReadOnlyList<PluginStatusFieldRegistration> PluginStatusFields => session._loadedPlugins.StatusFields;
 
@@ -10071,9 +10169,9 @@ public sealed class CodingSession : ITurnObserver
             var retry = _settings.Retry.ToOptions();
             var resourceTrim = _settings.EffectiveResourceTrim;
             var acceptsImages = AcceptsSessionImages;
-            var resources = _turnResources;
-            var resourceText = _turnUserText;
-            _turnResources = [];
+            var resources = ResourceSnapshot()
+                .Where(pair => AcceptsResourceInput(pair.Key.Kind))
+                .ToDictionary();
 
             Task<TurnResult> Run(
                 IReadOnlyList<ChatItem> transcript,
@@ -10096,9 +10194,8 @@ public sealed class CodingSession : ITurnObserver
                     PrepareOutboundAsync,
                     (response, responseToken) => ReportModelResponseAsync(CurrentModelPurpose(), response, responseToken),
                     _sharedBudget,
-                    (context, held) => acceptsImages
-                        ? _resourceTrimmer.Apply(context, held, resourceTrim)
-                        : new Dictionary<int, ImageAttachment>(),
+                    (context, held) => _resourceTrimmer.Apply(context,
+                        acceptsImages ? held : new Dictionary<int, ImageAttachment>(), resources, resourceTrim),
                     (request, failedTranscript) =>
                     {
                         if (_pursue is { Status: PursueStatus.Active })
@@ -10109,7 +10206,7 @@ public sealed class CodingSession : ITurnObserver
                         var savedTranscript = failedTranscript.ToArray();
                         _retryTranscript = savedTranscript;
                         _retryFailedRequest = retryToken => Run(savedTranscript, retryToken, request);
-                    }, resources, resourceText);
+                    });
                 return turn.RunAsync(transcript, token, initialRequest);
             }
 
@@ -10257,16 +10354,16 @@ public sealed class CodingSession : ITurnObserver
             _ => false
         });
 
-    private HashSet<string> ReferencedImageMarkers(IReadOnlyList<ChatItem> archiveSnapshot)
+    private HashSet<(ResourceKind Kind, int Number)> ReferencedAttachmentMarkers(IReadOnlyList<ChatItem> archiveSnapshot)
     {
-        var referenced = new HashSet<string>(StringComparer.Ordinal);
-        AddReferencedImageMarkers(referenced, _transcript);
-        AddReferencedImageMarkers(referenced, archiveSnapshot);
+        var referenced = new HashSet<(ResourceKind Kind, int Number)>();
+        AddReferencedAttachmentMarkers(referenced, _transcript);
+        AddReferencedAttachmentMarkers(referenced, archiveSnapshot);
         return referenced;
     }
 
-    private static void AddReferencedImageMarkers(
-        HashSet<string> markers,
+    private static void AddReferencedAttachmentMarkers(
+        HashSet<(ResourceKind Kind, int Number)> markers,
         IReadOnlyList<ChatItem> items)
     {
         foreach (var item in items)
@@ -10282,21 +10379,23 @@ public sealed class CodingSession : ITurnObserver
                 continue;
             }
 
-            foreach (Match match in AttachmentMarkerText.ImageMatches(text))
+            foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
             {
-                markers.Add(match.Value);
+                markers.Add((kind, number));
             }
         }
     }
 
     private int NextImageNumber() =>
-        ImageSnapshot().Keys.Concat(_unavailableImages.Select(static image => image.Number))
+        ImageSnapshot().Keys.Concat(_unavailableAttachments
+            .Where(static attachment => SessionMapper.KindOf(attachment) == ResourceKind.Image)
+            .Select(static attachment => attachment.Number))
             .DefaultIfEmpty(0)
             .Max() + 1;
 
     private int ReserveImageNumber()
     {
-        lock (_imagesGate)
+        lock (_attachmentsGate)
         {
             return _nextImageNumber++;
         }
@@ -10304,7 +10403,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void AddImage(ImageAttachment image)
     {
-        lock (_imagesGate)
+        lock (_attachmentsGate)
         {
             _images.Add(image.Number, image);
         }
@@ -10312,9 +10411,17 @@ public sealed class CodingSession : ITurnObserver
 
     private Dictionary<int, ImageAttachment> ImageSnapshot()
     {
-        lock (_imagesGate)
+        lock (_attachmentsGate)
         {
             return new Dictionary<int, ImageAttachment>(_images);
+        }
+    }
+
+    private Dictionary<(ResourceKind Kind, int Number), MultimodalContent> ResourceSnapshot()
+    {
+        lock (_attachmentsGate)
+        {
+            return new Dictionary<(ResourceKind Kind, int Number), MultimodalContent>(_resources);
         }
     }
 
@@ -10351,7 +10458,7 @@ public sealed class CodingSession : ITurnObserver
             _draftImages.Remove(number);
             if (!IsReferencedInTranscript(image.TrustedMarker, archiveSnapshot))
             {
-                lock (_imagesGate)
+                lock (_attachmentsGate)
                 {
                     _images.Remove(number);
                 }
@@ -10451,7 +10558,7 @@ public sealed class CodingSession : ITurnObserver
         if (result is not null)
         {
             _transcript = [.. result.Transcript];
-            lock (_imagesGate)
+            lock (_attachmentsGate)
             {
                 _nextImageNumber = Math.Max(_nextImageNumber, NextImageNumber());
             }
