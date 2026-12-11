@@ -303,7 +303,7 @@ public sealed class ChildProjectionTests
         var submitted = await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
             static _ => false, CancellationToken.None, checkSize: false);
-        Assert.Contains(ImageMarkerText.Prefix + "[Image #7]", submitted, StringComparison.Ordinal);
+        Assert.Contains(AttachmentMarkerText.Prefix + "[Image #7]", submitted, StringComparison.Ordinal);
     }
 
     [Fact]

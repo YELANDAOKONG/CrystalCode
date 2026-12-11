@@ -228,7 +228,7 @@ internal static class ModelHookTranscript
         ChatMessage message => new PluginModelMessage(
             id,
             message.Role,
-            ImageMarkerText.Display(message.Text),
+            AttachmentMarkerText.Display(message.Text),
             ReadImages(message.Text, mediaTypes)),
         ToolCall call => new PluginModelToolCall(id, call.CallId, call.Name, call.Arguments)
         {
@@ -238,7 +238,7 @@ internal static class ModelHookTranscript
             id,
             result.CallId,
             toolNames.TryGetValue(result.CallId, out var name) ? name : string.Empty,
-            ImageMarkerText.Display(result.Text),
+            AttachmentMarkerText.Display(result.Text),
             result.Status == ToolResultStatus.Success,
             ReadImages(result.Text, mediaTypes)),
         ChatReasoningItem reasoning => new PluginModelReasoning(id, ReasoningText(reasoning)),
@@ -369,13 +369,13 @@ internal static class ModelHookTranscript
                 continue;
             }
 
-            text = text.Replace(ImageMarkerText.Tag(image.Number), string.Empty, StringComparison.Ordinal);
+            text = text.Replace(AttachmentMarkerText.TagImage(image.Number), string.Empty, StringComparison.Ordinal);
             text = text.Replace(DisplayMarker(image.Number), string.Empty, StringComparison.Ordinal);
         }
 
         foreach (var image in returnedImages)
         {
-            var trusted = ImageMarkerText.Tag(image.Number);
+            var trusted = AttachmentMarkerText.TagImage(image.Number);
             if (text.Contains(trusted, StringComparison.Ordinal))
             {
                 continue;
@@ -403,7 +403,7 @@ internal static class ModelHookTranscript
     {
         var images = new List<PluginModelImage>();
         var seen = new HashSet<int>();
-        foreach (Match match in ImageMarkerText.Matches(text))
+        foreach (Match match in AttachmentMarkerText.ImageMatches(text))
         {
             if (!int.TryParse(match.Groups[1].Value, out var number)
                 || !seen.Add(number)

@@ -18,7 +18,7 @@ public sealed class PromptHistoryStoreTests
         await first.AppendAsync("first prompt", CancellationToken.None);
         await first.AppendAsync("image [Image #1]", CancellationToken.None);
         await first.AppendAsync(
-            "attached " + ImageMarkerText.Prefix + "[Image #1]",
+            "attached " + AttachmentMarkerText.Prefix + "[Image #1]",
             CancellationToken.None);
         await second.AppendAsync("second prompt", CancellationToken.None);
 

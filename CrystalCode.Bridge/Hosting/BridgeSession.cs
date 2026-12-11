@@ -252,7 +252,7 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
 
         lock (_gate)
         {
-            foreach (Match marker in ImageMarkerText.Matches(text))
+            foreach (Match marker in AttachmentMarkerText.ImageMatches(text))
             {
                 if (int.TryParse(marker.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                     && session.TryGetImage(number, out _))

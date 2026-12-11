@@ -138,7 +138,7 @@ public sealed class ResourceTrimmer
                 continue;
             }
 
-            foreach (Match match in ImageMarkerText.Matches(text))
+            foreach (Match match in AttachmentMarkerText.ImageMatches(text))
             {
                 if (int.TryParse(
                         match.Groups[1].Value,

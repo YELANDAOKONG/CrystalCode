@@ -99,7 +99,7 @@ internal static class ImageEndpoints
                     ? RequestOutcome.Ok(Json.Write(writer =>
                     {
                         writer.WriteString("kind", ResourceKinds.Word(resourceKind));
-                        writer.WriteString("marker", ImageMarkerText.Display(result.marker));
+                        writer.WriteString("marker", AttachmentMarkerText.Display(result.marker));
                         writer.WriteString("trustedMarker", result.marker);
                     }))
                     : RequestOutcome.Error(400, result.error);

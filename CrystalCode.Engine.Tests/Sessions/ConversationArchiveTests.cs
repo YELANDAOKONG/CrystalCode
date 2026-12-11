@@ -217,7 +217,7 @@ public sealed class ConversationArchiveTests
     [Fact]
     public async Task Save_KeepsAnImageReferencedOnlyByTheArchive()
     {
-        var marker = ImageMarkerText.Tag(1);
+        var marker = AttachmentMarkerText.TagImage(1);
         var resume = new SessionDocument
         {
             ImageMarkersTagged = true,

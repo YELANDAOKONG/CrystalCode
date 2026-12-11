@@ -26,7 +26,7 @@ public static class SnapshotWriter
         if (snapshot.Live is { } live)
         {
             writer.WriteStartObject("live");
-            writer.WriteString("text", ImageMarkerText.Display(live.Text));
+            writer.WriteString("text", AttachmentMarkerText.Display(live.Text));
             writer.WriteString("reasoning", live.Reasoning);
             WireWriter.Calls(writer, "toolCalls", live.ToolCalls);
             writer.WriteNumber("retries", live.Retries);
@@ -39,7 +39,7 @@ public static class SnapshotWriter
 
         writer.WriteBoolean("turnActive", snapshot.TurnActive);
         writer.WriteString("activity", WireEvents.ActivityName(snapshot.Activity));
-        WireWriter.Strings(writer, "queue", snapshot.Queue.Select(ImageMarkerText.Display));
+        WireWriter.Strings(writer, "queue", snapshot.Queue.Select(AttachmentMarkerText.Display));
         WireWriter.Todos(writer, "todos", snapshot.Todos);
         WireWriter.Pursue(writer, "pursue", snapshot.Pursue);
         writer.WriteStartArray("statusFields");

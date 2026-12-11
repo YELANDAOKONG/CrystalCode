@@ -104,7 +104,7 @@ public sealed class SessionStateTests
     public void ImageHistoryInvalidated_DropsPromptHistoryWithImageMarkers()
     {
         var state = new SessionState();
-        state.Apply(new PromptHistoryLoaded(["plain", "see " + ImageMarkerText.Tag(1)]));
+        state.Apply(new PromptHistoryLoaded(["plain", "see " + AttachmentMarkerText.TagImage(1)]));
 
         state.Apply(new ImageHistoryInvalidated());
 

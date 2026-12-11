@@ -1071,7 +1071,10 @@ start.
 
 Operator audio, video, and document inputs use `ResourceDrafts`. The Engine
 validates inline bytes with `ResourceFile` and binds each marker to its
-submission origin. The selected model and adapter must accept the matching
+submission origin. `AttachmentMarkerText` uses the same numbered syntax for
+all four resource kinds, such as `[Image #1]` and `[Audio #2]`. Only image
+markers reference the persistent image store. Draft resource numbering is
+separate from image numbering. The selected model and adapter must accept the matching
 inline modality at attachment and submission time. A queued prompt holds
 its validated attachments until it is submitted or discarded. The Engine
 consumes each marker once, archives its display label, and puts the content

@@ -49,7 +49,7 @@ public sealed class RemoteFrontEndOperationTests
 
         Assert.NotNull(image);
         Assert.Equal("image/png", image.MimeType);
-        Assert.StartsWith(ImageMarkerText.Prefix.ToString(), image.TrustedMarker, StringComparison.Ordinal);
+        Assert.StartsWith(AttachmentMarkerText.Prefix.ToString(), image.TrustedMarker, StringComparison.Ordinal);
         Assert.True(headless.Session.TryGetImage(image.Number, out var held));
         Assert.Equal(Png, held!.Data!.Value.ToArray());
 

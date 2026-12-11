@@ -146,13 +146,16 @@ public sealed class ComposerBufferTests
         Assert.Equal("hell", buffer.Text);
     }
 
-    [Fact]
-    public void ReplaceSubmitted_RestoresResourceMarkerWithoutDisplayingItsToken()
+    [Theory]
+    [InlineData("Audio")]
+    [InlineData("Video")]
+    [InlineData("Document")]
+    public void ReplaceSubmitted_RestoresNumberedResourceMarker(string kind)
     {
         var buffer = new ComposerBuffer();
-        const string marker = "\u2063[Audio attachment 42d01517de08420c987bc3678d03aa0d]";
+        var marker = $"\u2063[{kind} #3]";
         buffer.ReplaceSubmitted("inspect " + marker);
-        Assert.Equal("inspect [Audio attachment]", buffer.Text);
+        Assert.Equal($"inspect [{kind} #3]", buffer.Text);
         Assert.Equal("inspect " + marker, buffer.SubmissionText);
     }
 
@@ -160,7 +163,7 @@ public sealed class ComposerBufferTests
     public void ReplaceSubmitted_RestoresTextAndAtomicImageMarkers()
     {
         var buffer = new ComposerBuffer();
-        var submitted = "see " + ComposerBuffer.ImageMarkerPrefix + "[Image #2]";
+        var submitted = "see " + ComposerBuffer.AttachmentMarkerPrefix + "[Image #2]";
 
         buffer.ReplaceSubmitted(submitted);
 
@@ -199,7 +202,7 @@ public sealed class ComposerBufferTests
         Assert.Equal("Work > [Image #1] [Image #1]", Assert.Single(view.Lines).Plain);
         Assert.Contains($"[{Theme.Image}]", view.Lines[0].Markup, StringComparison.Ordinal);
         Assert.Equal(1, view.Lines[0].Markup.Split($"[{Theme.Image}]").Length - 1);
-        Assert.Equal("[Image #1] " + ComposerBuffer.ImageMarkerPrefix + "[Image #1]",
+        Assert.Equal("[Image #1] " + ComposerBuffer.AttachmentMarkerPrefix + "[Image #1]",
             buffer.SubmissionText);
 
         buffer.Handle(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false));
@@ -221,7 +224,7 @@ public sealed class ComposerBufferTests
         buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false));
         buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.DownArrow, false, false, false));
 
-        Assert.Equal(ComposerBuffer.ImageMarkerPrefix + "[Image #1]",
+        Assert.Equal(ComposerBuffer.AttachmentMarkerPrefix + "[Image #1]",
             buffer.SubmissionText);
     }
 

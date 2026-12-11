@@ -284,7 +284,7 @@ public sealed class ServerParityTests
     [Fact]
     public void ImageMarkers_AreSentAsPlainMarkersWithNumbers()
     {
-        var text = Json.Write(writer => WireEvents.Data(writer, new UserMessageSent("look " + ImageMarkerText.Tag(3))));
+        var text = Json.Write(writer => WireEvents.Data(writer, new UserMessageSent("look " + AttachmentMarkerText.TagImage(3))));
         using var document = JsonDocument.Parse(text);
         var data = document.RootElement.GetProperty("data");
 

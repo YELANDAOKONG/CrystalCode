@@ -417,8 +417,8 @@ internal static class CrystalWire
     /// <summary>Text with trusted markers shown plain, and the image numbers it names.</summary>
     public static void Text(Utf8JsonWriter writer, string name, string text)
     {
-        writer.WriteString(name, ImageMarkerText.Display(text));
-        var images = ImageMarkerText.Matches(text)
+        writer.WriteString(name, AttachmentMarkerText.Display(text));
+        var images = AttachmentMarkerText.ImageMatches(text)
             .Select(static match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))
             .Distinct()
             .ToArray();
@@ -864,7 +864,7 @@ internal static class CrystalWire
         if (snapshot.Live is { } live)
         {
             writer.WriteStartObject("live");
-            writer.WriteString("text", ImageMarkerText.Display(live.Text));
+            writer.WriteString("text", AttachmentMarkerText.Display(live.Text));
             writer.WriteString("reasoning", live.Reasoning);
             writer.WriteStartArray("toolCalls");
             foreach (var call in live.ToolCalls)
@@ -885,7 +885,7 @@ internal static class CrystalWire
 
         writer.WriteBoolean("turnActive", snapshot.TurnActive);
         writer.WriteString("activity", ActivityName(snapshot.Activity));
-        Strings(writer, "queue", snapshot.Queue.Select(ImageMarkerText.Display));
+        Strings(writer, "queue", snapshot.Queue.Select(AttachmentMarkerText.Display));
         Todos(writer, "todos", snapshot.Todos);
         Pursue(writer, "pursue", snapshot.Pursue);
         StatusFields(writer, "statusFields", snapshot.StatusFields);

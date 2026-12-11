@@ -118,7 +118,7 @@ internal static class ToolCallWire
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(result);
-        var text = ImageMarkerText.Display(result.Text);
+        var text = AttachmentMarkerText.Display(result.Text);
         writer.WriteString("status", result.Status == ToolResultStatus.Success ? "completed" : "failed");
         writer.WriteStartArray("content");
         writer.WriteStartObject();

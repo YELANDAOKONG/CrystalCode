@@ -249,7 +249,7 @@ internal sealed class SessionUpdates
                     });
                     break;
                 case QueueChanged queue:
-                    _crystal("_crystal/queue", writer => CrystalWire.Strings(writer, "items", queue.Items.Select(ImageMarkerText.Display)));
+                    _crystal("_crystal/queue", writer => CrystalWire.Strings(writer, "items", queue.Items.Select(AttachmentMarkerText.Display)));
                     break;
                 case PursueChanged pursue:
                     _crystal("_crystal/pursue", writer => CrystalWire.Pursue(writer, "pursue", pursue.Pursue));
@@ -780,7 +780,7 @@ internal sealed class SessionUpdates
                 case ChatMessage { Role.Value: "assistant" } assistant when assistant.Text.Length > 0:
                     Update("agent_message_chunk", "HistoryReplayed", writer =>
                     {
-                        TextContent(writer, ImageMarkerText.Display(assistant.Text));
+                        TextContent(writer, AttachmentMarkerText.Display(assistant.Text));
                         writer.WriteString("messageId", id);
                     });
                     break;
@@ -813,7 +813,7 @@ internal sealed class SessionUpdates
     private void UserReplay(string text, string id)
     {
         var position = 0;
-        foreach (System.Text.RegularExpressions.Match match in ImageMarkerText.Matches(text))
+        foreach (System.Text.RegularExpressions.Match match in AttachmentMarkerText.ImageMatches(text))
         {
             if (match.Index > position)
             {
@@ -869,7 +869,7 @@ internal sealed class SessionUpdates
             case ChatTextDelta text when text.Text.Length > 0:
                 Update("agent_message_chunk", "StreamReceived", writer =>
                 {
-                    TextContent(writer, ImageMarkerText.Display(text.Text));
+                    TextContent(writer, AttachmentMarkerText.Display(text.Text));
                     writer.WriteString("messageId", MessageId("agent", text.CandidateIndex));
                 });
                 break;

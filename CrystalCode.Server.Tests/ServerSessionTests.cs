@@ -559,7 +559,7 @@ public sealed class ServerSessionTests
         await fixture.PostAsync(fixture.Http, "/input", new { text = "long task" });
         await model.Held.Task.WaitAsync(ServerFixture.Wait);
         await fixture.PostAsync(fixture.Http, "/input", new { text = "first" });
-        var marked = "see " + ImageMarkerText.Tag(3);
+        var marked = "see " + AttachmentMarkerText.TagImage(3);
         await fixture.PostAsync(fixture.Http, "/input", new { text = marked });
         var queued = await events.WaitForAsync(
             "queue.changed",
@@ -843,13 +843,13 @@ public sealed class ServerSessionTests
         var bytes = "%PDF-1.7"u8.ToArray();
         var attached = await ServerFixture.ReadJsonAsync(
             await fixture.Http.PostAsync("/resources/document?name=sample.pdf", new ByteArrayContent(bytes)));
-        Assert.Equal("[Document attachment]", attached.GetProperty("marker").GetString());
+        Assert.Equal("[Document #1]", attached.GetProperty("marker").GetString());
         var marker = attached.GetProperty("trustedMarker").GetString();
         var submitted = await fixture.PostAsync(fixture.Http, "/input", new { text = "read " + marker });
         Assert.True(submitted.GetProperty("accepted").GetBoolean());
         var sent = await events.WaitForAsync("message.sent");
         await events.WaitForAsync("turn.finished");
-        Assert.Equal("read [Document attachment]", sent.GetProperty("data").GetProperty("text").GetString());
+        Assert.Equal("read [Document #1]", sent.GetProperty("data").GetProperty("text").GetString());
         var file = Assert.Single(Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
             .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
         Assert.Equal(bytes, Assert.IsType<Crystal.Media.InlineMediaSource>(file.File.Source).Data.ToArray());

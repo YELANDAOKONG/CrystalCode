@@ -123,7 +123,7 @@ public sealed record ImageAttachment
 
     public string Marker => $"[Image #{Number}]";
 
-    public string TrustedMarker => ImageMarkerText.Tag(Number);
+    public string TrustedMarker => AttachmentMarkerText.TagImage(Number);
 
     public bool Equals(ImageAttachment? other) =>
         other is not null

@@ -224,7 +224,7 @@ public static class WireEvents
                 writer.WriteStartArray("items");
                 foreach (var item in queue.Items)
                 {
-                    writer.WriteStringValue(ImageMarkerText.Display(item));
+                    writer.WriteStringValue(AttachmentMarkerText.Display(item));
                 }
 
                 writer.WriteEndArray();
@@ -333,7 +333,7 @@ public static class WireEvents
                 writer.WriteNumber("candidate", text.CandidateIndex);
                 writer.WriteNumber("item", text.ItemIndex);
                 writer.WriteString("role", text.Role.Value);
-                writer.WriteString("delta", ImageMarkerText.Display(text.Text));
+                writer.WriteString("delta", AttachmentMarkerText.Display(text.Text));
                 break;
             case ChatReasoningTextDelta reasoning:
                 writer.WriteNumber("candidate", reasoning.CandidateIndex);

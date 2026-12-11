@@ -186,7 +186,7 @@ public sealed class PursuePageTests(ITestOutputHelper output)
     public async Task Renderer_OpensByShortcutOrCommandAndKeepsDraftAndLiveStream()
     {
         using var renderer = new SessionRenderer();
-        renderer.SeedComposer("draft " + ImageMarkerText.Prefix + "[Image #7]");
+        renderer.SeedComposer("draft " + AttachmentMarkerText.Prefix + "[Image #7]");
         renderer.BeginTurn();
         renderer.OnStreamEvent(new ChatTextDelta(0, 0, ChatRole.Assistant, "before"));
         var progress = renderer.ChromeProgress;
@@ -197,7 +197,7 @@ public sealed class PursuePageTests(ITestOutputHelper output)
         Assert.Null(await Dispatch(renderer, ConsoleKey.Enter));
         Assert.Null(await Dispatch(renderer, ConsoleKey.Escape));
         Assert.False(renderer.PursuePageOpen);
-        Assert.Equal("draft " + ImageMarkerText.Prefix + "[Image #7]", await Dispatch(renderer, ConsoleKey.Enter));
+        Assert.Equal("draft " + AttachmentMarkerText.Prefix + "[Image #7]", await Dispatch(renderer, ConsoleKey.Enter));
         renderer.SeedComposer("/pursue view");
         Assert.Null(await Dispatch(renderer, ConsoleKey.Enter));
         Assert.True(renderer.PursuePageOpen);

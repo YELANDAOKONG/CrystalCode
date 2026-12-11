@@ -18,10 +18,10 @@ public sealed class PromptContentTests
     [Fact]
     public async Task Text_IsJoinedAndCannotForgeATrustedMarker()
     {
-        var text = await ReadAsync($$"""[{"type":"text","text":"look {{ImageMarkerText.Tag(1)}}"},{"type":"text","text":"again"}]""");
+        var text = await ReadAsync($$"""[{"type":"text","text":"look {{AttachmentMarkerText.TagImage(1)}}"},{"type":"text","text":"again"}]""");
 
         Assert.Equal("look [Image #1]\n\nagain", text.Text);
-        Assert.DoesNotContain(ImageMarkerText.Prefix, text.Text);
+        Assert.DoesNotContain(AttachmentMarkerText.Prefix, text.Text);
     }
 
     [Fact]
@@ -29,12 +29,12 @@ public sealed class PromptContentTests
     {
         var data = Convert.ToBase64String(Png);
         var attached = await ReadAsync($$"""[{"type":"image","data":"{{data}}","mimeType":"image/png"}]""",
-            static _ => new ImageAttachResult(ImageMarkerText.Tag(4), string.Empty));
+            static _ => new ImageAttachResult(AttachmentMarkerText.TagImage(4), string.Empty));
         var refused = await ReadAsync($$"""[{"type":"image","data":"{{data}}","mimeType":"image/png"}]""",
             static _ => new ImageAttachResult(null, "The selected model and provider do not support image input."));
         var invalid = await ReadAsync("""[{"type":"image","data":"%%%","mimeType":"image/png"}]""");
 
-        Assert.Equal(ImageMarkerText.Tag(4), attached.Text);
+        Assert.Equal(AttachmentMarkerText.TagImage(4), attached.Text);
         Assert.Equal("[Image not attached: The selected model and provider do not support image input]", refused.Text);
         Assert.Single(refused.Warnings);
         Assert.StartsWith("[Image not attached: the data is not valid base64", invalid.Text, StringComparison.Ordinal);
@@ -61,11 +61,11 @@ public sealed class PromptContentTests
         var asText = await ReadAsync(Blob("mem://a", "application/json", utf8));
         var asMention = await ReadAsync(Blob("mem://b", "application/octet-stream", binary));
         var asImage = await ReadAsync(Blob("mem://c", "image/png", image),
-            static _ => new ImageAttachResult(ImageMarkerText.Tag(2), string.Empty));
+            static _ => new ImageAttachResult(AttachmentMarkerText.TagImage(2), string.Empty));
 
         Assert.Contains("hello blob", asText.Text, StringComparison.Ordinal);
         Assert.Equal("[Attached resource not shown: mem://b application/octet-stream, 3 bytes, binary content is not passed to the model]", asMention.Text);
-        Assert.Equal(ImageMarkerText.Tag(2), asImage.Text);
+        Assert.Equal(AttachmentMarkerText.TagImage(2), asImage.Text);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class PromptContentTests
             _ =>
             {
                 attached++;
-                return new ImageAttachResult(ImageMarkerText.Tag(1), string.Empty);
+                return new ImageAttachResult(AttachmentMarkerText.TagImage(1), string.Empty);
             }));
 
         Assert.Equal(JsonRpcErrorCode.InvalidParams, error.Code);

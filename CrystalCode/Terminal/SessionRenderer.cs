@@ -1683,7 +1683,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             _queueItems.Clear();
-            _queueItems.AddRange(items.Select(ImageMarkerText.Display));
+            _queueItems.AddRange(items.Select(AttachmentMarkerText.Display));
             _chrome.Queued = _queueItems.Count;
             PaintUnlocked(force: true);
         }
@@ -1732,7 +1732,7 @@ public sealed class SessionRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(text);
         lock (_gate)
         {
-            _log.RemoveUserBeforeNotes(ImageMarkerText.Display(text));
+            _log.RemoveUserBeforeNotes(AttachmentMarkerText.Display(text));
             _suppressInterruptedNote = true;
             if (restoreComposer)
             {
@@ -1939,9 +1939,9 @@ public sealed class SessionRenderer : IDisposable
                 {
                     lock (_gate)
                     {
-                        if (marker[0] == ImageMarkerText.Prefix)
+                        if (marker[0] == AttachmentMarkerText.Prefix)
                         {
-                            var entries = marker.Split(ImageMarkerText.Prefix, StringSplitOptions.RemoveEmptyEntries);
+                            var entries = marker.Split(AttachmentMarkerText.Prefix, StringSplitOptions.RemoveEmptyEntries);
                             for (var entryIndex = 0; entryIndex < entries.Length; entryIndex++)
                             {
                                 if (entryIndex > 0)
@@ -1949,8 +1949,8 @@ public sealed class SessionRenderer : IDisposable
                                     _composer.Insert(" ");
                                 }
 
-                                var trusted = ImageMarkerText.Prefix + entries[entryIndex].TrimEnd();
-                                _composer.InsertAtomic(ImageMarkerText.Display(trusted), trusted);
+                                var trusted = AttachmentMarkerText.Prefix + entries[entryIndex].TrimEnd();
+                                _composer.InsertAtomic(AttachmentMarkerText.Display(trusted));
                             }
                         }
                         else
@@ -2605,7 +2605,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
-            var displayText = ImageMarkerText.Display(text);
+            var displayText = AttachmentMarkerText.Display(text);
             _log.Add(kind, displayText);
             WriteFallback(kind, displayText);
             PaintUnlocked(force: true);

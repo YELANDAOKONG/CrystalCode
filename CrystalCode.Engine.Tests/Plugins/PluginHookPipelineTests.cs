@@ -202,8 +202,8 @@ public sealed class PluginHookPipelineTests
     [Fact]
     public async Task PrepareModel_DropsAnImageAndLeavesTheStoredResult()
     {
-        var dropped = ImageMarkerText.Tag(1);
-        var kept = ImageMarkerText.Tag(2);
+        var dropped = AttachmentMarkerText.TagImage(1);
+        var kept = AttachmentMarkerText.TagImage(2);
         var stored = "shot " + dropped + " " + kept;
         IReadOnlyList<ChatItem> items =
         [
@@ -377,7 +377,7 @@ public sealed class PluginHookPipelineTests
     [Fact]
     public async Task PrepareModel_RawHookMayMoveAnAttachedImageOnlyWhenTheRequestCarriesImages()
     {
-        var marker = ImageMarkerText.Tag(1);
+        var marker = AttachmentMarkerText.TagImage(1);
         IReadOnlyList<ChatItem> items =
         [
             new ChatMessage(ChatRole.System, "work"),

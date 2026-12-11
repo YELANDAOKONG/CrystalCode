@@ -54,7 +54,7 @@ public static class MultimodalTranscript
             new MultimodalChatRole(message.Role.Value),
             message.Role == ChatRole.User
                 ? ConvertMessage(message.Text, images)
-                : [new TextContent(ImageMarkerText.Display(message.Text))]),
+                : [new TextContent(AttachmentMarkerText.Display(message.Text))]),
         ChatReasoningItem reasoning => new MultimodalReasoningItem(
             new MultimodalReasoningContent(
                 reasoning.Content.TextSegments.Select(static text =>
@@ -85,7 +85,7 @@ public static class MultimodalTranscript
     {
         var contents = new List<MultimodalContent>();
         var cursor = 0;
-        foreach (Match match in ImageMarkerText.Matches(text))
+        foreach (Match match in AttachmentMarkerText.ImageMatches(text))
         {
             if (!int.TryParse(match.Groups[1].Value, out var number)
                 || !images.TryGetValue(number, out var image))
@@ -96,7 +96,7 @@ public static class MultimodalTranscript
             if (match.Index > cursor)
             {
                 contents.Add(new TextContent(
-                    ImageMarkerText.Display(text[cursor..match.Index])));
+                    AttachmentMarkerText.Display(text[cursor..match.Index])));
             }
 
             contents.Add(new ImageContent(new ImageMedia(
@@ -109,7 +109,7 @@ public static class MultimodalTranscript
 
         if (cursor < text.Length || contents.Count == 0)
         {
-            contents.Add(new TextContent(ImageMarkerText.Display(text[cursor..])));
+            contents.Add(new TextContent(AttachmentMarkerText.Display(text[cursor..])));
         }
 
         return contents;

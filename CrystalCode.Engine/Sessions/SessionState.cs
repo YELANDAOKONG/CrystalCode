@@ -77,7 +77,7 @@ public sealed class SessionState
                 break;
             case ImageHistoryInvalidated:
                 // The terminal composer drops the same entries.
-                _history = [.. _history.Where(static entry => !entry.Contains(ImageMarkerText.Prefix))];
+                _history = [.. _history.Where(static entry => !entry.Contains(AttachmentMarkerText.Prefix))];
                 break;
             case ApprovalPassed passed:
                 _approvals.Add(passed);

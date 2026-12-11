@@ -139,7 +139,7 @@ public sealed class FrontEndSessionInputTests
         Assert.False(headless.Session.TryAttachImageFile(Path.Combine(headless.WorkspacePath, "note.txt"), out _, out var invalid));
         Assert.False(headless.Session.TryAttachImageFile(Path.Combine(outside.Path, "away.png"), out _, out var away));
 
-        Assert.StartsWith(ImageMarkerText.Prefix.ToString(), image!.TrustedMarker, StringComparison.Ordinal);
+        Assert.StartsWith(AttachmentMarkerText.Prefix.ToString(), image!.TrustedMarker, StringComparison.Ordinal);
         Assert.True(headless.Session.TryGetImage(image.Number, out _));
         Assert.Contains("Image attachment failed", invalid, StringComparison.Ordinal);
         Assert.NotEmpty(away);

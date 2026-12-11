@@ -92,7 +92,7 @@ public sealed class CodingSessionRecallTests
         var client = new HeldStreamingClient();
         using var headless = new HeadlessSession(client);
         await headless.Session.StartAsync(CancellationToken.None);
-        var text = "see " + ImageMarkerText.Tag(4);
+        var text = "see " + AttachmentMarkerText.TagImage(4);
 
         Assert.False(await headless.Session.SubmitAsync(text, CancellationToken.None));
         await client.Entered.WaitAsync(TimeSpan.FromSeconds(10));

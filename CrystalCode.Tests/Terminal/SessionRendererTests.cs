@@ -79,7 +79,7 @@ public sealed class SessionRendererTests
         Assert.True(renderer.CanRecallIntoComposer);
 
         renderer.WriteUser("oops");
-        var submittedText = "see " + ComposerBuffer.ImageMarkerPrefix + "[Image #2]";
+        var submittedText = "see " + ComposerBuffer.AttachmentMarkerPrefix + "[Image #2]";
         renderer.RestoreRecalledMessage(submittedText);
         var submitted = await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],

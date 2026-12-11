@@ -636,8 +636,8 @@ public static class WireWriter
     /// </summary>
     public static void Text(Utf8JsonWriter writer, string name, string text)
     {
-        writer.WriteString(name, ImageMarkerText.Display(text));
-        var images = ImageMarkerText.Matches(text)
+        writer.WriteString(name, AttachmentMarkerText.Display(text));
+        var images = AttachmentMarkerText.ImageMatches(text)
             .Select(static match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
             .Distinct()
             .ToArray();

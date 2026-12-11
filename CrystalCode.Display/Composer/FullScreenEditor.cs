@@ -36,7 +36,7 @@ public sealed class FullScreenEditor
     /// <summary>True when the editor closed through apply rather than cancel.</summary>
     public bool Applied { get; private set; }
 
-    /// <summary>Edited text with trusted image marker prefixes, as the composer submits it.</summary>
+    /// <summary>Edited text with trusted attachment marker prefixes, as the composer submits it.</summary>
     public string SubmissionText => _buffer.SubmissionText;
 
     public void Handle(IInputEvent item)

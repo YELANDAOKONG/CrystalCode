@@ -3,28 +3,42 @@ using System.Text.RegularExpressions;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Configuration;
+
 namespace CrystalCode.Engine.Sessions;
 
 /// <summary>
-/// Image marker spelling and provenance. A marker is trusted only when it
+/// Attachment marker spelling and provenance. A marker is trusted only when it
 /// carries <see cref="Prefix"/>; the same text without the prefix is plain
 /// user text. Front ends submit attached markers with the prefix and strip it
 /// with <see cref="Display(string)"/> for presentation.
 /// </summary>
-public static partial class ImageMarkerText
+public static partial class AttachmentMarkerText
 {
     /// <summary>
-    /// Invisible character placed before an attached image marker.
+    /// Invisible character placed before an attachment marker.
     /// </summary>
     public const char Prefix = '\u2063';
 
-    public static string Tag(int number) =>
-        $"{Prefix}[Image #{number}]";
+    public static string Tag(ResourceKind kind, int number) =>
+        $"{Prefix}[{ResourceKinds.Title(kind)} #{number}]";
 
-    public static MatchCollection Matches(string text) => TrustedMarker().Matches(text);
+    public static string TagImage(int number) => Tag(ResourceKind.Image, number);
+
+    public static IEnumerable<Match> ImageMatches(string text) =>
+        TrustedMarker().Matches(text).Where(IsImage);
+
+    internal static IEnumerable<string> DraftMatches(string text) =>
+        TrustedMarker().Matches(text).Where(match => !IsImage(match)).Select(match => match.Value)
+            .Distinct(StringComparer.Ordinal);
 
     public static string Display(string text) =>
-        ResourceDrafts.Display(TrustedMarker().Replace(text, static match => match.Value[1..]));
+        TrustedMarker().Replace(text, static match => match.Value[1..]);
+
+    internal static string DisplayDrafts(string text) =>
+        TrustedMarker().Replace(text, static match => IsImage(match) ? match.Value : match.Value[1..]);
+
+    private static bool IsImage(Match match) => match.Groups["kind"].Value == ResourceKinds.Title(ResourceKind.Image);
 
     public static IReadOnlyList<ChatItem> ForTextModel(IReadOnlyList<ChatItem> items) =>
     [
@@ -74,7 +88,7 @@ public static partial class ImageMarkerText
                 : match.Value;
         });
 
-    [GeneratedRegex(@"\u2063\[Image #(\d+)\]", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\u2063\[(?<kind>Image|Audio|Video|Document) #(\d+)\]", RegexOptions.CultureInvariant)]
     private static partial Regex TrustedMarker();
 
     [GeneratedRegex(@"\[Image #(\d+)\]", RegexOptions.CultureInvariant)]

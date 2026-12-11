@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 using Crystal.Multimodal;
 
 using CrystalCode.Engine.Configuration;
@@ -8,10 +6,11 @@ using CrystalCode.Engine.Tools.Resources;
 namespace CrystalCode.Engine.Sessions;
 
 /// <summary>Owns short-lived, origin-bound media pending a user turn.</summary>
-internal sealed partial class ResourceDrafts
+internal sealed class ResourceDrafts
 {
     private const int MaximumDrafts = 16;
     private const long MaximumDraftBytes = 4L * ResourceFile.MaximumBytes;
+    private int _nextNumber = 1;
     private readonly Dictionary<string, (ResourceKind Kind, MultimodalContent Content, string? Owner, int Bytes, bool Queued)> _drafts = new(StringComparer.Ordinal);
 
     public bool TryAdd(ResourceKind kind, MultimodalContent content, string? owner, int bytes, out string marker)
@@ -22,7 +21,7 @@ internal sealed partial class ResourceDrafts
             return false;
         }
 
-        marker = $"\u2063[{ResourceKinds.Title(kind)} attachment {Guid.NewGuid():N}]";
+        marker = AttachmentMarkerText.Tag(kind, _nextNumber++);
         _drafts.Add(marker, (kind, content, owner, bytes, false));
         return true;
     }
@@ -30,7 +29,7 @@ internal sealed partial class ResourceDrafts
     public bool Validate(string text, string? owner, bool fromQueue, Func<ResourceKind, bool> accepts, out string error)
     {
         long bytes = 0;
-        foreach (var marker in Markers(text))
+        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
         {
             if (!_drafts.TryGetValue(marker, out var draft) || (fromQueue ? !draft.Queued : draft.Owner != owner))
             {
@@ -53,7 +52,7 @@ internal sealed partial class ResourceDrafts
 
     public void MarkQueued(string text, string? owner)
     {
-        foreach (var marker in Markers(text))
+        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
         {
             if (_drafts.TryGetValue(marker, out var draft) && draft.Owner == owner)
             {
@@ -65,7 +64,7 @@ internal sealed partial class ResourceDrafts
     public IReadOnlyList<MultimodalContent> Take(string text)
     {
         var contents = new List<MultimodalContent>();
-        foreach (var marker in Markers(text))
+        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
         {
             if (_drafts.Remove(marker, out var draft))
             {
@@ -101,7 +100,7 @@ internal sealed partial class ResourceDrafts
 
     public void Unqueue(string text)
     {
-        foreach (var marker in Markers(text))
+        foreach (var marker in AttachmentMarkerText.DraftMatches(text))
         {
             if (_drafts.TryGetValue(marker, out var draft))
             {
@@ -111,13 +110,4 @@ internal sealed partial class ResourceDrafts
     }
 
     public void Clear() => _drafts.Clear();
-
-    public static string Display(string text) =>
-        MarkerPattern().Replace(text, static match => $"[{match.Groups[1].Value} attachment]");
-
-    private static IEnumerable<string> Markers(string text) =>
-        MarkerPattern().Matches(text).Select(match => match.Value).Distinct(StringComparer.Ordinal);
-
-    [GeneratedRegex(@"\u2063\[(Audio|Video|Document) attachment [0-9a-f]{32}\]", RegexOptions.CultureInvariant)]
-    private static partial Regex MarkerPattern();
 }

@@ -36,7 +36,7 @@ internal sealed class PromptHistoryStore
     public async Task AppendAsync(string text, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (string.IsNullOrWhiteSpace(text) || text.Contains(ImageMarkerText.Prefix))
+        if (string.IsNullOrWhiteSpace(text) || text.Contains(AttachmentMarkerText.Prefix))
         {
             return;
         }
@@ -80,7 +80,7 @@ internal sealed class PromptHistoryStore
                 if (entry is not null
                     && !string.IsNullOrWhiteSpace(entry.Workspace)
                     && !string.IsNullOrWhiteSpace(entry.Text)
-                    && !entry.Text.Contains(ImageMarkerText.Prefix))
+                    && !entry.Text.Contains(AttachmentMarkerText.Prefix))
                 {
                     entries.Add(entry);
                 }

@@ -75,13 +75,13 @@ public sealed class RunJsonLogTests
         log.OnEvent(new ToolCallsIssued([JsonToolCall("c1", "view_image", """{"path":"a.png"}""")]));
         log.OnEvent(new ToolResultsReceived(
         [
-            new ToolResult("c1", "rendered\n\n" + ImageMarkerText.Tag(3), ToolResultStatus.Success)
+            new ToolResult("c1", "rendered\n\n" + AttachmentMarkerText.TagImage(3), ToolResultStatus.Success)
         ]));
 
         var tool = Single(output, "tool_result");
         var text = tool.GetProperty("output").GetString();
         Assert.Equal("rendered\n\n[Image #3]", text);
-        Assert.DoesNotContain(ImageMarkerText.Prefix, text!);
+        Assert.DoesNotContain(AttachmentMarkerText.Prefix, text!);
         Assert.Equal([3], tool.GetProperty("images").EnumerateArray().Select(static item => item.GetInt32()));
     }
 

@@ -2358,7 +2358,7 @@ public sealed class CodingSession : ITurnObserver
     {
         numbers = [];
         var images = ImageSnapshot();
-        foreach (Match match in ImageMarkerText.Matches(text))
+        foreach (Match match in AttachmentMarkerText.ImageMatches(text))
         {
             if (!int.TryParse(
                     match.Groups[1].Value,
@@ -6350,7 +6350,7 @@ public sealed class CodingSession : ITurnObserver
             [
                 .. SessionMapper.WriteImages(
                     ImageSnapshot().Values.Where(image => referencedMarkers.Contains(image.TrustedMarker))),
-                .. _unavailableImages.Where(image => referencedMarkers.Contains(ImageMarkerText.Tag(image.Number)))
+                .. _unavailableImages.Where(image => referencedMarkers.Contains(AttachmentMarkerText.TagImage(image.Number)))
             ],
             Todos = SessionMapper.WriteTodos(_todos.Snapshot()),
             UserTurns = _ledger.UserTurns + (_turnActive ? 1 : 0),
@@ -6878,7 +6878,7 @@ public sealed class CodingSession : ITurnObserver
             .ToHashSet();
         _transcript = document.ImageMarkersTagged
             ? items
-            : ImageMarkerText.TagLegacy(items, imageNumbers);
+            : AttachmentMarkerText.TagLegacy(items, imageNumbers);
         var archive = document.Archive is null
             ? null
             : TranscriptCodec.Read(document.Archive);
@@ -6888,7 +6888,7 @@ public sealed class CodingSession : ITurnObserver
                 ? [.. _transcript]
                 : document.ImageMarkersTagged
                     ? [.. archive]
-                    : ImageMarkerText.TagLegacy(archive, imageNumbers);
+                    : AttachmentMarkerText.TagLegacy(archive, imageNumbers);
         }
         lock (_imagesGate)
         {
@@ -9178,7 +9178,7 @@ public sealed class CodingSession : ITurnObserver
             }
 
             _turnResources = _resourceDrafts.Take(message);
-            message = await _hooks.OnUserMessageAsync(ResourceDrafts.Display(message), cancellationToken);
+            message = await _hooks.OnUserMessageAsync(AttachmentMarkerText.DisplayDrafts(message), cancellationToken);
             Publish(new UserMessageSent(message));
             var user = new ChatMessage(ChatRole.User, message);
             _transcript.Add(user);
@@ -10190,7 +10190,7 @@ public sealed class CodingSession : ITurnObserver
     }
 
     private static bool ReferencesImage(string text, IReadOnlyDictionary<int, ImageAttachment> images) =>
-        ImageMarkerText.Matches(text).Any(marker =>
+        AttachmentMarkerText.ImageMatches(text).Any(marker =>
             int.TryParse(marker.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
             && images.ContainsKey(number));
 
@@ -10282,7 +10282,7 @@ public sealed class CodingSession : ITurnObserver
                 continue;
             }
 
-            foreach (Match match in ImageMarkerText.Matches(text))
+            foreach (Match match in AttachmentMarkerText.ImageMatches(text))
             {
                 markers.Add(match.Value);
             }
@@ -10855,7 +10855,7 @@ public sealed class CodingSession : ITurnObserver
                 ImageMediaTypes(),
                 false,
                 cancellationToken);
-            var request = new ChatRequest(ImageMarkerText.ForTextModel(prepared), [], reasoning);
+            var request = new ChatRequest(AttachmentMarkerText.ForTextModel(prepared), [], reasoning);
             var response = await _sideQuestions.StreamAsync(turn, client, request);
             if (response is not null)
             {

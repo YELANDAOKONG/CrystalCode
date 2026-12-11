@@ -31,12 +31,12 @@ public sealed class ResourceTrimmerTests
     private static List<ChatItem> ToolTranscript(int count) =>
     [
         .. Enumerable.Range(1, count).Select(number =>
-            (ChatItem)new ToolResult("c" + number, ImageMarkerText.Tag(number), ToolResultStatus.Success))
+            (ChatItem)new ToolResult("c" + number, AttachmentMarkerText.TagImage(number), ToolResultStatus.Success))
     ];
 
     private static List<ChatItem> UserThenTools() =>
     [
-        new ChatMessage(ChatRole.User, ImageMarkerText.Tag(1)),
+        new ChatMessage(ChatRole.User, AttachmentMarkerText.TagImage(1)),
         .. ToolTranscript(5).Skip(1)
     ];
 

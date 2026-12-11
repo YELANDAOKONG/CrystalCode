@@ -134,7 +134,7 @@ public sealed class StreamingTurn
                 {
                     var outbound = await PrepareOutboundAsync(transcript, linked.Token);
                     request = new ChatRequest(
-                        ImageMarkerText.ForTextModel(outbound),
+                        AttachmentMarkerText.ForTextModel(outbound),
                         _executor.Definitions,
                         _reasoning);
                 }

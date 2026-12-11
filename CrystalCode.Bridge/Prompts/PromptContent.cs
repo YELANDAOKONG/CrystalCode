@@ -283,7 +283,7 @@ internal static partial class PromptContent
     }
 
     private static string Untrusted(string text) =>
-        text.Replace(ImageMarkerText.Prefix.ToString(), string.Empty, StringComparison.Ordinal);
+        text.Replace(AttachmentMarkerText.Prefix.ToString(), string.Empty, StringComparison.Ordinal);
 
     /// <summary>
     /// Clients cannot type the invisible marker prefix, so an image attached
@@ -299,7 +299,7 @@ internal static partial class PromptContent
         return PlainMarker().Replace(text, match =>
             int.TryParse(match.Groups[1].ValueSpan, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
             && take(number)
-                ? ImageMarkerText.Tag(number)
+                ? AttachmentMarkerText.TagImage(number)
                 : match.Value);
     }
 
@@ -366,7 +366,7 @@ internal static partial class PromptContent
                 continue;
             }
 
-            if (character == ImageMarkerText.Prefix)
+            if (character == AttachmentMarkerText.Prefix)
             {
                 continue;
             }
