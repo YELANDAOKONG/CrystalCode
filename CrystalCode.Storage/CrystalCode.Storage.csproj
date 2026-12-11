@@ -7,20 +7,30 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Abstractions" Version="11.0.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Analyzers" Version="11.0.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
-        <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" Version="11.0.0" />
-        <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.0" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Abstractions" Version="11.0.1" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Analyzers" Version="11.0.1" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.1" />
         <!-- The provider's default native package requires glibc 2.34. This version requires 2.28. -->
-        <PackageReference Include="SQLite" Version="3.54.1" />
+        <PackageReference Include="SQLite" Version="3.55.0" />
     </ItemGroup>
 
     <ItemGroup>
         <InternalsVisibleTo Include="CrystalCode.Engine" />
         <InternalsVisibleTo Include="CrystalCode.Engine.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Compile Remove="Sessions\Migrations\20261211020550_InitialSessions.Designer.cs" />
+      <Compile Remove="Sessions\SessionDbContextFactory.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="Sessions\Migrations\" />
     </ItemGroup>
 
 </Project>
