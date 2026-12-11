@@ -1,4 +1,5 @@
 using System.Text;
+
 using CrystalCode.Display.Input;
 using CrystalCode.Display.Paint;
 
@@ -13,12 +14,14 @@ public sealed class ComposerBuffer
     private const int BorderedMinimumRows = 3;
     private readonly StringBuilder _text = new();
     private readonly List<string> _history = [];
-    private readonly List<AtomicSpan> _atomicSpans = [];
-    private readonly List<AtomicSpan> _draftAtomicSpans = [];
+    private readonly List<ComposerAttachment> _attachments = [];
+    private int? _selectedAttachment;
+    private bool _insertBeforeAttachments;
     private int _cursor;
     private int _historyIndex;
-    private string _draft = string.Empty;
+    private ComposerDraft _draft = ComposerDraft.Literal(string.Empty);
     private int _draftCursor;
+    private bool _draftInsertBeforeAttachments;
     private int _bodyWidth = 80;
 
     public bool PlanMode { get; set; }
@@ -37,25 +40,13 @@ public sealed class ComposerBuffer
 
     public string Text => _text.ToString();
 
-    public const char AttachmentMarkerPrefix = '\u2063';
+    public ComposerDraft Draft => new(Text, [.. _attachments]);
 
-    public string SubmissionText
-    {
-        get
-        {
-            var value = new StringBuilder(Text);
-            for (var index = _atomicSpans.Count - 1; index >= 0; index--)
-            {
-                value.Insert(_atomicSpans[index].Start, AttachmentMarkerPrefix);
-            }
-
-            return value.ToString();
-        }
-    }
+    public int AttachmentCount => _attachments.Count;
 
     public int Cursor => _cursor;
 
-    public bool IsEmpty => _text.Length == 0;
+    public bool IsEmpty => _text.Length == 0 && _attachments.Count == 0;
 
     public bool BrowsingHistory => _historyIndex < _history.Count;
 
@@ -65,6 +56,11 @@ public sealed class ComposerBuffer
     public ComposerAction Handle(InputKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
+        if (HandleAttachmentKey(key))
+        {
+            return ComposerAction.None;
+        }
+
         if (key.Key == ConsoleKey.Tab || key.KeyChar == '\t')
         {
             return key.Modifiers.HasFlag(ConsoleModifiers.Shift)
@@ -88,7 +84,7 @@ public sealed class ComposerBuffer
             return ComposerAction.Submit;
         }
 
-        if (key.KeyChar == '?' && _text.Length == 0)
+        if (key.KeyChar == '?' && IsEmpty)
         {
             return ComposerAction.ShowHelp;
         }
@@ -98,7 +94,7 @@ public sealed class ComposerBuffer
 
         if (key.Key == ConsoleKey.V && isCtrl && !isAlt)
         {
-            return ComposerAction.PasteImage;
+            return ComposerAction.PasteAttachment;
         }
 
         switch (key.Key)
@@ -118,25 +114,25 @@ public sealed class ComposerBuffer
                 break;
             case ConsoleKey.B when isAlt:
             case ConsoleKey.LeftArrow when isCtrl || isAlt:
-                _cursor = SnapCursor(WordLeft(), moveRight: false);
+                MoveCursor(WordLeft(), beforeAttachments: true);
                 break;
             case ConsoleKey.F when isAlt:
             case ConsoleKey.RightArrow when isCtrl || isAlt:
-                _cursor = SnapCursor(WordRight(), moveRight: true);
+                MoveCursor(WordRight(), beforeAttachments: false);
                 break;
             case ConsoleKey.LeftArrow:
-                _cursor = SnapCursor(TextWidth.MoveLeft(Text, _cursor), moveRight: false);
+                MoveCursor(TextWidth.MoveLeft(Text, _cursor), beforeAttachments: true);
                 break;
             case ConsoleKey.RightArrow:
-                _cursor = SnapCursor(TextWidth.MoveRight(Text, _cursor), moveRight: true);
+                MoveCursor(TextWidth.MoveRight(Text, _cursor), beforeAttachments: false);
                 break;
             case ConsoleKey.Home:
             case ConsoleKey.A when isCtrl:
-                _cursor = SnapCursor(LineStart(), moveRight: false);
+                MoveCursor(LineStart(), beforeAttachments: true);
                 break;
             case ConsoleKey.End:
             case ConsoleKey.E when isCtrl:
-                _cursor = SnapCursor(LineEnd(), moveRight: true);
+                MoveCursor(LineEnd(), beforeAttachments: false);
                 break;
             case ConsoleKey.UpArrow:
                 MoveVerticalOrRecall(-1);
@@ -183,78 +179,23 @@ public sealed class ComposerBuffer
         return ComposerAction.None;
     }
 
-    public void Replace(string text)
+    public void Replace(ComposerDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        DetachHistoryNavigation();
+        _text.Clear();
+        _text.Append(draft.Text);
+        _attachments.Clear();
+        _attachments.AddRange(draft.Attachments);
+        _selectedAttachment = null;
+        MoveCursor(_text.Length, beforeAttachments: false);
+    }
+
+    public void ReplaceText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        DetachHistoryNavigation();
-        _text.Clear();
-        _text.Append(text);
-        _cursor = _text.Length;
-        _atomicSpans.Clear();
-    }
-
-    /// <summary>
-    /// Replaces the composer with a submitted message. Trusted attachment markers
-    /// keep their prefix out of the visible text and become atomic spans.
-    /// </summary>
-    public void ReplaceSubmitted(string submitted)
-    {
-        ArgumentNullException.ThrowIfNull(submitted);
-        DetachHistoryNavigation();
-        _text.Clear();
-        _atomicSpans.Clear();
-        for (var index = 0; index < submitted.Length;)
-        {
-            if (submitted[index] == AttachmentMarkerPrefix
-                && TryReadAttachmentMarker(submitted, index + 1, out var markerLength))
-            {
-                var start = _text.Length;
-                _text.Append(submitted, index + 1, markerLength);
-                _atomicSpans.Add(new AtomicSpan(start, markerLength));
-                index += 1 + markerLength;
-                continue;
-            }
-
-            _text.Append(submitted[index]);
-            index++;
-        }
-
-        _cursor = _text.Length;
-    }
-
-    private static bool TryReadAttachmentMarker(string text, int start, out int length)
-    {
-        length = 0;
-        var cursor = start;
-        while (cursor < text.Length && text[cursor] is not (' ' or ']' or '\r' or '\n'))
-        {
-            cursor++;
-        }
-
-        if (cursor + 1 >= text.Length || text[cursor] != ' ' || text[cursor + 1] != '#'
-            || text.AsSpan(start, cursor - start) is not ("[Image" or "[Audio" or "[Video" or "[Document"))
-        {
-            return false;
-        }
-
-        cursor += 2;
-        if (cursor >= text.Length || !char.IsAsciiDigit(text[cursor]))
-        {
-            return false;
-        }
-
-        while (cursor < text.Length && char.IsAsciiDigit(text[cursor]))
-        {
-            cursor++;
-        }
-
-        if (cursor >= text.Length || text[cursor] != ']')
-        {
-            return false;
-        }
-
-        length = cursor - start + 1;
-        return true;
+        Replace(new ComposerDraft(text,
+            [.. _attachments.Select(attachment => attachment with { Offset = Math.Min(attachment.Offset, text.Length) })]));
     }
 
     public void Insert(string text)
@@ -266,13 +207,13 @@ public sealed class ComposerBuffer
         }
 
         DetachHistoryNavigation();
-        _cursor = SnapCursor(_cursor, moveRight: true);
-        for (var index = 0; index < _atomicSpans.Count; index++)
+        _selectedAttachment = null;
+        for (var index = 0; index < _attachments.Count; index++)
         {
-            var span = _atomicSpans[index];
-            if (span.Start >= _cursor)
+            var attachment = _attachments[index];
+            if (attachment.Offset > _cursor || attachment.Offset == _cursor && _insertBeforeAttachments)
             {
-                _atomicSpans[index] = span with { Start = span.Start + text.Length };
+                _attachments[index] = attachment with { Offset = attachment.Offset + text.Length };
             }
         }
 
@@ -280,23 +221,21 @@ public sealed class ComposerBuffer
         _cursor += text.Length;
     }
 
-    public void InsertAtomic(string text)
+    public void InsertAttachment(string kind, int number)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        Insert(text);
-        _atomicSpans.Add(new AtomicSpan(_cursor - text.Length, text.Length));
-        _atomicSpans.Sort(static (left, right) => left.Start.CompareTo(right.Start));
+        DetachHistoryNavigation();
+        var index = _attachments.FindIndex(attachment => attachment.Offset > _cursor
+            || attachment.Offset == _cursor && _insertBeforeAttachments);
+        _attachments.Insert(index < 0 ? _attachments.Count : index, new ComposerAttachment(_cursor, kind, number));
+        _selectedAttachment = null;
+        _insertBeforeAttachments = false;
     }
 
     public void Clear()
     {
-        _text.Clear();
-        _atomicSpans.Clear();
-        _cursor = 0;
-        _historyIndex = _history.Count;
-        _draft = string.Empty;
+        Replace(ComposerDraft.Literal(string.Empty));
+        _draft = ComposerDraft.Literal(string.Empty);
         _draftCursor = 0;
-        _draftAtomicSpans.Clear();
     }
 
     public void SeedHistory(IEnumerable<string> entries)
@@ -321,23 +260,20 @@ public sealed class ComposerBuffer
         _historyIndex = _history.Count;
     }
 
-    public void ForgetImageHistory()
+    public void ForgetAttachments()
     {
-        _history.RemoveAll(entry => entry.Contains(AttachmentMarkerPrefix));
-        _atomicSpans.Clear();
-        _draftAtomicSpans.Clear();
+        _attachments.Clear();
+        _selectedAttachment = null;
         _historyIndex = _history.Count;
-        _draft = Text;
+        _draft = Draft;
         _draftCursor = _cursor;
     }
 
-    public void RememberAndClear()
+    public void RememberAndClearText()
     {
         var value = Text;
-        if (_atomicSpans.Count == 0
-            && !string.IsNullOrWhiteSpace(value)
-            && (_history.Count == 0
-                || !string.Equals(_history[^1], value, StringComparison.Ordinal)))
+        if (!string.IsNullOrWhiteSpace(value)
+            && (_history.Count == 0 || !string.Equals(_history[^1], value, StringComparison.Ordinal)))
         {
             _history.Add(value);
             if (_history.Count > MaximumHistory)
@@ -346,11 +282,20 @@ public sealed class ComposerBuffer
             }
         }
 
-        Clear();
+        _historyIndex = _history.Count;
+        ClearText();
     }
+
+    public void ClearText() => ReplaceText(string.Empty);
 
     public ComposerView Project(int width, int maxRows)
     {
+        var showAttachments = _attachments.Count > 0 && maxRows > 1;
+        if (showAttachments)
+        {
+            maxRows--;
+        }
+
         var mode = string.IsNullOrEmpty(CustomMode) ? PlanMode ? "Plan" : "Work" : CustomMode;
         var promptPlain = ShowPrompt ? mode + " > " : string.Empty;
         var promptColumns = TextWidth.Measure(promptPlain);
@@ -367,19 +312,18 @@ public sealed class ComposerBuffer
         // on and off as the narrower or wider body re-wraps.
         if (ShowPrompt && wrapped.Count >= BorderedMinimumRows && maxRows >= BorderedMinimumRows)
         {
-            return ProjectBordered(text, width, maxRows, mode);
+            return ProjectBordered(text, width, maxRows, mode, showAttachments);
         }
 
         var (cursorRow, cursorBody) = MapCursor(text, _cursor, bodyWidth);
         var lines = new List<PaintLine>(wrapped.Count);
         var modeColor = !string.IsNullOrEmpty(CustomMode) ? Theme.Custom : PlanMode ? Theme.Plan : Theme.Work;
 
-        var bodyStart = 0;
         for (var i = 0; i < wrapped.Count; i++)
         {
             var body = wrapped[i];
-            var bodyMarkup = ColorBody(body, bodyStart);
             var displayBody = TextWidth.ExpandTabs(body);
+            var bodyMarkup = MarkupText.Escape(displayBody);
             if (i == 0)
             {
                 if (string.IsNullOrEmpty(text))
@@ -404,12 +348,6 @@ public sealed class ComposerBuffer
                 lines.Add(new PaintLine(MarkupText.Escape(new string(' ', promptColumns))
                     + bodyMarkup, plain));
             }
-
-            bodyStart += body.Length;
-            if (bodyStart < text.Length && text[bodyStart] == '\n')
-            {
-                bodyStart++;
-            }
         }
 
         maxRows = Math.Max(1, maxRows);
@@ -424,10 +362,11 @@ public sealed class ComposerBuffer
             firstRow = start;
         }
 
-        return new ComposerView(lines, cursorRow, promptColumns + cursorBody, totalRows, firstRow);
+        var view = new ComposerView(lines, cursorRow, promptColumns + cursorBody, totalRows, firstRow);
+        return showAttachments ? WithAttachmentRow(view, PaintAttachments(width), row: 0) : view;
     }
 
-    private ComposerView ProjectBordered(string text, int width, int maxRows, string mode)
+    private ComposerView ProjectBordered(string text, int width, int maxRows, string mode, bool showAttachments)
     {
         var inner = Math.Max(width - 4, 1);
         var bodyWidth = Math.Max(inner - 1, 8);
@@ -437,19 +376,11 @@ public sealed class ComposerBuffer
         var modeColor = !string.IsNullOrEmpty(CustomMode) ? Theme.Custom : PlanMode ? Theme.Plan : Theme.Work;
 
         var body = new List<PaintLine>(wrapped.Count);
-        var bodyStart = 0;
         foreach (var row in wrapped)
         {
-            var content = new PaintLine(ColorBody(row, bodyStart), TextWidth.ExpandTabs(row)).Fit(inner);
-            var padding = new string(' ', Math.Max(0, inner - TextWidth.Measure(content.Plain)));
-            body.Add(new PaintLine(
-                BorderMarkup("\u2502 ") + content.Markup + padding + BorderMarkup(" \u2502"),
-                "\u2502 " + content.Plain + padding + " \u2502"));
-            bodyStart += row.Length;
-            if (bodyStart < text.Length && text[bodyStart] == '\n')
-            {
-                bodyStart++;
-            }
+            var plain = TextWidth.ExpandTabs(row);
+            var content = new PaintLine(MarkupText.Escape(plain), plain).Fit(inner);
+            body.Add(FrameRow(content, inner));
         }
 
         var bodyRows = Math.Max(1, maxRows - 2);
@@ -471,7 +402,31 @@ public sealed class ComposerBuffer
         var lines = new List<PaintLine>(body.Count + 2) { top };
         lines.AddRange(body);
         lines.Add(new PaintLine(BorderMarkup(bottomPlain), bottomPlain));
-        return new ComposerView(lines, cursorRow + 1, cursorBody + 2);
+        var view = new ComposerView(lines, cursorRow + 1, cursorBody + 2);
+        if (!showAttachments)
+        {
+            return view;
+        }
+
+        var (line, column) = PaintAttachments(inner);
+        return WithAttachmentRow(view, (FrameRow(line, inner), column + 2), row: 1);
+    }
+
+    private ComposerView WithAttachmentRow(ComposerView view, (PaintLine Line, int CursorColumn) attachments, int row) =>
+        view with
+        {
+            Lines = [.. view.Lines.Take(row), attachments.Line, .. view.Lines.Skip(row)],
+            CursorRow = _selectedAttachment is not null ? row : view.CursorRow + 1,
+            CursorColumn = _selectedAttachment is not null ? attachments.CursorColumn : view.CursorColumn,
+            TotalRows = view.TotalRows + 1
+        };
+
+    private static PaintLine FrameRow(PaintLine content, int inner)
+    {
+        var padding = new string(' ', Math.Max(0, inner - TextWidth.Measure(content.Plain)));
+        return new PaintLine(
+            BorderMarkup("\u2502 ") + content.Markup + padding + BorderMarkup(" \u2502"),
+            "\u2502 " + content.Plain + padding + " \u2502");
     }
 
     private static string BorderMarkup(string text) =>
@@ -507,8 +462,7 @@ public sealed class ComposerBuffer
             return false;
         }
 
-        _text.Remove(_cursor - 1, 1);
-        _cursor--;
+        DeleteRange(_cursor - 1, _cursor);
         Insert("\n");
         return true;
     }
@@ -582,50 +536,23 @@ public sealed class ComposerBuffer
     private void DeleteRange(int from, int to)
     {
         DetachHistoryNavigation();
-        bool expanded;
-        do
-        {
-            expanded = false;
-            foreach (var span in _atomicSpans)
-            {
-                var end = span.Start + span.Length;
-                if (from < end && to > span.Start
-                    && (from > span.Start || to < end))
-                {
-                    from = Math.Min(from, span.Start);
-                    to = Math.Max(to, end);
-                    expanded = true;
-                }
-            }
-        }
-        while (expanded);
-
         _text.Remove(from, to - from);
-        _atomicSpans.RemoveAll(span => span.Start < to && span.Start + span.Length > from);
-        for (var index = 0; index < _atomicSpans.Count; index++)
+        for (var index = 0; index < _attachments.Count; index++)
         {
-            var span = _atomicSpans[index];
-            if (span.Start >= to)
+            var attachment = _attachments[index];
+            if (attachment.Offset > from)
             {
-                _atomicSpans[index] = span with { Start = span.Start - (to - from) };
+                _attachments[index] = attachment with { Offset = Math.Max(from, attachment.Offset - (to - from)) };
             }
         }
 
-        _cursor = from;
+        MoveCursor(from, beforeAttachments: false);
     }
 
-    private int SnapCursor(int position, bool moveRight)
+    private void MoveCursor(int position, bool beforeAttachments)
     {
-        foreach (var span in _atomicSpans)
-        {
-            var end = span.Start + span.Length;
-            if (position > span.Start && position < end)
-            {
-                return moveRight ? end : span.Start;
-            }
-        }
-
-        return position;
+        _cursor = position;
+        _insertBeforeAttachments = beforeAttachments;
     }
 
     private int LineStart()
@@ -695,10 +622,9 @@ public sealed class ComposerBuffer
 
         if (_historyIndex == _history.Count)
         {
-            _draft = Text;
+            _draft = Draft;
             _draftCursor = _cursor;
-            _draftAtomicSpans.Clear();
-            _draftAtomicSpans.AddRange(_atomicSpans);
+            _draftInsertBeforeAttachments = _insertBeforeAttachments;
         }
 
         var next = _historyIndex + delta;
@@ -709,15 +635,15 @@ public sealed class ComposerBuffer
 
         _historyIndex = next;
         _text.Clear();
-        _text.Append(_historyIndex == _history.Count ? _draft : _history[_historyIndex]);
-        _atomicSpans.Clear();
+        _text.Append(_historyIndex == _history.Count ? _draft.Text : _history[_historyIndex]);
+        _attachments.Clear();
         if (_historyIndex == _history.Count)
         {
-            _atomicSpans.AddRange(_draftAtomicSpans);
+            _attachments.AddRange(_draft.Attachments);
         }
-        _cursor = _historyIndex == _history.Count
-            ? _draftCursor
-            : delta < 0 ? 0 : _text.Length;
+
+        MoveCursor(_historyIndex == _history.Count ? _draftCursor : delta < 0 ? 0 : _text.Length,
+            beforeAttachments: _historyIndex == _history.Count ? _draftInsertBeforeAttachments : delta < 0);
     }
 
     private void MoveVerticalOrRecall(int delta)
@@ -726,6 +652,12 @@ public sealed class ComposerBuffer
         var (row, column) = MapCursor(text, _cursor, _bodyWidth);
         var lastRow = MapCursor(text, text.Length, _bodyWidth).Row;
         var targetRow = row + delta;
+        if (targetRow < 0 && _attachments.Count > 0)
+        {
+            _selectedAttachment = 0;
+            return;
+        }
+
         if (targetRow < 0 || targetRow > lastRow)
         {
             RecallHistory(delta);
@@ -774,7 +706,7 @@ public sealed class ComposerBuffer
             offset = next;
         }
 
-        _cursor = SnapCursor(candidate, moveRight: delta > 0);
+        MoveCursor(candidate, beforeAttachments: delta < 0);
     }
 
     private void DetachHistoryNavigation()
@@ -785,7 +717,7 @@ public sealed class ComposerBuffer
         }
 
         _historyIndex = _history.Count;
-        _draft = Text;
+        _draft = Draft;
         _draftCursor = _cursor;
     }
 
@@ -819,29 +751,80 @@ public sealed class ComposerBuffer
         return (row, column);
     }
 
-    private string ColorBody(string body, int start)
+    private bool HandleAttachmentKey(InputKey key)
     {
-        var markup = new StringBuilder();
-        var cursor = 0;
-        foreach (var span in _atomicSpans)
+        if (_selectedAttachment is not int selected)
         {
-            var from = Math.Max(span.Start - start, 0);
-            var to = Math.Min(span.Start + span.Length - start, body.Length);
-            if (from >= to)
-            {
-                continue;
-            }
-
-            markup.Append(MarkupText.Escape(TextWidth.ExpandTabs(body[cursor..from])));
-            markup.Append($"[{Theme.Image}]");
-            markup.Append(MarkupText.Escape(TextWidth.ExpandTabs(body[from..to])));
-            markup.Append("[/]");
-            cursor = to;
+            return false;
         }
 
-        markup.Append(MarkupText.Escape(TextWidth.ExpandTabs(body[cursor..])));
-        return markup.ToString();
+        switch (key.Key)
+        {
+            case ConsoleKey.LeftArrow:
+                _selectedAttachment = Math.Max(0, selected - 1);
+                return true;
+            case ConsoleKey.RightArrow:
+                _selectedAttachment = Math.Min(_attachments.Count - 1, selected + 1);
+                return true;
+            case ConsoleKey.Backspace or ConsoleKey.Delete:
+                DetachHistoryNavigation();
+                _attachments.RemoveAt(selected);
+                _selectedAttachment = _attachments.Count == 0 ? null : Math.Min(selected, _attachments.Count - 1);
+                return true;
+            case ConsoleKey.DownArrow or ConsoleKey.Escape:
+                _selectedAttachment = null;
+                return true;
+            case ConsoleKey.UpArrow:
+                return true;
+            default:
+                _selectedAttachment = null;
+                return false;
+        }
     }
 
-    private sealed record AtomicSpan(int Start, int Length);
+    private (PaintLine Line, int CursorColumn) PaintAttachments(int width)
+    {
+        const string heading = "Attachments: ";
+        var labels = _attachments.Select(attachment => attachment.Label).ToArray();
+        var prefix = width >= heading.Length + labels[_selectedAttachment.GetValueOrDefault()].Length
+            ? heading
+            : string.Empty;
+        var total = prefix.Length + labels.Sum(label => label.Length) + labels.Length - 1;
+        var start = total > width ? _selectedAttachment.GetValueOrDefault() : 0;
+        var plain = new StringBuilder(prefix);
+        var markup = new StringBuilder();
+        if (prefix.Length > 0)
+        {
+            markup.Append($"[{Theme.Muted}]{prefix}[/]");
+        }
+
+        var cursor = 0;
+        for (var index = start; index < labels.Length; index++)
+        {
+            var separator = index == start ? string.Empty : " ";
+            var label = labels[index];
+            var remaining = labels.Length - index - 1;
+            var overflow = remaining > 0 ? $" +{remaining}" : string.Empty;
+            var available = width - plain.Length - separator.Length;
+            if (index > start && label.Length + overflow.Length > available)
+            {
+                var hidden = $" +{remaining + 1}";
+                plain.Append(hidden);
+                markup.Append($"[{Theme.Muted}]{hidden}[/]");
+                break;
+            }
+
+            if (index == _selectedAttachment)
+            {
+                cursor = plain.Length + separator.Length;
+            }
+
+            var color = index == _selectedAttachment ? Theme.Selected : Theme.Image;
+            label = TextWidth.Truncate(label, Math.Max(1, available - overflow.Length));
+            plain.Append(separator).Append(label);
+            markup.Append(separator).Append($"[{color}]{MarkupText.Escape(label)}[/]");
+        }
+
+        return (new PaintLine(markup.ToString(), plain.ToString()).Fit(width), cursor);
+    }
 }

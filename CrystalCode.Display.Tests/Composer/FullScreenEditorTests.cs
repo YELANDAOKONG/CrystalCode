@@ -11,7 +11,7 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void Enter_InsertsANewlineAndF8Applies()
     {
-        var editor = new FullScreenEditor("ab", planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal("ab"), planMode: false, customMode: null);
 
         editor.Handle(Key(ConsoleKey.Enter, '\r'));
         editor.Handle(Key(ConsoleKey.C, 'c'));
@@ -19,13 +19,13 @@ public sealed class FullScreenEditorTests
 
         Assert.True(editor.Closed);
         Assert.True(editor.Applied);
-        Assert.Equal("ab\nc", editor.SubmissionText);
+        Assert.Equal("ab\nc", editor.Draft.Text);
     }
 
     [Fact]
     public void CtrlS_Applies()
     {
-        var editor = new FullScreenEditor("x", planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal("x"), planMode: false, customMode: null);
 
         editor.Handle(new InputKey(ConsoleKey.S, '\u0013', ConsoleModifiers.Control));
 
@@ -35,7 +35,7 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void Escape_CancelsWithoutApplying()
     {
-        var editor = new FullScreenEditor("x", planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal("x"), planMode: false, customMode: null);
 
         editor.Handle(Key(ConsoleKey.Escape, '\u001b'));
 
@@ -46,28 +46,33 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void QuestionMarkAndTab_AreText()
     {
-        var editor = new FullScreenEditor(string.Empty, planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(string.Empty), planMode: false, customMode: null);
 
         editor.Handle(Key(ConsoleKey.Oem2, '?'));
         editor.Handle(Key(ConsoleKey.Tab, '\t'));
         editor.Handle(Key(ConsoleKey.F8, '\0'));
 
-        Assert.Equal("?\t", editor.SubmissionText);
+        Assert.Equal("?\t", editor.Draft.Text);
     }
 
     [Fact]
-    public void ImageMarkers_SurviveARoundTrip()
+    public void AttachmentRow_SurvivesAnEditorRoundTrip()
     {
-        var submitted = "a\u2063[Image #3]b";
+        var submitted = new ComposerDraft("ab", [new(1, "Image", 3)]);
         var editor = new FullScreenEditor(submitted, planMode: false, customMode: null);
 
-        Assert.Equal(submitted, editor.SubmissionText);
+        var view = editor.Paint(50, 8);
+
+        Assert.Contains("[Image #3]", view.Lines[1].Plain, StringComparison.Ordinal);
+        Assert.StartsWith("│ ab", view.Lines[2].Plain);
+        Assert.Equal(submitted.Text, editor.Draft.Text);
+        Assert.Equal(submitted.Attachments, editor.Draft.Attachments.AsEnumerable());
     }
 
     [Fact]
     public void Paint_FillsTheScreenAndPlacesTheCursorBelowTheHeader()
     {
-        var editor = new FullScreenEditor("hello", planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal("hello"), planMode: false, customMode: null);
 
         var view = editor.Paint(40, 10);
 
@@ -79,7 +84,7 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void Paint_ShowsTheTextWithoutTheModePrompt()
     {
-        var editor = new FullScreenEditor("hello", planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal("hello"), planMode: false, customMode: null);
 
         var view = editor.Paint(40, 10);
 
@@ -91,10 +96,10 @@ public sealed class FullScreenEditorTests
     public void Paint_DrawsAThumbInsideTheBorderOnlyWhenTheTextScrolls()
     {
         var long_ = new FullScreenEditor(
-            string.Join('\n', Enumerable.Range(1, 40).Select(number => "line " + number)),
+            ComposerDraft.Literal(string.Join('\n', Enumerable.Range(1, 40).Select(number => "line " + number))),
             planMode: false,
             customMode: null);
-        var short_ = new FullScreenEditor("one\ntwo", planMode: false, customMode: null);
+        var short_ = new FullScreenEditor(ComposerDraft.Literal("one\ntwo"), planMode: false, customMode: null);
 
         var scrolled = long_.Paint(30, 8);
         var fits = short_.Paint(30, 8);
@@ -109,7 +114,7 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void Paint_KeepsWideCharactersWithinTheFrameAndPlacesTheCursorAfterThem()
     {
-        var editor = new FullScreenEditor(string.Empty, planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(string.Empty), planMode: false, customMode: null);
 
         editor.Handle(new InputPaste("\u80fd\u597dh"));
         var view = editor.Paint(40, 8);
@@ -125,7 +130,7 @@ public sealed class FullScreenEditorTests
     public void Paint_KeepsTheBorderIntactWhileTheTextScrolls()
     {
         var text = string.Join('\n', Enumerable.Range(1, 40).Select(number => "line " + number + " \u4e2d\u6587"));
-        var editor = new FullScreenEditor(text, planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(text), planMode: false, customMode: null);
 
         var view = editor.Paint(30, 8);
 
@@ -150,7 +155,7 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void Paint_WrapsLongLinesInsideTheBorder()
     {
-        var editor = new FullScreenEditor(new string('x', 100), planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(new string('x', 100)), planMode: false, customMode: null);
 
         var view = editor.Paint(24, 8);
 
@@ -166,7 +171,7 @@ public sealed class FullScreenEditorTests
     public void Wheel_ScrollsTheTextAndKeepsTheBorder()
     {
         var text = string.Join('\n', Enumerable.Range(1, 60).Select(number => "line " + number));
-        var editor = new FullScreenEditor(text, planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(text), planMode: false, customMode: null);
         editor.Paint(30, 8);
 
         editor.Handle(new InputWheel(30));
@@ -194,7 +199,7 @@ public sealed class FullScreenEditorTests
     public void PageKeys_MoveByOneWindow()
     {
         var text = string.Join('\n', Enumerable.Range(1, 60).Select(number => "line " + number));
-        var editor = new FullScreenEditor(text, planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(text), planMode: false, customMode: null);
         editor.Paint(30, 8);
 
         editor.Handle(Key(ConsoleKey.PageUp, '\0'));
@@ -226,11 +231,11 @@ public sealed class FullScreenEditorTests
     [Fact]
     public void Paste_InsertsText()
     {
-        var editor = new FullScreenEditor(string.Empty, planMode: false, customMode: null);
+        var editor = new FullScreenEditor(ComposerDraft.Literal(string.Empty), planMode: false, customMode: null);
 
         editor.Handle(new InputPaste("one\ntwo"));
 
-        Assert.Equal("one\ntwo", editor.SubmissionText);
+        Assert.Equal("one\ntwo", editor.Draft.Text);
     }
 
     private static InputKey Key(ConsoleKey key, char ch) =>

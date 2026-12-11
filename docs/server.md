@@ -681,7 +681,7 @@ A second Ctrl+C while the server is stopping ends the process at once.
 
 - a public `CodingSession` member or a `SessionFrontEnd` contract has no
   endpoint or interaction and no recorded exclusion
-  (`PasteClipboardImageAsync` is excluded: it reads the server's clipboard;
+  (`PasteClipboardAttachmentsAsync` is excluded: it reads the server's clipboard;
   `POST /resources/image` replaces it);
 - a `SessionEvent` subclass or a Crystal `ChatStreamEvent` has no wire type;
 - a `SessionVerb` has no scope;

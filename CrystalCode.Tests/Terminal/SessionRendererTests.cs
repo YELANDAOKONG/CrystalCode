@@ -79,26 +79,28 @@ public sealed class SessionRendererTests
         Assert.True(renderer.CanRecallIntoComposer);
 
         renderer.WriteUser("oops");
-        var submittedText = "see " + ComposerBuffer.AttachmentMarkerPrefix + "[Image #2]";
-        renderer.RestoreRecalledMessage(submittedText);
+        var image = new SessionAttachmentPart(ResourceKind.Image, 2);
+        var content = new SessionContent([new SessionTextPart("see "), image]);
+        renderer.RestoreRecalledMessage(content);
+        Assert.Contains("[Image #2]", renderer.ProjectComposer(80, 8).Lines[0].Plain, StringComparison.Ordinal);
         var submitted = await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
             static _ => false,
             CancellationToken.None,
             checkSize: false);
-        Assert.Equal(submittedText, submitted);
+        Assert.Equal(content.Parts.AsEnumerable(), submitted!.Parts.AsEnumerable());
 
         renderer.SeedComposer("draft");
         Assert.False(renderer.CanRecallIntoComposer);
         renderer.WriteUser("other");
         renderer.WriteNote("status");
-        renderer.RestoreRecalledMessage("other");
+        renderer.RestoreRecalledMessage(SessionContent.Literal("other"));
         var draft = await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
             static _ => false,
             CancellationToken.None,
             checkSize: false);
-        Assert.Equal("other\n\ndraft", draft);
+        Assert.Equal("other\n\ndraft", draft?.Text);
     }
 
     [Fact]
@@ -265,13 +267,14 @@ public sealed class SessionRendererTests
     public void TryClearComposer_NotifiesHostToDiscardDraftAttachments()
     {
         var renderer = new SessionRenderer();
-        renderer.SeedComposer("draft [Image #1]");
-        string? edited = null;
-        renderer.OnComposerEdited = text => edited = text;
+        renderer.InsertAttachment(new SessionAttachmentPart(ResourceKind.Image, 1));
+        SessionContent? edited = null;
+        renderer.OnComposerEdited = content => edited = content;
 
+        Assert.False(renderer.CanRecallIntoComposer);
         Assert.True(renderer.TryClearComposer());
 
-        Assert.Equal(string.Empty, edited);
+        Assert.Empty(edited!.Parts);
     }
 
     [Fact]
@@ -368,7 +371,7 @@ public sealed class SessionRendererTests
     {
         var renderer = new SessionRenderer();
         renderer.SeedComposer("describe ");
-        renderer.OnImagePasteAsync = static _ => Task.FromResult<string?>("[Image #7]");
+        renderer.PasteAttachmentsAsync = static _ => Task.FromResult<IReadOnlyList<SessionAttachmentPart>>([new(ResourceKind.Image, 7)]);
 
         var submitted = await renderer.DispatchBurstAsync(
             [
@@ -379,14 +382,16 @@ public sealed class SessionRendererTests
             CancellationToken.None,
             checkSize: false);
 
-        Assert.Contains("[Image #7]", submitted, StringComparison.Ordinal);
+        Assert.Collection(submitted!.Parts,
+            part => Assert.Equal(new SessionTextPart("describe "), part),
+            part => Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 7), part));
     }
 
     [Fact]
     public async Task DispatchBurstAsync_KeepsTextAfterImageInSameBurst()
     {
         var renderer = new SessionRenderer();
-        renderer.OnImagePasteAsync = static _ => Task.FromResult<string?>("[Image #7]");
+        renderer.PasteAttachmentsAsync = static _ => Task.FromResult<IReadOnlyList<SessionAttachmentPart>>([new(ResourceKind.Image, 7)]);
 
         var submitted = await renderer.DispatchBurstAsync(
             [
@@ -398,7 +403,9 @@ public sealed class SessionRendererTests
             CancellationToken.None,
             checkSize: false);
 
-        Assert.Contains("[Image #7]x", submitted, StringComparison.Ordinal);
+        Assert.Collection(submitted!.Parts,
+            part => Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 7), part),
+            part => Assert.Equal(new SessionTextPart("x"), part));
     }
 
     [Fact]
@@ -421,7 +428,7 @@ public sealed class SessionRendererTests
             checkSize: false);
 
         Assert.Null(wheelSubmission);
-        Assert.Equal(string.Empty, submitted);
+        Assert.Equal(string.Empty, submitted?.Text);
     }
 
     [Fact]
@@ -441,7 +448,7 @@ public sealed class SessionRendererTests
             CancellationToken.None,
             checkSize: false);
 
-        Assert.Equal("previous prompt", submitted);
+        Assert.Equal("previous prompt", submitted?.Text);
     }
 
     [Fact]
@@ -471,7 +478,7 @@ public sealed class SessionRendererTests
             CancellationToken.None,
             checkSize: false);
 
-        Assert.Equal("older", submitted);
+        Assert.Equal("older", submitted?.Text);
     }
 
     [Theory]
@@ -504,7 +511,7 @@ public sealed class SessionRendererTests
         renderer.SetSlashCommands([new SlashOption("status", "Show status", ["status"])]);
         renderer.SeedComposer("/st");
         string? edited = null;
-        renderer.OnComposerEdited = text => edited = text;
+        renderer.OnComposerEdited = content => edited = content.Text;
         var directions = new List<bool>();
 
         await renderer.DispatchBurstAsync(
@@ -558,7 +565,7 @@ public sealed class SessionRendererTests
             checkSize: false);
 
         Assert.Null(accepted);
-        Assert.Equal("/status ", submitted);
+        Assert.Equal("/status ", submitted?.Text);
     }
 
     [Fact]
@@ -591,7 +598,7 @@ public sealed class SessionRendererTests
         Assert.Null(typed);
         Assert.Null(closed);
         Assert.False(renderer.OverlayVisible);
-        Assert.Equal("draft", submitted);
+        Assert.Equal("draft", submitted?.Text);
     }
 
     [Fact]
@@ -610,7 +617,7 @@ public sealed class SessionRendererTests
             CancellationToken.None,
             checkSize: false);
 
-        Assert.Equal("draft", submitted);
+        Assert.Equal("draft", submitted?.Text);
     }
 
     [Fact]
@@ -653,7 +660,7 @@ public sealed class SessionRendererTests
         Assert.Null(typed);
         Assert.Null(dismissed);
         Assert.False(renderer.SideQuestionOpen);
-        Assert.Equal("draft", submitted);
+        Assert.Equal("draft", submitted?.Text);
     }
 
     [Fact]
@@ -712,7 +719,7 @@ public sealed class SessionRendererTests
             static _ => false,
             CancellationToken.None,
             checkSize: false);
-        Assert.Equal("draft", draft);
+        Assert.Equal("draft", draft?.Text);
 
         renderer.ShowSideQuestion(new SideQuestionSnapshot(
             false,

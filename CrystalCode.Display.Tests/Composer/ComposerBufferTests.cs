@@ -43,11 +43,11 @@ public sealed class ComposerBufferTests
         Assert.Contains('\n', buffer.Text);
         Assert.Equal(ComposerAction.Submit, buffer.Handle(enter));
 
-        buffer.Replace("queued");
+        buffer.ReplaceText("queued");
         var vtEnter = new ConsoleKeyInfo('\r', default, false, false, false);
         Assert.Equal(ComposerAction.Submit, buffer.Handle(vtEnter));
 
-        buffer.Replace("hello");
+        buffer.ReplaceText("hello");
         var unixCtrlJ = new ConsoleKeyInfo('\n', ConsoleKey.Enter, false, false, true);
         Assert.Equal(ComposerAction.None, buffer.Handle(unixCtrlJ));
         Assert.Equal("hello\n", buffer.Text);
@@ -63,12 +63,12 @@ public sealed class ComposerBufferTests
         Assert.Equal(ComposerAction.None, buffer.Handle(enter));
         Assert.Equal("hello\n", buffer.Text);
 
-        buffer.Replace("a\\b");
+        buffer.ReplaceText("a\\b");
         buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false));
         Assert.Equal(ComposerAction.None, buffer.Handle(enter));
         Assert.Equal("a\nb", buffer.Text);
 
-        buffer.Replace("a\\b");
+        buffer.ReplaceText("a\\b");
         Assert.Equal(ComposerAction.Submit, buffer.Handle(enter));
     }
 
@@ -82,7 +82,7 @@ public sealed class ComposerBufferTests
     }
 
     [Fact]
-    public void Handle_CtrlVRequestsImagePasteWithoutChangingText()
+    public void Handle_CtrlVRequestsAttachmentPasteWithoutChangingText()
     {
         var buffer = new ComposerBuffer();
         buffer.Insert("inspect ");
@@ -90,7 +90,7 @@ public sealed class ComposerBufferTests
 
         var action = buffer.Handle(key);
 
-        Assert.Equal(ComposerAction.PasteImage, action);
+        Assert.Equal(ComposerAction.PasteAttachment, action);
         Assert.Equal("inspect ", buffer.Text);
     }
 
@@ -146,121 +146,90 @@ public sealed class ComposerBufferTests
         Assert.Equal("hell", buffer.Text);
     }
 
-    [Theory]
-    [InlineData("Audio")]
-    [InlineData("Video")]
-    [InlineData("Document")]
-    public void ReplaceSubmitted_RestoresNumberedResourceMarker(string kind)
-    {
-        var buffer = new ComposerBuffer();
-        var marker = $"\u2063[{kind} #3]";
-        buffer.ReplaceSubmitted("inspect " + marker);
-        Assert.Equal($"inspect [{kind} #3]", buffer.Text);
-        Assert.Equal("inspect " + marker, buffer.SubmissionText);
-    }
-
     [Fact]
-    public void ReplaceSubmitted_RestoresTextAndAtomicImageMarkers()
+    public void Project_PutsAttachmentsAboveBodyAndLeavesLookalikeTextUnstyled()
     {
         var buffer = new ComposerBuffer();
-        var submitted = "see " + ComposerBuffer.AttachmentMarkerPrefix + "[Image #2]";
-
-        buffer.ReplaceSubmitted(submitted);
-
-        Assert.Equal("see [Image #2]", buffer.Text);
-        Assert.Equal(submitted, buffer.SubmissionText);
-        Assert.Equal(buffer.Text.Length, buffer.Cursor);
-
-        buffer.Handle(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false));
-
-        Assert.Equal("see ", buffer.Text);
-        Assert.Equal("see ", buffer.SubmissionText);
-    }
-
-    [Fact]
-    public void Handle_BackspaceRemovesAtomicImageMarker()
-    {
-        var buffer = new ComposerBuffer();
-        buffer.Insert("inspect ");
-        buffer.InsertAtomic("[Image #1]");
-
-        buffer.Handle(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false));
-
-        Assert.Equal("inspect ", buffer.Text);
-        Assert.Equal(buffer.Text.Length, buffer.Cursor);
-    }
-
-    [Fact]
-    public void Project_ColorsOnlyAttachedMarkerWithTheSameTypedText()
-    {
-        var buffer = new ComposerBuffer();
-        buffer.Insert("[Image #1] ");
-        buffer.InsertAtomic("[Image #1]");
+        buffer.Insert("[Image #1]");
+        buffer.InsertAttachment("Image", 1);
+        buffer.Insert("\nbody");
+        buffer.InsertAttachment("Audio", 2);
 
         var view = buffer.Project(80, 8);
 
-        Assert.Equal("Work > [Image #1] [Image #1]", Assert.Single(view.Lines).Plain);
+        Assert.Equal("Attachments: [Image #1] [Audio #2]", view.Lines[0].Plain);
         Assert.Contains($"[{Theme.Image}]", view.Lines[0].Markup, StringComparison.Ordinal);
-        Assert.Equal(1, view.Lines[0].Markup.Split($"[{Theme.Image}]").Length - 1);
-        Assert.Equal("[Image #1] " + ComposerBuffer.AttachmentMarkerPrefix + "[Image #1]",
-            buffer.SubmissionText);
-
-        buffer.Handle(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false));
-        Assert.Equal("[Image #1] ", buffer.Text);
-        Assert.Equal(buffer.Text, buffer.SubmissionText);
-
-        buffer.Handle(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false));
-        buffer.Handle(new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false));
-        Assert.Equal("[Image #1", buffer.Text);
+        Assert.Equal("Work > [Image #1]", view.Lines[1].Plain);
+        Assert.DoesNotContain($"[{Theme.Image}]", view.Lines[1].Markup, StringComparison.Ordinal);
+        Assert.EndsWith("body", view.Lines[2].Plain, StringComparison.Ordinal);
+        Assert.Equal(2, view.CursorRow);
     }
 
     [Fact]
-    public void Handle_HistoryNavigationRestoresAttachedMarkerIdentity()
+    public void Project_KeepsAttachmentRowInsideTheBorder()
+    {
+        var buffer = new ComposerBuffer();
+        buffer.InsertAttachment("Document", 3);
+        buffer.Insert("one\ntwo\nthree");
+
+        var view = buffer.Project(40, 8);
+
+        Assert.StartsWith("╭", view.Lines[0].Plain);
+        Assert.StartsWith("│ Attachments: [Document #3]", view.Lines[1].Plain);
+        Assert.StartsWith("│ one", view.Lines[2].Plain);
+        Assert.Equal(4, view.CursorRow);
+    }
+
+    [Fact]
+    public void Handle_RemovesOnlyTheSelectedAttachment()
+    {
+        var buffer = new ComposerBuffer();
+        buffer.Replace(new ComposerDraft("ab", [new(0, "Image", 1), new(1, "Video", 2)]));
+
+        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false));
+        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.RightArrow, false, false, false));
+        Assert.Equal(0, buffer.Project(24, 8).CursorRow);
+        Assert.Contains("[Video #2]", buffer.Project(24, 8).Lines[0].Plain, StringComparison.Ordinal);
+        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.Delete, false, false, false));
+
+        Assert.Equal("ab", buffer.Text);
+        Assert.Equal(new ComposerAttachment(0, "Image", 1), Assert.Single(buffer.Draft.Attachments));
+    }
+
+    [Fact]
+    public void Edit_KeepsInsertionOffsetsWhenTextMovesOrIsDeleted()
+    {
+        var buffer = new ComposerBuffer();
+        buffer.Insert("a");
+        buffer.InsertAttachment("Document", 1);
+        buffer.Insert("b");
+        buffer.InsertAttachment("Audio", 2);
+        buffer.Insert("c");
+
+        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.Home, false, false, false));
+        buffer.Insert("start ");
+        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.End, false, false, false));
+        buffer.Handle(new ConsoleKeyInfo('\x15', ConsoleKey.U, false, false, true));
+
+        Assert.Equal(string.Empty, buffer.Text);
+        Assert.Equal(new[] { 0, 0 }, buffer.Draft.Attachments.Select(attachment => attachment.Offset));
+        Assert.Equal(new[] { "Document", "Audio" }, buffer.Draft.Attachments.Select(attachment => attachment.Kind));
+        Assert.False(buffer.IsEmpty);
+    }
+
+    [Fact]
+    public void Handle_HistoryNavigationRestoresTheAttachmentDraft()
     {
         var buffer = new ComposerBuffer();
         buffer.SeedHistory(["older"]);
-        buffer.InsertAtomic("[Image #1]");
+        buffer.InsertAttachment("Image", 1);
 
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false));
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.DownArrow, false, false, false));
+        buffer.Handle(new ConsoleKeyInfo('\x10', ConsoleKey.P, false, false, true));
+        Assert.Equal("older", buffer.Text);
+        Assert.Empty(buffer.Draft.Attachments);
+        buffer.Handle(new ConsoleKeyInfo('\x0e', ConsoleKey.N, false, false, true));
 
-        Assert.Equal(ComposerBuffer.AttachmentMarkerPrefix + "[Image #1]",
-            buffer.SubmissionText);
-    }
-
-    [Fact]
-    public void Project_ColorsAttachedMarkerOnLaterComposerRow()
-    {
-        var buffer = new ComposerBuffer();
-        buffer.Insert("request\n");
-        buffer.InsertAtomic("[Image #1]");
-
-        var view = buffer.Project(30, 8);
-
-        Assert.Equal(2, view.Lines.Count);
-        Assert.Contains($"[{Theme.Image}]", view.Lines[1].Markup, StringComparison.Ordinal);
-        Assert.EndsWith("[Image #1]", view.Lines[1].Plain, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Handle_ArrowAndDeleteTreatImageMarkerAsOneUnit()
-    {
-        var buffer = new ComposerBuffer();
-        buffer.InsertAtomic("[Image #2]");
-        buffer.Insert(" later");
-        for (var index = 0; index < " later".Length; index++)
-        {
-            buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false));
-        }
-
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false));
-        Assert.Equal(0, buffer.Cursor);
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.RightArrow, false, false, false));
-        Assert.Equal("[Image #2]".Length, buffer.Cursor);
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false));
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.Delete, false, false, false));
-
-        Assert.Equal(" later", buffer.Text);
+        Assert.Equal(new ComposerAttachment(0, "Image", 1), Assert.Single(buffer.Draft.Attachments));
     }
 
     [Fact]
@@ -268,7 +237,7 @@ public sealed class ComposerBufferTests
     {
         var buffer = new ComposerBuffer();
         buffer.Insert("first prompt");
-        buffer.RememberAndClear();
+        buffer.RememberAndClearText();
 
         // Now empty buffer, Ctrl+P recalls previous
         var ctrlP = new ConsoleKeyInfo('\x10', ConsoleKey.P, false, false, true);
@@ -305,7 +274,7 @@ public sealed class ComposerBufferTests
     {
         var buffer = new ComposerBuffer();
         buffer.Insert("previous prompt");
-        buffer.RememberAndClear();
+        buffer.RememberAndClearText();
 
         buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false));
 
@@ -345,19 +314,19 @@ public sealed class ComposerBufferTests
     }
 
     [Fact]
-    public void ForgetImageHistory_DropsEntriesWithImageMarkers()
+    public void ForgetAttachments_KeepsLiteralTextAndHistory()
     {
         var buffer = new ComposerBuffer();
-        buffer.InsertAtomic("[Image #1]");
-        buffer.RememberAndClear();
-        buffer.Insert("text");
-        buffer.RememberAndClear();
+        buffer.SeedHistory(["[Image #1]"]);
+        buffer.Insert("draft");
+        buffer.InsertAttachment("Image", 1);
 
-        buffer.ForgetImageHistory();
+        buffer.ForgetAttachments();
+
+        Assert.Equal("draft", buffer.Text);
+        Assert.Empty(buffer.Draft.Attachments);
         buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false));
-        Assert.Equal("text", buffer.Text);
-        buffer.Handle(new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false));
-        Assert.Equal("text", buffer.Text);
+        Assert.Equal("[Image #1]", buffer.Text);
     }
 
     [Fact]
@@ -419,7 +388,7 @@ public sealed class ComposerBufferTests
 
         var view = buffer.Project(80, 8);
 
-        Assert.Equal("a\tb", buffer.SubmissionText);
+        Assert.Equal("a\tb", buffer.Draft.Text);
         Assert.Equal("Work > a    b", Assert.Single(view.Lines).Plain);
         Assert.DoesNotContain('\t', view.Lines[0].Markup);
         Assert.Equal(TextWidth.Measure(view.Lines[0].Plain), view.CursorColumn);

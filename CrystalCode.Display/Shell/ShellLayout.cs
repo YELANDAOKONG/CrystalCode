@@ -34,34 +34,37 @@ public static class ShellLayout
         int overlayWanted,
         int queueWanted = 0,
         int progressWanted = 0,
-        int todoWanted = 0)
+        int todoWanted = 0,
+        int minimumComposerRows = 1)
     {
         width = Math.Max(width, MinWidth);
         height = Math.Max(height, MinHeight);
         var progress = Math.Clamp(progressWanted, 0, 1);
         var chromeBase = StatusRows + progress;
-        var floor = MinTranscriptRows + chromeBase + 1;
+        var availableComposerRows = height - MinTranscriptRows - chromeBase;
+        minimumComposerRows = Math.Clamp(minimumComposerRows, 1, Math.Min(MaxComposerRows, availableComposerRows));
+        var floor = MinTranscriptRows + chromeBase + minimumComposerRows;
         var overlay = Math.Clamp(overlayWanted, 0, Math.Max(0, height - floor));
         var queue = Math.Clamp(queueWanted, 0, Math.Min(MaxQueueRows, Math.Max(0, height - floor - overlay)));
         var todos = Math.Clamp(
             todoWanted,
             0,
             Math.Min(MaxTodoRows, Math.Max(0, height - floor - overlay - queue)));
-        var composer = Math.Clamp(composerWanted, 1, MaxComposerRows);
+        var composer = Math.Clamp(composerWanted, minimumComposerRows, MaxComposerRows);
         var transcript = height - chromeBase - todos - overlay - queue - composer;
         if (transcript < MinTranscriptRows)
         {
-            composer = Math.Max(1, height - MinTranscriptRows - chromeBase - todos - overlay - queue);
+            composer = Math.Max(minimumComposerRows, height - MinTranscriptRows - chromeBase - todos - overlay - queue);
             transcript = height - chromeBase - todos - overlay - queue - composer;
             if (transcript < MinTranscriptRows)
             {
-                queue = Math.Max(0, height - MinTranscriptRows - chromeBase - todos - overlay - 1);
-                composer = Math.Max(1, height - MinTranscriptRows - chromeBase - todos - overlay - queue);
+                queue = Math.Max(0, height - MinTranscriptRows - chromeBase - todos - overlay - minimumComposerRows);
+                composer = Math.Max(minimumComposerRows, height - MinTranscriptRows - chromeBase - todos - overlay - queue);
                 transcript = height - chromeBase - todos - overlay - queue - composer;
                 if (transcript < MinTranscriptRows)
                 {
-                    todos = Math.Max(0, height - MinTranscriptRows - chromeBase - overlay - queue - 1);
-                    composer = Math.Max(1, height - MinTranscriptRows - chromeBase - todos - overlay - queue);
+                    todos = Math.Max(0, height - MinTranscriptRows - chromeBase - overlay - queue - minimumComposerRows);
+                    composer = Math.Max(minimumComposerRows, height - MinTranscriptRows - chromeBase - todos - overlay - queue);
                     transcript = height - chromeBase - todos - overlay - queue - composer;
                 }
             }

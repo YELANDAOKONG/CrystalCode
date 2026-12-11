@@ -740,9 +740,9 @@ match these capabilities. See [docs/bridge.md](docs/bridge.md#slash-commands).
 
 The full-screen editor is terminal-only. Display Composer owns
 `FullScreenEditor`, which edits an isolated `ComposerBuffer` seeded from the
-composer's submission text, so trusted image markers survive. F8 and a bare
+composer draft, including the attachment insertion positions. F8 and a bare
 `/edit` open it outside modal prompts, the side question, and child views.
-F8 or Ctrl+S copies the text back into the composer without sending it. Esc
+F8 or Ctrl+S copies the draft back into the composer without sending it. Esc
 and Ctrl+C discard it. In the editor Enter, Tab, and `?` are text. The wheel and PageUp/PageDown move the cursor by visual rows and the window follows it; the border is rebuilt to the full width on every paint, so scrolling never changes it. The engine
 only maps `SessionVerb.Edit` to a note for other front ends.
 
@@ -977,12 +977,15 @@ Server uses ordered content parts for input, draft updates, queued inputs,
 events, and snapshots. Bridge maps ACP blocks to those same parts and
 replays media in place. Crystal-aware ACP clients can stage and retrieve
 each media kind and submit a staged attachment as an ACP resource link.
-The terminal composer still renders pasted markers as atomic spans, using
-an invisible provenance prefix to distinguish them from typed text.
-Old transcript rows are decoded when the session opens. A literal label
-stays text except when restoring a session that predates provenance and
-records the corresponding saved image number. Deleted unsent images are discarded immediately while idle and at
-submission during an active turn. Workspace and clipboard images
+The terminal composer stores attachment references at offsets in its plain
+text buffer. Inserting or deleting text moves those offsets while retaining
+the relative order of attachments. The terminal host interleaves text and
+attachments into `SessionContent` at submission and reverses that mapping
+for recalls and queue retractions. The attachment row is a display
+projection of the draft. Old transcript rows are decoded when the session
+opens. For sessions saved before provenance was recorded, an image label
+binds only when the saved attachment set contains that number. Removing an
+unsent attachment releases it through the Engine’s draft ownership rules. Workspace and clipboard images
 are checked against the 20 MiB limit and validated by MIME signature before
 they enter the session; the media store validates again before writing. Saved
 attachment bytes live in owner-only, content-addressed files under
@@ -3289,7 +3292,7 @@ returns true when the operator asked to quit), `CompleteTurnAsync` once
 `TurnTask` finishes, `FinishTurnAsync` to collect a turn before exit,
 `TryInterrupt`, `TryRecall`, `TryRetractQueued`, `TogglePlan`, `CycleMode`, `TrySetMode`,
 `SetVerbose`, `NotifyDraftChanged`, `Enqueue`, `EnqueueAsync`,
-`SubmitQuickPromptAsync`, `PasteClipboardImageAsync`, `TryAttachImage`,
+`SubmitQuickPromptAsync`, `PasteClipboardAttachmentsAsync`, `TryAttachImage`,
 `TryAttachImageFile`, `TryGetImage`, `TryExport`, `TryCancelSideQuestion`,
 `ClearSideQuestions`, `TrySetDirectoryAccess`, and `CloseAsync`. `TurnActive`, `TurnTask`,
 `RecallPending`, `AgentsEnabled`, `PlanMode`, `CustomMode`, and `SessionId`
@@ -3318,12 +3321,11 @@ front end serving several clients wraps each request in
 task and child invocations start under no origin, so their events have none,
 and the engine never sets an origin for a single-operator front end. A
 queued follow-up retains its origin for retracting it. The turn that
-consumes the queue starts with no submission origin. Draft
-images from a paste or `TryAttachImage`, pending `/attach` images, and the
-recall window belong to the origin that made them: `NotifyDraftChanged`
-discards only that origin's draft images, a submission takes only that
-origin's pending images, and `UserMessageRecalled` carries the sending
-origin. Slash commands do not replace the composer draft. A model that
+consumes the queue starts with no submission origin. Draft attachments and
+the recall window belong to the origin that made them. `NotifyDraftChanged`
+releases unreferenced attachments owned by that draft. Legacy text input
+can still consume pending images from its own origin.
+`UserMessageRecalled` carries the sending origin and ordered content. Slash commands do not replace the composer draft. A model that
 cannot take images refuses a prompt with an attached image before the draft
 or queue changes. Prompts already queued with images prevent an incompatible
 model change. Closing or replacing the session discards its drafts.
@@ -3345,9 +3347,9 @@ Server facts a reconnecting client depends on:
   conversation at the point it was written, as the archive keeps it.
   `ApprovalPassed` entries stay until `ConversationCleared` or
   `HistoryReplayed`; a child's passes arrive inside `ChildEventReceived` and
-  stay with that child's events. `ImageHistoryInvalidated` drops prompt
-  history entries that hold a trusted image marker, as the terminal composer
-  does.
+  stay with that child's events. The terminal discards its attachment
+  drafts when it receives `ImageHistoryInvalidated`. Prompt history
+  stores only text-only submissions.
 - Notes, errors, and reports (help, status, stats, tools, todos, documents)
   are replies to one client and are not kept. `LoadingProgressed`, retry
   waits, and `ApprovalReviewing` are progress, not state.
@@ -3355,7 +3357,7 @@ Server facts a reconnecting client depends on:
 
 `TryAttachImage` attaches bytes a front end received (an upload, or a paste on
 another machine) to the draft with the same signature and size checks as a
-clipboard paste, and returns the image with its trusted marker. `TryGetImage`
+clipboard paste, and returns the image with its session number. `TryGetImage`
 returns a held session image by number. `CodingSession` checks whether a turn
 is active and prepares a `SessionExportData` snapshot for `SessionExporter`.
 The exporter validates the format and destination as a `SessionExportTarget`
@@ -3427,12 +3429,11 @@ reload (`/tools on|off`, approval and tool set changes, plugin changes,
 `/cd`, `/space`, resume into another workspace) runs to the end, because its
 settings or workspace root have already changed.
 
-Image markers cross the boundary as text. `UserMessageSent` and replayed
-transcripts carry `[Image #N]` markers, and a marker is trusted only when it
-starts with `ImageMarkerText.Prefix` (U+2063). A composer that attaches images
-prefixes exactly the attached spans. Display cannot reference the engine, so it
-holds its own copy of the prefix; `ImageMarkerContractTests` keeps the two
-equal.
+`UserMessageSent`, `UserMessageRecalled`, and `QueueChanged` carry
+ordered session content. During terminal replay, the host renders numbered
+labels from the attachment parts in their original positions. The
+transcript codec owns decoding older marker strings. Display owns the
+attachment row and text editor and has no dependency on the Engine.
 
 Adding a front end means referencing CrystalCode.Engine, implementing the five
 contracts above, and projecting events onto its own surface. The terminal host
@@ -3462,8 +3463,9 @@ is written to `access.json`. `SessionOptionsChanged` carries the selectable
 session settings, each value naming the slash command that selects it; the
 session publishes it at start and whenever a value or its choices change, and
 not when nothing changed. `CodingSession.TryAttachImageFile` attaches an
-image file with `/attach`'s checks and returns the marker instead of writing
-a note. `HelpText` and `StatsText` render `/help` and `/stats` as plain text
+image file with `/attach`'s checks and returns the staged image.
+The terminal routes its built-in `/attach` through `TryHandleAttachmentCommand`
+and adds the resulting reference to its composer. `HelpText` and `StatsText` render `/help` and `/stats` as plain text
 beside `StatusText` and `ToolListText`.
 `crystal server` is the HTTP front end on this contract
 ([docs/server.md](docs/server.md)). It uses `SessionLauncher`,
@@ -3616,7 +3618,9 @@ only the open tail, and scrolling or typing reuses those rows. The shell enters 
 screen when the terminal is a TTY and paints a retained frame: transcript
 viewport, optional overlay, optional pinned todos, optional progress row,
 status bar, and multiline composer. The composer draws a rounded border
-with the mode in the top edge once its text wraps to three rows. Unchanged
+with the mode in the top edge once its text wraps to three rows. The
+attachment row sits above the editable text, inside the border when it
+is shown. Unchanged
 rows are left in place; a width or height change clears the buffer. The
 frame uses one terminal-size snapshot, and the composer window is projected
 again if overlays or pinned rows leave fewer rows than it requested. Composer
@@ -3958,16 +3962,17 @@ and the system flag after an explicit path. `/prompts export` offers directory
 examples while Enter on the optional argument boundary still submits with the
 default directory. Ctrl+O and Ctrl+G toggle verbose tool and command output when the composer is
 empty. Plain Up/Down move through the composer's visual rows, including
-wrapped rows. At the first or last row they navigate submitted prompt
-history; Up on an empty prompt recalls the latest entry, and Down past
-the newest entry restores the unsent draft and its cursor. The slash
+wrapped rows. Up from the first text row focuses attachments when there
+are any. Left and Right select an attachment, Delete or Backspace removes
+it, and Down returns focus to the text. At the first or last row, Up/Down
+otherwise navigate prompt history. Ctrl+P and Ctrl+N navigate that history
+directly. Down past the newest entry restores the unsent draft and cursor. The slash
 picker owns plain Up/Down while open, but it stays closed while the
 composer is showing a recalled entry, including one that starts with `/`.
 Editing that entry opens the picker again. Submitted text-only history is
 stored by workspace in `~/.crystal/prompt-history.jsonl` with an
-owner-only file mode where supported. Image-bearing prompts remain in
-memory only and are forgotten when the session changes, since their
-markers do not carry image bytes or a stable cross-session attachment.
+owner-only file mode where supported. Prompts with attachments are saved
+with their content in session history and stay out of prompt history.
 PageUp/PageDown are the primary transcript scroll controls;
 Ctrl+Up/Down also scroll when the terminal passes those keys through.
 The alternate screen enables bracketed paste (2004) and mouse reporting
@@ -3986,7 +3991,8 @@ and is not treated as a mouse prefix. The wheel is
 never converted to Up/Down, so plain Up/Down stay with the composer, prompt
 history, or the active selection. Terminal text selection needs Shift
 (Option or Fn on some macOS terminals) while mouse reporting is on, and the
-help list says so. Escape clears the composer. Pasted text is normalized to
+help list says so. Escape returns from the attachment row to the text or
+clears the composer when text has focus. Pasted text is normalized to
 LF and tabs, and control, invisible, and bidirectional formatting characters
 are dropped. Escape is held only
 when no further bytes are available or the sequence is still incomplete.

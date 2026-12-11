@@ -67,7 +67,7 @@ public sealed class FullScreenEditorTests
         }
     }
 
-    private static Task<string?> Press(SessionRenderer renderer, ConsoleKey key) =>
-        renderer.DispatchBurstAsync([new('\0', key, false, false, false)],
-            _ => false, CancellationToken.None, checkSize: false);
+    private static async Task<string?> Press(SessionRenderer renderer, ConsoleKey key) =>
+        (await renderer.DispatchBurstAsync([new('\0', key, false, false, false)],
+            _ => false, CancellationToken.None, checkSize: false))?.Text;
 }

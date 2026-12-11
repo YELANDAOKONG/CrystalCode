@@ -7,7 +7,7 @@ public enum ComposerAction
 {
     None,
     Submit,
-    PasteImage,
+    PasteAttachment,
     CycleMode,
     ShowHelp,
     CycleModeBackward

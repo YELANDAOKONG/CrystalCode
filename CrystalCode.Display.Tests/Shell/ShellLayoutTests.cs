@@ -7,6 +7,17 @@ namespace CrystalCode.Display.Tests.Shell;
 public sealed class ShellLayoutTests
 {
     [Fact]
+    public void Measure_KeepsRoomForAnAttachmentRowAndTheBody()
+    {
+        var regions = ShellLayout.Measure(80, 24, composerWanted: 2, overlayWanted: 0,
+            queueWanted: 8, progressWanted: 1, todoWanted: 12, minimumComposerRows: 2);
+
+        Assert.Equal(2, regions.ComposerRows);
+        Assert.Equal(ShellLayout.MinTranscriptRows, regions.TranscriptRows);
+        Assert.Equal(24, regions.ComposerTop + regions.ComposerRows);
+    }
+
+    [Fact]
     public void Measure_RowsSumToHeight()
     {
         var regions = ShellLayout.Measure(80, 24, composerWanted: 3, overlayWanted: 2, queueWanted: 4);

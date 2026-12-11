@@ -186,7 +186,8 @@ public sealed class PursuePageTests(ITestOutputHelper output)
     public async Task Renderer_OpensByShortcutOrCommandAndKeepsDraftAndLiveStream()
     {
         using var renderer = new SessionRenderer();
-        renderer.SeedComposer("draft " + AttachmentMarkerText.Prefix + "[Image #7]");
+        renderer.SeedComposer("draft ");
+        renderer.InsertAttachment(new SessionAttachmentPart(ResourceKind.Image, 7));
         renderer.BeginTurn();
         renderer.OnStreamEvent(new ChatTextDelta(0, 0, ChatRole.Assistant, "before"));
         var progress = renderer.ChromeProgress;
@@ -197,7 +198,9 @@ public sealed class PursuePageTests(ITestOutputHelper output)
         Assert.Null(await Dispatch(renderer, ConsoleKey.Enter));
         Assert.Null(await Dispatch(renderer, ConsoleKey.Escape));
         Assert.False(renderer.PursuePageOpen);
-        Assert.Equal("draft " + AttachmentMarkerText.Prefix + "[Image #7]", await Dispatch(renderer, ConsoleKey.Enter));
+        var submitted = Assert.IsType<SessionContent>(await Dispatch(renderer, ConsoleKey.Enter));
+        Assert.Equal("draft ", submitted.Text);
+        Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 7), submitted.Parts[1]);
         renderer.SeedComposer("/pursue view");
         Assert.Null(await Dispatch(renderer, ConsoleKey.Enter));
         Assert.True(renderer.PursuePageOpen);
@@ -266,9 +269,9 @@ public sealed class PursuePageTests(ITestOutputHelper output)
         var projection = new SessionProjection(renderer);
         projection.OnEvent(new PursueChanged(State(Check("first"))));
         await Dispatch(renderer, ConsoleKey.F9);
-        Assert.Equal("/pursue pause", await Dispatch(renderer, ConsoleKey.P));
+        Assert.Equal("/pursue pause", (await Dispatch(renderer, ConsoleKey.P))?.Text);
         projection.OnEvent(new PursueChanged(State(Check("first")) with { Status = PursueStatus.Paused }));
-        Assert.Equal("/pursue resume", await Dispatch(renderer, ConsoleKey.R));
+        Assert.Equal("/pursue resume", (await Dispatch(renderer, ConsoleKey.R))?.Text);
         projection.OnEvent(new ErrorWritten("Finish the current turn before resuming."));
         Assert.Contains("Finish the current turn", renderer.PursueFrame(80, 24)[^2].Plain);
     }
@@ -279,7 +282,7 @@ public sealed class PursuePageTests(ITestOutputHelper output)
     private static PursueCheckRecord Check(string id) => new(id, "objective", "run", 1, DateTimeOffset.UnixEpoch,
         "continue", "Tests need fixing.", "Run tests.", [new(4, "tool_result", "Tests pass.")], [], new TokenUsage(10, 5));
     private static InputKey Key(ConsoleKey key) => new(key, '\0', ConsoleModifiers.None);
-    private static Task<string?> Dispatch(SessionRenderer renderer, ConsoleKey key) => renderer.DispatchBurstAsync(
+    private static Task<SessionContent?> Dispatch(SessionRenderer renderer, ConsoleKey key) => renderer.DispatchBurstAsync(
         [new ConsoleKeyInfo(key == ConsoleKey.Enter ? '\r' : '\0', key, false, false, false)],
         static _ => false, CancellationToken.None, checkSize: false);
 }

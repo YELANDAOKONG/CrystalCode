@@ -1,4 +1,6 @@
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
+using CrystalCode.Engine.Sessions;
 using CrystalCode.Terminal;
 
 using Xunit;
@@ -13,12 +15,16 @@ public sealed class QuickPromptTests
         using var renderer = Create();
         renderer.SeedComposer("ab");
         await Press(renderer, ConsoleKey.LeftArrow);
-        renderer.OnImagePasteAsync = _ => Task.FromResult<string?>("[Image #7]");
+        renderer.PasteAttachmentsAsync = _ => Task.FromResult<IReadOnlyList<SessionAttachmentPart>>([new(ResourceKind.Image, 7)]);
         await renderer.DispatchBurstAsync([new('\u0016', ConsoleKey.V, false, false, true)],
             _ => false, CancellationToken.None, checkSize: false);
         await Press(renderer, ConsoleKey.F6);
         Assert.Null(await Press(renderer, ConsoleKey.Enter));
-        Assert.Equal("a\u2063[Image #7]中文\n第二行b", await Press(renderer, ConsoleKey.Enter));
+        var submitted = Assert.IsType<SessionContent>(await Press(renderer, ConsoleKey.Enter));
+        Assert.Collection(submitted.Parts,
+            part => Assert.Equal(new SessionTextPart("a"), part),
+            part => Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 7), part),
+            part => Assert.Equal(new SessionTextPart("中文\n第二行b"), part));
     }
 
     [Fact]
@@ -28,10 +34,10 @@ public sealed class QuickPromptTests
         renderer.SeedComposer("draft");
         await Press(renderer, ConsoleKey.F6);
         await Press(renderer, ConsoleKey.Tab);
-        Assert.Equal("中文\n第二行", await Press(renderer, ConsoleKey.Enter));
+        Assert.Equal("中文\n第二行", (await Press(renderer, ConsoleKey.Enter))?.Text);
         await Press(renderer, ConsoleKey.F6);
         await Press(renderer, ConsoleKey.Escape);
-        Assert.Equal("draft", await Press(renderer, ConsoleKey.Enter));
+        Assert.Equal("draft", (await Press(renderer, ConsoleKey.Enter))?.Text);
     }
 
     [Fact]
@@ -39,15 +45,19 @@ public sealed class QuickPromptTests
     {
         using var renderer = Create();
         renderer.SeedComposer("draft");
-        renderer.OnImagePasteAsync = _ => Task.FromResult<string?>("[Image #7]");
+        renderer.PasteAttachmentsAsync = _ => Task.FromResult<IReadOnlyList<SessionAttachmentPart>>([new(ResourceKind.Image, 7)]);
         await renderer.DispatchBurstAsync([new('\u0016', ConsoleKey.V, false, false, true)],
             _ => false, CancellationToken.None, checkSize: false);
         await Press(renderer, ConsoleKey.F6);
         await Press(renderer, ConsoleKey.Tab);
-        Assert.Equal("中文\n第二行", await Press(renderer, ConsoleKey.Enter));
+        Assert.Equal("中文\n第二行", (await Press(renderer, ConsoleKey.Enter))?.Text);
         await Press(renderer, ConsoleKey.F6);
         Assert.Null(await Press(renderer, ConsoleKey.Enter));
-        Assert.Equal("draft\u2063[Image #7]中文\n第二行", await Press(renderer, ConsoleKey.Enter));
+        var submitted = Assert.IsType<SessionContent>(await Press(renderer, ConsoleKey.Enter));
+        Assert.Collection(submitted.Parts,
+            part => Assert.Equal(new SessionTextPart("draft"), part),
+            part => Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 7), part),
+            part => Assert.Equal(new SessionTextPart("中文\n第二行"), part));
     }
 
     [Fact]
@@ -70,7 +80,7 @@ public sealed class QuickPromptTests
         var burst = "\u001b[17~".Select(ch => new ConsoleKeyInfo(ch, default, false, false, false)).ToArray();
         await renderer.DispatchBurstAsync(burst, _ => false, CancellationToken.None, checkSize: false);
         await Press(renderer, ConsoleKey.Enter);
-        Assert.Equal("中文\n第二行", await Press(renderer, ConsoleKey.Enter));
+        Assert.Equal("中文\n第二行", (await Press(renderer, ConsoleKey.Enter))?.Text);
     }
 
     private static SessionRenderer Create() => new()
@@ -79,7 +89,7 @@ public sealed class QuickPromptTests
             [new QuickPrompt("test", "中文\n第二行")]))
     };
 
-    private static Task<string?> Press(SessionRenderer renderer, ConsoleKey key) =>
+    private static Task<SessionContent?> Press(SessionRenderer renderer, ConsoleKey key) =>
         renderer.DispatchBurstAsync([new('\0', key, false, false, false)],
             _ => false, CancellationToken.None, checkSize: false);
 }

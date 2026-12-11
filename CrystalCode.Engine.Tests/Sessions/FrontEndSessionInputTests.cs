@@ -149,6 +149,34 @@ public sealed class FrontEndSessionInputTests
     }
 
     [Fact]
+    public async Task ComposerAttachment_SurvivesQueueRetractionAndSubmission()
+    {
+        using var headless = new HeadlessSession(
+            new ScriptedStreamingClient(),
+            settings: VisionSettings(),
+            images: new ChildVisionClient());
+        var session = headless.Session;
+        await session.StartAsync(CancellationToken.None);
+        File.WriteAllBytes(Path.Combine(headless.WorkspacePath, "sample image.png"), Png);
+
+        Assert.True(session.TryHandleAttachmentCommand("/attach \"sample image.png\"", out var attachment, out var error));
+        Assert.Empty(error);
+        var draft = new SessionContent([new SessionTextPart("before "), Assert.IsType<SessionAttachmentPart>(attachment),
+            new SessionTextPart(" after [Image #1]")]);
+
+        var queued = await session.SubmitDraftAsync(draft, queueOnly: true, CancellationToken.None);
+        Assert.True(queued.Accepted);
+        Assert.True(queued.Queued);
+        Assert.True(session.TryRetractQueuedContent(out var retracted, out _));
+        Assert.Same(draft, retracted);
+
+        var submitted = await session.SubmitDraftAsync(retracted!, queueOnly: false, CancellationToken.None);
+        Assert.True(submitted.Accepted);
+        var sent = Assert.Single(headless.Observer.Events.OfType<UserMessageSent>());
+        Assert.Equal(draft.Parts.AsEnumerable(), sent.Content!.Parts.AsEnumerable());
+    }
+
+    [Fact]
     public async Task TryAttachImageFile_OnATextModel_IsRefused()
     {
         using var headless = new HeadlessSession(new ScriptedStreamingClient());

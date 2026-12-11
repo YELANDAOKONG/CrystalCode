@@ -124,7 +124,7 @@ public sealed class SessionRenderer : IDisposable
     private TokenUsage? _cumulativeUsage;
     private DateTimeOffset? _retryUntil;
     private int _retryAttempt;
-    private bool _imagePasteRequested;
+    private bool _attachmentPasteRequested;
     private bool _fullPageOverlay;
     private int _pageScroll;
     private int _overlayScroll;
@@ -329,9 +329,9 @@ public sealed class SessionRenderer : IDisposable
 
     public Action<DisplayInput.VerboseToggle>? OnVerboseToggled { get; set; }
 
-    public Func<CancellationToken, Task<string?>>? OnImagePasteAsync { get; set; }
+    public Func<CancellationToken, Task<IReadOnlyList<SessionAttachmentPart>>>? PasteAttachmentsAsync { get; set; }
 
-    public Action<string>? OnComposerEdited { get; set; }
+    public Action<SessionContent>? OnComposerEdited { get; set; }
 
     public Action? OnSideCleared { get; set; }
 
@@ -932,7 +932,7 @@ public sealed class SessionRenderer : IDisposable
 
     public void WriteUser(string text)
     {
-        Add(TranscriptKind.User, text);
+        Add(TranscriptKind.User, text, expandLegacyMarkers: false);
     }
 
     public void WriteNote(string text)
@@ -1017,7 +1017,8 @@ public sealed class SessionRenderer : IDisposable
                 AddHelpUnlocked($"{names,-28}{spec.Help}");
             }
 
-            AddHelpUnlocked("ctrl+c      Return the message before output; otherwise stop. Idle clears, twice exits");
+            AddHelpUnlocked("up          Focus attachments from the first text row. Left/right select, Delete removes.");
+        AddHelpUnlocked("ctrl+c      Return the message before output; otherwise stop. Idle clears, twice exits");
             if (extras is not null)
             {
                 foreach (var command in extras)
@@ -1218,11 +1219,12 @@ public sealed class SessionRenderer : IDisposable
         }
     }
 
-    public void ForgetImageHistory()
+    public void ForgetAttachments()
     {
         lock (_gate)
         {
-            _composer.ForgetImageHistory();
+            _composer.ForgetAttachments();
+            _editor?.ForgetAttachments();
         }
     }
 
@@ -1366,7 +1368,7 @@ public sealed class SessionRenderer : IDisposable
             CommitLiveUnlocked();
             foreach (var result in results)
             {
-                var body = ToolResultText.Body(SessionContent.FromToolResult(result).ToLegacyText());
+                var body = ToolResultText.Body(ComposerContent.Display(SessionContent.FromToolResult(result)));
                 var kind = result.Status == ToolResultStatus.Success
                     ? TranscriptKind.Result
                     : TranscriptKind.Error;
@@ -1510,7 +1512,7 @@ public sealed class SessionRenderer : IDisposable
 
     public async Task PumpUntilAsync(
         Task wake,
-        Func<string, CancellationToken, Task>? onSubmit,
+        Func<SessionContent, CancellationToken, Task>? onSubmit,
         bool planMode,
         Func<bool, bool> cycleMode,
         CancellationToken cancellationToken)
@@ -1543,11 +1545,11 @@ public sealed class SessionRenderer : IDisposable
             {
                 if (_quickSubmission && QueueQuickPromptAsync is not null)
                 {
-                    await QueueQuickPromptAsync(submitted, cancellationToken);
+                    await QueueQuickPromptAsync(submitted.Text, cancellationToken);
                 }
                 else if (onSubmit is not null)
                 {
-                    await onSubmit(submitted.Trim(), cancellationToken);
+                    await onSubmit(submitted, cancellationToken);
                 }
             }
         }
@@ -1677,13 +1679,13 @@ public sealed class SessionRenderer : IDisposable
         }
     }
 
-    public void SetQueue(IReadOnlyList<string> items)
+    public void SetQueue(IReadOnlyList<SessionContent> items)
     {
         ArgumentNullException.ThrowIfNull(items);
         lock (_gate)
         {
             _queueItems.Clear();
-            _queueItems.AddRange(items.Select(AttachmentMarkerText.Display));
+            _queueItems.AddRange(items.Select(ComposerContent.Display));
             _chrome.Queued = _queueItems.Count;
             PaintUnlocked(force: true);
         }
@@ -1727,23 +1729,52 @@ public sealed class SessionRenderer : IDisposable
     /// it, and puts that submitted text back. Text typed into the composer
     /// while the turn was stopping is kept after the recalled message.
     /// </summary>
-    public void RestoreRecalledMessage(string text, bool restoreComposer = true)
+    public void RestoreRecalledMessage(SessionContent content, bool restoreComposer = true)
     {
-        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(content);
         lock (_gate)
         {
-            _log.RemoveUserBeforeNotes(AttachmentMarkerText.Display(text));
+            _log.RemoveUserBeforeNotes(ComposerContent.Display(content));
             _suppressInterruptedNote = true;
             if (restoreComposer)
             {
-                var draft = _composer.SubmissionText;
-                _composer.ReplaceSubmitted(draft.Length == 0 ? text : text + "\n\n" + draft);
-                OnComposerEdited?.Invoke(_composer.SubmissionText);
-                RefreshPickerUnlocked();
+                RestoreDraftUnlocked(content);
             }
+
             PaintUnlocked(force: true);
         }
     }
+
+    public void RestoreDraft(SessionContent content)
+    {
+        lock (_gate)
+        {
+            RestoreDraftUnlocked(content);
+            PaintUnlocked(force: true);
+        }
+    }
+
+    private void RestoreDraftUnlocked(SessionContent content)
+    {
+        var draft = _composer.IsEmpty ? content
+            : new SessionContent([.. content.Parts, new SessionTextPart("\n\n"), .. ComposerContent.ToSession(_composer.Draft).Parts]);
+        _composer.Replace(ComposerContent.ToDraft(draft));
+        ComposerEdited();
+        RefreshPickerUnlocked();
+    }
+
+    public void InsertAttachment(SessionAttachmentPart attachment)
+    {
+        lock (_gate)
+        {
+            _composer.InsertAttachment(ResourceKinds.Title(attachment.Kind), attachment.Number);
+            ComposerEdited();
+            RefreshPickerUnlocked();
+            PaintUnlocked(force: true);
+        }
+    }
+
+    private void ComposerEdited() => OnComposerEdited?.Invoke(ComposerContent.ToSession(_composer.Draft));
 
     public void SeedComposer(string text)
     {
@@ -1774,6 +1805,7 @@ public sealed class SessionRenderer : IDisposable
             if (_editor is not null)
             {
                 _editor = null;
+                ComposerEdited();
                 PaintUnlocked(force: true);
                 return true;
             }
@@ -1791,26 +1823,11 @@ public sealed class SessionRenderer : IDisposable
             }
 
             _composer.Clear();
-            OnComposerEdited?.Invoke(_composer.SubmissionText);
+            ComposerEdited();
             _picker = null;
             PaintUnlocked(force: true);
             return true;
         }
-    }
-
-    public async Task<string> ReadInputAsync(
-        bool planMode,
-        Func<bool, bool> cycleMode,
-        CancellationToken cancellationToken)
-    {
-        var read = await ReadPromptAsync(
-            planMode,
-            cycleMode,
-            wake: null,
-            preserveStream: false,
-            ignorePause: true,
-            cancellationToken);
-        return read.Text;
     }
 
     public async Task<PromptRead> ReadPromptAsync(
@@ -1850,12 +1867,12 @@ public sealed class SessionRenderer : IDisposable
 
             if (submitted is not null)
             {
-                return PromptRead.Submitted(submitted) with { IsQuickPrompt = _quickSubmission };
+                return new PromptRead(submitted, TurnEnded: false) { IsQuickPrompt = _quickSubmission };
             }
         }
     }
 
-    internal async Task<string?> DispatchBurstAsync(
+    internal async Task<SessionContent?> DispatchBurstAsync(
         IReadOnlyList<ConsoleKeyInfo> burst,
         Func<bool, bool> cycleMode,
         CancellationToken cancellationToken,
@@ -1871,28 +1888,28 @@ public sealed class SessionRenderer : IDisposable
         var index = 0;
         while (index < events.Count)
         {
-            string? submitted;
-            bool pasteImage;
+            SessionContent? submitted;
+            bool pasteAttachment;
             bool clearSide;
             bool cancelSide;
             lock (_gate)
             {
                 var pageRows = Math.Max(1, CurrentRegions().TranscriptRows - 1);
                 submitted = null;
-                pasteImage = false;
+                pasteAttachment = false;
                 clearSide = false;
                 cancelSide = false;
                 while (index < events.Count)
                 {
                     submitted = DispatchUnlocked(events[index], pageRows, cycleMode, checkSize);
                     index++;
-                    pasteImage = _imagePasteRequested;
-                    _imagePasteRequested = false;
+                    pasteAttachment = _attachmentPasteRequested;
+                    _attachmentPasteRequested = false;
                     clearSide = _sideClearRequested;
                     _sideClearRequested = false;
                     cancelSide = _sideCancelRequested;
                     _sideCancelRequested = false;
-                    if (submitted is not null || pasteImage || clearSide || cancelSide || _quickOpenRequested)
+                    if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested)
                     {
                         break;
                     }
@@ -1932,34 +1949,32 @@ public sealed class SessionRenderer : IDisposable
                 OnSideCancelled?.Invoke();
             }
 
-            if (pasteImage && OnImagePasteAsync is not null)
+            if (pasteAttachment && PasteAttachmentsAsync is not null)
             {
-                var marker = await OnImagePasteAsync(cancellationToken);
-                if (!string.IsNullOrWhiteSpace(marker))
+                var attachments = await PasteAttachmentsAsync(cancellationToken);
+                if (attachments.Count > 0)
                 {
                     lock (_gate)
                     {
-                        if (marker[0] == AttachmentMarkerText.Prefix)
+                        foreach (var attachment in attachments)
                         {
-                            var entries = marker.Split(AttachmentMarkerText.Prefix, StringSplitOptions.RemoveEmptyEntries);
-                            for (var entryIndex = 0; entryIndex < entries.Length; entryIndex++)
+                            var kind = ResourceKinds.Title(attachment.Kind);
+                            if (_editor is { } editor)
                             {
-                                if (entryIndex > 0)
-                                {
-                                    _composer.Insert(" ");
-                                }
-
-                                var trusted = AttachmentMarkerText.Prefix + entries[entryIndex].TrimEnd();
-                                _composer.InsertAtomic(AttachmentMarkerText.Display(trusted));
+                                editor.InsertAttachment(kind, attachment.Number);
+                            }
+                            else
+                            {
+                                _composer.InsertAttachment(kind, attachment.Number);
                             }
                         }
-                        else
+
+                        if (_editor is null)
                         {
-                            _composer.InsertAtomic(marker);
+                            ComposerEdited();
+                            RefreshPickerUnlocked();
                         }
 
-                        OnComposerEdited?.Invoke(_composer.SubmissionText);
-                        RefreshPickerUnlocked();
                         PaintUnlocked(force: true);
                     }
                 }
@@ -2125,7 +2140,7 @@ public sealed class SessionRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(initialText);
         ArgumentNullException.ThrowIfNull(widget);
         var buffer = new ComposerBuffer();
-        buffer.Replace(initialText);
+        buffer.Replace(ComposerDraft.Literal(initialText));
         lock (_gate)
         {
             _overlayScroll = 0;
@@ -2232,7 +2247,7 @@ public sealed class SessionRenderer : IDisposable
         WriteFallback(TranscriptKind.Note, text);
     }
 
-    private string? DispatchUnlocked(
+    private SessionContent? DispatchUnlocked(
         IInputEvent item,
         int pageRows,
         Func<bool, bool> cycleMode,
@@ -2261,10 +2276,10 @@ public sealed class SessionRenderer : IDisposable
                     {
                         _composer.SeedHistory([chosen.Text]);
                         _quickSubmission = true;
-                        return chosen.Text;
+                        return SessionContent.Literal(chosen.Text);
                     }
                     _composer.Insert(chosen.Text);
-                    OnComposerEdited?.Invoke(_composer.SubmissionText);
+                    ComposerEdited();
                 }
             }
             return null;
@@ -2273,15 +2288,17 @@ public sealed class SessionRenderer : IDisposable
         if (_editor is { } editor)
         {
             editor.Handle(item);
+            _attachmentPasteRequested = editor.PasteRequested;
             if (editor.Closed)
             {
                 _editor = null;
                 if (editor.Applied)
                 {
-                    _composer.ReplaceSubmitted(editor.SubmissionText);
-                    OnComposerEdited?.Invoke(_composer.SubmissionText);
+                    _composer.Replace(editor.Draft);
                     RefreshPickerUnlocked();
                 }
+
+                ComposerEdited();
             }
 
             return null;
@@ -2295,7 +2312,7 @@ public sealed class SessionRenderer : IDisposable
                 _pursuePage = null;
             }
 
-            return command;
+            return command is null ? null : SessionContent.Literal(command);
         }
 
         if (!_fullPageOverlay && !_sideOpen && !_holdSubmission
@@ -2308,21 +2325,21 @@ public sealed class SessionRenderer : IDisposable
         if (!_fullPageOverlay && !_sideOpen && !ChildViewActive
             && item is InputKey { Key: ConsoleKey.F8, Modifiers: ConsoleModifiers.None })
         {
-            OpenEditorUnlocked(_composer.SubmissionText);
+            OpenEditorUnlocked();
             return null;
         }
 
         if (ChildSessionsEnabled && !_fullPageOverlay && !_sideOpen
             && item is InputKey { Key: ConsoleKey.F7, Modifiers: ConsoleModifiers.None })
         {
-            return _holdSubmission ? null : "/child";
+            return _holdSubmission ? null : SessionContent.Literal("/child");
         }
 
         if (ChildViewActive && !_fullPageOverlay && !_sideOpen)
         {
             return item switch
             {
-                InputKey { Key: ConsoleKey.Escape, Modifiers: ConsoleModifiers.None } => "/child parent",
+                InputKey { Key: ConsoleKey.Escape, Modifiers: ConsoleModifiers.None } => SessionContent.Literal("/child parent"),
                 InputKey key when ScrollInput.TryKeyScroll(key, true, pageRows, out var delta) => ScrollChildUnlocked(delta),
                 InputWheel wheel => ScrollChildUnlocked(wheel.Delta),
                 _ => null
@@ -2350,6 +2367,7 @@ public sealed class SessionRenderer : IDisposable
         {
             case InputPaste paste:
                 _composer.Insert(paste.Text);
+                ComposerEdited();
                 return null;
             case InputWheel wheel:
                 _scrollBack = Math.Max(0, _scrollBack + wheel.Delta);
@@ -2381,13 +2399,13 @@ public sealed class SessionRenderer : IDisposable
         }
     }
 
-    private string? ScrollChildUnlocked(int delta)
+    private SessionContent? ScrollChildUnlocked(int delta)
     {
         _scrollBack = Math.Max(0, _scrollBack + delta);
         return null;
     }
 
-    private string? DispatchFullPageUnlocked(IInputEvent item, int pageRows)
+    private SessionContent? DispatchFullPageUnlocked(IInputEvent item, int pageRows)
     {
         switch (item)
         {
@@ -2423,14 +2441,14 @@ public sealed class SessionRenderer : IDisposable
         _modalOverlay.Clear();
     }
 
-    private string? HandleComposerKeyUnlocked(InputKey key, Func<bool, bool> cycleMode)
+    private SessionContent? HandleComposerKeyUnlocked(InputKey key, Func<bool, bool> cycleMode)
     {
         if (_picker is not null
             && key.Key == ConsoleKey.Tab
             && !key.Modifiers.HasFlag(ConsoleModifiers.Shift))
         {
-            _composer.Replace(_picker.CompletedText);
-            OnComposerEdited?.Invoke(_composer.SubmissionText);
+            _composer.ReplaceText(_picker.CompletedText);
+            ComposerEdited();
             return null;
         }
 
@@ -2446,8 +2464,8 @@ public sealed class SessionRenderer : IDisposable
             && key.Key == ConsoleKey.Enter
             && !_picker.IsExact(_composer.Text))
         {
-            _composer.Replace(_picker.CompletedText);
-            OnComposerEdited?.Invoke(_composer.SubmissionText);
+            _composer.ReplaceText(_picker.CompletedText);
+            ComposerEdited();
             return null;
         }
 
@@ -2464,6 +2482,7 @@ public sealed class SessionRenderer : IDisposable
         }
 
         var previousText = _composer.Text;
+        var previousAttachmentCount = _composer.AttachmentCount;
         var action = _composer.Handle(key);
         switch (action)
         {
@@ -2471,22 +2490,22 @@ public sealed class SessionRenderer : IDisposable
                 // The text stays in the composer and is sent with a later Enter.
                 break;
             case ComposerAction.Submit:
-                var text = _composer.SubmissionText;
+                var text = _composer.Text;
                 if (IsQuickCommand(text))
                 {
-                    _composer.Clear();
+                    _composer.ClearText();
                     _picker = null;
-                    OnComposerEdited?.Invoke(_composer.SubmissionText);
+                    ComposerEdited();
                     _quickOpenRequested = true;
                     return null;
                 }
 
                 if (IsEditCommand(text))
                 {
-                    _composer.Clear();
+                    _composer.ClearText();
                     _picker = null;
-                    OnComposerEdited?.Invoke(_composer.SubmissionText);
-                    OpenEditorUnlocked(string.Empty);
+                    ComposerEdited();
+                    OpenEditorUnlocked();
                     return null;
                 }
 
@@ -2494,18 +2513,32 @@ public sealed class SessionRenderer : IDisposable
                     && pursueCommand.Verb == SessionVerb.Pursue
                     && pursueCommand.Argument.Equals("view", StringComparison.OrdinalIgnoreCase))
                 {
-                    _composer.Clear();
-                    OnComposerEdited?.Invoke(_composer.SubmissionText);
+                    _composer.ClearText();
+                    ComposerEdited();
                     ShowPursuePage();
                     return null;
                 }
 
-                _composer.RememberAndClear();
+                var commandInput = SessionCommand.TryParse(text.Trim(), out _);
+                var draft = commandInput ? SessionContent.Literal(text) : ComposerContent.ToSession(_composer.Draft);
+                if (commandInput || _composer.AttachmentCount == 0)
+                {
+                    _composer.RememberAndClearText();
+                    if (commandInput)
+                    {
+                        ComposerEdited();
+                    }
+                }
+                else
+                {
+                    _composer.Clear();
+                }
+
                 _picker = null;
                 _scrollBack = 0;
-                return text;
-            case ComposerAction.PasteImage:
-                _imagePasteRequested = true;
+                return draft;
+            case ComposerAction.PasteAttachment:
+                _attachmentPasteRequested = true;
                 break;
             case ComposerAction.CycleMode:
             case ComposerAction.CycleModeBackward:
@@ -2521,19 +2554,20 @@ public sealed class SessionRenderer : IDisposable
                 break;
         }
 
-        if (!string.Equals(previousText, _composer.Text, StringComparison.Ordinal)
+        if ((!string.Equals(previousText, _composer.Text, StringComparison.Ordinal)
+                || previousAttachmentCount != _composer.AttachmentCount)
             && key.Key is not ConsoleKey.UpArrow and not ConsoleKey.DownArrow
             && !(key.Modifiers.HasFlag(ConsoleModifiers.Control)
                 && key.Key is ConsoleKey.P or ConsoleKey.N))
         {
-            OnComposerEdited?.Invoke(_composer.SubmissionText);
+            ComposerEdited();
         }
 
         return null;
     }
 
-    private void OpenEditorUnlocked(string submitted) =>
-        _editor = new FullScreenEditor(submitted, _composer.PlanMode, _composer.CustomMode);
+    private void OpenEditorUnlocked() =>
+        _editor = new FullScreenEditor(_composer.Draft, _composer.PlanMode, _composer.CustomMode);
 
     private static bool IsEditCommand(string text) =>
         SessionCommand.TryParse(text.Trim(), out var command)
@@ -2558,7 +2592,7 @@ public sealed class SessionRenderer : IDisposable
             "empty enter  Send the queue now",
             "queue        Stays above the composer; sends after this tool or turn",
             "ctrl+j       Newline",
-            "ctrl+v       Paste clipboard image",
+            "ctrl+v       Paste clipboard attachments",
             "\\ enter      Newline",
             "tab          Cycle modes, or complete / and arguments",
             "shift+tab    Cycle modes backward",
@@ -2600,12 +2634,12 @@ public sealed class SessionRenderer : IDisposable
         _picker = SlashPicker.Refresh(_composer.Text, _slashOptions, _picker);
     }
 
-    private void Add(TranscriptKind kind, string text)
+    private void Add(TranscriptKind kind, string text, bool expandLegacyMarkers = true)
     {
         lock (_gate)
         {
             CommitLiveUnlocked();
-            var displayText = AttachmentMarkerText.Display(text);
+            var displayText = expandLegacyMarkers ? AttachmentMarkerText.Display(text) : text;
             _log.Add(kind, displayText);
             WriteFallback(kind, displayText);
             PaintUnlocked(force: true);
@@ -2750,7 +2784,8 @@ public sealed class SessionRenderer : IDisposable
             overlay.Count,
             queue.Count,
             progressWanted,
-            todos.Count);
+            todos.Count,
+            minimumComposerRows: MinimumComposerRows);
         if (composerView.Lines.Count > regions.ComposerRows)
         {
             composerView = ProjectComposer(width, regions.ComposerRows);
@@ -2912,7 +2947,7 @@ public sealed class SessionRenderer : IDisposable
         _lastPaint = now;
     }
 
-    private string? DispatchSideUnlocked(IInputEvent item)
+    private SessionContent? DispatchSideUnlocked(IInputEvent item)
     {
         switch (item)
         {
@@ -3246,6 +3281,8 @@ public sealed class SessionRenderer : IDisposable
         return _composer.Project(width, maximumRows);
     }
 
+    private int MinimumComposerRows => !ChildViewActive && _composer.AttachmentCount > 0 ? 2 : 1;
+
     private ShellRegions CurrentRegions()
     {
         _ = ScreenSize.TryRead(out var width, out var height);
@@ -3258,7 +3295,8 @@ public sealed class SessionRenderer : IDisposable
             OverlayLines(width).Count,
             QueueLines(width).Count,
             progressWanted,
-            TodoLines(width).Count);
+            TodoLines(width).Count,
+            minimumComposerRows: MinimumComposerRows);
     }
 
     private void SetTurnActivityUnlocked(string activity, string progress)

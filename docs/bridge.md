@@ -795,7 +795,7 @@ A label such as `[Image #2]` is ordinary text.
 
 Every new public `CodingSession` member must be mapped here or in a standard
 method, or listed as an exclusion. The parity tests enforce it.
-`PasteClipboardImageAsync` is excluded because it reads this machine's
+`PasteClipboardAttachmentsAsync` is excluded because it reads this machine's
 clipboard. Clients can upload their own clipboard bytes through
 `_crystal/attachment/attach`.
 

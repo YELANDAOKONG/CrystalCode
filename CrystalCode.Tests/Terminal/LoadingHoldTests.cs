@@ -103,6 +103,6 @@ public sealed class LoadingHoldTests
         Assert.False(SessionRenderer.IsInterruptKey(new ConsoleKeyInfo('\0', ConsoleKey.C, false, true, true)));
     }
 
-    private static Task<string?> Dispatch(SessionRenderer renderer, ConsoleKeyInfo key) =>
-        renderer.DispatchBurstAsync([key], static _ => false, CancellationToken.None, checkSize: false);
+    private static async Task<string?> Dispatch(SessionRenderer renderer, ConsoleKeyInfo key) =>
+        (await renderer.DispatchBurstAsync([key], static _ => false, CancellationToken.None, checkSize: false))?.Text;
 }

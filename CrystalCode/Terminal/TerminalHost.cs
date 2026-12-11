@@ -174,7 +174,7 @@ internal sealed class TerminalHost
     private async Task<int> RunLoopAsync(CancellationToken cancellationToken)
     {
         using var screen = _renderer.Open();
-        _renderer.OnImagePasteAsync = _session.PasteClipboardResourceAsync;
+        _renderer.PasteAttachmentsAsync = _session.PasteClipboardAttachmentsAsync;
         _renderer.OnComposerEdited = _session.NotifyDraftChanged;
         _renderer.OnSideCleared = _session.ClearSideQuestions;
         _renderer.OnSideCancelled = () => _session.TryCancelSideQuestion();
@@ -190,7 +190,7 @@ internal sealed class TerminalHost
         using var promptSource = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
 
-        Console.CancelKeyPress += (_, args) =>
+        Console.CancelKeyPress += (sender, args) =>
         {
             args.Cancel = true;
             if (_renderer.ClosePursuePage())
@@ -212,9 +212,9 @@ internal sealed class TerminalHost
                 return;
             }
 
-            if (_renderer.CanRecallIntoComposer && _session.TryRetractQueued(out var retracted))
+            if (_renderer.CanRecallIntoComposer && _session.TryRetractQueuedContent(out var retracted, out _))
             {
-                _renderer.SeedComposer(retracted);
+                _renderer.RestoreDraft(retracted!);
                 _idleCancels = 0;
                 return;
             }
@@ -296,18 +296,20 @@ internal sealed class TerminalHost
                 continue;
             }
 
-            if (read.IsQuickPrompt || !string.IsNullOrWhiteSpace(read.Text) && !read.Text.TrimStart().StartsWith('/'))
+            var content = read.Content;
+            if (read.IsQuickPrompt || content.Parts.OfType<SessionAttachmentPart>().Any()
+                || !string.IsNullOrWhiteSpace(content.Text) && !content.Text.TrimStart().StartsWith('/'))
             {
                 _projection.ReturnToParent();
             }
             if (read.IsQuickPrompt)
             {
-                await PumpAsync(_session.SubmitQuickPromptAsync(read.Text, false, promptSource.Token), promptSource.Token);
+                await PumpAsync(_session.SubmitQuickPromptAsync(content.Text, false, promptSource.Token), promptSource.Token);
                 continue;
             }
 
             var quit = await PumpAsync(
-                _session.SubmitAsync(read.Text, promptSource.Token),
+                SubmitInputAsync(content, queueOnly: false, promptSource.Token),
                 promptSource.Token);
             _renderer.ChildSessionsEnabled = _session.AgentsEnabled;
             if (quit)
@@ -315,6 +317,46 @@ internal sealed class TerminalHost
                 return 0;
             }
         }
+    }
+
+    private async Task<bool> SubmitInputAsync(SessionContent content, bool queueOnly, CancellationToken cancellationToken)
+    {
+        var hasAttachments = content.Parts.OfType<SessionAttachmentPart>().Any();
+        if (!hasAttachments)
+        {
+            if (_session.TryHandleAttachmentCommand(content.Text, out var attachment, out var error))
+            {
+                if (attachment is not null)
+                {
+                    _renderer.InsertAttachment(attachment);
+                }
+                else
+                {
+                    _renderer.WriteError(error);
+                }
+
+                return false;
+            }
+
+            if (SessionCommand.TryParse(content.Text.Trim(), out _) || string.IsNullOrWhiteSpace(content.Text))
+            {
+                if (queueOnly)
+                {
+                    await _session.EnqueueAsync(content.Text, cancellationToken);
+                    return false;
+                }
+
+                return await _session.SubmitAsync(content.Text, cancellationToken);
+            }
+        }
+
+        var result = await _session.SubmitDraftAsync(content, queueOnly, cancellationToken);
+        if (!result.Accepted && hasAttachments)
+        {
+            _renderer.RestoreDraft(content);
+        }
+
+        return result.Quit;
     }
 
     /// <summary>
@@ -386,7 +428,7 @@ internal sealed class TerminalHost
             {
                 await _renderer.PumpUntilAsync(
                     work,
-                    _session.EnqueueAsync,
+                    (content, token) => SubmitInputAsync(content, queueOnly: true, token),
                     _session.PlanMode,
                     _session.CycleMode,
                     cancellationToken);

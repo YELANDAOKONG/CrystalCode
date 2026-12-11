@@ -23,12 +23,12 @@ public sealed class FullScreenEditor
 
     private int _bodyRows = 1;
 
-    public FullScreenEditor(string submitted, bool planMode, string? customMode)
+    public FullScreenEditor(ComposerDraft draft, bool planMode, string? customMode)
     {
-        ArgumentNullException.ThrowIfNull(submitted);
+        ArgumentNullException.ThrowIfNull(draft);
         _buffer.PlanMode = planMode;
         _buffer.CustomMode = customMode;
-        _buffer.ReplaceSubmitted(submitted);
+        _buffer.Replace(draft);
     }
 
     public bool Closed { get; private set; }
@@ -36,11 +36,17 @@ public sealed class FullScreenEditor
     /// <summary>True when the editor closed through apply rather than cancel.</summary>
     public bool Applied { get; private set; }
 
-    /// <summary>Edited text with trusted attachment marker prefixes, as the composer submits it.</summary>
-    public string SubmissionText => _buffer.SubmissionText;
+    public ComposerDraft Draft => _buffer.Draft;
+
+    public void InsertAttachment(string kind, int number) => _buffer.InsertAttachment(kind, number);
+
+    public void ForgetAttachments() => _buffer.ForgetAttachments();
+
+    public bool PasteRequested { get; private set; }
 
     public void Handle(IInputEvent item)
     {
+        PasteRequested = false;
         switch (item)
         {
             case InputKey { Key: ConsoleKey.Escape }:
@@ -85,12 +91,13 @@ public sealed class FullScreenEditor
         var frame = width - barColumns;
         var inner = Math.Max(1, frame - BorderColumns);
         var bodyRows = Math.Max(1, height - 2);
-        _bodyRows = bodyRows;
+        var attachmentRows = _buffer.AttachmentCount > 0 && bodyRows > 1 ? 1 : 0;
+        _bodyRows = bodyRows - attachmentRows;
         // Project reserves one column for the cursor at the right edge.
         var body = _buffer.Project(inner + 1, bodyRows);
         var thumb = barColumns == 0
             ? null
-            : TranscriptScrollbar.ThumbFromTop(body.TotalRows, bodyRows, body.FirstRow);
+            : TranscriptScrollbar.ThumbFromTop(body.TotalRows - attachmentRows, _bodyRows, body.FirstRow);
         var lines = new List<PaintLine>(height)
         {
             WithBar(TopBorder(frame), barColumns, null)
@@ -98,7 +105,8 @@ public sealed class FullScreenEditor
         for (var row = 0; row < bodyRows; row++)
         {
             var content = row < body.Lines.Count ? body.Lines[row] : PaintLine.Blank;
-            lines.Add(WithBar(Side(content, inner), barColumns, TranscriptScrollbar.Cell(row, thumb)));
+            PaintLine? bar = row < attachmentRows ? null : TranscriptScrollbar.Cell(row - attachmentRows, thumb);
+            lines.Add(WithBar(Side(content, inner), barColumns, bar));
         }
 
         lines.Add(WithBar(BottomBorder(frame), barColumns, null));
@@ -196,7 +204,7 @@ public sealed class FullScreenEditor
             return;
         }
 
-        _buffer.Handle(key);
+        PasteRequested = _buffer.Handle(key) == ComposerAction.PasteAttachment;
     }
 
     private string ModeName() =>

@@ -70,7 +70,7 @@ public sealed class SessionContent
         return result;
     }
 
-    /// <summary>Projects content for a front end that still uses composer markers.</summary>
+    /// <summary>Projects content for legacy text consumers.</summary>
     public string ToLegacyText() => string.Concat(Parts.Select(part => part switch
     {
         SessionTextPart text => text.Text.Replace(AttachmentMarkerText.Prefix.ToString(), string.Empty, StringComparison.Ordinal),

@@ -41,7 +41,7 @@ public static class TranscriptReplay
                     var kind = result.Status == ToolResultStatus.Success
                         ? TranscriptKind.Result
                         : TranscriptKind.Error;
-                    var body = ToolResultText.Body(AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText()));
+                    var body = ToolResultText.Body(ComposerContent.Display(SessionContent.FromToolResult(result)));
                     if (body.Length > 0)
                     {
                         lines.Add(new TranscriptLine(kind, body, toolName));
@@ -69,7 +69,7 @@ public static class TranscriptReplay
         out TranscriptKind kind,
         out string text)
     {
-        text = AttachmentMarkerText.Display(message.Role == ChatRole.User ? SessionContent.FromMessage(message).ToLegacyText() : message.Text);
+        text = message.Role == ChatRole.User ? ComposerContent.Display(SessionContent.FromMessage(message)) : message.Text;
         if (message.Role == ChatRole.User
             && message.Text.StartsWith(PursuePrompt.ContinuationMarker, StringComparison.Ordinal))
         {

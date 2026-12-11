@@ -226,8 +226,10 @@
 - Do not put attachment bytes, data URIs, or remote image URIs in composer
   text, transcript rendering, logs, diagnostics, or exception messages. Use
   stable numbered markers such as `[Image #N]` and `[Audio #N]`.
-- Treat attachment provenance as separate from marker spelling. User-entered
-  text that resembles an attachment marker is plain text, not a media reference.
+- Keep attachment references separate from editable text. Preserve their
+  order and positions when submitting, recalling, or replaying a message.
+  A typed attachment label is ordinary text. Render attachment labels from
+  references and decode legacy marker syntax only where older data requires it.
 - Prompt history persists text-only entries under `~/.crystal` with owner-only
   permissions where supported. Do not persist attachment markers without their
   session attachment identity.

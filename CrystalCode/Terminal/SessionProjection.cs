@@ -102,10 +102,10 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.WriteError(error.Failure?.ToDisplayText() ?? error.Text);
                 break;
             case UserMessageSent user:
-                _renderer.WriteUser(user.Text);
+                _renderer.WriteUser(ComposerContent.Display(user.Content ?? SessionContent.Literal(user.Text)));
                 break;
             case UserMessageRecalled recalled:
-                _renderer.RestoreRecalledMessage(recalled.Text, restoreComposer: !replay);
+                _renderer.RestoreRecalledMessage(recalled.Content ?? SessionContent.Literal(recalled.Text), restoreComposer: !replay);
                 break;
             case ConversationCleared:
                 _renderer.ResetView();
@@ -114,7 +114,7 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.WriteHistory(replayed.Items);
                 break;
             case ImageHistoryInvalidated:
-                _renderer.ForgetImageHistory();
+                _renderer.ForgetAttachments();
                 break;
             case HelpRequested help:
                 _renderer.WriteHelp(help.PluginCommands);
@@ -188,7 +188,7 @@ internal sealed class SessionProjection : ISessionObserver
                     : ProgressText.Reviewing);
                 break;
             case QueueChanged queue:
-                _renderer.SetQueue(queue.Items);
+                _renderer.SetQueue(queue.Content);
                 break;
             case TodosChanged todos:
                 _renderer.SetTodos(

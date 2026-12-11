@@ -32,9 +32,9 @@ public sealed class ChildPickerTests
         Assert.Equal(childView ? child.Id : null, renderer.ChildFocus);
         Assert.False(renderer.OverlayVisible);
         renderer.SetChildSessions([child], null);
-        Assert.Equal("parent draft", await renderer.DispatchBurstAsync(
+        Assert.Equal("parent draft", (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
     }
 
     [Fact]

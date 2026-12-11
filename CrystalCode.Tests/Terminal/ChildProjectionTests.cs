@@ -269,18 +269,18 @@ public sealed class ChildProjectionTests
             ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)));
         projection.OnEvent(new PromptHistoryLoaded(["old prompt"]));
         renderer.SeedComposer("recent prompt");
-        Assert.Equal("recent prompt", await renderer.DispatchBurstAsync(
+        Assert.Equal("recent prompt", (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
         var child = new ChildSessionDocument { Id = "child-one", Agent = "explore" };
         projection.OnEvent(new ChildSessionChanged(child, Guid.NewGuid()));
         projection.OnEvent(new ChildViewRequested(child.Id));
         Assert.True(projection.ReturnToParent());
 
-        Assert.Equal("recent prompt", await renderer.DispatchBurstAsync(
+        Assert.Equal("recent prompt", (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false),
                 new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public sealed class ChildProjectionTests
         projection.OnEvent(new SessionStarted(new SessionChrome("parent", "/workspace", false,
             ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)));
         projection.OnEvent(new ImageHistoryInvalidated());
-        renderer.OnImagePasteAsync = static _ => Task.FromResult<string?>("[Image #7]");
+        renderer.PasteAttachmentsAsync = static _ => Task.FromResult<IReadOnlyList<SessionAttachmentPart>>([new(ResourceKind.Image, 7)]);
         await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\u0016', ConsoleKey.V, false, false, true)],
             static _ => false, CancellationToken.None, checkSize: false);
@@ -303,7 +303,7 @@ public sealed class ChildProjectionTests
         var submitted = await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
             static _ => false, CancellationToken.None, checkSize: false);
-        Assert.Contains(AttachmentMarkerText.Prefix + "[Image #7]", submitted, StringComparison.Ordinal);
+        Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 7), Assert.Single(submitted!.Parts));
     }
 
     [Fact]
@@ -426,9 +426,9 @@ public sealed class ChildProjectionTests
 
         for (var index = 0; index < 2; index++)
         {
-            Assert.Equal("/child parent", await renderer.DispatchBurstAsync(
+            Assert.Equal("/child parent", (await renderer.DispatchBurstAsync(
                 [new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false)],
-                static _ => false, CancellationToken.None, checkSize: false));
+                static _ => false, CancellationToken.None, checkSize: false))?.Text);
             projection.OnEvent(new ChildViewRequested(null));
             var text = TranscriptText(renderer);
             Assert.Contains("parent question", text, StringComparison.Ordinal);
@@ -440,9 +440,9 @@ public sealed class ChildProjectionTests
                 projection.OnEvent(new ChildViewRequested(child.Id));
             }
         }
-        Assert.Equal("keep this draft", await renderer.DispatchBurstAsync(
+        Assert.Equal("keep this draft", (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
     }
 
     [Fact]
@@ -461,9 +461,9 @@ public sealed class ChildProjectionTests
         projection.OnEvent(new ChildViewRequested(child.Id));
         Assert.True(projection.ReturnToParent());
         Assert.DoesNotContain("recalled question", TranscriptText(renderer), StringComparison.Ordinal);
-        Assert.Equal("new draft", await renderer.DispatchBurstAsync(
+        Assert.Equal("new draft", (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
     }
 
     [Fact]
@@ -539,14 +539,14 @@ public sealed class ChildProjectionTests
         {
             Assert.DoesNotContain(draft, navigation, StringComparison.Ordinal);
         }
-        Assert.Equal("/child parent", await renderer.DispatchBurstAsync(
+        Assert.Equal("/child parent", (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
         renderer.ChildViewActive = false;
         renderer.SetSlashCommands([]);
-        Assert.Equal(draft, await renderer.DispatchBurstAsync(
+        Assert.Equal(draft, (await renderer.DispatchBurstAsync(
             [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)],
-            static _ => false, CancellationToken.None, checkSize: false));
+            static _ => false, CancellationToken.None, checkSize: false))?.Text);
     }
 
     [Theory]
@@ -557,8 +557,8 @@ public sealed class ChildProjectionTests
         using var renderer = new SessionRenderer { ChildViewActive = childView };
         renderer.SeedComposer("keep this draft");
         var key = new ConsoleKeyInfo('\0', ConsoleKey.F7, false, false, false);
-        Assert.Equal("/child", await renderer.DispatchBurstAsync([key], static _ => false,
-            CancellationToken.None, checkSize: false));
+        Assert.Equal("/child", (await renderer.DispatchBurstAsync([key], static _ => false,
+            CancellationToken.None, checkSize: false))?.Text);
         renderer.ChildSessionsEnabled = false;
         Assert.Null(await renderer.DispatchBurstAsync([key], static _ => false,
             CancellationToken.None, checkSize: false));

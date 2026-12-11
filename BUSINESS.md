@@ -368,8 +368,7 @@ separate library with no terminal code. The product can:
   exits. While a follow-up is queued and the composer is empty, Ctrl+C first
   takes the newest queued message back into the composer and does not cancel;
   once the queue is empty it cancels as above. After the window ends, Ctrl+C
-  only cancels and the message stays. A message whose trusted image markers are no
-  longer held is not returned. `crystal run` does not return a message this way;
+  only cancels and the message stays. A message with an unavailable attachment is excluded from recall. `crystal run` does not return a message this way;
 - edit a long prompt in a full-screen editor with F8 or `/edit` in the
   terminal. The edit returns to the composer and is never sent automatically;
 - open quick prompts with F6 or `/quick` (alias `/shortcuts`) from user-level `~/.crystal/shortcuts/` (or the
@@ -594,9 +593,12 @@ separate library with no terminal code. The product can:
   document description templates can be replaced, extended, and exported.
   Each is invoked by its own tool: `describe_audio`, `describe_video`, and
   `describe_document`;
-- color pasted image markers and edit them as single composer units while
-  identically spelled user text remains ordinary text; discard unsent images
-  whose attached markers were deleted;
+- show images, audio, video, and documents on a separate row at the top of
+  the terminal composer. Keep editable text below that row and send each
+  attachment at its insertion position in the message. Up from the first
+  text row focuses the attachments. Left and Right select, Delete removes
+  the selected item, and Down returns to the text. The full-screen editor,
+  recall, and queue retraction preserve the same attachment references;
 - register built-in tools and providers through an in-process plugin table.
   In-process plugin contributions may explicitly replace a reserved built-in
   tool for Plan, Work, or both while keeping the model-facing name. The host
@@ -1351,7 +1353,8 @@ submission. Images, audio, video, and
 documents submitted in a prompt share one session media store. Resume and
 fork restore the attachments, and later requests replay them when the
 current model and adapter accept the corresponding input. The terminal
-shows numbered labels. Server sends ordered text and attachment references,
+shows numbered labels on the attachment row and in transcript order during
+replay. Server sends ordered text and attachment references,
 with a route to fetch the media. Bridge sends ordered ACP content blocks
 and supports staging media in a Crystal-aware composer. JSON exports
 include available attachment bytes. A missing or damaged file leaves its

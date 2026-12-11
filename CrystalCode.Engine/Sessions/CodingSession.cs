@@ -1920,6 +1920,34 @@ public sealed class CodingSession : ITurnObserver
         return await DrainDeferredStopAsync(cancellationToken);
     }
 
+    /// <summary>Submits a composer draft and reports whether its attachments were accepted.</summary>
+    public async Task<SessionInputResult> SubmitDraftAsync(
+        SessionContent draft,
+        bool queueOnly,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        cancellationToken.ThrowIfCancellationRequested();
+        var capture = new SessionInputCapture();
+        using var scope = CaptureInput(capture);
+        var quit = false;
+        if (queueOnly)
+        {
+            if (!draft.Attachments.Any())
+            {
+                RememberPrompt(draft.Text);
+            }
+
+            Enqueue(draft);
+        }
+        else
+        {
+            quit = await SubmitAsync(draft, cancellationToken);
+        }
+
+        return new SessionInputResult(TurnActive, quit, capture.Error, capture.Pending) { Queued = capture.Queued };
+    }
+
     internal void Enqueue(SessionContent content)
     {
         if (!content.IsEmpty && PrepareSubmittedDraft(content, forQueue: true, requireOwnedImages: true))
@@ -4754,6 +4782,46 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
+        if (!TryParseAttachmentPath(argument, out var file, out var parseError))
+        {
+            Error(parseError);
+            return;
+        }
+
+        if (!TryLoadImageFile(file, out var image, out var path, out var error))
+        {
+            Error(error);
+            return;
+        }
+
+        _pendingImages.Add((image.Number, CurrentOrigin));
+        Note($"Attached  {image.Marker}  {Path.GetFileName(path)}");
+    }
+
+    /// <summary>Handles the built-in terminal attachment command, returning a staged image or an error.</summary>
+    public bool TryHandleAttachmentCommand(string input, out SessionAttachmentPart? attachment, out string error)
+    {
+        attachment = null;
+        error = string.Empty;
+        var trimmed = input.Trim();
+        if (!SessionCommand.TryParse(trimmed, out var command) || command.Verb != SessionVerb.Attach || OverriddenByPlugin(trimmed))
+        {
+            return false;
+        }
+
+        CloseRecallWindow();
+        if (TryParseAttachmentPath(command.Argument, out var path, out error)
+            && TryAttachImageFile(path, out var image, out error))
+        {
+            attachment = new SessionAttachmentPart(ResourceKind.Image, image!.Number);
+        }
+
+        return true;
+    }
+
+    private static bool TryParseAttachmentPath(string argument, out string path, out string error)
+    {
+        path = string.Empty;
         IReadOnlyList<string> paths;
         try
         {
@@ -4763,24 +4831,19 @@ public sealed class CodingSession : ITurnObserver
         }
         catch (ArgumentException exception)
         {
-            Error(exception.Message);
-            return;
+            error = exception.Message;
+            return false;
         }
 
-        if (paths.Count != 1)
+        if (paths.Count != 1 || string.IsNullOrWhiteSpace(paths[0]))
         {
-            Error("Usage: /attach <workspace-image-path>");
-            return;
+            error = "Usage: /attach <workspace-image-path>";
+            return false;
         }
 
-        if (!TryLoadImageFile(paths[0], out var image, out var path, out var error))
-        {
-            Error(error);
-            return;
-        }
-
-        _pendingImages.Add((image.Number, CurrentOrigin));
-        Note($"Attached  {image.Marker}  {Path.GetFileName(path)}");
+        path = paths[0];
+        error = string.Empty;
+        return true;
     }
 
     /// <summary>
@@ -4819,7 +4882,7 @@ public sealed class CodingSession : ITurnObserver
         ResourceKind kind,
         ReadOnlyMemory<byte> bytes,
         string? fileName,
-        out (int Number, string MimeType, string TrustedMarker) attachment,
+        out (int Number, string MimeType) attachment,
         out string error)
     {
         attachment = default;
@@ -4830,7 +4893,7 @@ public sealed class CodingSession : ITurnObserver
                 return false;
             }
 
-            attachment = (image.Number, image.MimeType, image.TrustedMarker);
+            attachment = (image.Number, image.MimeType);
             return true;
         }
 
@@ -4914,10 +4977,10 @@ public sealed class CodingSession : ITurnObserver
     }
 
     /// <summary>Reads copied local media files, with the existing image paste as the fallback.</summary>
-    public async Task<string?> PasteClipboardResourceAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SessionAttachmentPart>> PasteClipboardAttachmentsAsync(CancellationToken cancellationToken)
     {
         var paths = await ClipboardImageReader.TryReadFilePathsAsync(cancellationToken);
-        var markers = new List<string>();
+        var attachments = new List<SessionAttachmentPart>();
         foreach (var path in paths)
         {
             if (ResourceKinds.TryIdentifyAttachment(null, path, out var kind))
@@ -4925,7 +4988,7 @@ public sealed class CodingSession : ITurnObserver
                 var (attachment, error) = TryAttachResourceFile(kind, path);
                 if (attachment is not null)
                 {
-                    markers.Add(AttachmentMarkerText.Tag(attachment.Kind, attachment.Number));
+                    attachments.Add(attachment);
                 }
                 else
                 {
@@ -4934,18 +4997,18 @@ public sealed class CodingSession : ITurnObserver
             }
             else if (TryAttachImageFile(path, out var image, out _))
             {
-                markers.Add(image!.TrustedMarker);
+                attachments.Add(new SessionAttachmentPart(ResourceKind.Image, image!.Number));
             }
         }
 
-        if (markers.Count > 0)
+        if (attachments.Count > 0)
         {
-            return string.Join(" ", markers);
+            return attachments;
         }
 
         if (paths.Any(path => ResourceKinds.TryIdentifyAttachment(null, path, out _)))
         {
-            return null;
+            return [];
         }
 
         if (await ClipboardImageReader.TryReadResourceBytesAsync(cancellationToken) is { } media)
@@ -4953,26 +5016,27 @@ public sealed class CodingSession : ITurnObserver
             if (media.Bytes is null)
             {
                 Error($"The {ResourceKinds.Word(media.Kind)} file exceeds the 20 MiB host limit.");
-                return null;
+                return [];
             }
 
             if (TryAttachResource(media.Kind, media.Bytes, null, out var attachment, out var error))
             {
-                return attachment.TrustedMarker;
+                return [new SessionAttachmentPart(media.Kind, attachment.Number)];
             }
 
             Error(error);
-            return null;
+            return [];
         }
 
-        return await PasteClipboardImageAsync(cancellationToken);
+        var pastedImage = await PasteClipboardImageAsync(cancellationToken);
+        return pastedImage is null ? [] : [pastedImage];
     }
 
     private bool StageResource(
         ResourceKind kind,
         MultimodalContent content,
         int bytes,
-        out (int Number, string MimeType, string TrustedMarker) attachment,
+        out (int Number, string MimeType) attachment,
         out string error)
     {
         if (!_resourceDrafts.TryAdd(kind, content, CurrentOrigin, bytes, out var number))
@@ -4983,7 +5047,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var (mimeType, _, _) = ResourceFile.InlineDetails(content);
-        attachment = (number, mimeType, AttachmentMarkerText.Tag(kind, number));
+        attachment = (number, mimeType);
         error = string.Empty;
         return true;
     }
@@ -5021,9 +5085,9 @@ public sealed class CodingSession : ITurnObserver
 
     /// <summary>
     /// Reads an image from the system clipboard, attaches it to the draft, and
-    /// returns its trusted marker, or null when no image was attached.
+    /// returns its reference, or null when no image was attached.
     /// </summary>
-    public async Task<string?> PasteClipboardImageAsync(
+    private async Task<SessionAttachmentPart?> PasteClipboardImageAsync(
         CancellationToken cancellationToken)
     {
         if (!AcceptsSessionImages)
@@ -5044,7 +5108,7 @@ public sealed class CodingSession : ITurnObserver
 
         AddImage(image);
         _draftImages[image.Number] = CurrentOrigin;
-        return image.Marker;
+        return new SessionAttachmentPart(ResourceKind.Image, image.Number);
     }
 
     /// <summary>
