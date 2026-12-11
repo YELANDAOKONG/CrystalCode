@@ -174,7 +174,7 @@ internal sealed class TerminalHost
     private async Task<int> RunLoopAsync(CancellationToken cancellationToken)
     {
         using var screen = _renderer.Open();
-        _renderer.OnImagePasteAsync = _session.PasteClipboardImageAsync;
+        _renderer.OnImagePasteAsync = _session.PasteClipboardResourceAsync;
         _renderer.OnComposerEdited = _session.NotifyDraftChanged;
         _renderer.OnSideCleared = _session.ClearSideQuestions;
         _renderer.OnSideCancelled = () => _session.TryCancelSideQuestion();

@@ -48,8 +48,13 @@ internal static class ResourceFile
             throw Changed(kind);
         }
 
-        var mimeType = DetectMimeType(kind, bytes) ?? throw Unsupported(kind);
-        return (CreateContent(kind, new InlineMediaSource(bytes), mimeType, fileName), bytes);
+        return (FromBytes(kind, bytes, fileName), bytes);
+    }
+
+    public static MultimodalContent FromBytes(ResourceKind kind, ReadOnlyMemory<byte> bytes, string fileName)
+    {
+        var mimeType = DetectMimeType(kind, bytes.Span) ?? throw Unsupported(kind);
+        return CreateContent(kind, new InlineMediaSource(bytes), mimeType, fileName);
     }
 
     public static async Task<MultimodalContent> ReadUploadAsync(

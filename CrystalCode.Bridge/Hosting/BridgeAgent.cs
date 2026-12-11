@@ -118,7 +118,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteBoolean("loadSession", true);
             writer.WriteStartObject("promptCapabilities");
             writer.WriteBoolean("image", true);
-            writer.WriteBoolean("audio", false);
+            writer.WriteBoolean("audio", true);
             writer.WriteBoolean("embeddedContext", true);
             writer.WriteEndObject();
             writer.WriteStartObject("mcpCapabilities");
@@ -450,10 +450,27 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         // Each prompt is its own origin, so its images stay in its draft and a
         // refusal of its command can be told apart from other errors.
         var origin = NextOrigin();
-        var content = await PromptContent.ReadAsync(
-            prompt,
-            bytes => runner.InvokeAsync(session => Attached(session.TryAttachImage(bytes, out var image, out var error), image, error), origin),
-            path => runner.InvokeAsync(session => Attached(session.TryAttachImageFile(path, out var image, out var error), image, error), origin));
+        PromptText content;
+        try
+        {
+            content = await PromptContent.ReadAsync(
+                prompt,
+                bytes => runner.InvokeAsync(session => Attached(session.TryAttachImage(bytes, out var image, out var error), image, error), origin),
+                path => runner.InvokeAsync(session => Attached(session.TryAttachImageFile(path, out var image, out var error), image, error), origin),
+                (kind, data, fileName) => runner.InvokeAsync(session =>
+                    session.TryAttachResource(kind, data, fileName, out var marker, out var error) ? (marker, string.Empty) : ((string?)null, error), origin),
+                (kind, path) => runner.InvokeAsync(session => session.TryAttachResourceFile(kind, path), origin));
+        }
+        catch (JsonRpcException)
+        {
+            await runner.InvokeAsync(session =>
+            {
+                session.NotifyDraftChanged(string.Empty);
+                return true;
+            }, origin);
+            throw;
+        }
+
         if (string.IsNullOrWhiteSpace(content.Text))
         {
             throw JsonRpcException.InvalidParams("prompt has no content.");

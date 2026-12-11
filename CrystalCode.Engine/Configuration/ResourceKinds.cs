@@ -1,4 +1,6 @@
 using Crystal;
+using Crystal.Media;
+using Crystal.Multimodal.Chat;
 
 namespace CrystalCode.Engine.Configuration;
 
@@ -41,6 +43,26 @@ public static class ResourceKinds
         return false;
     }
 
+    /// <summary>Identifies a supported non-image attachment from its media type or file name.</summary>
+    public static bool TryIdentifyAttachment(string? mediaType, string? fileName, out ResourceKind kind)
+    {
+        var mime = mediaType?.Split(';', 2)[0].Trim().ToLowerInvariant();
+        kind = mime switch
+        {
+            not null when mime.StartsWith("audio/", StringComparison.Ordinal) => ResourceKind.Audio,
+            not null when mime.StartsWith("video/", StringComparison.Ordinal) => ResourceKind.Video,
+            "application/pdf" or "text/plain" => ResourceKind.Document,
+            _ => Path.GetExtension(fileName)?.ToLowerInvariant() switch
+            {
+                ".wav" or ".mp3" or ".aiff" or ".aif" or ".aac" or ".ogg" or ".flac" or ".m4a" => ResourceKind.Audio,
+                ".mp4" or ".mov" or ".webm" or ".avi" or ".flv" or ".mpeg" or ".mpg" or ".wmv" or ".3gp" or ".3gpp" => ResourceKind.Video,
+                ".pdf" or ".txt" => ResourceKind.Document,
+                _ => ResourceKind.Image
+            }
+        };
+        return kind != ResourceKind.Image;
+    }
+
     /// <summary>Whether the catalog model accepts the input the kind describes.</summary>
     public static bool Accepts(ModelSettings model, ResourceKind kind)
     {
@@ -54,6 +76,10 @@ public static class ResourceKinds
             _ => false
         };
     }
+
+    internal static bool AcceptsInline(ResourceKind kind, ModelSettings model, MultimodalChatCapabilities capabilities) =>
+        Accepts(model, kind) && capabilities.Inputs.Any(input => input.Modality == Modality(kind)
+            && input.SourceKinds.Contains(MediaSourceKind.Inline));
 
     /// <summary>The Crystal modality a description request carries for the kind.</summary>
     public static ContentModality Modality(ResourceKind kind) => kind switch

@@ -827,6 +827,38 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
+    public async Task ResourceUpload_SendsTypedContentOnceAndKeepsOnlyTheLabelInHistory()
+    {
+        var vision = new VisionModel();
+        await using var fixture = await ServerFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: launch => launch with { Provider = "seen", Model = "files" },
+            prepare: (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
+                """
+                { "seen": { "protocol": "ollama", "baseUri": "http://127.0.0.1:9/",
+                  "models": { "files": { "contextWindow": 8192, "fileInput": true } } } }
+                """));
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        var bytes = "%PDF-1.7"u8.ToArray();
+        var attached = await ServerFixture.ReadJsonAsync(
+            await fixture.Http.PostAsync("/resources/document?name=sample.pdf", new ByteArrayContent(bytes)));
+        Assert.Equal("[Document attachment]", attached.GetProperty("marker").GetString());
+        var marker = attached.GetProperty("trustedMarker").GetString();
+        var submitted = await fixture.PostAsync(fixture.Http, "/input", new { text = "read " + marker });
+        Assert.True(submitted.GetProperty("accepted").GetBoolean());
+        var sent = await events.WaitForAsync("message.sent");
+        await events.WaitForAsync("turn.finished");
+        Assert.Equal("read [Document attachment]", sent.GetProperty("data").GetProperty("text").GetString());
+        var file = Assert.Single(Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
+        Assert.Equal(bytes, Assert.IsType<Crystal.Media.InlineMediaSource>(file.File.Source).Data.ToArray());
+
+        var replay = await fixture.PostAsync(fixture.Http, "/input", new { text = marker });
+        Assert.False(replay.GetProperty("accepted").GetBoolean());
+    }
+
+    [Fact]
     public async Task Resume_AsksTheRequestingClientToChooseASession()
     {
         await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false, TextRound("first"), TextRound("second")));

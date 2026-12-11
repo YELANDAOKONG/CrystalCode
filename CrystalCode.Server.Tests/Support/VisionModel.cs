@@ -12,7 +12,10 @@ internal sealed class VisionModel : IStreamingMultimodalChatClient
 {
     public MultimodalChatCapabilities Capabilities { get; } = new(
         [new MultimodalContentCapability(ContentModality.Text),
-            new MultimodalContentCapability(ContentModality.Image, [MediaSourceKind.Inline, MediaSourceKind.Uri])],
+            new MultimodalContentCapability(ContentModality.Image, [MediaSourceKind.Inline, MediaSourceKind.Uri]),
+            new MultimodalContentCapability(ContentModality.Audio, [MediaSourceKind.Inline]),
+            new MultimodalContentCapability(ContentModality.Video, [MediaSourceKind.Inline]),
+            new MultimodalContentCapability(ContentModality.File, [MediaSourceKind.Inline])],
         [new MultimodalContentCapability(ContentModality.Text)], supportsTools: true);
 
     public List<MultimodalChatRequest> Requests { get; } = [];

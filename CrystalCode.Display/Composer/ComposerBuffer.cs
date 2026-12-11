@@ -46,7 +46,15 @@ public sealed class ComposerBuffer
             var value = new StringBuilder(Text);
             for (var index = _atomicSpans.Count - 1; index >= 0; index--)
             {
-                value.Insert(_atomicSpans[index].Start, ImageMarkerPrefix);
+                var span = _atomicSpans[index];
+                if (span.Submission is { } submission)
+                {
+                    value.Remove(span.Start, span.Length).Insert(span.Start, submission);
+                }
+                else
+                {
+                    value.Insert(span.Start, ImageMarkerPrefix);
+                }
             }
 
             return value.ToString();
@@ -215,11 +223,50 @@ public sealed class ComposerBuffer
                 continue;
             }
 
+            if (submitted[index] == ImageMarkerPrefix
+                && TryReadResourceMarker(submitted, index, out var label, out var length))
+            {
+                _atomicSpans.Add(new AtomicSpan(_text.Length, label.Length, submitted.Substring(index, length)));
+                _text.Append(label);
+                index += length;
+                continue;
+            }
+
             _text.Append(submitted[index]);
             index++;
         }
 
         _cursor = _text.Length;
+    }
+
+    private static bool TryReadResourceMarker(string text, int start, out string label, out int length)
+    {
+        label = string.Empty;
+        length = 0;
+        var end = text.IndexOf(']', start);
+        const int TokenLength = 32;
+        const int SeparatorAndBracket = 2;
+        var labelEnd = end - TokenLength - 1;
+        if (labelEnd <= start || text[labelEnd] != ' ')
+        {
+            return false;
+        }
+
+        var prefix = text.AsSpan(start + 1, labelEnd - start - 1);
+        if (!prefix.SequenceEqual("[Audio attachment") && !prefix.SequenceEqual("[Video attachment")
+            && !prefix.SequenceEqual("[Document attachment"))
+        {
+            return false;
+        }
+
+        if (!Guid.TryParseExact(text.AsSpan(labelEnd + 1, TokenLength), "N", out _))
+        {
+            return false;
+        }
+
+        label = prefix.ToString() + "]";
+        length = labelEnd - start + TokenLength + SeparatorAndBracket;
+        return true;
     }
 
     private static bool TryReadImageMarker(string text, int start, out int length)
@@ -274,11 +321,11 @@ public sealed class ComposerBuffer
         _cursor += text.Length;
     }
 
-    public void InsertAtomic(string text)
+    public void InsertAtomic(string text, string? submission = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         Insert(text);
-        _atomicSpans.Add(new AtomicSpan(_cursor - text.Length, text.Length));
+        _atomicSpans.Add(new AtomicSpan(_cursor - text.Length, text.Length, submission));
         _atomicSpans.Sort(static (left, right) => left.Start.CompareTo(right.Start));
     }
 
@@ -837,5 +884,5 @@ public sealed class ComposerBuffer
         return markup.ToString();
     }
 
-    private sealed record AtomicSpan(int Start, int Length);
+    private sealed record AtomicSpan(int Start, int Length, string? Submission = null);
 }

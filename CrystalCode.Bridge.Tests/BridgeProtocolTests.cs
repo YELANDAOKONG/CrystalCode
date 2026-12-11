@@ -26,7 +26,7 @@ public sealed class BridgeProtocolTests
         var capabilities = result.GetProperty("agentCapabilities");
         Assert.True(capabilities.GetProperty("loadSession").GetBoolean());
         Assert.True(capabilities.GetProperty("promptCapabilities").GetProperty("image").GetBoolean());
-        Assert.False(capabilities.GetProperty("promptCapabilities").GetProperty("audio").GetBoolean());
+        Assert.True(capabilities.GetProperty("promptCapabilities").GetProperty("audio").GetBoolean());
         Assert.True(capabilities.GetProperty("promptCapabilities").GetProperty("embeddedContext").GetBoolean());
         Assert.True(capabilities.GetProperty("mcpCapabilities").GetProperty("http").GetBoolean());
         Assert.True(capabilities.GetProperty("mcpCapabilities").GetProperty("sse").GetBoolean());

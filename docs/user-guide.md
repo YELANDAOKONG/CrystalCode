@@ -1034,14 +1034,14 @@ are not supported by the current adapter.
 | `serviceTiers` | Service-tier tokens this model accepts. A token starts with a letter and then uses only letters, digits, underscores, and hyphens. The host stores each token in lowercase and does not interpret it. `default` is sent when it is listed; it does not mean unset. `unset` is reserved for clearing a slot and cannot be listed. An empty or omitted list means this model has no service tier |
 | `speeds` | Speed tokens this model accepts, using the same token rules. `fast` and `ultrafast` belong here when the endpoint accepts them. An empty or omitted list means this model has no speed |
 | `imageInput` | Whether this model may receive images (default `false`; supported by all built-in protocols) |
-| `audioInput` | Declared audio input (default `false`). Stored and visible to plugins. The host does not accept or send audio |
-| `videoInput` | Declared video input (default `false`). Stored and visible to plugins. The host does not accept or send video |
-| `fileInput` | Declared file input (default `false`). Lets the model serve as `documentModel`, and is visible to plugins |
+| `audioInput` | Whether this model may receive audio (default `false`). The adapter must support audio input |
+| `videoInput` | Whether this model may receive video (default `false`). The adapter must support video input |
+| `fileInput` | Whether this model may receive files (default `false`). The adapter must support file input |
 | `textTools` | Offer `apply_patch` to this model as a free-form tool, so it writes the patch as plain text instead of JSON (default `false`). Only the `responses` protocol supports it, and any other protocol refuses the declaration when the file loads. Turn it on only for a model that accepts custom tools |
 
 `audioInput`, `videoInput`, and `fileInput` are configuration declarations
 visible to plugins. Each lets that model serve as the audio, video, or document
-description model. Native attachments and multimodal tools use `imageInput`.
+description model and gates the corresponding native attachment and viewing tool.
 The host no longer has `temperature`, `topP`, or `topK` settings, because
 many current models reject them. A model `options` object that still carries
 `temperature`, `topP`, `top_p`, `topK`, or `top_k` fails loading with a message
@@ -1396,6 +1396,13 @@ in the same key batch. The composer and transcript show
 `[Image #N]`; pasted markers have a distinct color and behave as one editing
 unit. Typing the same text does not attach an image. Raw image data is kept out
 of rendered text.
+Copy a supported audio, video, PDF, or UTF-8 text file and paste it into the
+terminal composer with Ctrl+V. Linux also accepts audio, video, and PDF bytes
+when the clipboard advertises that media type. The current model and its
+adapter must accept the corresponding inline input. Non-image attachments
+are limited to 20 MiB combined per prompt and go to the model during that
+turn. The transcript keeps the attachment labels.
+
 PNG, JPEG, GIF, and WebP input is accepted up to 20 MiB per image. Optional
 multimodal plugin tools may return generic Crystal `ImageContent`, which is
 fed into the next model round. While `imageModel` is on, Plan and Work

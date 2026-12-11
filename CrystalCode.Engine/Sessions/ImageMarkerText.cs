@@ -24,7 +24,7 @@ public static partial class ImageMarkerText
     public static MatchCollection Matches(string text) => TrustedMarker().Matches(text);
 
     public static string Display(string text) =>
-        TrustedMarker().Replace(text, static match => match.Value[1..]);
+        ResourceDrafts.Display(TrustedMarker().Replace(text, static match => match.Value[1..]));
 
     public static IReadOnlyList<ChatItem> ForTextModel(IReadOnlyList<ChatItem> items) =>
     [

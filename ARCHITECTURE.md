@@ -1069,6 +1069,22 @@ retains their text result in the transcript and archive. A missing
 description-model credential fails the tool call and does not block session
 start.
 
+Operator audio, video, and document inputs use `ResourceDrafts`. The Engine
+validates inline bytes with `ResourceFile` and binds each marker to its
+submission origin. The selected model and adapter must accept the matching
+inline modality at attachment and submission time. A queued prompt holds
+its validated attachments until it is submitted or discarded. The Engine
+consumes each marker once, archives its display label, and puts the content
+on the matching user message of the active model turn. Retries of that turn
+reuse the same bytes. The raw bytes do not enter the image store, transcript,
+history, or exports. The cap is 20 MiB per file and per prompt for non-image
+attachments. Terminal paste reads copied local files and Linux audio, video,
+or PDF clipboard bytes when exposed by the clipboard reader. Local file
+paths in terminal paste and ACP links follow the workspace file attachment
+fence and reject credential paths. Server receives bytes from its client
+using `POST /resources/{kind}`. Bridge accepts ACP audio, embedded resources,
+and local resource links.
+
 The Responses, OpenAI-compatible Chat Completions, DeepSeek Chat Completions,
 Anthropic Messages, Gemini GenerateContent, and Ollama Chat adapters accept
 text and image input and emit only text, reasoning, and tool-call events.
@@ -1113,8 +1129,7 @@ also published on both contracts; a custom protocol factory must apply a
 non-null slot or reject it when the client is created. Built-in adapters
 accept text and image input, and emit only text, reasoning, and tool
 calls. The Gemini adapter additionally accepts audio, video, and file input
-as described above. Operator audio and video attachments and audio or video
-model output remain TODO. Image generation is high-priority product work and is not in this build;
+as described above. Audio or video model output remains TODO. Image generation is high-priority product work and is not in this build;
 see BUSINESS.md. MCP
 media transport is TODO.
 

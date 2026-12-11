@@ -167,7 +167,7 @@ crystal bridge [session launch options] [-w|--workspace <PATH>] [--space]
   "authMethods": [],
   "agentCapabilities": {
     "loadSession": true,
-    "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true},
+    "promptCapabilities": {"image": true, "audio": true, "embeddedContext": true},
     "mcpCapabilities": {"http": true, "sse": true},
     "sessionCapabilities": {
       "list": {}, "resume": {}, "close": {}, "additionalDirectories": {}
@@ -185,10 +185,8 @@ crystal bridge [session launch options] [-w|--workspace <PATH>] [--space]
 product commit, or `dev` for a build without one. `protocolVersion` is
 always 1, whatever the client sent.
 
-- `image` and `embeddedContext` are always true. Bridge accepts every block
-  it advertises and never fails a prompt because the current model cannot
-  use one; see Prompt content. `audio` is false because the engine has no
-  audio input, so clients do not send it.
+- `image`, `audio`, and `embeddedContext` are true. The current model and
+  adapter determine which media can be attached. See Prompt content.
 - Fork and subagents are RFDs, not stable ACP, so they appear only under
   `_meta.crystal` (see Deviations). When either reaches the stable schema,
   the change that adopts it moves it to the spec field and updates this
@@ -322,8 +320,8 @@ sends none of this, and a `/resume` inside a session replays as `load` does.
 Bridge accepts every content block it advertises, plus the baseline
 `text` and `resource_link` that every ACP Agent must accept. A block is
 given to the model in the richest form the engine supports for the current
-model and session. A block the engine cannot use becomes a one-line mention
-in the user message, never an error. Mention lines are fixed English text
+model and session. Unsupported embedded media becomes a one-line mention.
+An invalid or unsupported audio block returns Invalid Params. Mention lines are fixed English text
 authored in Bridge, not a prompt overlay. Names, titles, and URIs inside them
 come from the client, so control characters and line breaks are removed and
 each value is bounded; the model treats them as data like any user text.
@@ -332,10 +330,10 @@ each value is bounded; the model treats them as data like any user text.
 | :--- | :--- |
 | `text` | Joined in order. Text that starts with `/` is a slash command, exactly as typed in the terminal. |
 | `image` | `TryAttachImage` with the bytes and MIME type: signature check, 20 MiB limit, media store. Its trusted marker is inserted where the block was. When the current model has no image input, or the bytes fail validation, the block becomes the mention `[Image not attached: <reason>]` and a `notice` warning names the reason. |
-| `resource` (text) | Inserted as a fenced block headed by its URI (or absolute path for `file://`) and MIME type. |
-| `resource` (blob) | An image MIME type is handled as `image` above. A blob that decodes as UTF-8 text with a text-like MIME type is handled as a text resource. Any other blob becomes the mention `[Attached resource not shown: <uri> <mimeType>, <size> bytes, binary content is not passed to the model]`. |
+| `resource` (text) | A `text/plain` attachment goes to a file-capable model as UTF-8. Other text, or text for a model without file input, is inserted as a fenced block. |
+| `resource` (blob) | An image MIME type is handled as `image` above. Supported audio, video, and document blobs are attached when the model accepts the corresponding input. A remaining blob that decodes as UTF-8 text with a text-like MIME type is handled as a text resource. Any other blob becomes the mention `[Attached resource not shown: <uri> <mimeType>, <size> bytes, binary content is not passed to the model]`. |
 | `resource_link` | See Links. Never refused. |
-| `audio` | `-32602`. It is not advertised, and the engine has no audio input; a declared `audioInput` is not that path. |
+| `audio` | Validated Base64 audio reaches an audio-capable model as inline content. Invalid or unsupported audio returns `-32602`. |
 
 ### Links
 
@@ -343,7 +341,7 @@ A `resource_link` is mapped by its URI:
 
 | URI | Handling |
 | :--- | :--- |
-| `file://` with a local absolute path, a regular image file, and a model with image input | Attached through the same path resolution and checks as `/attach` (see Engine changes). Its trusted marker replaces the block. If the attach fails (outside the paths `/attach` accepts, too large, not a valid image), it falls back to the next row. |
+| `file://` with a local absolute path, a supported media file, and a model with matching input | Attached through the same path resolution and checks as `/attach` (see Engine changes). Its trusted marker replaces the block. If the attach fails (outside the paths `/attach` accepts, too large, or invalid media), it falls back to the next row. |
 | `file://` with a local absolute path, any other file or a directory | The mention `[Linked file: <name> at <absolute path>]` or `[Linked directory: ...]`. The model reads it with its own tools. Approval is unchanged: workspace and session directories follow the current mode, other paths ask or go to review, and credential paths stay forbidden. A missing path is still mentioned, marked `(not found)`. |
 | `file://` with a remote host, or a path that does not decode to an absolute local path | The mention for other schemes below. |
 | Any other scheme (`https`, `http`, editor-specific, MCP resource URIs) | The mention `[Linked resource: <name> <uri> (<mimeType>) - Crystal Code did not open this link]`. Bridge does not fetch it and adds no fetch path. The model can reach it only through a tool the session already has, such as `read_mcp_resource` for a connected server that offers that URI, a plugin, or an external tool, under normal approval. There is no built-in web fetch (deferred in TODO.md). |

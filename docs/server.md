@@ -303,8 +303,8 @@ and the `server.state` event.
   for that page or window (letters, digits, `-`, `_`, `.`, at most 128). A
   browser stream that cannot set the header passes `?client=`. It routes
   targeted events and records which client started a request.
-- A state-changing JSON request may carry `clientRequestId`; `POST /images`
-  takes it as a query parameter. A repeat from the same client within ten
+- A state-changing JSON request may carry `clientRequestId`. Both
+  `POST /images` and `POST /resources/{kind}` take it as a query parameter. A repeat from the same client within ten
   minutes returns the first result without running again.
 - Requests that need the live session return 503 before it is ready.
 - Errors are `application/problem+json` with English text.
@@ -324,9 +324,10 @@ and the `server.state` event.
 | `POST /queue/retract` | operate | `TryRetractQueued`. Accepts an optional `clientRequestId` for safe retries. Returns `retracted` and `text` (the raw newest follow-up, trusted image markers kept, or null when the queue is empty). The active turn continues and deferred commands stay queued. `queue.changed` follows for every client |
 | `POST /mode` | operate | `cycle` moves forward through Work, Plan, and enabled custom modes in name order. Also accepts `toggle-plan` or `set` with a name. Returns `mode`, `planMode`, and `pending`. During a turn the change applies on the next turn |
 | `POST /verbose` | operate | `{"target","enabled"}`: `SetVerbose` (Ctrl+O and Ctrl+G) |
-| `PUT /draft` | operate | `{"text"}`: `NotifyDraftChanged` for this client's draft images |
+| `PUT /draft` | operate | `{"text"}`: `NotifyDraftChanged` for this client's draft attachments |
 | `POST /images` | operate | Raw image bytes: `TryAttachImage`; returns `number`, `mimeType`, `marker`, and `trustedMarker` to put in the submitted text |
 | `GET /images/{number}` | observe | `TryGetImage`; bytes of a session or tool image |
+| `POST /resources/{kind}` | operate | Raw bytes for `audio`, `video`, or `document`. Optional `name` and `clientRequestId` query fields. Returns `kind`, `marker`, and `trustedMarker`. Include the trusted marker in the same client's next submitted prompt. Files are 20 MiB at most, with a 20 MiB combined non-image attachment limit per prompt. |
 | `GET /quick-prompts` | observe | The F6 catalog |
 | `POST /quick-prompts/{name}/send` | operate | `SubmitQuickPromptAsync`; Fill stays in the client |
 | `POST /side/cancel`, `POST /side/clear` | operate | Side question control; `/btw` itself goes through `/input` |

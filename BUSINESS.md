@@ -980,9 +980,8 @@ implemented in the current build.
 - provider protocols other than DeepSeek and OpenAI-compatible Chat
   Completions, OpenAI Responses, Anthropic Messages, Gemini GenerateContent,
   and Ollama Chat;
-- audio and video attachments in operator input, persistence of the audio,
-  video, and document inputs returned by viewing tools, and audio or video
-  model output. Image model output is High priority (Image generation);
+- persistence of audio, video, and document inputs from operator attachments
+  or viewing tools, and audio or video model output. Image model output is High priority (Image generation);
 - editing provider definitions in the TUI;
 - workspace-level configuration, read from `<workspace>/.crystal/config.json`
   once its field scope, precedence, write policy, and trust semantics are
@@ -1035,9 +1034,9 @@ storage and replay, and approval and cost behavior are defined. Do not reserve
 a configuration field, command, public type, event, wire field, or tool-set
 format.
 
-TODO: add operator audio/video attachments and audio or video model output only
-after their terminal interaction, persistence, size, and provider semantics are
-defined. ACP (Bridge)
+TODO: add persistent audio, video, and document attachments and audio or video
+model output only after their terminal interaction, persistence, size, and
+provider semantics are defined. ACP (Bridge)
 stays the front end described in docs/bridge.md. Do not put that protocol in
 the engine and do not bypass approval, trust, or the tool boundary. ACP does
 not speak MCP itself. Editor-supplied MCP servers use the same MCP client as
@@ -1343,6 +1342,15 @@ its own model, is configured on its own: an unset tier or speed is not sent,
 an unset context is that model's first declared budget, and the session
 `/tier`, `/speed`, and `/context` choice never applies to it. Optional `compactionModel` writes
 summaries when enabled; omitted or off, summaries use the session model.
+Operators can attach audio, video, PDFs, and UTF-8 text to a prompt. The
+current model must declare the matching input and its adapter must accept
+inline bytes for that modality. Terminal paste accepts supported copied
+local files. Server accepts raw bytes, and Bridge accepts ACP audio,
+embedded resources, and supported local file links. The input is bounded
+to 20 MiB of non-image attachments per prompt. The model receives the
+files during the submitted turn. Session history and exports keep their
+text labels. Images retain their existing attachment and replay behavior.
+
 The four `view_*` tools take a local `path` and send the validated file inline
 to the current model in the next request. They follow the `read` approval and
 path rules and cap each file at 20 MiB. Images use the session's image markers

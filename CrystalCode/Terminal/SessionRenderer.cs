@@ -1939,7 +1939,26 @@ public sealed class SessionRenderer : IDisposable
                 {
                     lock (_gate)
                     {
-                        _composer.InsertAtomic(marker);
+                        if (marker[0] == ImageMarkerText.Prefix)
+                        {
+                            var entries = marker.Split(ImageMarkerText.Prefix, StringSplitOptions.RemoveEmptyEntries);
+                            for (var entryIndex = 0; entryIndex < entries.Length; entryIndex++)
+                            {
+                                if (entryIndex > 0)
+                                {
+                                    _composer.Insert(" ");
+                                }
+
+                                var trusted = ImageMarkerText.Prefix + entries[entryIndex].TrimEnd();
+                                _composer.InsertAtomic(ImageMarkerText.Display(trusted), trusted);
+                            }
+                        }
+                        else
+                        {
+                            _composer.InsertAtomic(marker);
+                        }
+
+                        OnComposerEdited?.Invoke(_composer.SubmissionText);
                         RefreshPickerUnlocked();
                         PaintUnlocked(force: true);
                     }

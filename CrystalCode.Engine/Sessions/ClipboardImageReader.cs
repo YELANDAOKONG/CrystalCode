@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Sessions;
@@ -76,6 +77,100 @@ public static class ClipboardImageReader
 
         return (null, FailureMessage(
             commandAvailable, imageTooLarge, invalidImage, readerFailed));
+    }
+
+    internal static async Task<(ResourceKind Kind, byte[]? Bytes)?> TryReadResourceBytesAsync(CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+
+        foreach (var (reader, listArguments) in Commands())
+        {
+            var targets = await TryRunAsync(reader, listArguments, true, cancellationToken);
+            if (targets.Data is not { Length: > 0 and <= 65536 } data)
+            {
+                continue;
+            }
+
+            foreach (var type in Encoding.UTF8.GetString(data).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (type.StartsWith("text/", StringComparison.OrdinalIgnoreCase) || type.Length > 256
+                    || !ResourceKinds.TryIdentifyAttachment(type, null, out var kind))
+                {
+                    continue;
+                }
+
+                string[] arguments = reader == "wl-paste"
+                    ? ["--no-newline", "--type", type]
+                    : ["-selection", "clipboard", "-t", type, "-o"];
+                var result = await TryRunAsync(reader, arguments, true, cancellationToken);
+                if (result.Status == CommandStatus.TooLarge)
+                {
+                    return (kind, null);
+                }
+
+                if (result.Data is { Length: > 0 } bytes)
+                {
+                    return (kind, bytes);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    internal static async Task<IReadOnlyList<string>> TryReadFilePathsAsync(CancellationToken cancellationToken)
+    {
+        const string windows = """
+            Add-Type -AssemblyName System.Windows.Forms
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            foreach ($path in [Windows.Forms.Clipboard]::GetFileDropList()) {
+                [Console]::WriteLine($path)
+            }
+            """;
+        IReadOnlyList<(string Command, string[] Arguments)> commands = OperatingSystem.IsWindows()
+            ? [("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", windows]),
+                ("pwsh.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", windows])]
+            : OperatingSystem.IsMacOS()
+                ? [("osascript", ["-e", "POSIX path of (the clipboard as alias)"])]
+                : OperatingSystem.IsLinux()
+                    ? [("wl-paste", ["--no-newline", "--type", "text/uri-list"]),
+                        ("xclip", ["-selection", "clipboard", "-t", "text/uri-list", "-o"])]
+                    : [];
+        foreach (var (command, arguments) in commands)
+        {
+            var result = await TryRunAsync(command, arguments, true, cancellationToken);
+            if (result.Data is not { Length: > 0 and <= 65536 } data)
+            {
+                continue;
+            }
+
+            var paths = new List<string>();
+            foreach (var line in Encoding.UTF8.GetString(data).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    if (Uri.TryCreate(line, UriKind.Absolute, out var uri) && uri.IsFile
+                        && (uri.IsLoopback || uri.Host.Length == 0))
+                    {
+                        paths.Add(uri.LocalPath);
+                    }
+                }
+                else if (Path.IsPathFullyQualified(line))
+                {
+                    paths.Add(line);
+                }
+            }
+
+            if (paths.Count > 0)
+            {
+                return paths.Distinct(StringComparer.Ordinal).Take(16).ToArray();
+            }
+        }
+
+        return [];
     }
 
     private static IReadOnlyList<(string FileName, string[] Arguments)> Commands()

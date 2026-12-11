@@ -1,6 +1,5 @@
 using System.Text.Json;
 
-using Crystal.Media;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
@@ -60,9 +59,7 @@ public sealed class ViewResourceTool : IMultimodalTool
     public static string NameOf(ResourceKind kind) => NamePrefix + ResourceKinds.Word(kind);
 
     internal static bool IsAvailable(ResourceKind kind, ModelSettings model, MultimodalChatCapabilities capabilities) =>
-        ResourceKinds.Accepts(model, kind) && capabilities.SupportsTools
-        && capabilities.Inputs.Any(input => input.Modality == ResourceKinds.Modality(kind)
-            && input.SourceKinds.Contains(MediaSourceKind.Inline));
+        capabilities.SupportsTools && ResourceKinds.AcceptsInline(kind, model, capabilities);
 
     internal static IEnumerable<IMultimodalTool> ForSession(
         Workspace workspace, ModelSettings model, MultimodalChatCapabilities capabilities) =>

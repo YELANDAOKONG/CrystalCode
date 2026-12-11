@@ -35,6 +35,9 @@ public sealed class MultimodalStreamingTurn
         _selectImages;
     private readonly Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? _onRequestFailed;
 
+    private readonly IReadOnlyList<MultimodalContent>? _userResources;
+    private readonly string? _resourceUserText;
+
     public MultimodalStreamingTurn(
         IStreamingMultimodalChatClient client,
         IMultimodalToolExecutor executor,
@@ -101,7 +104,9 @@ public sealed class MultimodalStreamingTurn
         SharedTurnBudget? budget = null,
         Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, IDictionary<int, ImageAttachment>>?
             selectImages = null,
-        Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null)
+        Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null,
+        IReadOnlyList<MultimodalContent>? userResources = null,
+        string? resourceUserText = null)
         : this(client, executor, limits, images, observer, reasoning, compactBeforeRound, retry)
     {
         _reserveImageNumber = reserveImageNumber;
@@ -113,6 +118,8 @@ public sealed class MultimodalStreamingTurn
         _onModelResponse = onModelResponse;
         _selectImages = selectImages;
         _onRequestFailed = onRequestFailed;
+        _userResources = userResources;
+        _resourceUserText = resourceUserText;
     }
 
     public async Task<TurnResult> RunAsync(
@@ -193,11 +200,12 @@ public sealed class MultimodalStreamingTurn
                 {
                     var outbound = await PrepareOutboundAsync(transcript, linked.Token);
                     var held = _imageSnapshot();
+                    var converted = MultimodalTranscript.Convert(
+                        outbound,
+                        _selectImages is null ? held : _selectImages(outbound, held),
+                        pendingResources);
                     request = new MultimodalChatRequest(
-                        MultimodalTranscript.Convert(
-                            outbound,
-                            _selectImages is null ? held : _selectImages(outbound, held),
-                            pendingResources),
+                        AttachUserResources(outbound, converted),
                         _executor.Definitions,
                         _reasoning);
                 }
@@ -462,6 +470,34 @@ public sealed class MultimodalStreamingTurn
             usage.Last,
             transcript,
             usage.Build());
+    }
+
+    private IReadOnlyList<MultimodalChatItem> AttachUserResources(
+        IReadOnlyList<ChatItem> outbound, IReadOnlyList<MultimodalChatItem> items)
+    {
+        if (_userResources is not { Count: > 0 })
+        {
+            return items;
+        }
+
+        for (var index = outbound.Count - 1; index >= 0; index--)
+        {
+            if (outbound[index] is not ChatMessage message || message.Role != ChatRole.User)
+            {
+                continue;
+            }
+
+            if (message.Text == _resourceUserText && items[index] is MultimodalMessage user)
+            {
+                var attached = items.ToArray();
+                attached[index] = new MultimodalMessage(user.Role, user.Contents.Concat(_userResources));
+                return attached;
+            }
+
+            break;
+        }
+
+        return items;
     }
 
     private IReadOnlyList<ToolResult> ConvertToolResults(

@@ -9,6 +9,7 @@ using Crystal;
 using Crystal.Agents;
 using Crystal.Chat;
 using Crystal.Harness;
+using Crystal.Multimodal;
 using Crystal.Multimodal.Agents;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Harness;
@@ -1316,6 +1317,8 @@ public sealed class CodingSession : ITurnObserver
     private readonly object _imagesGate = new();
     private List<SessionImageDocument> _unavailableImages = [];
     private readonly List<(int Number, string? Origin)> _pendingImages = [];
+    private readonly ResourceDrafts _resourceDrafts = new();
+    private IReadOnlyList<MultimodalContent> _turnResources = [];
     private readonly Dictionary<int, string?> _draftImages = [];
     private int _nextImageNumber = 1;
     private string _sessionId;
@@ -2255,6 +2258,7 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
+        _resourceDrafts.Unqueue(text);
         ShowQueue();
         return true;
     }
@@ -2794,6 +2798,7 @@ public sealed class CodingSession : ITurnObserver
     public void NotifyDraftChanged(string draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
+        _resourceDrafts.Prune(draft, CurrentOrigin, _queue.Snapshot());
         if (!_turnActive)
         {
             PruneDraftImages(draft);
@@ -2828,6 +2833,7 @@ public sealed class CodingSession : ITurnObserver
         try
         {
             PruneDraftImages(string.Empty, includeQueue: false, allOrigins: true);
+            _resourceDrafts.Clear();
             if (HasConversation())
             {
                 SaveSession();
@@ -4692,6 +4698,159 @@ public sealed class CodingSession : ITurnObserver
         return true;
     }
 
+    private bool AcceptsResourceInput(ResourceKind kind) =>
+        _multimodalClient is { } client && ResourceKinds.AcceptsInline(kind, _settings.ActiveModel, client.Capabilities);
+
+    /// <summary>Stages validated audio, video, or document bytes for the caller's draft.</summary>
+    public bool TryAttachResource(ResourceKind kind, ReadOnlyMemory<byte> bytes, string? fileName, out string marker, out string error)
+    {
+        marker = string.Empty;
+        var name = ResourceKinds.Word(kind);
+        if (kind == ResourceKind.Image || !AcceptsResourceInput(kind))
+        {
+            error = $"The selected model and provider do not support {name} input through this attachment path.";
+            return false;
+        }
+
+        if (bytes.IsEmpty || bytes.Length > ResourceFile.MaximumBytes)
+        {
+            error = bytes.IsEmpty ? $"The {name} file is empty." : $"The {name} file exceeds the 20 MiB host limit.";
+            return false;
+        }
+
+        try
+        {
+            var content = ResourceFile.FromBytes(kind, bytes.ToArray(), AttachmentFileName(kind, fileName));
+            return StageResource(kind, content, bytes.Length, out marker, out error);
+        }
+        catch (ResourceInputException exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Stages a local audio, video, or document file after applying the workspace path checks.</summary>
+    public (string? Marker, string Error) TryAttachResourceFile(ResourceKind kind, string path)
+    {
+        var name = ResourceKinds.Word(kind);
+        if (kind == ResourceKind.Image || !AcceptsResourceInput(kind))
+        {
+            return (null, $"The selected model and provider do not support {name} input through this attachment path.");
+        }
+
+        if (Workspace.IsCredentialPath(path))
+        {
+            return (null, "Reading credential paths is not allowed.");
+        }
+
+        if (!_workspace.TryResolveExistingFile(path, out var fullPath, out var error))
+        {
+            return (null, error);
+        }
+
+        if (Workspace.IsCredentialPath(fullPath))
+        {
+            return (null, "Reading credential paths is not allowed.");
+        }
+
+        try
+        {
+            using var stream = ResourceFile.Open(fullPath);
+            var length = stream.Length;
+            if (length == 0 || length > ResourceFile.MaximumBytes)
+            {
+                return (null, length == 0 ? $"The {name} file is empty." : $"The {name} file exceeds the 20 MiB host limit.");
+            }
+
+            var bytes = new byte[(int)length];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1)
+            {
+                return (null, ResourceFile.Changed(kind).Message);
+            }
+
+            var resource = ResourceFile.FromBytes(kind, bytes, AttachmentFileName(kind, fullPath));
+            return StageResource(kind, resource, (int)length, out var marker, out error) ? (marker, string.Empty) : (null, error);
+        }
+        catch (ResourceInputException exception)
+        {
+            return (null, exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"The {name} file could not be read.");
+        }
+    }
+
+    /// <summary>Reads copied local media files, with the existing image paste as the fallback.</summary>
+    public async Task<string?> PasteClipboardResourceAsync(CancellationToken cancellationToken)
+    {
+        var paths = await ClipboardImageReader.TryReadFilePathsAsync(cancellationToken);
+        var markers = new List<string>();
+        foreach (var path in paths)
+        {
+            if (ResourceKinds.TryIdentifyAttachment(null, path, out var kind))
+            {
+                var (marker, error) = TryAttachResourceFile(kind, path);
+                if (marker is not null)
+                {
+                    markers.Add(marker);
+                }
+                else
+                {
+                    Error(error);
+                }
+            }
+            else if (TryAttachImageFile(path, out var image, out _))
+            {
+                markers.Add(image!.TrustedMarker);
+            }
+        }
+
+        if (markers.Count > 0)
+        {
+            return string.Join(" ", markers);
+        }
+
+        if (paths.Any(path => ResourceKinds.TryIdentifyAttachment(null, path, out _)))
+        {
+            return null;
+        }
+
+        if (await ClipboardImageReader.TryReadResourceBytesAsync(cancellationToken) is { } media)
+        {
+            if (media.Bytes is null)
+            {
+                Error($"The {ResourceKinds.Word(media.Kind)} file exceeds the 20 MiB host limit.");
+                return null;
+            }
+
+            if (TryAttachResource(media.Kind, media.Bytes, null, out var marker, out var error))
+            {
+                return marker;
+            }
+
+            Error(error);
+            return null;
+        }
+
+        return await PasteClipboardImageAsync(cancellationToken);
+    }
+
+    private bool StageResource(ResourceKind kind, MultimodalContent content, int bytes, out string marker, out string error)
+    {
+        var added = _resourceDrafts.TryAdd(kind, content, CurrentOrigin, bytes, out marker);
+        error = added ? string.Empty : "Too many resource attachments are waiting to be sent.";
+        return added;
+    }
+
+    private static string AttachmentFileName(ResourceKind kind, string? path)
+    {
+        var name = Path.GetFileName(path);
+        return string.IsNullOrWhiteSpace(name) ? ResourceKinds.Word(kind) : name;
+    }
+
     private bool TryLoadImageFile(string argument, out ImageAttachment image, out string path, out string error)
     {
         image = null!;
@@ -5413,7 +5572,7 @@ public sealed class CodingSession : ITurnObserver
         var supported = kind is { } inputKind
             ? client.Capabilities.Inputs.Any(input => input.Modality == ResourceKinds.Modality(inputKind))
             : SupportsImageInput(settings, client)
-                || ResourceKinds.All.Any(candidate => ViewResourceTool.IsAvailable(candidate, settings.ActiveModel, client.Capabilities));
+                || ResourceKinds.All.Any(candidate => ResourceKinds.AcceptsInline(candidate, settings.ActiveModel, client.Capabilities));
         if (supported)
         {
             return client;
@@ -6235,6 +6394,7 @@ public sealed class CodingSession : ITurnObserver
         lock (_imagesGate)
         {
             _images.Clear();
+            _resourceDrafts.Clear();
             _nextImageNumber = 1;
         }
         _resourceTrimmer.Reset();
@@ -6762,6 +6922,7 @@ public sealed class CodingSession : ITurnObserver
             SessionMapper.ReadUsage(document.Usage),
             SessionMapper.ReadUsage(document.CumulativeUsage));
         _queue.Clear();
+        _resourceDrafts.Clear();
         BindReviewConversation();
         RebuildExecutors();
     }
@@ -8487,6 +8648,7 @@ public sealed class CodingSession : ITurnObserver
     private void DiscardQueue()
     {
         _queue.Clear();
+        _resourceDrafts.DiscardQueued();
         ShowQueue();
     }
 
@@ -8624,12 +8786,20 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
+        if (!_resourceDrafts.Validate(text, CurrentOrigin, fromQueue: false, AcceptsResourceInput, out var resourceError))
+        {
+            Error(resourceError);
+            return false;
+        }
+
         PruneDraftImages(text);
+        _resourceDrafts.Prune(text, CurrentOrigin, _queue.Snapshot());
         return true;
     }
 
     private void QueueFollowUp(string text, bool quickPrompt = false)
     {
+        _resourceDrafts.MarkQueued(text, CurrentOrigin);
         _queue.Enqueue(text, CurrentOrigin, interruptAfterTools: !quickPrompt, preserveText: quickPrompt);
         _inputCapture.Value?.MarkQueued();
         ShowQueue();
@@ -8965,7 +9135,7 @@ public sealed class CodingSession : ITurnObserver
         ShowQueue();
         if (next is not null)
         {
-            await StartTurnAsync(next, cancellationToken, attachPendingImages: false);
+            await StartTurnAsync(next, cancellationToken, attachPendingImages: false, fromQueue: true);
         }
 
         return false;
@@ -8977,7 +9147,8 @@ public sealed class CodingSession : ITurnObserver
         bool attachPendingImages = true,
         bool resumePursuit = false,
         Func<CancellationToken, Task<TurnResult>>? retryFailedRequest = null,
-        IReadOnlyList<ChatItem>? retryTranscript = null)
+        IReadOnlyList<ChatItem>? retryTranscript = null,
+        bool fromQueue = false)
     {
         var message = input;
         if (retryFailedRequest is null)
@@ -8995,7 +9166,19 @@ public sealed class CodingSession : ITurnObserver
         if (!resumePursuit && retryFailedRequest is null)
         {
             message = attachPendingImages ? AttachPendingImages(input) : input;
-            message = await _hooks.OnUserMessageAsync(message, cancellationToken);
+            if (!_resourceDrafts.Validate(message, CurrentOrigin, fromQueue, AcceptsResourceInput, out var resourceError))
+            {
+                if (fromQueue)
+                {
+                    _resourceDrafts.DiscardQueued();
+                }
+
+                Error(resourceError);
+                return;
+            }
+
+            _turnResources = _resourceDrafts.Take(message);
+            message = await _hooks.OnUserMessageAsync(ResourceDrafts.Display(message), cancellationToken);
             Publish(new UserMessageSent(message));
             var user = new ChatMessage(ChatRole.User, message);
             _transcript.Add(user);
@@ -9888,6 +10071,9 @@ public sealed class CodingSession : ITurnObserver
             var retry = _settings.Retry.ToOptions();
             var resourceTrim = _settings.EffectiveResourceTrim;
             var acceptsImages = AcceptsSessionImages;
+            var resources = _turnResources;
+            var resourceText = _turnUserText;
+            _turnResources = [];
 
             Task<TurnResult> Run(
                 IReadOnlyList<ChatItem> transcript,
@@ -9923,7 +10109,7 @@ public sealed class CodingSession : ITurnObserver
                         var savedTranscript = failedTranscript.ToArray();
                         _retryTranscript = savedTranscript;
                         _retryFailedRequest = retryToken => Run(savedTranscript, retryToken, request);
-                    });
+                    }, resources, resourceText);
                 return turn.RunAsync(transcript, token, initialRequest);
             }
 

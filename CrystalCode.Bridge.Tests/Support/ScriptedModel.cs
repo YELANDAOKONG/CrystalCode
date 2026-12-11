@@ -33,7 +33,7 @@ internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClient
 
     public TaskCompletionSource? FailHeld { get; init; }
 
-    /// <summary>The image-capable client for models that declare image input.</summary>
+    /// <summary>The client for models that declare multimodal input.</summary>
     public VisionModel? Vision { get; init; }
 
     public PluginContribution Contribute() => new(clients: [this]);
@@ -43,7 +43,7 @@ internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClient
     public IStreamingChatClient Create(HarnessSettings settings, string apiKey) => this;
 
     public Crystal.Multimodal.Chat.IStreamingMultimodalChatClient? CreateMultimodal(HarnessSettings settings, string apiKey) =>
-        settings.ActiveModel.ImageInput ? Vision : null;
+        ResourceKinds.All.Any(kind => ResourceKinds.Accepts(settings.ActiveModel, kind)) ? Vision : null;
 
     public IAsyncEnumerable<ChatStreamEvent> StreamAsync(ChatRequest request, CancellationToken cancellationToken = default)
     {

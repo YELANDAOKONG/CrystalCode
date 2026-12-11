@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Server.Hosting;
 using CrystalCode.Server.Security;
@@ -55,6 +56,53 @@ internal static class ImageEndpoints
                         writer.WriteString("trustedMarker", image.TrustedMarker);
                     }))
                     : RequestOutcome.Error(400, error);
+            });
+            return outcome.Problem is not null
+                ? Json.Problem(outcome.Status, outcome.Problem)
+                : Results.Text(outcome.Json!, "application/json");
+        });
+
+        app.MapPost("/resources/{kind}", async (HttpContext context, string kind, CancellationToken token) =>
+        {
+            if (AccessGuard.Scope(context) < ServerScope.Operate)
+            {
+                return Json.Problem(403, "This request needs the operate scope.");
+            }
+
+            if (!ResourceKinds.TryParse(kind, out var resourceKind) || resourceKind == ResourceKind.Image)
+            {
+                return Json.Problem(400, "The resource kind must be audio, video, or document.");
+            }
+
+            if (server.Session.Runner is not { } runner)
+            {
+                return Json.Problem(503, "The session is not ready.");
+            }
+
+            var data = await ReadBytesAsync(context.Request, token);
+            if (data is null)
+            {
+                return Json.Problem(413, "The resource exceeds the 20 MiB host limit.");
+            }
+
+            var client = AccessGuard.Client(context);
+            var requestId = context.Request.Query["clientRequestId"].ToString();
+            var fileName = context.Request.Query["name"].ToString();
+            var outcome = await server.Requests.RunOnceAsync(client, requestId, async () =>
+            {
+                var result = await runner.InvokeAsync(session =>
+                {
+                    var ok = session.TryAttachResource(resourceKind, data, fileName, out var marker, out var error);
+                    return (ok, marker, error);
+                }, client);
+                return result.ok
+                    ? RequestOutcome.Ok(Json.Write(writer =>
+                    {
+                        writer.WriteString("kind", ResourceKinds.Word(resourceKind));
+                        writer.WriteString("marker", ImageMarkerText.Display(result.marker));
+                        writer.WriteString("trustedMarker", result.marker);
+                    }))
+                    : RequestOutcome.Error(400, result.error);
             });
             return outcome.Problem is not null
                 ? Json.Problem(outcome.Status, outcome.Problem)

@@ -147,6 +147,16 @@ public sealed class ComposerBufferTests
     }
 
     [Fact]
+    public void ReplaceSubmitted_RestoresResourceMarkerWithoutDisplayingItsToken()
+    {
+        var buffer = new ComposerBuffer();
+        const string marker = "\u2063[Audio attachment 42d01517de08420c987bc3678d03aa0d]";
+        buffer.ReplaceSubmitted("inspect " + marker);
+        Assert.Equal("inspect [Audio attachment]", buffer.Text);
+        Assert.Equal("inspect " + marker, buffer.SubmissionText);
+    }
+
+    [Fact]
     public void ReplaceSubmitted_RestoresTextAndAtomicImageMarkers()
     {
         var buffer = new ComposerBuffer();

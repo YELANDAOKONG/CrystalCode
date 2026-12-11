@@ -163,6 +163,44 @@ public sealed class PromptContentTests
     }
 
     [Fact]
+    public async Task AudioVideoAndLocalDocumentReachTheModel()
+    {
+        var vision = new VisionModel();
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: launch => launch with { Provider = "seen", Model = "media" },
+            prepare: (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
+                """
+                { "seen": { "protocol": "ollama", "baseUri": "http://127.0.0.1:9/",
+                  "models": { "media": { "contextWindow": 8192, "audioInput": true, "videoInput": true, "fileInput": true } } } }
+                """));
+        var id = await fixture.OpenAsync();
+        var file = Path.Combine(fixture.Workspace, "sample.pdf");
+        await File.WriteAllBytesAsync(file, "%PDF-1.7"u8.ToArray());
+
+        var response = await fixture.RequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new object[]
+            {
+                new { type = "text", text = "Inspect these files" },
+                new { type = "audio", data = Convert.ToBase64String("RIFF0000WAVE"u8), mimeType = "audio/wav" },
+                new { type = "resource", resource = new { uri = "memory://sample.mp4", mimeType = "video/mp4",
+                    blob = Convert.ToBase64String("0000ftypisom"u8) } },
+                new { type = "resource_link", uri = new Uri(file).AbsoluteUri, name = "sample.pdf", mimeType = "application/pdf" }
+            }
+        });
+
+        Assert.Equal("end_turn", response.GetProperty("result").GetProperty("stopReason").GetString());
+        var contents = Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
+            .SelectMany(message => message.Contents).ToArray();
+        Assert.Contains(contents, content => content is Crystal.Multimodal.AudioContent);
+        Assert.Contains(contents, content => content is Crystal.Multimodal.VideoContent);
+        var document = Assert.Single(contents.OfType<Crystal.Multimodal.FileContent>());
+        Assert.Equal("sample.pdf", document.File.FileName);
+    }
+
+    [Fact]
     public async Task ImageOnATextModel_IsMentionedWithANotice()
     {
         var model = new ScriptedModel(false, ScriptedModel.TextRound("no eyes"));
