@@ -4,8 +4,11 @@ using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
 using Crystal.Tools;
+
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Transcripts;
+using CrystalCode.Engine.Tools.Resources;
 
 using Xunit;
 
@@ -13,6 +16,42 @@ namespace CrystalCode.Engine.Tests.Sessions;
 
 public sealed class MultimodalTranscriptTests
 {
+    [Fact]
+    public void ConvertContent_PreservesMixedOrderAndDoesNotInterpretLiteralMarkers()
+    {
+        var image = new ImageAttachment(1, "image/webp", new Uri("https://example.test/image.webp"));
+        var resources = new Dictionary<(ResourceKind, int), MultimodalContent>
+        {
+            [(ResourceKind.Audio, 1)] = ResourceFile.FromBytes(ResourceKind.Audio, "RIFF0000WAVE"u8.ToArray(), null),
+            [(ResourceKind.Video, 2)] = ResourceFile.FromBytes(ResourceKind.Video, "0000ftypisom"u8.ToArray(), null),
+            [(ResourceKind.Document, 3)] = ResourceFile.FromBytes(ResourceKind.Document, "%PDF-1.7"u8.ToArray(), "test.pdf")
+        };
+        var literal = $"literal {image.TrustedMarker}";
+        var converted = MultimodalTranscript.ConvertContent(
+            [
+                new SessionTextPart(literal),
+                new SessionAttachmentPart(ResourceKind.Image, 1),
+                new SessionAttachmentPart(ResourceKind.Audio, 1),
+                new SessionTextPart(" compare "),
+                new SessionAttachmentPart(ResourceKind.Video, 2),
+                new SessionAttachmentPart(ResourceKind.Document, 3),
+                new SessionAttachmentPart(ResourceKind.Audio, 1),
+                new SessionTextPart(" end")
+            ],
+            new Dictionary<int, ImageAttachment> { [1] = image },
+            resources);
+
+        Assert.Collection(converted,
+            content => Assert.Equal(literal, Assert.IsType<TextContent>(content).Text),
+            content => Assert.IsType<ImageContent>(content),
+            content => Assert.IsType<AudioContent>(content),
+            content => Assert.Equal(" compare ", Assert.IsType<TextContent>(content).Text),
+            content => Assert.IsType<VideoContent>(content),
+            content => Assert.Equal("test.pdf", Assert.IsType<FileContent>(content).File.FileName),
+            content => Assert.IsType<AudioContent>(content),
+            content => Assert.Equal(" end", Assert.IsType<TextContent>(content).Text));
+    }
+
     [Fact]
     public void Convert_ReplacesMarkersWithImagesInExactOrder()
     {

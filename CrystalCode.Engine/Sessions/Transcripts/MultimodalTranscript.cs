@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 using Crystal.Chat;
 using Crystal.Media;
 using Crystal.Multimodal;
@@ -55,7 +58,7 @@ public static class MultimodalTranscript
         ChatMessage message => new MultimodalMessage(
             new MultimodalChatRole(message.Role.Value),
             message.Role == ChatRole.User
-                ? ConvertMessage(message.Text, images, resources)
+                ? ConvertContent(SessionContentCodec.DecodeLegacy(message.Text), images, resources)
                 : [new TextContent(AttachmentMarkerText.Display(message.Text))]),
         ChatReasoningItem reasoning => new MultimodalReasoningItem(
             new MultimodalReasoningContent(
@@ -73,7 +76,7 @@ public static class MultimodalTranscript
             call.InputKind),
         ToolResult result => new MultimodalToolResult(
             result.CallId,
-            ConvertMessage(result.Text, images, null),
+            ConvertContent(SessionContentCodec.DecodeLegacy(result.Text), images),
             result.Status == ToolResultStatus.Success
                 ? MultimodalToolResultStatus.Success
                 : MultimodalToolResultStatus.Failure),
@@ -81,36 +84,46 @@ public static class MultimodalTranscript
             $"Multimodal transcript does not support {item.GetType().Name}.")
     };
 
-    private static IReadOnlyList<MultimodalContent> ConvertMessage(
-        string text,
+    internal static IReadOnlyList<MultimodalContent> ConvertContent(
+        IEnumerable<SessionContentPart> parts,
         IDictionary<int, ImageAttachment> images,
-        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent>? resources)
+        IReadOnlyDictionary<(ResourceKind Kind, int Number), MultimodalContent>? resources = null)
     {
         var contents = new List<MultimodalContent>();
-        var cursor = 0;
-        var attachedResources = new HashSet<(ResourceKind Kind, int Number)>();
-        foreach (var (match, kind, number) in AttachmentMarkerText.Matches(text))
+        var text = new StringBuilder();
+        foreach (var part in parts)
         {
-            var key = (kind, number);
-            var content = ResolveAttachment(key, images, resources);
-            if (content is null || (kind != ResourceKind.Image && !attachedResources.Add(key)))
+            switch (part)
             {
-                continue;
-            }
+                case SessionTextPart literal:
+                    text.Append(literal.Text);
+                    break;
+                case SessionAttachmentPart attachment:
+                    var key = (attachment.Kind, attachment.Number);
+                    var content = ResolveAttachment(key, images, resources);
+                    if (content is null)
+                    {
+                        text.Append(CultureInfo.InvariantCulture,
+                            $"[{ResourceKinds.Title(attachment.Kind)} #{attachment.Number}]");
+                        break;
+                    }
 
-            if (match.Index > cursor)
-            {
-                contents.Add(new TextContent(
-                    AttachmentMarkerText.Display(text[cursor..match.Index])));
-            }
+                    if (text.Length > 0)
+                    {
+                        contents.Add(new TextContent(text.ToString()));
+                        text.Clear();
+                    }
 
-            contents.Add(content);
-            cursor = match.Index + match.Length;
+                    contents.Add(content);
+                    break;
+                default:
+                    throw new ArgumentException("Unsupported session content part.", nameof(parts));
+            }
         }
 
-        if (cursor < text.Length || contents.Count == 0)
+        if (text.Length > 0 || contents.Count == 0)
         {
-            contents.Add(new TextContent(AttachmentMarkerText.Display(text[cursor..])));
+            contents.Add(new TextContent(text.ToString()));
         }
 
         return contents;

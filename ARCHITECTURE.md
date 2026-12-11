@@ -964,6 +964,13 @@ session persistence, transcript markers, and projection onto Crystal's typed
 multimodal contracts. A front end owns how it presents and edits markers.
 Trusted numbered markers identify attachments by kind and number. Providers
 that support the modality receive typed content in place of the marker.
+The Engine's content contract is an ordered sequence of literal
+`SessionTextPart` values and `SessionAttachmentPart` references. A reference
+carries the explicit kind and session number. The model projection resolves
+references in order and leaves literal text alone. Current transcript rows
+carry legacy marker text, which the Engine decodes into those parts before
+projection. An unprefixed label stays text except when importing an archive
+that predates marker provenance and records the corresponding image number.
 Pasted markers are atomic composer spans with a distinct color: cursor movement
 and deletion cannot leave a partial attached marker. User-entered text with the
 same spelling remains plain text. On submission, only attached spans receive an
