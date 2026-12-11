@@ -331,11 +331,11 @@ each value is bounded; the model treats them as data like any user text.
 
 | Block | Handling |
 | :--- | :--- |
-| `text` | Joined in order. Text that starts with `/` is a slash command, exactly as typed in the terminal. |
-| `image` | `TryAttachImage` with the bytes and MIME type: signature check, 20 MiB limit, media store. Its trusted marker is inserted where the block was. When the current model has no image input, or the bytes fail validation, the block becomes the mention `[Image not attached: <reason>]` and a `notice` warning names the reason. |
+| `text` | Literal text in block order, with a blank line between adjacent text blocks. A prompt whose text begins with `/` is handled as a slash command. |
+| `image` | `TryAttachImage` with the bytes and MIME type: signature check, 20 MiB limit, media store. The attachment stays in the same position among the content blocks. When the current model has no image input, or the bytes fail validation, the block becomes the mention `[Image not attached: <reason>]` and a `notice` warning names the reason. |
 | `resource` (text) | A `text/plain` attachment goes to a file-capable model as UTF-8. Other text, or text for a model without file input, is inserted as a fenced block. |
 | `resource` (blob) | An image MIME type is handled as `image` above. Supported audio, video, and document blobs are attached when the model accepts the corresponding input. A remaining blob that decodes as UTF-8 text with a text-like MIME type is handled as a text resource. Any other blob becomes the mention `[Attached resource not shown: <uri> <mimeType>, <size> bytes, binary content is not passed to the model]`. |
-| `resource_link` | See Links. Never refused. |
+| `resource_link` | See Links. A Crystal draft link must refer to an available attachment. |
 | `audio` | Validated Base64 audio reaches an audio-capable model as inline content. Invalid or unsupported audio returns `-32602`. |
 
 ### Links
@@ -344,7 +344,8 @@ A `resource_link` is mapped by its URI:
 
 | URI | Handling |
 | :--- | :--- |
-| `file://` with a local absolute path, a supported media file, and a model with matching input | Attached through the same path resolution and checks as `/attach` (see Engine changes). Its trusted marker replaces the block. If the attach fails (outside the paths `/attach` accepts, too large, or invalid media), it falls back to the next row. |
+| `crystal-resource://draft/{kind}/{number}` with Crystal extensions enabled | Uses a staged draft attachment in this position. An unavailable draft reference returns `-32602`. |
+| `file://` with a local absolute path, a supported media file, and a model with matching input | Attached through the same path resolution and checks as `/attach` (see Engine changes). The attachment stays in the same position. If the attach fails (outside the paths `/attach` accepts, too large, or invalid media), it falls back to the next row. |
 | `file://` with a local absolute path, any other file or a directory | The mention `[Linked file: <name> at <absolute path>]` or `[Linked directory: ...]`. The model reads it with its own tools. Approval is unchanged: workspace and session directories follow the current mode, other paths ask or go to review, and credential paths stay forbidden. A missing path is still mentioned, marked `(not found)`. |
 | `file://` with a remote host, or a path that does not decode to an absolute local path | The mention for other schemes below. |
 | Any other scheme (`https`, `http`, editor-specific, MCP resource URIs) | The mention `[Linked resource: <name> <uri> (<mimeType>) - Crystal Code did not open this link]`. Bridge does not fetch it and adds no fetch path. The model can reach it only through a tool the session already has, such as `read_mcp_resource` for a connected server that offers that URI, a plugin, or an external tool, under normal approval. There is no built-in web fetch (deferred in TODO.md). |
@@ -387,9 +388,8 @@ link as its mention text or its stored attachment.
   `_crystal/queue/retract` takes the newest queued follow-up back and returns
   it. The active turn continues and any deferred `/clear`, `/resume`, or
   `/fork` stays queued. The corresponding `session/prompt` answers
-  `cancelled`. Resubmit the returned text in a prompt text block to send
-  its images with it. The returned markers are authorized for one submission
-  in the current conversation.
+  `cancelled`. Resubmit the ordered content as ACP blocks, using the
+  returned draft URIs as `resource_link` blocks.
 - A cancelled turn always answers `cancelled`, never an error.
 
 ## Session updates
@@ -400,8 +400,8 @@ Crystal-aware client can tell sources apart. Child events also carry
 
 | Engine | Update |
 | :--- | :--- |
-| `UserMessageSent` | Not echoed during a live turn; the client shows the prompt or slash command it sent, with no extra echo of an expanded quick template. Replay on `session/load` sends the actual expanded user text and images as `user_message_chunk`, with `messageId` |
-| `UserMessageRecalled` | `_crystal/recalled` notification with the draft (trusted markers kept) |
+| `UserMessageSent` | Not echoed during a live turn; the client shows the prompt or slash command it sent, with no extra echo of an expanded quick template. Replay on `session/load` sends the actual expanded user text and media blocks in order as `user_message_chunk`, with `messageId` |
+| `UserMessageRecalled` | `_crystal/recalled` notification with the draft’s ordered `content` and plain `text` |
 | `StreamReceived` text | `agent_message_chunk`, `messageId` per model round |
 | `StreamReceived` reasoning | `agent_thought_chunk` |
 | `StreamReceived` reasoning state | dropped; `_meta` on the next thought names the format only |
@@ -432,7 +432,7 @@ Crystal-aware client can tell sources apart. Child events also carry
 | `HistoryReplayed` | the replay sequence above |
 | `ConversationCleared` | `session_info_update` with `title` and the new `_meta.crystal.engineSessionId` |
 | `TurnFinished` (in the prompt response) | `session_info_update` with the saved `title` and `updatedAt` |
-| `PromptHistoryLoaded`, `ImageHistoryInvalidated` | `_crystal/promptHistory`, `_crystal/imagesInvalidated` |
+| `PromptHistoryLoaded`, `ImageHistoryInvalidated` | `_crystal/promptHistory`, `_crystal/attachmentsInvalidated` |
 | `ChildSessionChanged`, `ChildEventReceived` | see Children |
 | `ChildViewRequested` | `_crystal/childView` |
 
@@ -681,7 +681,8 @@ notifications. Parent `task` progress still works without that capability.
 Without forms, resume selectors (bare `/resume`, `/resume all`, and workspace
 paths, including alias `/continue`) are refused; explicit session ids remain available. With extensions but no forms, bare
 `/child` is refused while `/child <id>` and the child extension queries remain
-available. `/edit` and `/editor` are always refused as terminal-only. These
+available. `/edit` and `/editor` are terminal-only. Send ACP content blocks
+in place of `/attach` or `/image`. These
 refusals return `-32603`, `command_refused`, before model execution. Dedicated
 `_crystal/*` requests keep their existing behavior.
 
@@ -757,11 +758,12 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 | `_crystal/session/fork` | Fork a saved session (see Sessions) |
 | `_crystal/recall` | `TryRecall`; returns `recalled`, and the draft follows as `_crystal/recalled` |
 | `_crystal/queue/release` | empty input release |
-| `_crystal/queue/retract` | `TryRetractQueued`. Returns `retracted` and `text` (the raw newest follow-up, with reusable image markers, or null). Completes its original `session/prompt` with `cancelled` while the active turn continues. Deferred commands stay queued |
+| `_crystal/queue/retract` | Returns `retracted`, `text` (null when empty), and ordered `content` with draft URIs when retracted. Completes its original `session/prompt` with `cancelled` while the active turn continues. Deferred commands stay queued |
 | `_crystal/mode/cycle`, `_crystal/mode/togglePlan` | `CycleMode` moves forward through Work, Plan, and enabled custom modes in name order. Both methods return the active `mode` and `planMode`, and `pending`. During a turn the change applies on the next turn |
 | `_crystal/verbose {target, enabled}` | `SetVerbose` |
-| `_crystal/draft {text}` | `NotifyDraftChanged` |
-| `_crystal/image/attach {data}`, `_crystal/image/get {number}` | `TryAttachImage`, `TryGetImage` |
+| `_crystal/draft {content}` | Releases attachments no longer in the composer. Send an empty array to clear it. |
+| `_crystal/attachment/attach {kind, data, name?}` | Stages Base64 media. Returns `kind`, `number`, `mimeType`, and a draft `uri`. |
+| `_crystal/attachment/get {kind, number}` | Reads committed media or media in the composer draft. Returns `kind`, `number`, `mimeType`, optional `fileName`, and Base64 `data` or a remote `uri`. |
 | `_crystal/quickPrompts/list`, `_crystal/quickPrompts/send {name}` | the F6 catalog, `SubmitQuickPromptAsync` |
 | `_crystal/side/ask {question}`, `_crystal/side/cancel`, `_crystal/side/clear` | `/btw`, `TryCancelSideQuestion`, `ClearSideQuestions` |
 | `_crystal/children/list`, `_crystal/children/get {childSessionId}` | child summaries; one record with archive, usage, and todos |
@@ -777,18 +779,25 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 | `_crystal/agents`, `_crystal/skills`, `_crystal/mcp`, `_crystal/plugins` | `ListAgents`, `ListSkills`, `ListMcp`, `ListPlugins`; the fields of the matching `GET` route |
 | `_crystal/tasks`, `_crystal/tasks/logs {taskId, offset, limit}` | `ListBackgroundTasks`, `TryReadBackgroundTaskLog`; the fields of `GET /tasks` and its logs route. An unknown task is `-32002`; a bad offset or limit, or an offset that left the bounded log, is `-32602` |
 
-A client cannot type the invisible marker prefix, so a prompt names an image
-from `_crystal/image/attach` as its plain `[Image #N]`. Bridge turns that
-text into the trusted marker once, and only for a number attached that way
-and not yet used in an accepted prompt. Any other `[Image #N]` stays plain text.
-`_crystal/draft` accepts the same plain markers (or the returned trusted
-markers). It releases unreferenced uploaded images while idle, without
-consuming the markers it keeps. Mode and config changes leave the draft alone.
+The Crystal extension uses the same ordered text and attachment parts as
+Server. Each part has `type: "text"` and `text`, or `type: "attachment"`
+and `kind` and `number`. The `text` projection joins only text parts.
+Snapshots use these parts for conversation and queue items. `_crystal/queue`
+sends an `items` array with one `text` and `content` object per item.
+
+Each attachment returned by recall or queue retraction includes its draft
+`uri`. To submit it, send an ACP block such as
+`{"type":"resource_link","name":"notes.pdf","uri":"crystal-resource://draft/document/3"}`.
+A draft reference can be used again if a prompt is refused or the
+attachment is returned to the composer. Once committed, its draft URI
+expires. Discard cached references on `_crystal/attachmentsInvalidated`.
+A label such as `[Image #2]` is ordinary text.
 
 Every new public `CodingSession` member must be mapped here or in a standard
-method, or listed as an exclusion; the parity tests enforce it.
+method, or listed as an exclusion. The parity tests enforce it.
 `PasteClipboardImageAsync` is excluded because it reads this machine's
-clipboard; `_crystal/image/attach` replaces it.
+clipboard. Clients can upload their own clipboard bytes through
+`_crystal/attachment/attach`.
 
 ## Not supported
 
@@ -947,8 +956,8 @@ All four are in this build.
 ### Scope in this build
 
 - Every prompt content block is in, as Prompt content and Links describe,
-  including `file://` image links. Bridge removes U+2063 from client text
-  and resources, so only an image it attached has a trusted marker.
+  including supported media from `file://` links. Attachments retain their
+  position among text blocks in prompts and history replay.
 - `mcpServers` are session servers. A stdio command must be an absolute path or a bare
   command name resolved through PATH (Xcode sends `xcrun`). A bad
   entry is `-32602` naming the server and field, never a value.

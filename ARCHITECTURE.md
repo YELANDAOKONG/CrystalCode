@@ -973,13 +973,15 @@ message projection while the conversation is active. Supporting models
 receive typed media in place. The text-only projection uses display labels
 for unavailable media.
 
-Current front ends use a marker bridge for input, events, and replay as
-their protocols move to structured content. At this boundary, pasted
-markers are atomic composer spans. An invisible provenance prefix
-distinguishes an attached span from user-entered text. Old transcript rows
-are decoded when the session opens. A literal label stays text except
-when restoring a session that predates provenance and records the
-corresponding saved image number. Deleted unsent images are discarded immediately while idle and at
+Server uses ordered content parts for input, draft updates, queued inputs,
+events, and snapshots. Bridge maps ACP blocks to those same parts and
+replays media in place. Crystal-aware ACP clients can stage and retrieve
+each media kind and submit a staged attachment as an ACP resource link.
+The terminal composer still renders pasted markers as atomic spans, using
+an invisible provenance prefix to distinguish them from typed text.
+Old transcript rows are decoded when the session opens. A literal label
+stays text except when restoring a session that predates provenance and
+records the corresponding saved image number. Deleted unsent images are discarded immediately while idle and at
 submission during an active turn. Workspace and clipboard images
 are checked against the 20 MiB limit and validated by MIME signature before
 they enter the session; the media store validates again before writing. Saved
@@ -1362,12 +1364,11 @@ adjust the display run immediately. `/quit` cancels compaction and exits.
 With an empty composer and a queued follow-up, Ctrl+C takes the newest queued
 message out of the queue and puts it in the composer (`TryRetractQueued`); it
 does not interrupt. Server `POST /queue/retract` and Bridge
-`_crystal/queue/retract` make that same call through `SessionRunner` and
-return the text to the caller. Server deduplicates retries by
-`clientRequestId`. The engine retains the origin of each queued item so
-Bridge can finish the matching ACP request with `cancelled`. Bridge
-restores one-time attachment authorization for the image markers in the
-returned draft. A deferred `/clear`, `/resume`, or `/fork` stays in the
+`_crystal/queue/retract` return the ordered content through `SessionRunner`
+and make its attachments available to the receiving composer. Server
+deduplicates retries by `clientRequestId`. The engine retains the original
+origin of each queued item so Bridge can finish the matching ACP request
+with `cancelled`. A deferred `/clear`, `/resume`, or `/fork` stays in the
 queue. With nothing queued, Ctrl+C interrupts.
 At an idle prompt, Ctrl+C clears the composer.
 Two Ctrl+C presses on an empty composer exit.

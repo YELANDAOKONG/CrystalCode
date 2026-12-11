@@ -3,6 +3,7 @@ using System.Text.Json;
 using CrystalCode.Bridge.Prompts;
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Bridge.Wire;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
@@ -31,8 +32,8 @@ internal static class Extensions
         "_crystal/mode/togglePlan",
         "_crystal/verbose",
         "_crystal/draft",
-        "_crystal/image/attach",
-        "_crystal/image/get",
+        "_crystal/attachment/attach",
+        "_crystal/attachment/get",
         "_crystal/quickPrompts/list",
         "_crystal/quickPrompts/send",
         "_crystal/side/ask",
@@ -67,7 +68,7 @@ internal static class Extensions
         "_crystal/statusFields",
         "_crystal/cacheUsage",
         "_crystal/promptHistory",
-        "_crystal/imagesInvalidated",
+        "_crystal/attachmentsInvalidated",
         "_crystal/activity",
         "_crystal/recalled",
         "_crystal/queue",
@@ -95,17 +96,24 @@ internal static class Extensions
                 return new JsonRpcReply(writer => CrystalWire.Snapshot(writer, snapshot));
             case "_crystal/recall":
                 // Ctrl+C semantics: a direct call, not queued behind the running turn.
-                var recalled = session.TryRecall();
+                var recalled = session.TryRecall(BridgeSession.DraftOrigin);
                 return Result(writer => writer.WriteBoolean("recalled", recalled));
             case "_crystal/queue/release":
                 await SubmitAsync(bridge, string.Empty, origin);
                 return JsonRpcReply.Empty;
             case "_crystal/queue/retract":
-                var queuedText = await bridge.RetractQueuedAsync();
+                var queuedContent = await bridge.RetractQueuedAsync();
                 return Result(writer =>
                 {
-                    writer.WriteBoolean("retracted", queuedText is not null);
-                    CrystalWire.Optional(writer, "text", queuedText);
+                    writer.WriteBoolean("retracted", queuedContent is not null);
+                    if (queuedContent is not null)
+                    {
+                        CrystalWire.MessageContent(writer, queuedContent, draft: true);
+                    }
+                    else
+                    {
+                        writer.WriteNull("text");
+                    }
                 });
             case "_crystal/mode/cycle":
                 await runner.InvokeAsync(static value => value.CycleMode(), origin);
@@ -132,12 +140,12 @@ internal static class Extensions
                 }, origin);
                 return Result(writer => writer.WriteBoolean("enabled", on));
             case "_crystal/draft":
-                await bridge.SyncDraftAsync(JsonParams.RequiredString(parameters, "text"));
+                await bridge.SyncDraftAsync(CrystalWire.ReadContent(parameters));
                 return JsonRpcReply.Empty;
-            case "_crystal/image/attach":
+            case "_crystal/attachment/attach":
                 return await AttachAsync(bridge, parameters);
-            case "_crystal/image/get":
-                return Image(session, parameters);
+            case "_crystal/attachment/get":
+                return await ReadAttachmentAsync(bridge, parameters);
             case "_crystal/quickPrompts/list":
                 var catalog = await bridge.QuickPrompts.LoadAsync(CancellationToken.None);
                 return Result(writer => QuickPrompts(writer, catalog));
@@ -352,51 +360,61 @@ internal static class Extensions
 
     private static async Task<JsonRpcReply> AttachAsync(BridgeSession bridge, JsonElement parameters)
     {
+        var kind = CrystalWire.ReadResourceKind(parameters);
+        var data = JsonParams.RequiredString(parameters, "data");
+        const int maximumBase64 = ((ResourceKinds.MaximumAttachmentBytes + 2) / 3) * 4;
+        if (data.Length > maximumBase64)
+        {
+            throw JsonRpcException.InvalidParams("The resource exceeds the 20 MiB host limit.");
+        }
+
         byte[] bytes;
         try
         {
-            bytes = Convert.FromBase64String(JsonParams.RequiredString(parameters, "data"));
+            bytes = Convert.FromBase64String(data);
         }
         catch (FormatException)
         {
             throw JsonRpcException.InvalidParams("data is not valid base64.");
         }
 
-        var (attached, image, error) = await bridge.AttachImageAsync(bytes);
-        if (!attached || image is null)
+        var (attached, number, mimeType, error) = await bridge.AttachAsync(kind, bytes, JsonParams.OptionalString(parameters, "name"));
+        if (!attached)
         {
             throw JsonRpcException.InvalidParams(error);
         }
 
         return Result(writer =>
         {
-            writer.WriteNumber("number", image.Number);
-            writer.WriteString("mimeType", image.MimeType);
-            writer.WriteString("marker", image.Marker);
-            writer.WriteString("trustedMarker", image.TrustedMarker);
+            CrystalWire.AttachmentReference(writer, new SessionAttachmentPart(kind, number), draft: true);
+            writer.WriteString("mimeType", mimeType);
         });
     }
 
-    private static JsonRpcReply Image(CodingSession session, JsonElement parameters)
+    private static async Task<JsonRpcReply> ReadAttachmentAsync(BridgeSession bridge, JsonElement parameters)
     {
-        if (!parameters.TryGetProperty("number", out var number)
-            || !number.TryGetInt32(out var value)
-            || value <= 0)
+        var reference = CrystalWire.ReadAttachmentReference(parameters);
+        var attachment = await bridge.Runner!.InvokeAsync(
+            session => session.GetAttachmentForCurrentOrigin(reference.Kind, reference.Number, includeDraft: true),
+            BridgeSession.DraftOrigin);
+        if (attachment is not { } media)
         {
-            throw JsonRpcException.InvalidParams("number must be a positive integer.");
+            throw JsonRpcException.NotFound("The session does not hold that attachment.");
         }
 
-        if (!session.TryGetImage(value, out var image) || image is not { Data: { } data })
-        {
-            throw JsonRpcException.NotFound("The session holds no image with that number.");
-        }
-
-        var bytes = data.ToArray();
         return Result(writer =>
         {
-            writer.WriteNumber("number", image.Number);
-            writer.WriteString("mimeType", image.MimeType);
-            writer.WriteBase64String("data", bytes);
+            CrystalWire.AttachmentReference(writer, reference, draft: false);
+            writer.WriteString("mimeType", media.MimeType);
+            CrystalWire.Optional(writer, "fileName", media.FileName);
+            if (media.Data is { } bytes)
+            {
+                writer.WriteBase64String("data", bytes.Span);
+            }
+            else
+            {
+                writer.WriteString("uri", media.Uri!.AbsoluteUri);
+            }
         });
     }
 

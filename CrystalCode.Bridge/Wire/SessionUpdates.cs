@@ -104,7 +104,7 @@ internal sealed class SessionUpdates
     private readonly bool _booleans;
     private readonly bool _compaction;
     private readonly Action<string, Action<Utf8JsonWriter>> _crystal;
-    private readonly Func<ResourceKind, int, (string MimeType, string? FileName, ReadOnlyMemory<byte> Data)?> _attachment;
+    private readonly Func<ResourceKind, int, (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)?> _attachment;
     private readonly object _gate = new();
     private readonly HashSet<string> _announced = new(StringComparer.Ordinal);
     private readonly Dictionary<int, string> _streamingCalls = [];
@@ -142,7 +142,7 @@ internal sealed class SessionUpdates
         Func<string?> workspace,
         bool notices,
         bool booleans = false,
-        Func<ResourceKind, int, (string MimeType, string? FileName, ReadOnlyMemory<byte> Data)?>? attachment = null,
+        Func<ResourceKind, int, (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)?>? attachment = null,
         bool compaction = false,
         Action<string, Action<Utf8JsonWriter>>? crystal = null,
         IReadOnlySet<string>? offered = null,
@@ -229,7 +229,7 @@ internal sealed class SessionUpdates
                     _crystal("_crystal/promptHistory", writer => CrystalWire.Strings(writer, "entries", history.Entries));
                     break;
                 case ImageHistoryInvalidated:
-                    _crystal("_crystal/imagesInvalidated", static _ => { });
+                    _crystal("_crystal/attachmentsInvalidated", static _ => { });
                     break;
                 case ActivityChanged activity:
                     _crystal("_crystal/activity", writer => writer.WriteString("activity", CrystalWire.ActivityName(activity.Activity)));
@@ -242,15 +242,13 @@ internal sealed class SessionUpdates
                     });
                     break;
                 case UserMessageRecalled recalled:
-                    // The draft keeps trusted markers so the client can submit it again as is.
                     _crystal("_crystal/recalled", writer =>
                     {
-                        CrystalWire.Text(writer, "text", recalled.Text);
-                        writer.WriteString("draft", recalled.Text);
+                        CrystalWire.MessageContent(writer, recalled.Content ?? SessionContent.Literal(recalled.Text), draft: true);
                     });
                     break;
                 case QueueChanged queue:
-                    _crystal("_crystal/queue", writer => CrystalWire.Strings(writer, "items", queue.Items.Select(AttachmentMarkerText.Display)));
+                    _crystal("_crystal/queue", writer => CrystalWire.Queue(writer, "items", queue.Content));
                     break;
                 case PursueChanged pursue:
                     _crystal("_crystal/pursue", writer => CrystalWire.Pursue(writer, "pursue", pursue.Pursue));
@@ -525,7 +523,7 @@ internal sealed class SessionUpdates
             }
 
             var verb = SlashCatalog.BuiltIn[index].Verb;
-            if (verb is SessionVerb.Edit
+            if (verb is SessionVerb.Edit or SessionVerb.Attach
                 || (!_extensions && verb is SessionVerb.Btw or SessionVerb.Child))
             {
                 continue;
@@ -776,7 +774,7 @@ internal sealed class SessionUpdates
                     }, crystal => crystal.WriteString("replay", "compaction"));
                     break;
                 case ChatMessage { Role.Value: "user" } user:
-                    UserReplay(SessionContent.FromMessage(user).ToLegacyText(), id);
+                    UserReplay(SessionContent.FromMessage(user), id);
                     break;
                 case ChatMessage { Role.Value: "assistant" } assistant when assistant.Text.Length > 0:
                     Update("agent_message_chunk", "HistoryReplayed", writer =>
@@ -810,57 +808,48 @@ internal sealed class SessionUpdates
         }
     }
 
-    /// <summary>User text with each available attachment as an ACP content block in place.</summary>
-    private void UserReplay(string text, string id)
+    private void UserReplay(SessionContent content, string id)
     {
-        var position = 0;
-        foreach (var (match, kind, number) in AttachmentMarkerText.Matches(text))
+        foreach (var part in content.Parts)
         {
-            if (match.Index > position)
-            {
-                var before = AttachmentMarkerText.Display(text[position..match.Index]);
-                Update("user_message_chunk", "HistoryReplayed", writer =>
-                {
-                    TextContent(writer, before);
-                    writer.WriteString("messageId", id);
-                });
-            }
-
-            if (_attachment(kind, number) is { } attachment)
-            {
-                Update("user_message_chunk", "HistoryReplayed", writer =>
-                {
-                    WriteAttachment(writer, kind, number, attachment.MimeType, attachment.FileName, attachment.Data);
-                    writer.WriteString("messageId", id);
-                }, crystal =>
-                {
-                    if (kind == ResourceKind.Image)
-                    {
-                        crystal.WriteNumber("image", number);
-                    }
-                });
-            }
-            else
-            {
-                var marker = match.Value[1..];
-                Update("user_message_chunk", "HistoryReplayed", writer =>
-                {
-                    TextContent(writer, marker);
-                    writer.WriteString("messageId", id);
-                });
-            }
-
-            position = match.Index + match.Length;
-        }
-
-        if (position < text.Length)
-        {
-            var rest = AttachmentMarkerText.Display(text[position..]);
             Update("user_message_chunk", "HistoryReplayed", writer =>
             {
-                TextContent(writer, rest);
+                WriteContentPart(writer, part);
                 writer.WriteString("messageId", id);
-            });
+            }, _extensions && part is SessionAttachmentPart attachment
+                ? crystal => CrystalWire.AttachmentReference(crystal, attachment, draft: false)
+                : null);
+        }
+    }
+
+    private void WriteContentPart(Utf8JsonWriter writer, SessionContentPart part)
+    {
+        switch (part)
+        {
+            case SessionTextPart text:
+                TextContent(writer, text.Text);
+                break;
+            case SessionAttachmentPart attachment:
+                var media = _attachment(attachment.Kind, attachment.Number);
+                if (media is { Data: { } data } inline)
+                {
+                    WriteAttachment(writer, attachment.Kind, attachment.Number, inline.MimeType, inline.FileName, data);
+                }
+                else if (media is { Uri: { } uri } remote)
+                {
+                    writer.WriteStartObject("content");
+                    writer.WriteString("type", "resource_link");
+                    writer.WriteString("name", ResourceKinds.Title(attachment.Kind));
+                    writer.WriteString("uri", uri.AbsoluteUri);
+                    writer.WriteString("mimeType", remote.MimeType);
+                    writer.WriteEndObject();
+                }
+                else
+                {
+                    TextContent(writer, ResourceKinds.Title(attachment.Kind) + " attachment unavailable.");
+                }
+
+                break;
         }
     }
 
@@ -968,7 +957,7 @@ internal sealed class SessionUpdates
         Update("tool_call_update", eventName, writer =>
         {
             writer.WriteString("toolCallId", result.CallId);
-            ToolCallWire.Result(writer, result);
+            ToolCallWire.Result(writer, result, WriteContentPart);
         });
         _announced.Remove(result.CallId);
     }

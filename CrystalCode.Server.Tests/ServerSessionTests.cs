@@ -212,6 +212,8 @@ public sealed class ServerSessionTests
         using var operate = fixture.Client("operator", issued.GetProperty("token").GetString());
         using var forbidden = await operate.PostAsync("/input", ServerFixture.Body(new { text = "/title Forbidden" }));
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var hiddenSeparator = await operate.PostAsync("/input", ServerFixture.Body(new { text = "/ti\u2063tle Forbidden" }));
+        Assert.Equal(HttpStatusCode.Forbidden, hiddenSeparator.StatusCode);
 
         await fixture.PostAsync(fixture.Http, "/input", new { text = "/title clear" });
         await events.WaitForAsync("chrome.changed", static value =>
@@ -545,7 +547,7 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
-    public async Task QueueRetract_ReturnsTheNewestFollowUpAndKeepsItsMarker()
+    public async Task QueueRetract_ReturnsTheNewestFollowUpWithLiteralText()
     {
         var model = new ScriptedModel(true);
         await using var fixture = await ServerFixture.StartAsync(model);
@@ -559,7 +561,7 @@ public sealed class ServerSessionTests
         await fixture.PostAsync(fixture.Http, "/input", new { text = "long task" });
         await model.Held.Task.WaitAsync(ServerFixture.Wait);
         await fixture.PostAsync(fixture.Http, "/input", new { text = "first" });
-        var marked = "see " + AttachmentMarkerText.TagImage(3);
+        const string marked = "see [Image #3]";
         await fixture.PostAsync(fixture.Http, "/input", new { text = marked });
         var queued = await events.WaitForAsync(
             "queue.changed",
@@ -570,11 +572,11 @@ public sealed class ServerSessionTests
         var retry = await fixture.PostAsync(fixture.Http, "/queue/retract", retractRequest);
         var snapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
 
-        Assert.Equal("see [Image #3]", queued.GetProperty("data").GetProperty("items")[1].GetString());
+        Assert.Equal("see [Image #3]", queued.GetProperty("data").GetProperty("items")[1].GetProperty("text").GetString());
         Assert.True(retracted.GetProperty("retracted").GetBoolean());
         Assert.Equal(marked, retracted.GetProperty("text").GetString());
         Assert.Equal(retracted.GetRawText(), retry.GetRawText());
-        Assert.Equal("first", Assert.Single(snapshot.GetProperty("queue").EnumerateArray()).GetString());
+        Assert.Equal("first", Assert.Single(snapshot.GetProperty("queue").EnumerateArray()).GetProperty("text").GetString());
         Assert.True(snapshot.GetProperty("turnActive").GetBoolean());
         Assert.DoesNotContain("turn.finished", events.Types());
 
@@ -650,7 +652,7 @@ public sealed class ServerSessionTests
         Assert.True(recalled.GetProperty("recalled").GetBoolean());
         var message = await events.WaitForAsync("message.recalled");
         Assert.Equal("alice", message.GetProperty("origin").GetString());
-        Assert.Equal("oops", message.GetProperty("data").GetProperty("draft").GetString());
+        Assert.Equal("oops", message.GetProperty("data").GetProperty("content")[0].GetProperty("text").GetString());
     }
 
     [Fact]
@@ -699,7 +701,7 @@ public sealed class ServerSessionTests
         var accepted = await fixture.PostAsync(fixture.Http, "/input", new { text = "/quick send later" });
         Assert.True(accepted.GetProperty("accepted").GetBoolean());
         var snapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
-        Assert.Equal(body, Assert.Single(snapshot.GetProperty("queue").EnumerateArray()).GetString());
+        Assert.Equal(body, Assert.Single(snapshot.GetProperty("queue").EnumerateArray()).GetProperty("text").GetString());
         Assert.DoesNotContain("turn.finished", events.Types());
         await fixture.PostAsync(fixture.Http, "/interrupt", new { });
         await events.WaitForAsync("message.sent", value => value.GetProperty("data").GetProperty("text").GetString() == body);
@@ -785,14 +787,16 @@ public sealed class ServerSessionTests
                 """));
         await fixture.WaitReadyAsync();
         using var events = await fixture.OpenEventsAsync(fixture.Http);
+        using var attachCommand = await fixture.Http.PostAsync("/input", ServerFixture.Body(new { text = "/attach sample.png" }));
+        Assert.Equal(HttpStatusCode.BadRequest, attachCommand.StatusCode);
+
         byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0];
 
         var attached = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/resources/image", new ByteArrayContent(png)));
         var number = attached.GetProperty("number").GetInt32();
-        var marker = attached.GetProperty("trustedMarker").GetString();
         var route = $"/resources/image/{number}";
         var removed = await ServerFixture.ReadJsonAsync(await fixture.Http.PostAsync("/resources/image", new ByteArrayContent(png)));
-        await PutAsync(fixture, fixture.Http, "/draft", new { text = marker });
+        await PutAsync(fixture, fixture.Http, "/draft", new { content = new[] { Attachment("image", number) } });
         using var discarded = await fixture.Http.GetAsync($"/resources/image/{removed.GetProperty("number").GetInt32()}");
         Assert.Equal(HttpStatusCode.NotFound, discarded.StatusCode);
 
@@ -808,7 +812,7 @@ public sealed class ServerSessionTests
 
         var textModel = await fixture.PostAsync(fixture.Http, "/input", new { text = "/model seen text" });
         Assert.True(textModel.GetProperty("accepted").GetBoolean());
-        var refused = await fixture.PostAsync(fixture.Http, "/input", new { text = "what is this " + marker });
+        var refused = await fixture.PostAsync(fixture.Http, "/input", new { content = Parts("what is this ", "image", number) });
         Assert.False(refused.GetProperty("accepted").GetBoolean());
         Assert.Contains("do not support image input", refused.GetProperty("error").GetString());
         Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
@@ -816,13 +820,13 @@ public sealed class ServerSessionTests
         var visionModel = await fixture.PostAsync(fixture.Http, "/input", new { text = "/model seen other" });
         Assert.True(visionModel.GetProperty("accepted").GetBoolean());
         Assert.Equal(png, await fixture.Http.GetByteArrayAsync(route));
-        var submitted = await fixture.PostAsync(fixture.Http, "/input", new { text = "what is this " + marker });
+        var submitted = await fixture.PostAsync(fixture.Http, "/input", new { content = Parts("what is this ", "image", number) });
         Assert.True(submitted.GetProperty("accepted").GetBoolean());
         var sent = await events.WaitForAsync("message.sent");
         await events.WaitForAsync("turn.finished");
 
-        Assert.Equal("what is this [Image #" + number + "]", sent.GetProperty("data").GetProperty("text").GetString());
-        var reference = Assert.Single(sent.GetProperty("data").GetProperty("resources").EnumerateArray());
+        Assert.Equal("what is this ", sent.GetProperty("data").GetProperty("text").GetString());
+        var reference = sent.GetProperty("data").GetProperty("content")[1];
         Assert.Equal("image", reference.GetProperty("kind").GetString());
         Assert.Equal(number, reference.GetProperty("number").GetInt32());
         Assert.Contains(
@@ -847,23 +851,35 @@ public sealed class ServerSessionTests
         var bytes = "%PDF-1.7"u8.ToArray();
         var attached = await ServerFixture.ReadJsonAsync(
             await fixture.Http.PostAsync("/resources/document?name=sample.pdf", new ByteArrayContent(bytes)));
-        Assert.Equal("[Document #1]", attached.GetProperty("marker").GetString());
+        Assert.Equal("document", attached.GetProperty("kind").GetString());
+        Assert.False(attached.TryGetProperty("marker", out _));
+        Assert.False(attached.TryGetProperty("trustedMarker", out _));
         Assert.Equal(1, attached.GetProperty("number").GetInt32());
         Assert.Equal("application/pdf", attached.GetProperty("mimeType").GetString());
-        var marker = attached.GetProperty("trustedMarker").GetString();
-        var submitted = await fixture.PostAsync(fixture.Http, "/input", new { text = "read " + marker });
+        using var other = fixture.Client("other-client");
+        using var preview = await other.GetAsync("/resources/document/1");
+        Assert.Equal(HttpStatusCode.NotFound, preview.StatusCode);
+        Assert.Equal(bytes, await fixture.Http.GetByteArrayAsync("/resources/document/1"));
+        var foreign = await fixture.PostAsync(other, "/input", new { content = new[] { Attachment("document", 1) } });
+        Assert.False(foreign.GetProperty("accepted").GetBoolean());
+
+        var submitted = await fixture.PostAsync(fixture.Http, "/input",
+            new { content = new object[] { new { type = "text", text = "read " }, Attachment("document", 1),
+                new { type = "text", text = " then explain [Document #1]" } } });
         Assert.True(submitted.GetProperty("accepted").GetBoolean());
         var sent = (await events.WaitForAsync("message.sent")).GetProperty("data");
         await events.WaitForAsync("turn.finished");
-        Assert.Equal("read [Document #1]", sent.GetProperty("text").GetString());
-        var reference = Assert.Single(sent.GetProperty("resources").EnumerateArray());
+        Assert.Equal("read  then explain [Document #1]", sent.GetProperty("text").GetString());
+        var parts = sent.GetProperty("content");
+        Assert.Equal(new[] { "text", "attachment", "text" }, parts.EnumerateArray().Select(part => part.GetProperty("type").GetString()));
+        var reference = parts[1];
         Assert.Equal("document", reference.GetProperty("kind").GetString());
         Assert.Equal(1, reference.GetProperty("number").GetInt32());
         var file = Assert.Single(Assert.Single(vision.Requests).Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
             .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
         Assert.Equal(bytes, Assert.IsType<Crystal.Media.InlineMediaSource>(file.File.Source).Data.ToArray());
 
-        var replay = await fixture.PostAsync(fixture.Http, "/input", new { text = marker });
+        var replay = await fixture.PostAsync(fixture.Http, "/input", new { content = new[] { Attachment("document", 1) } });
         Assert.False(replay.GetProperty("accepted").GetBoolean());
 
         var snapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
@@ -881,8 +897,9 @@ public sealed class ServerSessionTests
         Assert.Equal(bytes, await download.Content.ReadAsByteArrayAsync());
         var restored = await fixture.GetAsync(fixture.Http, "/snapshot");
         Assert.Contains(restored.GetProperty("conversation").EnumerateArray(),
-            item => item.TryGetProperty("resources", out var attachments)
-                && attachments[0].GetProperty("number").GetInt32() == 1);
+            item => item.TryGetProperty("content", out var restoredParts)
+                && restoredParts.GetArrayLength() == 3
+                && restoredParts[1].GetProperty("number").GetInt32() == 1);
         using var wrongKind = await fixture.Http.GetAsync("/resources/audio/1");
         Assert.Equal(HttpStatusCode.NotFound, wrongKind.StatusCode);
 
@@ -900,7 +917,7 @@ public sealed class ServerSessionTests
 
         var next = await ServerFixture.ReadJsonAsync(
             await fixture.Http.PostAsync("/resources/document", new ByteArrayContent(bytes)));
-        Assert.Equal("[Document #2]", next.GetProperty("marker").GetString());
+        Assert.Equal(2, next.GetProperty("number").GetInt32());
 
         var exported = await fixture.GetAsync(fixture.Http, "/export?format=json");
         var exportedAttachment = Assert.Single(exported.GetProperty("session").GetProperty("attachments").EnumerateArray());
@@ -936,18 +953,18 @@ public sealed class ServerSessionTests
         var first = await ServerFixture.ReadJsonAsync(
             await fixture.Http.PostAsync("/resources/document", new ByteArrayContent(bytes)));
         var accepted = await fixture.PostAsync(fixture.Http, "/input",
-            new { text = "keep " + first.GetProperty("trustedMarker").GetString() });
+            new { content = Parts("keep ", "document", first.GetProperty("number").GetInt32()) });
         var second = await ServerFixture.ReadJsonAsync(
             await fixture.Http.PostAsync("/resources/document", new ByteArrayContent(bytes)));
         var refused = await fixture.PostAsync(fixture.Http, "/input",
-            new { text = "would overflow " + second.GetProperty("trustedMarker").GetString() });
+            new { content = Parts("would overflow ", "document", second.GetProperty("number").GetInt32()) });
         release.TrySetResult();
 
         Assert.True(accepted.GetProperty("accepted").GetBoolean());
         Assert.False(refused.GetProperty("accepted").GetBoolean());
         Assert.Contains("20 MiB", refused.GetProperty("error").GetString(), StringComparison.Ordinal);
         var sent = await events.WaitForAsync("message.sent",
-            value => value.GetProperty("data").GetProperty("text").GetString() == "keep [Document #1]");
+            value => value.GetProperty("data").GetProperty("text").GetString() == "keep ");
         await events.WaitForAsync("turn.finished",
             value => value.GetProperty("seq").GetInt64() > sent.GetProperty("seq").GetInt64());
         var request = vision.Requests[1];
@@ -1207,4 +1224,9 @@ public sealed class ServerSessionTests
         new ChatToolCallDelta(0, 0, callId, name, arguments, ToolInputKind.Json),
         new ChatCandidateCompleted(0, FinishReason.ToolCalls)
     ];
+    private static object Attachment(string kind, int number) => new { type = "attachment", kind, number };
+
+    private static object[] Parts(string text, string kind, int number) =>
+        [new { type = "text", text }, Attachment(kind, number)];
+
 }

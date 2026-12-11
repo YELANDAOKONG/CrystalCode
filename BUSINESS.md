@@ -1350,10 +1350,12 @@ follow-ups. New follow-ups that exceed the batch limit are refused at
 submission. Images, audio, video, and
 documents submitted in a prompt share one session media store. Resume and
 fork restore the attachments, and later requests replay them when the
-current model and adapter accept the corresponding input. History uses
-numbered labels, Server clients can fetch the associated bytes, and Bridge
-replays them as ACP content blocks. JSON exports include available attachment
-bytes. A missing or damaged file leaves its text label available.
+current model and adapter accept the corresponding input. The terminal
+shows numbered labels. Server sends ordered text and attachment references,
+with a route to fetch the media. Bridge sends ordered ACP content blocks
+and supports staging media in a Crystal-aware composer. JSON exports
+include available attachment bytes. A missing or damaged file leaves its
+reference and surrounding text available.
 
 The four `view_*` tools take a local `path` and send the validated file inline
 to the current model in the next request. They follow the `read` approval and

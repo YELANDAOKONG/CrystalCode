@@ -4,6 +4,7 @@ using System.Text.Json;
 using Crystal;
 using Crystal.Chat;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Events.Interfaces;
 using CrystalCode.Engine.Sessions;
@@ -67,6 +68,7 @@ public sealed class ServerParityTests
         ["CompleteTurnAsync"] = "SessionRunner",
         ["FinishTurnAsync"] = "SessionRunner shutdown",
         ["TryInterrupt"] = "POST /interrupt",
+        ["TryTransferDraftAttachments"] = "Server submit and retract use the same client origin",
         ["TryRecall"] = "POST /recall",
         ["TryRetractQueuedContent"] = "Used by the existing queue retraction operation",
         ["TryRetractQueued"] = "POST /queue/retract",
@@ -85,8 +87,9 @@ public sealed class ServerParityTests
         ["TryAttachResourceFile"] = "Terminal and Bridge clipboard file paths",
         ["PasteClipboardResourceAsync"] = "Terminal clipboard",
         ["TryAttachImage"] = "Used by TryAttachResource for POST /resources/image",
-        ["TryAttachImageFile"] = "/attach <path> through POST /input",
+        ["TryAttachImageFile"] = "Terminal and Bridge local file intake; Server uploads bytes",
         ["TryGetImage"] = "Image-specific API; Server uses GetAttachment",
+        ["GetAttachmentForCurrentOrigin"] = "GET /resources/{kind}/{number} for committed media and owned previews",
         ["GetAttachment"] = "GET /resources/{kind}/{number}",
         ["TryExport"] = "GET /export",
         ["TryCancelSideQuestion"] = "POST /side/cancel",
@@ -284,14 +287,15 @@ public sealed class ServerParityTests
     }
 
     [Fact]
-    public void ImageMarkers_AreSentAsPlainMarkersWithNumbers()
+    public void MessageSent_WritesOrderedTextAndAttachmentParts()
     {
-        var text = Json.Write(writer => WireEvents.Data(writer, new UserMessageSent("look " + AttachmentMarkerText.TagImage(3))));
+        var content = new SessionContent([new SessionTextPart("look "), new SessionAttachmentPart(ResourceKind.Image, 3)]);
+        var text = Json.Write(writer => WireEvents.Data(writer, new UserMessageSent(content.Text) { Content = content }));
         using var document = JsonDocument.Parse(text);
         var data = document.RootElement.GetProperty("data");
 
-        Assert.Equal("look [Image #3]", data.GetProperty("text").GetString());
-        var reference = Assert.Single(data.GetProperty("resources").EnumerateArray());
+        Assert.Equal("look ", data.GetProperty("text").GetString());
+        var reference = data.GetProperty("content")[1];
         Assert.Equal("image", reference.GetProperty("kind").GetString());
         Assert.Equal(3, reference.GetProperty("number").GetInt32());
     }

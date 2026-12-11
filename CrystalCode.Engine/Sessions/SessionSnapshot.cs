@@ -29,7 +29,7 @@ public sealed record SessionSnapshot(
     LiveRound? Live,
     bool TurnActive,
     SessionActivity Activity,
-    IReadOnlyList<string> Queue,
+    IReadOnlyList<SessionContent> QueueContent,
     IReadOnlyList<TodoItem> Todos,
     IReadOnlyList<StatusFieldValue> StatusFields,
     TokenUsage? Usage,
@@ -41,4 +41,7 @@ public sealed record SessionSnapshot(
     TurnFinished? LastTurn,
     IReadOnlyList<ApprovalPassed> Approvals,
     PursueState? Pursue = null,
-    SessionCacheUsage? CacheUsage = null);
+    SessionCacheUsage? CacheUsage = null)
+{
+    public IReadOnlyList<string> Queue => QueueContent.Select(content => content.ToLegacyText()).ToArray();
+}

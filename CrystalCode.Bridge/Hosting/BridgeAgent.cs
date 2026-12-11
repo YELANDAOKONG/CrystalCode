@@ -5,6 +5,7 @@ using CrystalCode.Bridge.Prompts;
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Bridge.Transport.Interfaces;
 using CrystalCode.Bridge.Wire;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Sessions;
@@ -450,17 +451,31 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         // accepted into the queue and releases everything else for this origin.
         var origin = NextOrigin();
         var runner = bridge.Runner!;
+        var claimed = new HashSet<SessionAttachmentPart>();
         try
         {
-            return await SubmitPromptAsync(bridge, runner, prompt, origin, cancellationToken);
+            return await SubmitPromptAsync(bridge, runner, prompt, origin, claimed, cancellationToken);
         }
         finally
         {
             try
             {
+                if (claimed.Count > 0)
+                {
+                    await runner.InvokeAsync(session =>
+                    {
+                        foreach (var attachment in claimed)
+                        {
+                            session.TryTransferDraftAttachments(new SessionContent([attachment]), origin);
+                        }
+
+                        return true;
+                    }, BridgeSession.DraftOrigin);
+                }
+
                 await runner.InvokeAsync(session =>
                 {
-                    session.NotifyDraftChanged(string.Empty);
+                    session.NotifyDraftChanged(new SessionContent([]));
                     return true;
                 }, origin);
             }
@@ -476,6 +491,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         SessionRunner runner,
         JsonElement prompt,
         string origin,
+        HashSet<SessionAttachmentPart> claimed,
         CancellationToken cancellationToken)
     {
         var content = await PromptContent.ReadAsync(
@@ -484,11 +500,33 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             path => runner.InvokeAsync(session => Attached(session.TryAttachImageFile(path, out var image, out var error), image, error), origin),
             (kind, data, fileName) => runner.InvokeAsync(session =>
                 session.TryAttachResource(kind, data, fileName, out var attachment, out var error)
-                    ? (attachment.TrustedMarker, string.Empty) : ((string?)null, error), origin),
-            (kind, path) => runner.InvokeAsync(session => session.TryAttachResourceFile(kind, path), origin));
+                    ? new PromptAttachmentResult(new SessionAttachmentPart(kind, attachment.Number), string.Empty)
+                    : new PromptAttachmentResult(null, error), origin),
+            (kind, path) => runner.InvokeAsync(session =>
+            {
+                var (attachment, error) = session.TryAttachResourceFile(kind, path);
+                return new PromptAttachmentResult(attachment, error);
+            }, origin),
+            _features.Extensions ? async reference =>
+            {
+                if (claimed.Contains(reference))
+                {
+                    return true;
+                }
+
+                if (!await runner.InvokeAsync(session =>
+                        session.TryTransferDraftAttachments(new SessionContent([reference]), BridgeSession.DraftOrigin), origin))
+                {
+                    return false;
+                }
+
+                claimed.Add(reference);
+                return true;
+            } : null);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (string.IsNullOrWhiteSpace(content.Text))
+        if (string.IsNullOrWhiteSpace(content.Content.Text)
+            && !content.Content.Parts.OfType<SessionAttachmentPart>().Any())
         {
             throw JsonRpcException.InvalidParams("prompt has no content.");
         }
@@ -498,8 +536,8 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             bridge.Updates.Warn(warning);
         }
 
-        var command = SessionCommand.TryParse(content.Text.Trim(), out var parsed);
-        var pluginCommand = command && bridge.IsPluginCommand(content.Text);
+        var command = SessionCommand.TryParse(content.Content.Text.Trim(), out var parsed);
+        var pluginCommand = command && bridge.IsPluginCommand(content.Content.Text);
         if (command && !pluginCommand && CommandUnavailable(bridge, parsed) is { } unavailable)
         {
             throw JsonRpcException.Refused("command_refused", unavailable);
@@ -518,21 +556,12 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         // A retracted prompt already has an outcome, even before its reply is sent.
         using var cancel = cancellationToken.Register(waiting is null ? bridge.Cancel : waiting.Cancel);
 
-        var reservedImages = new List<ImageAttachment>();
-        var text = command ? content.Text : PromptContent.TrustAttached(content.Text, number =>
-        {
-            if (bridge.TakeAttached(number) is not { } image)
-            {
-                return false;
-            }
-
-            reservedImages.Add(image);
-            return true;
-        });
         SessionInputResult result;
         try
         {
-            result = await runner.SubmitAsync(text, origin);
+            result = command
+                ? await runner.SubmitAsync(content.Content.Text, origin)
+                : await runner.SubmitAsync(content.Content, origin);
         }
         catch (InvalidOperationException)
         {
@@ -542,11 +571,6 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         var refused = bridge.TakeError(origin);
         var startedTurn = bridge.Turns.Started > before;
         var queued = turnInput && result.Accepted && result.Queued;
-        if (!startedTurn && !result.Accepted)
-        {
-            bridge.RestoreAttached(reservedImages);
-        }
-
         if (refused is not null && !startedTurn)
         {
             throw JsonRpcException.Refused(command ? "command_refused" : "turn_failed", refused);
@@ -611,12 +635,14 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             "The child picker requires form support. Use _crystal/children/list and _crystal/children/get, or /child <id>.",
         SessionVerb.Resume when !_features.Forms && bridge.ResumeNeedsPicker(command.Argument) =>
             "The resume picker requires form support. Use /sessions and /resume <id>, or session/list and session/load.",
+        SessionVerb.Attach => "Send attachments as ACP content blocks.",
         SessionVerb.Edit => "The full-screen editor is terminal-only. Edit the prompt in your editor's composer before sending it.",
         _ => null
     };
 
-    private static ImageAttachResult Attached(bool attached, ImageAttachment? image, string error) =>
-        attached ? new ImageAttachResult(image!.TrustedMarker, string.Empty) : new ImageAttachResult(null, error);
+    private static PromptAttachmentResult Attached(bool attached, ImageAttachment? image, string error) =>
+        attached ? new PromptAttachmentResult(new SessionAttachmentPart(ResourceKind.Image, image!.Number), string.Empty)
+            : new PromptAttachmentResult(null, error);
 
     private static string Failure(string? error) =>
         string.IsNullOrWhiteSpace(error) ? "The turn failed." : error;

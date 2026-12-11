@@ -68,7 +68,8 @@ public static class ServerEndpoints
                 .Concat(ServerEventTypes)
                 .Order(StringComparer.Ordinal));
             WireWriter.Strings(writer, "interactionKinds", InteractionKind.All);
-            WireWriter.Strings(writer, "slashCommands", SlashCatalog.BuiltIn.Select(static spec => spec.Name));
+            WireWriter.Strings(writer, "slashCommands", SlashCatalog.BuiltIn
+                .Where(spec => spec.Verb != SessionVerb.Attach).Select(spec => spec.Name));
         }));
 
         app.MapGet("/snapshot", (HttpContext context) =>
@@ -86,19 +87,40 @@ public static class ServerEndpoints
         app.MapPost("/input", (HttpContext context, CancellationToken token) =>
             Mutate(context, server, ServerScope.Operate, token, async (body, runner, client) =>
             {
-                var text = Json.String(body, "text");
-                if (text is null)
+                SessionInputResult result;
+                if (body.TryGetProperty("content", out var parts))
                 {
-                    return RequestOutcome.Error(400, "text is required. Send an empty string to release the queue.");
+                    if (body.TryGetProperty("text", out _) || ContentInput.Read(parts) is not { } content)
+                    {
+                        return RequestOutcome.Error(400, "Send content as an array of text and attachment parts, or send text alone.");
+                    }
+
+                    result = await runner.SubmitAsync(content, client);
+                }
+                else if (Json.String(body, "text") is { } text)
+                {
+                    var commandText = text.Replace(AttachmentMarkerText.Prefix.ToString(), string.Empty, StringComparison.Ordinal);
+                    var needed = ServerScopes.ForInput(commandText);
+                    if (needed > AccessGuard.Scope(context))
+                    {
+                        return RequestOutcome.Error(403, $"This command needs the {ServerScopes.Name(needed)} scope.");
+                    }
+
+                    var isCommand = SessionCommand.TryParse(commandText.Trim(), out var command);
+                    if (isCommand && command.Verb == SessionVerb.Attach)
+                    {
+                        return RequestOutcome.Error(400, "Upload attachments through POST /resources/{kind}.");
+                    }
+
+                    result = isCommand || string.IsNullOrWhiteSpace(commandText)
+                        ? await runner.SubmitAsync(commandText, client)
+                        : await runner.SubmitAsync(SessionContent.Literal(text.Trim()), client);
+                }
+                else
+                {
+                    return RequestOutcome.Error(400, "Send content or text. An empty text string releases the queue.");
                 }
 
-                var needed = ServerScopes.ForInput(text);
-                if (needed > AccessGuard.Scope(context))
-                {
-                    return RequestOutcome.Error(403, $"This command needs the {ServerScopes.Name(needed)} scope.");
-                }
-
-                var result = await runner.SubmitAsync(text, client);
                 return RequestOutcome.Ok(Json.Write(writer =>
                 {
                     writer.WriteBoolean("accepted", result.Accepted);
@@ -118,15 +140,22 @@ public static class ServerEndpoints
                 writer.WriteBoolean("recalled", session.TryRecall()))));
 
         app.MapPost("/queue/retract", (HttpContext context, CancellationToken token) =>
-            Mutate(context, server, ServerScope.Operate, token, async (_, runner, client) =>
+            Mutate(context, server, ServerScope.Operate, token, async (body, runner, client) =>
             {
-                var text = await runner.InvokeAsync(
-                    static session => session.TryRetractQueued(out var value) ? value : null,
+                var content = await runner.InvokeAsync(
+                    static session => session.TryRetractQueuedContent(out var value, out _, transferToCurrentOrigin: true) ? value : null,
                     client);
                 return RequestOutcome.Ok(Json.Write(writer =>
                 {
-                    writer.WriteBoolean("retracted", text is not null);
-                    WireWriter.Optional(writer, "text", text);
+                    writer.WriteBoolean("retracted", content is not null);
+                    if (content is not null)
+                    {
+                        WireWriter.MessageContent(writer, content);
+                    }
+                    else
+                    {
+                        writer.WriteNull("text");
+                    }
                 }));
             }));
 
@@ -183,15 +212,14 @@ public static class ServerEndpoints
         app.MapPut("/draft", (HttpContext context, CancellationToken token) =>
             Mutate(context, server, ServerScope.Operate, token, async (body, runner, client) =>
             {
-                var text = Json.String(body, "text");
-                if (text is null)
+                if (!body.TryGetProperty("content", out var parts) || ContentInput.Read(parts) is not { } draft)
                 {
-                    return RequestOutcome.Error(400, "text is required.");
+                    return RequestOutcome.Error(400, "content must be an array of text and attachment parts.");
                 }
 
                 await runner.InvokeAsync(session =>
                 {
-                    session.NotifyDraftChanged(text);
+                    session.NotifyDraftChanged(draft);
                     return true;
                 }, client);
                 return RequestOutcome.Ok("{}");

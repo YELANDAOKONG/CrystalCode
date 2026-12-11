@@ -2,7 +2,6 @@ using System.Text.Json;
 
 using Crystal.Tools;
 
-using CrystalCode.Bridge.Prompts;
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Bridge.Wire;
 using CrystalCode.Engine.Approvals;
@@ -28,7 +27,7 @@ namespace CrystalCode.Bridge.Hosting;
 /// </summary>
 internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPrompt, ISessionChooser, IWorkspaceTrustPrompt
 {
-    private const string DraftOrigin = "composer-draft";
+    public const string DraftOrigin = "composer-draft";
 
     private readonly JsonRpcConnection _connection;
     private readonly ClientFeatures _features;
@@ -37,7 +36,6 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
     private readonly SessionState _state = new();
     private readonly Dictionary<string, Waiting> _waiting = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _errors = new(StringComparer.Ordinal);
-    private readonly HashSet<int> _attached = [];
     private readonly CancellationTokenSource _stop = new();
     private readonly TaskCompletionSource _startupReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _workspace;
@@ -80,7 +78,7 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
                 () => Volatile.Read(ref _workspace),
                 features.Notices,
                 features.BooleanOptions,
-                (kind, number) => kind == ResourceKind.Image ? Attachment(kind, number) : null,
+                Attachment,
                 features.Compaction,
                 offered: offeredOptions),
             features.Subagents);
@@ -190,84 +188,38 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
         ResumeRequest.TryParse(argument, Workspace!, _store!, out var request, out _)
         && request.Target != ResumeRequest.Kind.Session;
 
-    public Task<(bool Attached, ImageAttachment? Image, string Error)> AttachImageAsync(ReadOnlyMemory<byte> bytes) =>
+    public Task<(bool Attached, int Number, string? MimeType, string Error)> AttachAsync(
+        ResourceKind kind, ReadOnlyMemory<byte> bytes, string? fileName) =>
         Runner!.InvokeAsync(session =>
         {
-            var attached = session.TryAttachImage(bytes, out var image, out var error);
-            if (image is not null)
-            {
-                lock (_gate)
-                {
-                    _attached.Add(image.Number);
-                }
-            }
-
-            return (attached, image, error);
+            var attached = session.TryAttachResource(kind, bytes, fileName, out var attachment, out var error);
+            return (attached, attachment.Number, attached ? attachment.MimeType : null, error);
         }, DraftOrigin);
 
-    public Task SyncDraftAsync(string text) => Runner!.InvokeAsync(session =>
+    public Task SyncDraftAsync(SessionContent content) => Runner!.InvokeAsync(session =>
     {
-        // Draft updates never submit these markers. The engine only considers
-        // images owned by this draft when deciding what it can discard.
-        session.NotifyDraftChanged(PromptContent.TrustAttached(text, static _ => true));
-        lock (_gate)
-        {
-            _attached.RemoveWhere(number => !session.TryGetImage(number, out _));
-        }
-
+        session.NotifyDraftChanged(content);
         return true;
     }, DraftOrigin);
 
-    /// <summary>Takes an attached number once; see <see cref="PromptContent.TrustAttached"/>.</summary>
-    public ImageAttachment? TakeAttached(int number)
-    {
-        lock (_gate)
-        {
-            return _attached.Remove(number) && Session!.TryGetImage(number, out var image) ? image : null;
-        }
-    }
-
-    public void RestoreAttached(IReadOnlyList<ImageAttachment> images)
-    {
-        lock (_gate)
-        {
-            foreach (var image in images)
-            {
-                if (Session!.TryGetImage(image.Number, out var current) && ReferenceEquals(image, current))
-                {
-                    _attached.Add(image.Number);
-                }
-            }
-        }
-    }
-
     /// <summary>Returns the newest draft and ends the request that originally queued it.</summary>
-    public Task<string?> RetractQueuedAsync() => Runner!.InvokeAsync(session =>
+    public Task<SessionContent?> RetractQueuedAsync() => Runner!.InvokeAsync(session =>
     {
-        if (!session.TryRetractQueued(out var text, out var origin))
+        if (!session.TryRetractQueuedContent(out var content, out var origin, transferToCurrentOrigin: true))
         {
             return null;
         }
 
         lock (_gate)
         {
-            foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
-            {
-                if (kind == ResourceKind.Image && session.TryGetImage(number, out _))
-                {
-                    // Returning an unsent image to the draft lets the next prompt name it once again.
-                    _attached.Add(number);
-                }
-            }
-
             if (origin is not null && _waiting.Remove(origin, out var waiting))
             {
                 waiting.Retract();
             }
         }
 
-        return text;
-    });
+        return content;
+    }, DraftOrigin);
 
     /// <summary>Captures the structured values of the next report of <paramref name="kind"/>.</summary>
     public ReportCapture CaptureReport(string kind)
@@ -446,12 +398,6 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             case ConversationCleared or HistoryReplayed:
                 // /clear and /resume discard queued follow-ups.
                 Turns.OnCleared();
-                lock (_gate)
-                {
-                    // The engine drops its images with the conversation.
-                    _attached.Clear();
-                }
-
                 break;
             case ToolCallsIssued calls:
                 // The question tool asks through IUserPrompt without its call id.
@@ -678,10 +624,8 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
         }
     }
 
-    private (string MimeType, string? FileName, ReadOnlyMemory<byte> Data)? Attachment(ResourceKind kind, int number) =>
-        Session?.GetAttachment(kind, number) is { Data: { } data } attachment
-            ? (attachment.MimeType, attachment.FileName, data)
-            : null;
+    private (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)? Attachment(ResourceKind kind, int number) =>
+        Session?.GetAttachment(kind, number);
 
     private void Send(Action<Utf8JsonWriter> update)
         => SendTo(null, update);

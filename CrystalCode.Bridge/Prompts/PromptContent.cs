@@ -1,23 +1,14 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 using CrystalCode.Bridge.Transport;
+using CrystalCode.Bridge.Wire;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 
 namespace CrystalCode.Bridge.Prompts;
 
-/// <summary>
-/// Turns the content blocks of one <c>session/prompt</c> into the text the
-/// session submits. Every advertised block is accepted: a block the engine
-/// cannot use becomes a one-line mention, never an error. Mention text is
-/// fixed English authored here; client values inside it are flattened to one
-/// line and bounded. Images go through
-/// <see cref="CodingSession.TryAttachImage"/>, so the engine checks the bytes.
-/// The invisible image marker prefix is removed from client text, so only an
-/// image attached here can produce a trusted marker.
-/// </summary>
-internal static partial class PromptContent
+/// <summary>Maps ACP blocks to ordered session content and stages usable media.</summary>
+internal static class PromptContent
 {
     private const int MaximumValueCharacters = 512;
 
@@ -25,21 +16,16 @@ internal static partial class PromptContent
 
     private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
-    /// <summary>
-    /// Reads one prompt. <paramref name="attach"/> attaches image bytes;
-    /// <paramref name="attachFile"/> attaches a local image file through the
-    /// engine's <c>/attach</c> checks. Each returns the trusted marker or the
-    /// reason it failed.
-    /// </summary>
-    public static async Task<PromptText> ReadAsync(
+    public static async Task<PromptReadResult> ReadAsync(
         JsonElement prompt,
-        Func<ReadOnlyMemory<byte>, Task<ImageAttachResult>> attach,
-        Func<string, Task<ImageAttachResult>>? attachFile = null,
-        Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<(string? Marker, string Error)>>? attachResource = null,
-        Func<ResourceKind, string, Task<(string? Marker, string Error)>>? attachResourceFile = null)
+        Func<ReadOnlyMemory<byte>, Task<PromptAttachmentResult>> attach,
+        Func<string, Task<PromptAttachmentResult>>? attachFile = null,
+        Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<PromptAttachmentResult>>? attachResource = null,
+        Func<ResourceKind, string, Task<PromptAttachmentResult>>? attachResourceFile = null,
+        Func<SessionAttachmentPart, Task<bool>>? claimDraft = null)
     {
         ArgumentNullException.ThrowIfNull(attach);
-        attachFile ??= static _ => Task.FromResult(new ImageAttachResult(null, string.Empty));
+        attachFile ??= static _ => Task.FromResult(new PromptAttachmentResult(null, string.Empty));
         if (prompt.ValueKind != JsonValueKind.Array)
         {
             throw JsonRpcException.InvalidParams("prompt must be an array of content blocks.");
@@ -54,7 +40,7 @@ internal static partial class PromptContent
             throw JsonRpcException.InvalidParams("Audio input is not supported.");
         }
 
-        var parts = new List<string>();
+        var parts = new List<SessionContentPart>();
         var warnings = new List<string>();
         foreach (var block in prompt.EnumerateArray())
         {
@@ -65,35 +51,38 @@ internal static partial class PromptContent
                 throw JsonRpcException.InvalidParams("Each content block needs a type.");
             }
 
-            switch (typeElement.GetString())
+            var part = typeElement.GetString() switch
             {
-                case "text":
-                    parts.Add(Untrusted(JsonParams.RequiredString(block, "text")));
-                    break;
-                case "image":
-                    parts.Add(await ImageAsync(JsonParams.RequiredString(block, "data"), attach, warnings));
-                    break;
-                case "audio":
-                    parts.Add(await AudioAsync(block, attachResource!));
-                    break;
-                case "resource":
-                    parts.Add(await ResourceAsync(block, attach, warnings, attachResource));
-                    break;
-                case "resource_link":
-                    parts.Add(await LinkAsync(block, attachFile, attachResourceFile));
-                    break;
-                default:
-                    throw JsonRpcException.InvalidParams("Unsupported content block type.");
+                "text" => new SessionTextPart(Untrusted(JsonParams.RequiredString(block, "text"))),
+                "image" => await ImageAsync(JsonParams.RequiredString(block, "data"), attach, warnings),
+                "audio" => await AudioAsync(block, attachResource!),
+                "resource" => await ResourceAsync(block, attach, warnings, attachResource),
+                "resource_link" => await LinkAsync(block, attachFile, attachResourceFile, claimDraft),
+                _ => throw JsonRpcException.InvalidParams("Unsupported content block type.")
+            };
+            if (part is SessionTextPart text)
+            {
+                if (text.Text.Length == 0)
+                {
+                    continue;
+                }
+
+                if (parts.LastOrDefault() is SessionTextPart previous)
+                {
+                    parts[^1] = new SessionTextPart(previous.Text + "\n\n" + text.Text);
+                    continue;
+                }
             }
+
+            parts.Add(part);
         }
 
-        var text = string.Join("\n\n", parts.Where(static part => part.Length > 0));
-        return new PromptText(text, warnings);
+        return new PromptReadResult(new SessionContent(parts), warnings);
     }
 
-    private static async Task<string> ImageAsync(
+    private static async Task<SessionContentPart> ImageAsync(
         string base64,
-        Func<ReadOnlyMemory<byte>, Task<ImageAttachResult>> attach,
+        Func<ReadOnlyMemory<byte>, Task<PromptAttachmentResult>> attach,
         List<string> warnings)
     {
         byte[] bytes;
@@ -109,29 +98,29 @@ internal static partial class PromptContent
         return await AttachAsync(bytes, attach, warnings);
     }
 
-    private static async Task<string> AttachAsync(
+    private static async Task<SessionContentPart> AttachAsync(
         byte[] bytes,
-        Func<ReadOnlyMemory<byte>, Task<ImageAttachResult>> attach,
+        Func<ReadOnlyMemory<byte>, Task<PromptAttachmentResult>> attach,
         List<string> warnings)
     {
         var result = await attach(bytes);
-        return result.Marker ?? NotAttached(result.Error, warnings);
+        return result.Attachment is { } attachment ? attachment : NotAttached(result.Error, warnings);
     }
 
-    private static string NotAttached(string reason, List<string> warnings)
+    private static SessionTextPart NotAttached(string reason, List<string> warnings)
     {
         var line = OneLine(reason.TrimEnd('.'));
         warnings.Add("Image not attached: " + line + ".");
-        return "[Image not attached: " + line + "]";
+        return new SessionTextPart("[Image not attached: " + line + "]");
     }
 
-    private static async Task<string> AudioAsync(
+    private static async Task<SessionContentPart> AudioAsync(
         JsonElement block,
-        Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<(string? Marker, string Error)>> attach)
+        Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<PromptAttachmentResult>> attach)
     {
         var data = DecodeResource(JsonParams.RequiredString(block, "data"), "audio.data");
         var result = await attach(ResourceKind.Audio, data, null);
-        return result.Marker ?? throw JsonRpcException.InvalidParams(result.Error);
+        return result.Attachment ?? throw JsonRpcException.InvalidParams(result.Error);
     }
 
     private static byte[] DecodeResource(string base64, string field)
@@ -152,11 +141,11 @@ internal static partial class PromptContent
         }
     }
 
-    private static async Task<string> ResourceAsync(
+    private static async Task<SessionContentPart> ResourceAsync(
         JsonElement block,
-        Func<ReadOnlyMemory<byte>, Task<ImageAttachResult>> attach,
+        Func<ReadOnlyMemory<byte>, Task<PromptAttachmentResult>> attach,
         List<string> warnings,
-        Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<(string? Marker, string Error)>>? attachResource)
+        Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<PromptAttachmentResult>>? attachResource)
     {
         if (!block.TryGetProperty("resource", out var resource) || resource.ValueKind != JsonValueKind.Object)
         {
@@ -173,13 +162,13 @@ internal static partial class PromptContent
                 && System.Text.Encoding.UTF8.GetByteCount(text) <= ImageAttachment.MaximumBytes)
             {
                 var result = await attachResource(ResourceKind.Document, System.Text.Encoding.UTF8.GetBytes(text), heading);
-                if (result.Marker is { } marker)
+                if (result.Attachment is { } attachment)
                 {
-                    return marker;
+                    return attachment;
                 }
             }
 
-            return Fenced(heading, mimeType, text);
+            return new SessionTextPart(Fenced(heading, mimeType, text));
         }
 
         var blob = JsonParams.RequiredString(resource, "blob");
@@ -193,9 +182,9 @@ internal static partial class PromptContent
         if (attachResource is not null && ResourceKinds.TryIdentifyAttachment(mimeType, heading, out var kind))
         {
             var result = await attachResource(kind, bytes, heading);
-            if (result.Marker is { } marker)
+            if (result.Attachment is { } attachment)
             {
-                return marker;
+                return attachment;
             }
 
             if (!IsTextMime(mimeType))
@@ -206,12 +195,12 @@ internal static partial class PromptContent
 
         if (IsTextMime(mimeType) && TryUtf8(bytes, out var decoded))
         {
-            return Fenced(heading, mimeType, decoded);
+            return new SessionTextPart(Fenced(heading, mimeType, decoded));
         }
 
-        return "[Attached resource not shown: " + OneLine(heading) + " " + OneLine(mimeType ?? "unknown type")
+        return new SessionTextPart("[Attached resource not shown: " + OneLine(heading) + " " + OneLine(mimeType ?? "unknown type")
             + ", " + bytes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + " bytes, binary content is not passed to the model]";
+            + " bytes, binary content is not passed to the model]");
     }
 
     /// <summary>
@@ -219,28 +208,36 @@ internal static partial class PromptContent
     /// does not (outside what <c>/attach</c> resolves, too large, not a valid
     /// image, or no image input), the link becomes the file mention.
     /// </summary>
-    private static async Task<string> LinkAsync(JsonElement block, Func<string, Task<ImageAttachResult>> attachFile,
-        Func<ResourceKind, string, Task<(string? Marker, string Error)>>? attachResourceFile)
+    private static async Task<SessionContentPart> LinkAsync(JsonElement block, Func<string, Task<PromptAttachmentResult>> attachFile,
+        Func<ResourceKind, string, Task<PromptAttachmentResult>>? attachResourceFile,
+        Func<SessionAttachmentPart, Task<bool>>? claimDraft)
     {
         var uri = JsonParams.RequiredString(block, "uri");
+        if (claimDraft is not null && CrystalWire.DraftReference(uri) is { } reference)
+        {
+            return await claimDraft(reference)
+                ? reference
+                : throw JsonRpcException.InvalidParams("The prompt contains an unavailable draft attachment.");
+        }
+
         if (TryLocalPath(uri, out var path) && File.Exists(path))
         {
             var mimeType = JsonParams.OptionalString(block, "mimeType");
             if ((ImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)
                     || mimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
-                && (await attachFile(path)).Marker is { } imageMarker)
+                && (await attachFile(path)).Attachment is { } image)
             {
-                return imageMarker;
+                return image;
             }
 
             if (attachResourceFile is not null && ResourceKinds.TryIdentifyAttachment(mimeType, path, out var kind)
-                && (await attachResourceFile(kind, path)).Marker is { } marker)
+                && (await attachResourceFile(kind, path)).Attachment is { } attachment)
             {
-                return marker;
+                return attachment;
             }
         }
 
-        return Link(block, uri);
+        return new SessionTextPart(Link(block, uri));
     }
 
     private static string Link(JsonElement block, string uri)
@@ -284,27 +281,6 @@ internal static partial class PromptContent
 
     private static string Untrusted(string text) =>
         text.Replace(AttachmentMarkerText.Prefix.ToString(), string.Empty, StringComparison.Ordinal);
-
-    /// <summary>
-    /// Clients cannot type the invisible marker prefix, so an image attached
-    /// by <c>_crystal/image/attach</c> is referenced as its plain
-    /// <c>[Image #N]</c>. That plain text becomes the trusted marker only for
-    /// a number <paramref name="take"/> accepts, which is a number attached
-    /// that way and not yet used, so typed text cannot name another image.
-    /// </summary>
-    public static string TrustAttached(string text, Func<int, bool> take)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(take);
-        return PlainMarker().Replace(text, match =>
-            int.TryParse(match.Groups[1].ValueSpan, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
-            && take(number)
-                ? AttachmentMarkerText.TagImage(number)
-                : match.Value);
-    }
-
-    [GeneratedRegex(@"(?<!\u2063)\[Image #([0-9]{1,9})\]")]
-    private static partial Regex PlainMarker();
 
     /// <summary>A <c>file://</c> URI with no remote host and an absolute local path.</summary>
     private static bool TryLocalPath(string uri, out string path)

@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Text.Json;
 
 using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Bridge.Transport;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
@@ -369,7 +371,7 @@ internal static class CrystalWire
                 case ChatMessage message:
                     writer.WriteString("kind", "message");
                     writer.WriteString("role", message.Role.Value);
-                    Text(writer, "text", message.Text);
+                    MessageContent(writer, SessionContent.FromMessage(message));
                     break;
                 case ChatReasoningItem reasoning:
                     writer.WriteString("kind", "reasoning");
@@ -393,7 +395,7 @@ internal static class CrystalWire
                     writer.WriteString("kind", "tool_result");
                     writer.WriteString("callId", result.CallId);
                     writer.WriteString("status", result.Status.Value);
-                    Text(writer, "text", result.Text);
+                    MessageContent(writer, SessionContent.FromToolResult(result));
                     break;
                 default:
                     writer.WriteString("kind", "unknown");
@@ -414,38 +416,108 @@ internal static class CrystalWire
         writer.WriteString("inputKind", call.InputKind.Value);
     }
 
-    /// <summary>Text with display labels and typed references to its attachments.</summary>
-    public static void Text(Utf8JsonWriter writer, string name, string text)
+    public static void MessageContent(Utf8JsonWriter writer, SessionContent content, bool draft = false)
     {
-        writer.WriteString(name, AttachmentMarkerText.Display(text));
-        var attachments = AttachmentMarkerText.Matches(text)
-            .Select(static marker => (marker.Kind, marker.Number)).Distinct().ToArray();
-        var images = attachments.Where(static marker => marker.Kind == ResourceKind.Image).ToArray();
-        if (images.Length > 0)
+        writer.WriteString("text", content.Text);
+        writer.WriteStartArray("content");
+        foreach (var part in content.Parts)
         {
-            writer.WriteStartArray("images");
-            foreach (var image in images)
+            writer.WriteStartObject();
+            switch (part)
             {
-                writer.WriteNumberValue(image.Number);
+                case SessionTextPart text:
+                    writer.WriteString("type", "text");
+                    writer.WriteString("text", text.Text);
+                    break;
+                case SessionAttachmentPart attachment:
+                    writer.WriteString("type", "attachment");
+                    AttachmentReference(writer, attachment, draft);
+                    break;
             }
 
-            writer.WriteEndArray();
+            writer.WriteEndObject();
         }
 
-        var resources = attachments.Where(static marker => marker.Kind != ResourceKind.Image).ToArray();
-        if (resources.Length > 0)
+        writer.WriteEndArray();
+    }
+
+    public static void Queue(Utf8JsonWriter writer, string name, IEnumerable<SessionContent> items)
+    {
+        writer.WriteStartArray(name);
+        foreach (var item in items)
         {
-            writer.WriteStartArray("resources");
-            foreach (var (kind, number) in resources)
+            writer.WriteStartObject();
+            MessageContent(writer, item);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    public static void AttachmentReference(Utf8JsonWriter writer, SessionAttachmentPart attachment, bool draft)
+    {
+        var kind = ResourceKinds.Word(attachment.Kind);
+        writer.WriteString("kind", kind);
+        writer.WriteNumber("number", attachment.Number);
+        if (draft)
+        {
+            writer.WriteString("uri", $"crystal-resource://draft/{kind}/{attachment.Number.ToString(CultureInfo.InvariantCulture)}");
+        }
+    }
+
+    public static SessionAttachmentPart? DraftReference(string uri)
+    {
+        const string prefix = "crystal-resource://draft/";
+        if (!uri.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var path = uri.AsSpan(prefix.Length);
+        var separator = path.IndexOf('/');
+        return separator > 0 && ResourceKinds.TryParse(path[..separator].ToString(), out var kind)
+            && int.TryParse(path[(separator + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            && number > 0 ? new SessionAttachmentPart(kind, number) : null;
+    }
+
+    public static SessionContent ReadContent(JsonElement parameters)
+    {
+        var content = JsonParams.OptionalArray(parameters, "content")
+            ?? throw JsonRpcException.InvalidParams("content must be an array of message parts.");
+        var parts = new List<SessionContentPart>();
+        foreach (var part in content.EnumerateArray())
+        {
+            if (part.ValueKind != JsonValueKind.Object)
             {
-                writer.WriteStartObject();
-                writer.WriteString("kind", ResourceKinds.Word(kind));
-                writer.WriteNumber("number", number);
-                writer.WriteEndObject();
+                throw JsonRpcException.InvalidParams("Each content part must be an object.");
             }
 
-            writer.WriteEndArray();
+            parts.Add(JsonParams.RequiredString(part, "type") switch
+            {
+                "text" => new SessionTextPart(JsonParams.RequiredString(part, "text")),
+                "attachment" => ReadAttachmentReference(part),
+                _ => throw JsonRpcException.InvalidParams("type must be text or attachment.")
+            });
         }
+
+        return new SessionContent(parts);
+    }
+
+    public static ResourceKind ReadResourceKind(JsonElement value) =>
+        ResourceKinds.TryParse(JsonParams.RequiredString(value, "kind"), out var kind)
+            ? kind
+            : throw JsonRpcException.InvalidParams("kind must be image, audio, video, or document.");
+
+    public static SessionAttachmentPart ReadAttachmentReference(JsonElement value)
+    {
+        var kind = ReadResourceKind(value);
+        if (!value.TryGetProperty("number", out var number) || number.ValueKind != JsonValueKind.Number
+            || !number.TryGetInt32(out var id) || id <= 0)
+        {
+            throw JsonRpcException.InvalidParams("number must be a positive integer.");
+        }
+
+        return new SessionAttachmentPart(kind, id);
     }
 
     public static void Side(Utf8JsonWriter writer, string name, SideQuestionSnapshot side)
@@ -870,7 +942,7 @@ internal static class CrystalWire
         writer.WriteStartObject();
         Chrome(writer, "chrome", snapshot.Chrome);
         Preferences(writer, "preferences", snapshot.Preferences);
-        Commands(writer, "commands", snapshot.Commands);
+        Commands(writer, "commands", snapshot.Commands.Where(command => command.Name != "attach").ToArray());
         Strings(writer, "promptHistory", snapshot.PromptHistory);
         Items(writer, "conversation", snapshot.Conversation);
         if (snapshot.Live is { } live)
@@ -897,7 +969,7 @@ internal static class CrystalWire
 
         writer.WriteBoolean("turnActive", snapshot.TurnActive);
         writer.WriteString("activity", ActivityName(snapshot.Activity));
-        Strings(writer, "queue", snapshot.Queue.Select(AttachmentMarkerText.Display));
+        Queue(writer, "queue", snapshot.QueueContent);
         Todos(writer, "todos", snapshot.Todos);
         Pursue(writer, "pursue", snapshot.Pursue);
         StatusFields(writer, "statusFields", snapshot.StatusFields);

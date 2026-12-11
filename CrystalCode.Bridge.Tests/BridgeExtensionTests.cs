@@ -190,7 +190,7 @@ public sealed class BridgeExtensionTests
         var cycled = await fixture.RequestAsync("_crystal/mode/cycle", new { sessionId = id });
         var verbose = await fixture.RequestAsync("_crystal/verbose", new { sessionId = id, target = "tools", enabled = false });
         var badVerbose = await fixture.RequestAsync("_crystal/verbose", new { sessionId = id, target = "nope", enabled = true });
-        var draft = await fixture.RequestAsync("_crystal/draft", new { sessionId = id, text = "typing" });
+        var draft = await fixture.RequestAsync("_crystal/draft", new { sessionId = id, content = new[] { new { type = "text", text = "typing" } } });
         var recall = await fixture.RequestAsync("_crystal/recall", new { sessionId = id });
 
         Assert.Equal("plan", toggled.GetProperty("result").GetProperty("mode").GetString());
@@ -234,14 +234,18 @@ public sealed class BridgeExtensionTests
                 """{"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"eyes":{"contextWindow":8192,"imageInput":true}}}}"""));
         var id = await fixture.OpenAsync();
 
-        var attached = (await fixture.RequestAsync("_crystal/image/attach", new { sessionId = id, data = Convert.ToBase64String(png) })).GetProperty("result");
+        var attachCommand = await fixture.RequestAsync("session/prompt",
+            new { sessionId = id, prompt = new[] { new { type = "text", text = "/attach sample.png" } } });
+        Assert.Contains("ACP content blocks", attachCommand.GetProperty("error").GetProperty("message").GetString());
+
+        var attached = (await fixture.RequestAsync("_crystal/attachment/attach", new { sessionId = id, kind = "image", data = Convert.ToBase64String(png) })).GetProperty("result");
         var number = attached.GetProperty("number").GetInt32();
-        var fetched = (await fixture.RequestAsync("_crystal/image/get", new { sessionId = id, number })).GetProperty("result");
-        var missing = await fixture.RequestAsync("_crystal/image/get", new { sessionId = id, number = 99 });
-        var invalid = await fixture.RequestAsync("_crystal/image/attach", new { sessionId = id, data = Convert.ToBase64String("nope"u8.ToArray()) });
+        var fetched = (await fixture.RequestAsync("_crystal/attachment/get", new { sessionId = id, kind = "image", number })).GetProperty("result");
+        var missing = await fixture.RequestAsync("_crystal/attachment/get", new { sessionId = id, kind = "image", number = 99 });
+        var invalid = await fixture.RequestAsync("_crystal/attachment/attach", new { sessionId = id, kind = "image", data = Convert.ToBase64String("nope"u8.ToArray()) });
 
         Assert.Equal("image/png", attached.GetProperty("mimeType").GetString());
-        Assert.StartsWith("\u2063", attached.GetProperty("trustedMarker").GetString(), StringComparison.Ordinal);
+        Assert.Equal($"crystal-resource://draft/image/{number}", attached.GetProperty("uri").GetString());
         Assert.Equal(png, fetched.GetProperty("data").GetBytesFromBase64());
         Assert.Equal(-32002, missing.GetProperty("error").GetProperty("code").GetInt32());
         Assert.Equal(-32602, invalid.GetProperty("error").GetProperty("code").GetInt32());
@@ -261,14 +265,18 @@ public sealed class BridgeExtensionTests
                 {"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{
                   "eyes":{"contextWindow":8192,"imageInput":true},"text":{"contextWindow":8192}}}}
                 """));
-        var id = await fixture.OpenAsync();
+        var id = await fixture.OpenAsync(Notified);
         var kept = await AttachAsync();
         var removed = await AttachAsync();
-        var marker = kept.GetProperty("marker").GetString();
         var number = kept.GetProperty("number").GetInt32();
-        var prompt = new[] { new { type = "text", text = "What is this? " + marker } };
+        var prompt = new object[]
+        {
+            new { type = "text", text = "What is this? [Image #99]" },
+            new { type = "resource_link", uri = kept.GetProperty("uri").GetString(), name = "image" }
+        };
 
-        var sync = await fixture.RequestAsync("_crystal/draft", new { sessionId = id, text = marker });
+        var sync = await fixture.RequestAsync("_crystal/draft",
+            new { sessionId = id, content = new[] { new { type = "attachment", kind = "image", number } } });
         Assert.True(sync.TryGetProperty("result", out _));
         var discarded = await FetchAsync(removed.GetProperty("number").GetInt32());
         Assert.Equal(-32002, discarded.GetProperty("error").GetProperty("code").GetInt32());
@@ -288,10 +296,10 @@ public sealed class BridgeExtensionTests
             .SelectMany(static message => message.Contents).OfType<ImageContent>());
 
         async Task<JsonElement> AttachAsync() =>
-            (await fixture.RequestAsync("_crystal/image/attach", new { sessionId = id, data = png })).GetProperty("result");
+            (await fixture.RequestAsync("_crystal/attachment/attach", new { sessionId = id, kind = "image", data = png })).GetProperty("result");
 
         Task<JsonElement> FetchAsync(int imageNumber) =>
-            fixture.RequestAsync("_crystal/image/get", new { sessionId = id, number = imageNumber });
+            fixture.RequestAsync("_crystal/attachment/get", new { sessionId = id, kind = "image", number = imageNumber });
 
         async Task SwitchModelAsync(string value)
         {
@@ -300,17 +308,6 @@ public sealed class BridgeExtensionTests
                 static option => option.GetProperty("id").GetString() == "model");
             Assert.Equal(value, option.GetProperty("currentValue").GetString());
         }
-    }
-
-    [Fact]
-    public void PlainMarker_IsTrustedOnlyForAnAttachedNumberOnce()
-    {
-        var attached = new HashSet<int> { 2 };
-
-        var text = Prompts.PromptContent.TrustAttached("see [Image #2] and [Image #3] and [Image #2]", attached.Remove);
-
-        Assert.Equal("see \u2063[Image #2] and [Image #3] and [Image #2]", text);
-        Assert.Empty(attached);
     }
 
     [Fact]
@@ -471,7 +468,7 @@ public sealed class BridgeExtensionTests
         await fixture.NotifyAsync("session/cancel", new { sessionId = id });
         await second.WaitAsync(BridgeFixture.Wait);
 
-        Assert.Equal("later", queue.GetProperty("params").GetProperty("items")[0].GetString());
+        Assert.Equal("later", queue.GetProperty("params").GetProperty("items")[0].GetProperty("text").GetString());
     }
 
     [Fact]
@@ -504,10 +501,10 @@ public sealed class BridgeExtensionTests
         var retracted = (await fixture.RequestAsync("_crystal/queue/retract", new { sessionId = id })).GetProperty("result");
         var snapshot = (await fixture.RequestAsync("_crystal/snapshot", new { sessionId = id })).GetProperty("result");
 
-        Assert.Equal("second", queue.GetProperty("params").GetProperty("items")[1].GetString());
+        Assert.Equal("second", queue.GetProperty("params").GetProperty("items")[1].GetProperty("text").GetString());
         Assert.True(retracted.GetProperty("retracted").GetBoolean());
         Assert.Equal("second", retracted.GetProperty("text").GetString());
-        Assert.Equal("first", Assert.Single(snapshot.GetProperty("queue").EnumerateArray()).GetString());
+        Assert.Equal("first", Assert.Single(snapshot.GetProperty("queue").EnumerateArray()).GetProperty("text").GetString());
         await fixture.NotifyAsync("$/cancel_request", new { requestId = newestId });
         Assert.Equal("cancelled", (await newest.WaitAsync(BridgeFixture.Wait)).GetProperty("result").GetProperty("stopReason").GetString());
         Assert.False(older.IsCompleted);
@@ -529,9 +526,9 @@ public sealed class BridgeExtensionTests
     }
 
     [Fact]
-    public async Task QueueRetract_ResubmittingTheTextRestoresItsImageOnce()
+    public async Task QueueRetract_ResubmittingTheDraftLinkRestoresItsDocumentOnce()
     {
-        const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        var data = Convert.ToBase64String("%PDF-1.7"u8);
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var vision = new VisionModel
@@ -547,7 +544,7 @@ public sealed class BridgeExtensionTests
             options: static launch => launch with { Provider = "seen", Model = "eyes" },
             prepare: static (home, _) => File.WriteAllText(
                 Path.Combine(home.Root, "providers.json"),
-                """{"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"eyes":{"contextWindow":8192,"imageInput":true}}}}"""));
+                """{"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"eyes":{"contextWindow":8192,"fileInput":true}}}}"""));
         var id = await fixture.OpenAsync(Notified);
         var (_, running) = await fixture.StartRequestAsync("session/prompt", TextPrompt("first"));
         await held.Task.WaitAsync(BridgeFixture.Wait);
@@ -556,33 +553,98 @@ public sealed class BridgeExtensionTests
             sessionId = id,
             prompt = new object[]
             {
-                new { type = "text", text = "see image" },
-                new { type = "image", data = Png, mimeType = "image/png" }
+                new { type = "text", text = "see [Document #1]" },
+                new { type = "resource", resource = new { uri = "memory://sample.pdf", mimeType = "application/pdf", blob = data } }
             }
         });
         await fixture.WaitForAsync(static message => Method(message) == "_crystal/queue"
             && message.GetProperty("params").GetProperty("items").GetArrayLength() == 1);
 
         var retracted = await fixture.RequestAsync("_crystal/queue/retract", new { sessionId = id });
-        var text = retracted.GetProperty("result").GetProperty("text").GetString()!;
-        Assert.Contains('\u2063', text);
+        var draft = retracted.GetProperty("result");
+        var text = draft.GetProperty("text").GetString()!;
+        Assert.Equal("see [Document #1]", text);
+        var reference = draft.GetProperty("content")[1];
+        Assert.Equal("document", reference.GetProperty("kind").GetString());
+        var uri = reference.GetProperty("uri").GetString();
         Assert.Equal("cancelled", (await queued.WaitAsync(BridgeFixture.Wait)).GetProperty("result").GetProperty("stopReason").GetString());
         release.SetResult();
         Assert.Equal("end_turn", (await running.WaitAsync(BridgeFixture.Wait)).GetProperty("result").GetProperty("stopReason").GetString());
-        var resent = await fixture.RequestAsync("session/prompt", TextPrompt(text));
+        var withAttachment = new
+        {
+            sessionId = id,
+            prompt = new object[]
+            {
+                new { type = "text", text },
+                new { type = "resource_link", uri, name = "sample.pdf" }
+            }
+        };
+        var resent = await fixture.RequestAsync("session/prompt", withAttachment);
         Assert.Equal("end_turn", resent.GetProperty("result").GetProperty("stopReason").GetString());
         var repeated = await fixture.RequestAsync("session/prompt", TextPrompt(text));
         Assert.Equal("end_turn", repeated.GetProperty("result").GetProperty("stopReason").GetString());
 
+        var expired = await fixture.RequestAsync("session/prompt", withAttachment);
+        Assert.Equal(-32602, expired.GetProperty("error").GetProperty("code").GetInt32());
         Assert.Equal(3, vision.Requests.Count);
-        Assert.Single(LastUser(vision.Requests[1]).Contents, static part => part is ImageContent);
-        Assert.DoesNotContain(LastUser(vision.Requests[2]).Contents, static part => part is ImageContent);
+        Assert.Single(LastUser(vision.Requests[1]).Contents, static part => part is FileContent);
+        Assert.DoesNotContain(LastUser(vision.Requests[2]).Contents, static part => part is FileContent);
 
         object TextPrompt(string message) => new { sessionId = id, prompt = new[] { new { type = "text", text = message } } };
 
         static MultimodalMessage LastUser(MultimodalChatRequest request) =>
             request.Items.OfType<MultimodalMessage>()
                 .Last(static message => message.Role == MultimodalChatRole.User);
+    }
+
+    [Fact]
+    public async Task Recall_ReturnsAnAttachmentToTheComposer()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vision = new VisionModel
+        {
+            BeforeFirstResponse = async token =>
+            {
+                held.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+        };
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: static launch => launch with { Provider = "seen", Model = "files" },
+            prepare: static (home, _) => File.WriteAllText(
+                Path.Combine(home.Root, "providers.json"),
+                """{"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"files":{"contextWindow":8192,"fileInput":true}}}}"""));
+        var id = await fixture.OpenAsync(Notified);
+        var data = Convert.ToBase64String("%PDF-1.7"u8);
+        var (_, running) = await fixture.StartRequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new object[]
+            {
+                new { type = "text", text = "read " },
+                new { type = "resource", resource = new { uri = "memory://sample.pdf", mimeType = "application/pdf", blob = data } }
+            }
+        });
+        await held.Task.WaitAsync(BridgeFixture.Wait);
+
+        var recall = await fixture.RequestAsync("_crystal/recall", new { sessionId = id });
+        Assert.True(recall.GetProperty("result").GetProperty("recalled").GetBoolean());
+        var notification = await fixture.WaitForAsync(static message => Method(message) == "_crystal/recalled");
+        var draft = notification.GetProperty("params");
+        Assert.Equal("read ", draft.GetProperty("text").GetString());
+        var reference = draft.GetProperty("content")[1];
+        Assert.Equal("document", reference.GetProperty("kind").GetString());
+        Assert.Equal("cancelled", (await running.WaitAsync(BridgeFixture.Wait)).GetProperty("result").GetProperty("stopReason").GetString());
+
+        var resent = await fixture.RequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new object[] { new { type = "resource_link", name = "sample.pdf", uri = reference.GetProperty("uri").GetString() } }
+        });
+        Assert.Equal("end_turn", resent.GetProperty("result").GetProperty("stopReason").GetString());
+        Assert.Single(vision.Requests[1].Items.OfType<MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<FileContent>());
     }
 
     [Fact]

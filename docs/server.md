@@ -18,8 +18,8 @@ front end can use too:
   `SessionSnapshot`. `ChildSessionFold` is shared with the terminal's child
   projection.
 - `CodingSession.BeginOrigin` and `SessionEvent.Origin`: events a client's
-  request produced carry that client's id. Draft images, pending `/attach`
-  images, and recalled messages belong to the origin that made them.
+  request produced carry that client's id. Draft attachments and recalled
+  messages belong to the origin that made them.
 - Plain-data report events: `ToolsListed` carries a `ToolCatalogReport` and
   `HelpRequested` carries `SlashCompletion` values.
 - `CodingSession.TryAttachImage`, `TryGetImage`, `TryExport`, and the
@@ -240,7 +240,7 @@ and the `server.state` event.
     quick prompt send, side question control, interaction answers, and the
     slash commands that only report or act inside the session: `/help`,
     `/status`, `/stats`, `/btw`, `/clear`, `/fork`, `/child`, `/sessions`,
-    `/compact` and `/compact full`, `/todos`, `/pursue` with no argument or `status`, `start`, `pause`, `resume`, or `clear`, `/attach`, `/quick` (alias
+    `/compact` and `/compact full`, `/todos`, `/pursue` with no argument or `status`, `start`, `pause`, `resume`, or `clear`, `/quick` (alias
     `/shortcuts`, including `list` and `send <name>`), `/export`, `/tools`,
     `/plugins`, `/skills`, `/notify`, `/formatters`, and `/mcp` without arguments, `/mcp list|show`,
     `/cd` without a path, `/web` without an argument, `/plan`, `/mode`, and plugin or MCP prompt commands.
@@ -296,15 +296,33 @@ and the `server.state` event.
   for the rest of that minute. JSON bodies are limited to 1 MiB; attachment
   uploads keep the 20 MiB host limit.
 
-## Attachment API upgrade
+## Message content and attachments
 
-Server clients that previously uploaded to `POST /images` now upload to
-`POST /resources/image`, and fetch images at `GET /resources/image/{number}`.
-Read attachment references from `resources` in snapshots and events.
-Each reference is an object with `kind` and `number`; filter for
-`kind == "image"` to render images. The former image routes and the
-`images` number array have been removed. Listen for
-`attachments.invalidated` to clear cached attachment content.
+Upload bytes to `POST /resources/{kind}` and use the returned `kind` and
+`number` in the prompt's ordered `content` array. Send uploads, draft
+updates, and the prompt with the same client identity.
+
+```json
+{
+  "content": [
+    { "type": "text", "text": "Compare " },
+    { "type": "attachment", "kind": "image", "number": 2 },
+    { "type": "text", "text": " with this recording. " },
+    { "type": "attachment", "kind": "audio", "number": 3 }
+  ]
+}
+```
+
+`kind` is `image`, `audio`, `video`, or `document`. Attachment references
+carry no bytes. Fetch the media at `GET /resources/{kind}/{number}`. An
+operator can preview their own unsent draft. Committed media can be read
+with observe scope. Listen for `attachments.invalidated` to clear cached
+attachment content. The terminal’s `/attach` command is replaced by the upload route for HTTP clients.
+
+Use `{"text":"..."}` for plain input, slash commands, and empty text to
+release the queue. Use `content` for literal prompts, including text that
+starts with a slash. A string such as `[Image #2]` is literal text in either
+form. Send exactly one of `content` and `text`.
 
 ## Conventions
 
@@ -328,15 +346,15 @@ Each reference is an object with `kind` and `number`; filter for
 | `GET /info` | observe | Build identity, `startedUtc`, capability lists (event types, operations, slash commands, interaction kinds), session id, workspace |
 | `GET /snapshot` | observe | Session state, `lastSeq`, pending interactions, server state |
 | `GET /events?after=<seq>` | observe | Event stream; honors `Last-Event-ID` |
-| `POST /input` | operate | `{"text"}`: a prompt, a slash command, a follow-up, or empty text that releases the queue. Returns `accepted` (false when the engine refused the input), `pending` (a setting was recorded for the next turn), `error` (the refusal text or null), `turnActive`, and `quit` |
+| `POST /input` | operate | `{"content":[...]}` for a structured prompt or follow-up. `{"text":"..."}` also handles slash commands and empty input. Returns `accepted` (false when the engine refused the input), `pending` (a setting was recorded for the next turn), `error` (the refusal text or null), `turnActive`, and `quit` |
 | `POST /interrupt` | operate | `TryInterrupt` |
 | `POST /recall` | operate | `TryRecall`; the client states that its composer can take the message back |
-| `POST /queue/retract` | operate | `TryRetractQueued`. Accepts an optional `clientRequestId` for safe retries. Returns `retracted` and `text` (the raw newest follow-up, trusted image markers kept, or null when the queue is empty). The active turn continues and deferred commands stay queued. `queue.changed` follows for every client |
+| `POST /queue/retract` | operate | Accepts an optional `clientRequestId` for safe retries. Returns `retracted`, `text` (null when the queue is empty), and the ordered `content` when a follow-up was retracted. Its attachments return to the caller’s draft. The active turn continues and deferred commands stay queued. `queue.changed` follows for every client |
 | `POST /mode` | operate | `cycle` moves forward through Work, Plan, and enabled custom modes in name order. Also accepts `toggle-plan` or `set` with a name. Returns `mode`, `planMode`, and `pending`. During a turn the change applies on the next turn |
 | `POST /verbose` | operate | `{"target","enabled"}`: `SetVerbose` (Ctrl+O and Ctrl+G) |
-| `PUT /draft` | operate | `{"text"}`: `NotifyDraftChanged` for this client's draft attachments |
-| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, `mimeType`, `marker`, and `trustedMarker`. Submit the trusted marker in the same client's prompt. Each upload is limited to 20 MiB, with a 20 MiB combined non-image attachment limit per prompt. |
-| `GET /resources/{kind}/{number}` | observe | Gets a held attachment. Returns the original MIME type and bytes, with a filename for documents when available. Remote images return `{ mimeType, uri }`. Missing content returns 404. Audio and video support byte ranges. |
+| `PUT /draft` | operate | `{"content":[...]}`: releases unreferenced attachments in this client's draft. An empty array clears the draft |
+| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, and `mimeType`. Submit the reference in the same client's `content`. Each upload is limited to 20 MiB, with a 20 MiB combined non-image attachment limit per prompt. |
+| `GET /resources/{kind}/{number}` | observe | Reads a committed attachment, or an owning operator’s draft attachment. Returns the original MIME type and bytes, with a filename for documents when available. Remote images return `{ mimeType, uri }`. Missing content returns 404. Audio and video support byte ranges. |
 | `GET /quick-prompts` | observe | The F6 catalog |
 | `POST /quick-prompts/{name}/send` | operate | `SubmitQuickPromptAsync`; Fill stays in the client |
 | `POST /side/cancel`, `POST /side/clear` | operate | Side question control; `/btw` itself goes through `/input` |
@@ -518,12 +536,11 @@ whether it was saved), `interaction.opened`, `interaction.resolved`,
 `interaction.cancelled`, and `resync`.
 
 `stream.reasoning-state` reports that opaque provider state arrived, with its
-format name only. Events and snapshots show attachment labels such as
-`[Image #N]` and `[Audio #N]`. The `resources` array lists
-`{ kind, number }` for all attachment kinds. Use the attachment GET route
-to retrieve their bytes. `message.recalled` also carries the raw
-`draft` with trusted markers, so the sending client can put it back in its
-composer.
+format name only. Message and tool result events and snapshots write
+`content` in submitted order and `text` as the concatenation of their text
+parts. `message.recalled` carries the same fields for the composer.
+`queue.changed.items` and `snapshot.queue` are arrays of objects with
+`text` and `content`.
 
 Delivery: state events go to every client. Reports, `child.view`, and the
 notes and errors a request produced go only to the client that sent that

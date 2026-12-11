@@ -144,7 +144,7 @@ public static class WireEvents
                 writer.WriteEndArray();
                 break;
             case SlashCommandsChanged commands:
-                WireWriter.Commands(writer, "commands", commands.Commands);
+                WireWriter.SessionCommands(writer, "commands", commands.Commands);
                 break;
             case PromptHistoryLoaded history:
                 WireWriter.Strings(writer, "entries", history.Entries);
@@ -157,11 +157,10 @@ public static class WireEvents
                 writer.WriteString("name", loading.Name);
                 break;
             case UserMessageSent sent:
-                WireWriter.Text(writer, "text", sent.Text);
+                WireWriter.MessageContent(writer, sent.Content ?? SessionContent.Literal(sent.Text));
                 break;
             case UserMessageRecalled recalled:
-                WireWriter.Text(writer, "text", recalled.Text);
-                writer.WriteString("draft", recalled.Text);
+                WireWriter.MessageContent(writer, recalled.Content ?? SessionContent.Literal(recalled.Text));
                 break;
             case TurnFinished finished:
                 writer.WriteString("reason", finished.Result.StopReason.Value);
@@ -221,13 +220,7 @@ public static class WireEvents
                 WireWriter.CacheUsage(writer, "cacheUsage", cache.Usage);
                 break;
             case QueueChanged queue:
-                writer.WriteStartArray("items");
-                foreach (var item in queue.Items)
-                {
-                    writer.WriteStringValue(AttachmentMarkerText.Display(item));
-                }
-
-                writer.WriteEndArray();
+                WireWriter.Queue(writer, "items", queue.Content);
                 break;
             case TodosChanged todos:
                 WireWriter.Todos(writer, "items", todos.Items);
@@ -286,7 +279,7 @@ public static class WireEvents
                 }
                 break;
             case HelpRequested help:
-                WireWriter.Commands(writer, "builtIn", BuiltInHelp());
+                WireWriter.SessionCommands(writer, "builtIn", BuiltInHelp());
                 WireWriter.Commands(writer, "plugins", help.PluginCommands);
                 break;
             case StatusReported status:

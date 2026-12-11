@@ -55,8 +55,6 @@ internal static class AttachmentEndpoints
                         writer.WriteString("kind", ResourceKinds.Word(resourceKind));
                         writer.WriteNumber("number", result.attachment.Number);
                         writer.WriteString("mimeType", result.attachment.MimeType);
-                        writer.WriteString("marker", AttachmentMarkerText.Display(result.attachment.TrustedMarker));
-                        writer.WriteString("trustedMarker", result.attachment.TrustedMarker);
                     }))
                     : RequestOutcome.Error(400, result.error);
             });
@@ -65,21 +63,37 @@ internal static class AttachmentEndpoints
                 : Results.Text(outcome.Json!, "application/json");
         });
 
-        app.MapGet("/resources/{kind}/{number}", (HttpContext context, string kind, string number) =>
-            ServerEndpoints.Direct(context, server, ServerScope.Observe, session =>
-                ResourceKinds.TryParse(kind, out var resourceKind)
-                    ? ReadAttachment(session, resourceKind, number)
-                    : Json.Problem(404, "The session does not hold that attachment.")));
+        app.MapGet("/resources/{kind}/{number}", async (HttpContext context, string kind, string number) =>
+        {
+            var scope = AccessGuard.Scope(context);
+            if (scope < ServerScope.Observe)
+            {
+                return Json.Problem(403, "This request needs the observe scope.");
+            }
+
+            if (server.Session.Runner is not { } runner)
+            {
+                return Json.Problem(503, "The session is not ready.");
+            }
+
+            if (!ResourceKinds.TryParse(kind, out var resourceKind)
+                || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value <= 0)
+            {
+                return Json.Problem(404, "The session does not hold that attachment.");
+            }
+
+            var attachment = await runner.InvokeAsync(
+                session => session.GetAttachmentForCurrentOrigin(resourceKind, value, includeDraft: scope >= ServerScope.Operate),
+                AccessGuard.Client(context));
+            return attachment is { } media
+                ? ReadAttachment(resourceKind, media)
+                : Json.Problem(404, "The session does not hold that attachment.");
+        });
     }
 
-    private static IResult ReadAttachment(CodingSession session, ResourceKind kind, string number)
+    private static IResult ReadAttachment(ResourceKind kind,
+        (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri) attachment)
     {
-        if (!int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
-            || session.GetAttachment(kind, value) is not { } attachment)
-        {
-            return Json.Problem(404, "The session does not hold that attachment.");
-        }
-
         if (attachment.Data is { } bytes)
         {
             return Results.Bytes(bytes, attachment.MimeType, attachment.FileName,

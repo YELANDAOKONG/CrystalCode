@@ -35,7 +35,7 @@ public sealed class SessionContent
 
     internal bool IsEmpty => string.IsNullOrWhiteSpace(Text) && !Attachments.Any();
 
-    internal static SessionContent Literal(string text) => new([new SessionTextPart(text)]);
+    public static SessionContent Literal(string text) => new([new SessionTextPart(text)]);
 
     internal static SessionContent Legacy(string text) => new(SessionContentCodec.DecodeLegacy(text));
 

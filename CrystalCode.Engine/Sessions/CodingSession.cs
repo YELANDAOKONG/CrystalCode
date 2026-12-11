@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -1354,6 +1355,7 @@ public sealed class CodingSession : ITurnObserver
     private SessionContent? _recallContent;
     private ChatMessage? _recallMessage;
     private string? _recallOrigin;
+    private string? _recallDraftOrigin;
     private int _recallBaseline;
     private readonly TopicNaming _topicNaming;
     private readonly SideQuestionThread _sideQuestions = new();
@@ -2237,7 +2239,7 @@ public sealed class CodingSession : ITurnObserver
     /// must stay: the model has already produced output, a follow-up is
     /// queued, or a trusted attachment is no longer held.
     /// </summary>
-    public bool TryRecall()
+    public bool TryRecall(string? draftOrigin = null)
     {
         CancellationTokenSource? source;
         lock (_recallGate)
@@ -2256,6 +2258,7 @@ public sealed class CodingSession : ITurnObserver
             source = _turnSource;
             _recallOpen = false;
             _recallPending = true;
+            _recallDraftOrigin = draftOrigin ?? _recallOrigin;
         }
 
         try
@@ -2300,7 +2303,7 @@ public sealed class CodingSession : ITurnObserver
     }
 
     /// <summary>Returns the newest queued follow-up with its original attachment positions.</summary>
-    public bool TryRetractQueuedContent(out SessionContent? content, out string? origin)
+    public bool TryRetractQueuedContent(out SessionContent? content, out string? origin, bool transferToCurrentOrigin = false)
     {
         var removed = _queue.RetractLast();
         content = removed?.Content;
@@ -2311,6 +2314,11 @@ public sealed class CodingSession : ITurnObserver
         }
 
         _resourceDrafts.Unqueue(content);
+        if (transferToCurrentOrigin && origin != CurrentOrigin)
+        {
+            TryTransferDraftAttachments(content, origin);
+        }
+
         ShowQueue();
         return true;
     }
@@ -2402,7 +2410,7 @@ public sealed class CodingSession : ITurnObserver
         _transcript.RemoveAt(_transcript.Count - 1);
         foreach (var number in numbers)
         {
-            _draftImages[number] = _recallOrigin;
+            _draftImages[number] = _recallDraftOrigin;
         }
 
         lock (_attachmentsGate)
@@ -2411,7 +2419,7 @@ public sealed class CodingSession : ITurnObserver
             {
                 var resource = _resources[key];
                 var (_, _, source) = ResourceFile.InlineDetails(resource);
-                _resourceDrafts.Restore(key, resource, _recallOrigin, checked((int)source.Length!.Value));
+                _resourceDrafts.Restore(key, resource, _recallDraftOrigin, checked((int)source.Length!.Value));
                 _resources.Remove(key);
             }
         }
@@ -2869,6 +2877,35 @@ public sealed class CodingSession : ITurnObserver
     /// are discarded. Ignored while a turn runs.
     /// </summary>
     public void NotifyDraftChanged(string draft) => NotifyDraftChanged(SessionContent.Legacy(draft));
+
+    /// <summary>Moves available attachments from another draft to the current origin.</summary>
+    public bool TryTransferDraftAttachments(SessionContent draft, string? previousOrigin)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var images = draft.Attachments.Where(part => part.Kind == ResourceKind.Image)
+            .Select(part => part.Number).Distinct().ToArray();
+        var queuedImages = _queue.Contents().SelectMany(item => item.Attachments)
+            .Where(part => part.Kind == ResourceKind.Image).Select(part => part.Number).ToHashSet();
+        var resources = ResourceDrafts.Keys(draft).ToArray();
+        if (images.Any(number => queuedImages.Contains(number)
+                || !_draftImages.TryGetValue(number, out var owner) || owner != previousOrigin)
+            || resources.Any(key => _resourceDrafts.GetOwnedDraft(key, previousOrigin) is null))
+        {
+            return false;
+        }
+
+        foreach (var number in images)
+        {
+            _draftImages[number] = CurrentOrigin;
+        }
+
+        foreach (var key in resources)
+        {
+            _resourceDrafts.Transfer(key, CurrentOrigin);
+        }
+
+        return true;
+    }
 
     /// <summary>Releases owned draft media that the composer no longer references.</summary>
     public void NotifyDraftChanged(SessionContent draft)
@@ -4823,7 +4860,7 @@ public sealed class CodingSession : ITurnObserver
     }
 
     /// <summary>Stages a local audio, video, or document file after applying the workspace path checks.</summary>
-    public (string? Marker, string Error) TryAttachResourceFile(ResourceKind kind, string path)
+    public (SessionAttachmentPart? Attachment, string Error) TryAttachResourceFile(ResourceKind kind, string path)
     {
         var name = ResourceKinds.Word(kind);
         if (kind == ResourceKind.Image || !AcceptsResourceInput(kind))
@@ -4864,7 +4901,7 @@ public sealed class CodingSession : ITurnObserver
 
             var resource = ResourceFile.FromBytes(kind, bytes, AttachmentFileName(kind, fullPath));
             return StageResource(kind, resource, (int)length, out var attachment, out error)
-                ? (attachment.TrustedMarker, string.Empty) : (null, error);
+                ? (new SessionAttachmentPart(kind, attachment.Number), string.Empty) : (null, error);
         }
         catch (ResourceInputException exception)
         {
@@ -4885,10 +4922,10 @@ public sealed class CodingSession : ITurnObserver
         {
             if (ResourceKinds.TryIdentifyAttachment(null, path, out var kind))
             {
-                var (marker, error) = TryAttachResourceFile(kind, path);
-                if (marker is not null)
+                var (attachment, error) = TryAttachResourceFile(kind, path);
+                if (attachment is not null)
                 {
-                    markers.Add(marker);
+                    markers.Add(AttachmentMarkerText.Tag(attachment.Kind, attachment.Number));
                 }
                 else
                 {
@@ -5088,6 +5125,28 @@ public sealed class CodingSession : ITurnObserver
             var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
             return (mimeType, fileName, source.Data, null);
         }
+    }
+
+    /// <summary>Gets committed media or the current origin's unqueued draft media.</summary>
+    public (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)? GetAttachmentForCurrentOrigin(
+        ResourceKind kind, int number, bool includeDraft)
+    {
+        if (kind == ResourceKind.Image)
+        {
+            if (_draftImages.TryGetValue(number, out var owner)
+                && (!includeDraft || owner != CurrentOrigin || _queue.Contents().Any(content =>
+                    content.Attachments.Any(part => part.Kind == kind && part.Number == number))))
+            {
+                return null;
+            }
+        }
+        else if (includeDraft && _resourceDrafts.GetOwnedDraft((kind, number), CurrentOrigin) is { } draft)
+        {
+            var (mimeType, fileName, source) = ResourceFile.InlineDetails(draft);
+            return (mimeType, fileName, source.Data, null);
+        }
+
+        return GetAttachment(kind, number);
     }
 
     private async Task ChangeToolApprovalAsync(
@@ -8766,13 +8825,9 @@ public sealed class CodingSession : ITurnObserver
 
     private void ShowQueue()
     {
-        Publish(new QueueChanged(QueueSnapshot()));
+        var content = _deferredStops.Select(SessionContent.Literal).Concat(_queue.Contents()).ToImmutableArray();
+        Publish(new QueueChanged(content));
     }
-
-    private IReadOnlyList<string> QueueSnapshot() =>
-        _deferredStops.Count == 0
-            ? _queue.Snapshot()
-            : [.. _deferredStops, .. _queue.Snapshot()];
 
     // Follow-up text only. Leave _deferredStops so a later /clear, /resume,
     // or /fork still runs in the order it was typed.

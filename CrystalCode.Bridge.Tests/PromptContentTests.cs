@@ -3,6 +3,7 @@ using System.Text.Json;
 using CrystalCode.Bridge.Prompts;
 using CrystalCode.Bridge.Transport;
 using CrystalCode.Bridge.Tests.Support;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 
 using Xunit;
@@ -20,24 +21,25 @@ public sealed class PromptContentTests
     {
         var text = await ReadAsync($$"""[{"type":"text","text":"look {{AttachmentMarkerText.TagImage(1)}}"},{"type":"text","text":"again"}]""");
 
-        Assert.Equal("look [Image #1]\n\nagain", text.Text);
-        Assert.DoesNotContain(AttachmentMarkerText.Prefix, text.Text);
+        Assert.Equal("look [Image #1]\n\nagain", text.Content.Text);
+        Assert.DoesNotContain(AttachmentMarkerText.Prefix, text.Content.Text);
     }
 
     [Fact]
-    public async Task Image_UsesTheTrustedMarkerOrBecomesAMention()
+    public async Task Image_BecomesAnAttachmentOrAMention()
     {
         var data = Convert.ToBase64String(Png);
         var attached = await ReadAsync($$"""[{"type":"image","data":"{{data}}","mimeType":"image/png"}]""",
-            static _ => new ImageAttachResult(AttachmentMarkerText.TagImage(4), string.Empty));
+            static _ => new PromptAttachmentResult(new SessionAttachmentPart(ResourceKind.Image, 4), string.Empty));
         var refused = await ReadAsync($$"""[{"type":"image","data":"{{data}}","mimeType":"image/png"}]""",
-            static _ => new ImageAttachResult(null, "The selected model and provider do not support image input."));
+            static _ => new PromptAttachmentResult(null, "The selected model and provider do not support image input."));
         var invalid = await ReadAsync("""[{"type":"image","data":"%%%","mimeType":"image/png"}]""");
 
-        Assert.Equal(AttachmentMarkerText.TagImage(4), attached.Text);
-        Assert.Equal("[Image not attached: The selected model and provider do not support image input]", refused.Text);
+        Assert.Empty(attached.Content.Text);
+        Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 4), Assert.Single(attached.Content.Parts));
+        Assert.Equal("[Image not attached: The selected model and provider do not support image input]", refused.Content.Text);
         Assert.Single(refused.Warnings);
-        Assert.StartsWith("[Image not attached: the data is not valid base64", invalid.Text, StringComparison.Ordinal);
+        Assert.StartsWith("[Image not attached: the data is not valid base64", invalid.Content.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -47,8 +49,8 @@ public sealed class PromptContentTests
             [{"type":"resource","resource":{"uri":"file:///tmp/a.md","mimeType":"text/markdown","text":"```\ncode\n```"}}]
             """);
 
-        Assert.StartsWith("Attached resource: " + Path.GetFullPath("/tmp/a.md") + " (text/markdown)\n````\n", text.Text, StringComparison.Ordinal);
-        Assert.EndsWith("\n````", text.Text, StringComparison.Ordinal);
+        Assert.StartsWith("Attached resource: " + Path.GetFullPath("/tmp/a.md") + " (text/markdown)\n````\n", text.Content.Text, StringComparison.Ordinal);
+        Assert.EndsWith("\n````", text.Content.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -61,11 +63,11 @@ public sealed class PromptContentTests
         var asText = await ReadAsync(Blob("mem://a", "application/json", utf8));
         var asMention = await ReadAsync(Blob("mem://b", "application/octet-stream", binary));
         var asImage = await ReadAsync(Blob("mem://c", "image/png", image),
-            static _ => new ImageAttachResult(AttachmentMarkerText.TagImage(2), string.Empty));
+            static _ => new PromptAttachmentResult(new SessionAttachmentPart(ResourceKind.Image, 2), string.Empty));
 
-        Assert.Contains("hello blob", asText.Text, StringComparison.Ordinal);
-        Assert.Equal("[Attached resource not shown: mem://b application/octet-stream, 3 bytes, binary content is not passed to the model]", asMention.Text);
-        Assert.Equal(AttachmentMarkerText.TagImage(2), asImage.Text);
+        Assert.Contains("hello blob", asText.Content.Text, StringComparison.Ordinal);
+        Assert.Equal("[Attached resource not shown: mem://b application/octet-stream, 3 bytes, binary content is not passed to the model]", asMention.Content.Text);
+        Assert.Equal(new SessionAttachmentPart(ResourceKind.Image, 2), Assert.Single(asImage.Content.Parts));
     }
 
     [Fact]
@@ -87,7 +89,7 @@ public sealed class PromptContentTests
                 new { type = "resource_link", uri = "https://example.com/page", name = "web\nline", mimeType = "text/html" }
             }));
 
-            var lines = text.Text.Split("\n\n");
+            var lines = text.Content.Text.Split("\n\n");
             Assert.Equal("[Linked file: a.txt at " + file + "]", lines[0]);
             Assert.StartsWith("[Linked directory: Folder at ", lines[1], StringComparison.Ordinal);
             Assert.Equal("[Linked file: missing.txt at " + missing + ", 12 bytes (not found)]", lines[2]);
@@ -111,7 +113,7 @@ public sealed class PromptContentTests
             _ =>
             {
                 attached++;
-                return new ImageAttachResult(AttachmentMarkerText.TagImage(1), string.Empty);
+                return new PromptAttachmentResult(new SessionAttachmentPart(ResourceKind.Image, 1), string.Empty);
             }));
 
         Assert.Equal(JsonRpcErrorCode.InvalidParams, error.Code);
@@ -183,9 +185,10 @@ public sealed class PromptContentTests
             sessionId = id,
             prompt = new object[]
             {
-                new { type = "text", text = "Inspect these files" },
+                new { type = "text", text = "Inspect these files [Image #1]" },
                 new { type = "image", data = Convert.ToBase64String(Png), mimeType = "image/png" },
                 new { type = "audio", data = Convert.ToBase64String("RIFF0000WAVE"u8), mimeType = "audio/wav" },
+                new { type = "text", text = "then this video" },
                 new { type = "resource", resource = new { uri = "memory://sample.mp4", mimeType = "video/mp4",
                     blob = Convert.ToBase64String("0000ftypisom"u8) } },
                 new { type = "resource_link", uri = new Uri(file).AbsoluteUri, name = "sample.pdf", mimeType = "application/pdf" }
@@ -208,8 +211,12 @@ public sealed class PromptContentTests
         var replay = fixture.Updates()
             .Where(update => update.GetProperty("sessionUpdate").GetString() == "user_message_chunk")
             .Select(update => update.GetProperty("content"))
-            .Where(content => content.GetProperty("type").GetString() != "text")
             .ToArray();
+        Assert.Equal(new[] { "text", "image", "audio", "text", "resource", "resource" },
+            replay.Select(content => content.GetProperty("type").GetString()));
+        Assert.Equal("Inspect these files [Image #1]", replay[0].GetProperty("text").GetString());
+        Assert.Equal("then this video", replay[3].GetProperty("text").GetString());
+        replay = replay.Where(content => content.GetProperty("type").GetString() != "text").ToArray();
         Assert.Equal(new[] { "image", "audio", "resource", "resource" },
             replay.Select(content => content.GetProperty("type").GetString()));
         Assert.Equal(Png, replay[0].GetProperty("data").GetBytesFromBase64());
@@ -283,11 +290,11 @@ public sealed class PromptContentTests
         Assert.Equal("warning", notice.GetProperty("params").GetProperty("update").GetProperty("severity").GetString());
     }
 
-    private static Task<PromptText> ReadAsync(string json, Func<ReadOnlyMemory<byte>, ImageAttachResult>? attach = null)
+    private static Task<PromptReadResult> ReadAsync(string json, Func<ReadOnlyMemory<byte>, PromptAttachmentResult>? attach = null)
     {
         using var document = JsonDocument.Parse(json);
         var prompt = document.RootElement.Clone();
-        attach ??= static _ => new ImageAttachResult(null, "No image input.");
+        attach ??= static _ => new PromptAttachmentResult(null, "No image input.");
         return PromptContent.ReadAsync(prompt, bytes => Task.FromResult(attach(bytes)));
     }
 

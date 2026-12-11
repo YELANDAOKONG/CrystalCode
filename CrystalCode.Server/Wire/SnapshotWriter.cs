@@ -20,7 +20,7 @@ public static class SnapshotWriter
         writer.WriteString("state", state);
         WireWriter.Chrome(writer, "chrome", snapshot.Chrome);
         WireWriter.Preferences(writer, "preferences", snapshot.Preferences);
-        WireWriter.Commands(writer, "commands", snapshot.Commands);
+        WireWriter.SessionCommands(writer, "commands", snapshot.Commands);
         WireWriter.Strings(writer, "promptHistory", snapshot.PromptHistory);
         WireWriter.Items(writer, "conversation", snapshot.Conversation);
         if (snapshot.Live is { } live)
@@ -39,7 +39,7 @@ public static class SnapshotWriter
 
         writer.WriteBoolean("turnActive", snapshot.TurnActive);
         writer.WriteString("activity", WireEvents.ActivityName(snapshot.Activity));
-        WireWriter.Strings(writer, "queue", snapshot.Queue.Select(AttachmentMarkerText.Display));
+        WireWriter.Queue(writer, "queue", snapshot.QueueContent);
         WireWriter.Todos(writer, "todos", snapshot.Todos);
         WireWriter.Pursue(writer, "pursue", snapshot.Pursue);
         writer.WriteStartArray("statusFields");

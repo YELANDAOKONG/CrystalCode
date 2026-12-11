@@ -426,7 +426,10 @@ public static class WireWriter
         writer.WriteEndArray();
     }
 
-    public static void Commands(Utf8JsonWriter writer, string name, IReadOnlyList<SlashCompletion> commands)
+    public static void SessionCommands(Utf8JsonWriter writer, string name, IEnumerable<SlashCompletion> commands) =>
+        Commands(writer, name, commands.Where(command => command.Name != "attach"));
+
+    public static void Commands(Utf8JsonWriter writer, string name, IEnumerable<SlashCompletion> commands)
     {
         writer.WriteStartArray(name);
         foreach (var command in commands)
@@ -571,7 +574,7 @@ public static class WireWriter
             case ChatMessage message:
                 writer.WriteString("kind", "message");
                 writer.WriteString("role", message.Role.Value);
-                Text(writer, "text", message.Role == ChatRole.User ? SessionContent.FromMessage(message).ToLegacyText() : message.Text);
+                MessageContent(writer, SessionContent.FromMessage(message));
                 break;
             case ChatReasoningItem reasoning:
                 writer.WriteString("kind", "reasoning");
@@ -628,30 +631,46 @@ public static class WireWriter
     {
         writer.WriteString("callId", result.CallId);
         writer.WriteString("status", result.Status.Value);
-        Text(writer, "text", SessionContent.FromToolResult(result).ToLegacyText());
+        MessageContent(writer, SessionContent.FromToolResult(result));
     }
 
-    /// <summary>
-    /// Text with display labels and typed references to its attachments.
-    /// </summary>
-    public static void Text(Utf8JsonWriter writer, string name, string text)
+    public static void MessageContent(Utf8JsonWriter writer, SessionContent content)
     {
-        writer.WriteString(name, AttachmentMarkerText.Display(text));
-        var resources = AttachmentMarkerText.Matches(text)
-            .Select(static marker => (marker.Kind, marker.Number)).Distinct().ToArray();
-        if (resources.Length > 0)
+        writer.WriteString("text", content.Text);
+        writer.WriteStartArray("content");
+        foreach (var part in content.Parts)
         {
-            writer.WriteStartArray("resources");
-            foreach (var (kind, number) in resources)
+            writer.WriteStartObject();
+            switch (part)
             {
-                writer.WriteStartObject();
-                writer.WriteString("kind", ResourceKinds.Word(kind));
-                writer.WriteNumber("number", number);
-                writer.WriteEndObject();
+                case SessionTextPart text:
+                    writer.WriteString("type", "text");
+                    writer.WriteString("text", text.Text);
+                    break;
+                case SessionAttachmentPart attachment:
+                    writer.WriteString("type", "attachment");
+                    writer.WriteString("kind", ResourceKinds.Word(attachment.Kind));
+                    writer.WriteNumber("number", attachment.Number);
+                    break;
             }
 
-            writer.WriteEndArray();
+            writer.WriteEndObject();
         }
+
+        writer.WriteEndArray();
+    }
+
+    public static void Queue(Utf8JsonWriter writer, string name, IReadOnlyList<SessionContent> items)
+    {
+        writer.WriteStartArray(name);
+        foreach (var item in items)
+        {
+            writer.WriteStartObject();
+            MessageContent(writer, item);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     public static void Classification(Utf8JsonWriter writer, string name, ToolClassification classification)

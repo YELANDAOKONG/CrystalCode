@@ -27,6 +27,15 @@ internal sealed class ResourceDrafts
         return true;
     }
 
+    public MultimodalContent? GetOwnedDraft((ResourceKind Kind, int Number) key, string? owner) =>
+        _drafts.TryGetValue(key, out var draft) && !draft.Queued && draft.Owner == owner ? draft.Content : null;
+
+    public void Transfer((ResourceKind Kind, int Number) key, string? owner)
+    {
+        var draft = _drafts[key];
+        _drafts[key] = (draft.Content, owner, draft.Bytes, draft.Queued);
+    }
+
     public bool Validate(SessionContent content, string? owner, Func<ResourceKind, bool> accepts, out string error)
     {
         long bytes = 0;

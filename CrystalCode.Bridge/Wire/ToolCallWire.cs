@@ -113,25 +113,25 @@ internal static class ToolCallWire
         writer.WriteEndArray();
     }
 
-    /// <summary>The result text as one text content block, with plain image markers.</summary>
-    public static void Result(Utf8JsonWriter writer, ToolResult result)
+    public static void Result(Utf8JsonWriter writer, ToolResult result, Action<Utf8JsonWriter, SessionContentPart> writeContent)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(result);
-        var text = AttachmentMarkerText.Display(SessionContent.FromToolResult(result).ToLegacyText());
+        var content = SessionContent.FromToolResult(result);
         writer.WriteString("status", result.Status == ToolResultStatus.Success ? "completed" : "failed");
         writer.WriteStartArray("content");
-        writer.WriteStartObject();
-        writer.WriteString("type", "content");
-        writer.WriteStartObject("content");
-        writer.WriteString("type", "text");
-        writer.WriteString("text", text);
-        writer.WriteEndObject();
-        writer.WriteEndObject();
+        foreach (var part in content.Parts)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", "content");
+            writeContent(writer, part);
+            writer.WriteEndObject();
+        }
+
         writer.WriteEndArray();
         writer.WriteStartObject("rawOutput");
         writer.WriteString("status", result.Status.Value);
-        writer.WriteString("text", text);
+        writer.WriteString("text", content.Text);
         writer.WriteEndObject();
     }
 

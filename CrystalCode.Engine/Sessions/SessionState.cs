@@ -33,7 +33,7 @@ public sealed class SessionState
     private SessionPreferences? _preferences;
     private IReadOnlyList<SlashCompletion> _commands = [];
     private IReadOnlyList<string> _history = [];
-    private IReadOnlyList<string> _queue = [];
+    private IReadOnlyList<SessionContent> _queueContent = [];
     private IReadOnlyList<TodoItem> _todos = [];
     private PursueState? _pursue;
     private IReadOnlyList<StatusFieldValue> _statusFields = [];
@@ -98,7 +98,7 @@ public sealed class SessionState
                 _activity = activity.Activity;
                 break;
             case QueueChanged queue:
-                _queue = queue.Items;
+                _queueContent = queue.Content;
                 break;
             case TodosChanged todos:
                 _todos = todos.Items;
@@ -198,7 +198,7 @@ public sealed class SessionState
             _round?.ToLive(),
             _turnActive,
             _activity,
-            _queue,
+            _queueContent,
             _todos,
             _statusFields,
             _usage,
