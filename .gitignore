@@ -3,14 +3,21 @@ obj/
 /packages/
 riderModule.iml
 /_ReSharper.Caches/
+*.DotSettings.user
 .junie/
 .idea/
 .temp
 temp/
 build/
 temp.md
+TEMP.MD
 
 # macOS Finder metadata
 .DS_Store
 ._*
+
+.worktree/
+.tree/
+.worktrees/
+.trees/
 
