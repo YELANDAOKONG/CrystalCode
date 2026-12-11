@@ -37,6 +37,7 @@ public sealed class BridgeParityTests
         ["TogglePlan"] = "Phase 4: _crystal/mode/togglePlan; /plan works as text",
         ["CycleMode"] = "Phase 4: _crystal/mode/cycle",
         ["TrySetMode"] = "Launch mode on session/new; Phase 2: session/set_mode",
+        ["TrySetTitle"] = "session/set_title for the active session",
         ["SetVerbose"] = "Phase 4: _crystal/verbose",
         ["NotifyDraftChanged"] = "Phase 4: _crystal/draft",
         ["CloseAsync"] = "session/close and shutdown",

@@ -49,8 +49,7 @@ internal sealed class TopicCommands(ITopicHost host, TopicNaming naming)
                 host.Note(host.Settings.TopicModel.Describe());
                 return;
             case TopicArguments.Action.Set:
-                naming.Reset(SessionTopic.Normalize(request.Value), byOperator: true);
-                host.SaveTopicChange();
+                SetTitle(SessionTopic.Normalize(request.Value));
                 host.Note("Topic  " + naming.Snapshot().Text);
                 return;
             case TopicArguments.Action.Clear:
@@ -72,6 +71,12 @@ internal sealed class TopicCommands(ITopicHost host, TopicNaming naming)
                 ChangeModel(request);
                 return;
         }
+    }
+
+    public void SetTitle(string? title)
+    {
+        naming.Reset(title, byOperator: true);
+        host.SaveTopicChange();
     }
 
     private void ChangeModel(TopicArguments.Request request)

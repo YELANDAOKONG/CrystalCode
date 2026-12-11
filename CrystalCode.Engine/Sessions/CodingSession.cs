@@ -2575,6 +2575,26 @@ public sealed class CodingSession : ITurnObserver
         return false;
     }
 
+    /// <summary>Sets an operator title on an idle session and publishes the new title.</summary>
+    public bool TrySetTitle(string title, out string error)
+    {
+        if (SessionTopic.Normalize(title) is not { } normalized)
+        {
+            error = "The session title must contain text.";
+            return false;
+        }
+
+        if (SettingsBusy)
+        {
+            error = "The session cannot be renamed during a turn or compaction.";
+            return false;
+        }
+
+        _topic.SetTitle(normalized);
+        error = string.Empty;
+        return true;
+    }
+
     private bool SettingsBusy => _turnActive || _compacting;
 
     private string ProspectiveModeName() => _pendingMode ?? CurrentModeName();

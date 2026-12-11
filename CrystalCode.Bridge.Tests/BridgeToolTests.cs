@@ -223,6 +223,37 @@ public sealed class BridgeToolTests
         Assert.Equal("cancelled", entries[1].GetProperty("_meta").GetProperty("crystal").GetProperty("status").GetString());
     }
 
+    [Fact]
+    public async Task Todos_WithPlanCapability_ReplaceAndRemoveTheSamePlan()
+    {
+        var model = new ScriptedModel(false,
+            ScriptedModel.ToolRound("call-1", "todowrite", """{"todos":[{"id":"a","content":"First","status":"in_progress"}]}"""),
+            ScriptedModel.ToolRound("call-2", "todowrite", """{"todos":[{"id":"a","content":"First","status":"completed"},{"id":"b","content":"Second","status":"in_progress"}]}"""),
+            ScriptedModel.ToolRound("call-3", "todowrite", """{"todos":[]}"""),
+            ScriptedModel.TextRound("finished"));
+        await using var fixture = await BridgeFixture.StartAsync(model);
+        var id = await fixture.OpenAsync(new { plan = new { } });
+
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "plan" } } });
+
+        var updates = fixture.Updates();
+        Assert.DoesNotContain(updates, static update => update.GetProperty("sessionUpdate").GetString() == "plan");
+        var plans = updates.Where(static update => update.GetProperty("sessionUpdate").GetString() == "plan_update")
+            .Select(static update => update.GetProperty("plan")).ToArray();
+        var planId = plans[0].GetProperty("planId").GetString();
+        Assert.All(plans, plan =>
+        {
+            Assert.Equal("items", plan.GetProperty("type").GetString());
+            Assert.Equal(planId, plan.GetProperty("planId").GetString());
+        });
+        Assert.Single(plans[0].GetProperty("entries").EnumerateArray());
+        var entries = plans[^1].GetProperty("entries");
+        Assert.Equal(2, entries.GetArrayLength());
+        Assert.Equal("completed", entries[0].GetProperty("status").GetString());
+        var removed = Assert.Single(updates, static update => update.GetProperty("sessionUpdate").GetString() == "plan_removed");
+        Assert.Equal(planId, removed.GetProperty("planId").GetString());
+    }
+
     private static string? Method(JsonElement message) =>
         message.TryGetProperty("method", out var method) ? method.GetString() : null;
 

@@ -76,6 +76,7 @@ public sealed class ServerParityTests
         ["TogglePlan"] = "POST /mode toggle-plan",
         ["CycleMode"] = "POST /mode cycle",
         ["TrySetMode"] = "POST /mode set",
+        ["TrySetTitle"] = "The shared /title command is available through POST /input",
         ["PendingSettings"] = "chrome.pending, the snapshot, and POST /mode",
         ["SetVerbose"] = "POST /verbose",
         ["NotifyDraftChanged"] = "PUT /draft",

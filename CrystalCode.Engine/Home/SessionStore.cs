@@ -130,10 +130,53 @@ public sealed class SessionStore
         IEnumerable<SessionAttachmentDocument> attachments) =>
         SessionMapper.ReadAttachments(attachments, new AttachmentBlobStore(_home));
 
-    public bool TryLoad(string id, out SessionDocument document)
+    /// <summary>
+    /// Sets the operator title of an inactive session in the backend it was read from.
+    /// False with no error means the session does not exist.
+    /// </summary>
+    public bool TrySetTitle(string id, string title, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var normalized = id.Trim();
+        error = null;
+        if (!IsValidId(normalized))
+        {
+            return false;
+        }
+
+        var topic = SessionTopic.Normalize(title);
+        if (topic is null)
+        {
+            error = "The session title must contain text.";
+            return false;
+        }
+
+        if (!TryLock(normalized, out var sessionLock))
+        {
+            error = SessionResume.InUseMessage(normalized);
+            return false;
+        }
+
+        using var held = sessionLock;
+        if (!TryLoad(normalized, out var document, out var source)
+            || !string.Equals(document.Id, normalized, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        document.Topic = topic;
+        document.TopicSource = "operator";
+        source.SavePreservingTimestamps(document);
+        return true;
+    }
+
+    public bool TryLoad(string id, out SessionDocument document) => TryLoad(id, out document, out _);
+
+    private bool TryLoad(string id, out SessionDocument document, out SessionStore source)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         document = null!;
+        source = this;
         var normalized = id.Trim();
         if (!IsValidId(normalized))
         {
@@ -178,11 +221,18 @@ public sealed class SessionStore
             return true;
         }
 
-        document = primary is null
+        if (primary is null
             || (secondary.UpdatedUtc ?? DateTimeOffset.MinValue)
-                > (primary.UpdatedUtc ?? DateTimeOffset.MinValue)
-            ? secondary
-            : primary;
+                > (primary.UpdatedUtc ?? DateTimeOffset.MinValue))
+        {
+            document = secondary;
+            source = other;
+        }
+        else
+        {
+            document = primary;
+        }
+
         return true;
     }
 

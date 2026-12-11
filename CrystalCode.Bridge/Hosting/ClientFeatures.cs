@@ -10,10 +10,8 @@ namespace CrystalCode.Bridge.Hosting;
 /// <param name="Forms"><c>elicitation.form</c>: questions, trust, and choices become forms.</param>
 /// <param name="BooleanOptions"><c>session.configOptions.boolean</c>: switches are boolean options.</param>
 /// <param name="Compaction"><c>session.compaction</c>: compaction becomes <c>compaction_update</c>.</param>
-/// <param name="Subagents">
-/// <c>_meta.crystal.subagents</c> (not ACP): children are restricted sessions
-/// in the subagent RFD shapes. A root <c>subagents</c> is not read.
-/// </param>
+/// <param name="Plan"><c>plan</c>: checklists use <c>plan_update</c> and <c>plan_removed</c>.</param>
+/// <param name="Subagents"><c>subagents</c>: exposes children as restricted ACP sessions.</param>
 /// <param name="Extensions">
 /// <c>_meta.crystal.extensions</c> (not ACP): Bridge sends <c>_crystal/*</c>
 /// notifications. <c>_crystal/*</c> requests are answered either way.
@@ -24,7 +22,8 @@ internal sealed record ClientFeatures(
     bool BooleanOptions = false,
     bool Compaction = false,
     bool Subagents = false,
-    bool Extensions = false)
+    bool Extensions = false,
+    bool Plan = false)
 {
     public static ClientFeatures None { get; } = new(false);
 
@@ -46,8 +45,9 @@ internal sealed record ClientFeatures(
             elicitation is { } forms && Child(forms, "form") is not null,
             configOptions is { } options && Child(options, "boolean") is not null,
             session is { } compaction && Child(compaction, "compaction") is not null,
-            crystal is { } opted && Child(opted, "subagents") is not null,
-            crystal is { } extended && Child(extended, "extensions") is not null);
+            Child(capabilities, "subagents") is not null,
+            crystal is { } extended && Child(extended, "extensions") is not null,
+            Child(capabilities, "plan") is not null);
     }
 
     /// <summary>An object child; ACP advertises a capability with <c>{}</c>.</summary>

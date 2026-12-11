@@ -263,14 +263,15 @@ separate library with no terminal code. The product can:
   stdout carries protocol lines only. It accepts the same session launch
   options as `crystal`, plus `--workspace` and `--space` as the fallback when
   a session request has no `cwd`. The editor can start, load (with the
-  conversation replayed), resume, list, and close saved sessions, and
+  conversation replayed), resume, list, rename, and close sessions, and
   `/clear` keeps the session id it knows. Prompts accept text, images,
   embedded resources, and resource links, including local image files; a
   block the session cannot use becomes a one-line mention instead of an
   error. Replies and reasoning stream as chunks, tool calls arrive with
   titles, kinds, locations, and diffs, permission requests go to the editor,
-  todos become the plan, and usage, slash commands, and `/help`, `/status`,
-  `/stats`, `/tools`, and `/todos` reports reach it. Mode, model, thinking,
+  todos become the plan using the format the editor advertises. Usage, slash
+  commands, and `/help`, `/status`, `/stats`, `/tools`, and `/todos` reports
+  reach it. Mode, model, thinking,
   context, tier, speed, approval, the approval models, prompt set, Agents,
   microcompaction, and estimated tokens are editor config options that run
   the same slash commands as the terminal. The editor's MCP servers join the
@@ -288,8 +289,10 @@ separate library with no terminal code. The product can:
   `ToolInvocationPolicy` are unchanged; without forms an untrusted directory
   is refused with instructions, not trusted silently. Bridge never calls the
   editor's file system or terminal. Child Agents appear as progress on the
-  parent `task` call, or as subagent sessions for an editor that opts in;
-  child approvals reach the editor under the parent session unless it does.
+  parent `task` call, or as subagent sessions for an editor that advertises
+  the standard ACP capability. Approvals follow the same session routing.
+  Editors can query local credential readiness and receive status updates.
+  Account sign-in uses the existing login flow.
   Compaction appears as ACP compaction updates for an editor that supports
   them. A saved session can be forked into a new one without changing the
   source. Every other session capability (snapshot, recall, the queue,
@@ -586,7 +589,9 @@ separate library with no terminal code. The product can:
   session saved before this, lists by its first user message. `/clear` and a
   fork start without a topic. The topic is shown in `/sessions`, the resume
   picker, Server session lists, Bridge `session/list` and `session_info_update`
-  titles, chrome, and the optional `topic` custom status-line field. Approval,
+  titles, chrome, and the optional `topic` custom status-line field. An ACP
+  editor can set the title of the idle active session or a saved session
+  that no process holds open. Approval,
   trust, and `ToolInvocationPolicy` stay as they are;
 - configure an audio, a video, and a document description model (`audioModel`,
   `videoModel`, `documentModel`) alongside the image model. Audio, video, and

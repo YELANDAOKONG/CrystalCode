@@ -23,6 +23,16 @@ public static class CrystalBridge
             output,
             options.Debug is null ? null : new ProtocolLog(options.Debug));
         var agent = new BridgeAgent(options, connection);
-        await connection.RunAsync(agent, cancellationToken);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var authentication = agent.WatchAuthenticationAsync(lifetime.Token);
+        try
+        {
+            await connection.RunAsync(agent, cancellationToken);
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            await authentication;
+        }
     }
 }

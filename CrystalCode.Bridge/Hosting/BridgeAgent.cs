@@ -24,9 +24,11 @@ internal sealed class BridgeAgent : IJsonRpcHandler
 {
     public const int ProtocolVersion = 1;
 
+    private static readonly TimeSpan AuthenticationPollInterval = TimeSpan.FromSeconds(2);
     private readonly BridgeOptions _options;
     private readonly JsonRpcConnection _connection;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private readonly TaskCompletionSource<LaunchAuthenticationStatus> _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ClientFeatures _features = ClientFeatures.None;
     private BridgeSession? _active;
     private long _prompts;
@@ -47,6 +49,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         method switch
         {
             "initialize" => Initialize(parameters),
+            "auth/status" => AuthenticationStatus(),
             "session/new" => await OpenAsync(id, Setup(parameters, resume: false), cancellationToken),
             "session/load" => await OpenAsync(id, Setup(parameters, resume: true) with { Replay = true }, cancellationToken),
             "session/resume" => await OpenAsync(id, Setup(parameters, resume: true), cancellationToken),
@@ -56,6 +59,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             "session/fork" or "_crystal/session/fork" =>
                 await OpenAsync(id, Setup(parameters, resume: true) with { Fork = true, Replay = true }, cancellationToken),
             "session/list" => List(parameters),
+            "session/set_title" => await SetTitleAsync(parameters, cancellationToken),
             "session/prompt" => await PromptAsync(parameters, cancellationToken),
             "session/set_mode" => await SetModeAsync(parameters, cancellationToken),
             "session/set_config_option" => await SetOptionAsync(parameters, cancellationToken),
@@ -92,6 +96,37 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
     }
 
+    public async Task WatchAuthenticationAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var previous = await _initialized.Task.WaitAsync(cancellationToken);
+            using var timer = new PeriodicTimer(AuthenticationPollInterval);
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var current = SessionLauncher.ReadAuthenticationStatus(_options.Launch.Options);
+                if (current.State == previous.State && current.ActiveProvider == previous.ActiveProvider
+                    && current.CredentialedProviders.SequenceEqual(previous.CredentialedProviders))
+                {
+                    continue;
+                }
+
+                _connection.Notify("auth/status_update", writer => AuthenticationWire.Write(writer, current));
+                previous = current;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The connection owns the lifetime of this watch.
+        }
+    }
+
+    private JsonRpcReply AuthenticationStatus()
+    {
+        var current = SessionLauncher.ReadAuthenticationStatus(_options.Launch.Options);
+        return new JsonRpcReply(writer => AuthenticationWire.Write(writer, current));
+    }
+
     private JsonRpcReply Initialize(JsonElement parameters)
     {
         if (parameters.ValueKind != JsonValueKind.Object
@@ -102,6 +137,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
 
         _features = ClientFeatures.Read(parameters);
+        var authentication = SessionLauncher.ReadAuthenticationStatus(_options.Launch.Options);
         var agentVersion = _options.Version;
         return new JsonRpcReply(writer =>
         {
@@ -117,6 +153,10 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteEndArray();
             writer.WriteStartObject("agentCapabilities");
             writer.WriteBoolean("loadSession", true);
+            writer.WriteStartObject("auth");
+            writer.WriteStartObject("status");
+            writer.WriteEndObject();
+            writer.WriteEndObject();
             writer.WriteStartObject("promptCapabilities");
             writer.WriteBoolean("image", true);
             writer.WriteBoolean("audio", true);
@@ -127,7 +167,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteBoolean("sse", true);
             writer.WriteEndObject();
             writer.WriteStartObject("sessionCapabilities");
-            foreach (var capability in new[] { "list", "resume", "close", "additionalDirectories" })
+            foreach (var capability in new[] { "list", "resume", "close", "additionalDirectories", "title" })
             {
                 writer.WriteStartObject(capability);
                 writer.WriteEndObject();
@@ -146,7 +186,6 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteBoolean("loadAcrossCwd", true);
             writer.WriteBoolean("mutableWorkspace", true);
             writer.WriteString("fork", "rfd");
-            writer.WriteString("subagents", "rfd");
             writer.WriteStartArray("eventKinds");
             foreach (var kind in Extensions.Notifications)
             {
@@ -158,7 +197,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndObject();
-        });
+        }, () => _initialized.TrySetResult(authentication));
     }
 
     private SessionSetup Setup(JsonElement parameters, bool resume)
@@ -355,9 +394,59 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
 
         var cursor = JsonParams.OptionalString(parameters, "cursor");
-        var store = new SessionStore(CrystalHome.Resolve(_options.Launch.Options.Home));
+        var store = OpenSessionStore();
         var sessions = store.List(cwd);
         return new JsonRpcReply(writer => SessionList.Write(writer, sessions, cursor, summary => OutsideRoots(store, summary)));
+    }
+
+    private SessionStore OpenSessionStore() => SessionLauncher.OpenSessionStore(_options.Launch.Options);
+
+    private async Task<JsonRpcReply> SetTitleAsync(JsonElement parameters, CancellationToken cancellationToken)
+    {
+        var id = JsonParams.RequiredString(parameters, "sessionId");
+        var title = JsonParams.RequiredString(parameters, "title");
+        var normalized = SessionTopic.Normalize(title)
+            ?? throw JsonRpcException.InvalidParams("title must contain text.");
+        await _lifecycle.WaitAsync(cancellationToken);
+        try
+        {
+            if (Volatile.Read(ref _active) is { } active && active.Answers(id))
+            {
+                await active.StartupReleased.WaitAsync(cancellationToken);
+                await active.Runner!.InvokeAsync(session =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!active.Answers(id))
+                    {
+                        throw JsonRpcException.NotFound("The session is not active.");
+                    }
+
+                    if (!session.TrySetTitle(title, out var refused))
+                    {
+                        throw JsonRpcException.Refused("command_refused", refused);
+                    }
+
+                    return true;
+                });
+            }
+            else if (!OpenSessionStore().TrySetTitle(id, title, out var error))
+            {
+                throw error is null
+                    ? JsonRpcException.NotFound("The session was not found.")
+                    : JsonRpcException.Refused("command_refused", error);
+            }
+
+            return new JsonRpcReply(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("title", normalized);
+                writer.WriteEndObject();
+            });
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
     }
 
     /// <summary>The saved write rules outside the session's workspace.</summary>

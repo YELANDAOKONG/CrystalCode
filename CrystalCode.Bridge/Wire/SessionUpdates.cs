@@ -24,6 +24,8 @@ namespace CrystalCode.Bridge.Wire;
 /// </summary>
 internal sealed class SessionUpdates
 {
+    private const string TodoPlanId = "todos";
+
     /// <summary>Engine events Bridge does not send, and why.</summary>
     public static IReadOnlyDictionary<Type, string> Unmapped { get; } = new Dictionary<Type, string>
     {
@@ -111,6 +113,8 @@ internal sealed class SessionUpdates
     private readonly ReasoningStreamText _thoughtText = new();
     private readonly bool _extensions;
     private readonly bool _forms;
+    private readonly bool _planOperations;
+    private bool _todoPlanVisible;
     private int _round;
     private int _reports;
     private int _replays;
@@ -137,6 +141,7 @@ internal sealed class SessionUpdates
     /// the saved first user message or an empty string when there is none.
     /// A client retains its displayed title when the field is omitted.
     /// </param>
+    /// <param name="planOperations">The client advertised <c>plan</c>.</param>
     public SessionUpdates(
         Action<Action<Utf8JsonWriter>> send,
         Func<string?> workspace,
@@ -148,7 +153,8 @@ internal sealed class SessionUpdates
         IReadOnlySet<string>? offered = null,
         bool extensions = false,
         bool forms = false,
-        Func<string, string>? untitled = null)
+        Func<string, string>? untitled = null,
+        bool planOperations = false)
     {
         ArgumentNullException.ThrowIfNull(send);
         ArgumentNullException.ThrowIfNull(workspace);
@@ -157,6 +163,7 @@ internal sealed class SessionUpdates
         _notices = notices;
         _extensions = extensions;
         _forms = forms;
+        _planOperations = planOperations;
         _booleans = booleans;
         _compaction = compaction;
         _offered = offered;
@@ -983,35 +990,62 @@ internal sealed class SessionUpdates
 
     private void Plan(IReadOnlyList<TodoItem> items)
     {
-        Update("plan", "TodosChanged", writer =>
+        if (!_planOperations)
         {
-            writer.WriteStartArray("entries");
-            foreach (var item in items)
-            {
-                writer.WriteStartObject();
-                writer.WriteString("content", item.Content);
-                writer.WriteString("priority", "medium");
-                writer.WriteString("status", item.Status switch
-                {
-                    TodoStatus.Pending => "pending",
-                    TodoStatus.InProgress => "in_progress",
-                    _ => "completed"
-                });
-                writer.WriteStartObject("_meta");
-                writer.WriteStartObject("crystal");
-                writer.WriteString("id", item.Id);
-                if (item.Status == TodoStatus.Cancelled)
-                {
-                    writer.WriteString("status", "cancelled");
-                }
+            Update("plan", "TodosChanged", writer => PlanEntries(writer, items));
+            return;
+        }
 
-                writer.WriteEndObject();
-                writer.WriteEndObject();
-                writer.WriteEndObject();
+        if (items.Count == 0)
+        {
+            if (_todoPlanVisible)
+            {
+                Update("plan_removed", "TodosChanged", writer => writer.WriteString("planId", TodoPlanId));
+                _todoPlanVisible = false;
             }
 
-            writer.WriteEndArray();
+            return;
+        }
+
+        _todoPlanVisible = true;
+        Update("plan_update", "TodosChanged", writer =>
+        {
+            writer.WriteStartObject("plan");
+            writer.WriteString("type", "items");
+            writer.WriteString("planId", TodoPlanId);
+            PlanEntries(writer, items);
+            writer.WriteEndObject();
         });
+    }
+
+    private static void PlanEntries(Utf8JsonWriter writer, IReadOnlyList<TodoItem> items)
+    {
+        writer.WriteStartArray("entries");
+        foreach (var item in items)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("content", item.Content);
+            writer.WriteString("priority", "medium");
+            writer.WriteString("status", item.Status switch
+            {
+                TodoStatus.Pending => "pending",
+                TodoStatus.InProgress => "in_progress",
+                _ => "completed"
+            });
+            writer.WriteStartObject("_meta");
+            writer.WriteStartObject("crystal");
+            writer.WriteString("id", item.Id);
+            if (item.Status == TodoStatus.Cancelled)
+            {
+                writer.WriteString("status", "cancelled");
+            }
+
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     /// <summary>Notes and retries are notices; a client without notices does not get them.</summary>

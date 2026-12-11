@@ -29,6 +29,65 @@ public static class SessionLauncher
 
     public const string ResumeNeedsOperator = "Choosing a session requires an operator. Pass --resume <id>.";
 
+    /// <summary>Opens the session store using Home settings and the process storage overrides.</summary>
+    public static SessionStore OpenSessionStore(SessionLaunchOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var home = CrystalHome.Resolve(options.Home);
+        var settings = new DiskSettingsStore(home).LoadExistingOrDefaults();
+        return new SessionStore(home, SessionLaunchOverrides.ResolveSessionStorage(settings.SessionStorage, options));
+    }
+
+    /// <summary>Reads local credential readiness using the provider and model launch selection.</summary>
+    public static LaunchAuthenticationStatus ReadAuthenticationStatus(SessionLaunchOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        try
+        {
+            var home = CrystalHome.Resolve(options.Home);
+            var settings = new DiskSettingsStore(home).LoadExistingOrDefaults().WithOverrides(options.Provider, options.Model);
+            var active = settings.ActiveProvider;
+            var credentials = new CredentialStore(home);
+            var state = ReadCredentialState(credentials, active);
+            var credentialed = settings.Catalog.Providers.Values
+                .SelectMany(static variants => variants)
+                .Where(provider => (ReferenceEquals(provider, active) ? state : ReadCredentialState(credentials, provider))
+                    == LaunchAuthenticationState.Authenticated)
+                .Select(static provider => provider.Name)
+                .Distinct()
+                .OrderBy(static name => name.Value, StringComparer.Ordinal);
+            return new LaunchAuthenticationStatus(state, active.Name, [.. credentialed]);
+        }
+        catch (Exception exception) when (IsSetupFailure(exception) || exception is KeyNotFoundException)
+        {
+            return new LaunchAuthenticationStatus(LaunchAuthenticationState.Unknown, null, []);
+        }
+    }
+
+    private static LaunchAuthenticationState ReadCredentialState(CredentialStore credentials, ProviderDefinition provider)
+    {
+        try
+        {
+            if (provider.Type == ProviderType.Authentication)
+            {
+                return credentials.Authentication.IsSignedIn(provider)
+                    ? LaunchAuthenticationState.Authenticated
+                    : LaunchAuthenticationState.Unauthenticated;
+            }
+
+            if (!credentials.TryResolve(provider, out var key, out _))
+            {
+                return LaunchAuthenticationState.Unauthenticated;
+            }
+
+            return string.IsNullOrEmpty(key) ? LaunchAuthenticationState.NotRequired : LaunchAuthenticationState.Authenticated;
+        }
+        catch (Exception exception) when (IsSetupFailure(exception))
+        {
+            return LaunchAuthenticationState.Unknown;
+        }
+    }
+
     public static async Task<SessionLaunchResult> PrepareAsync(
         SessionLaunchRequest request,
         IWorkspaceTrustPrompt? trust,

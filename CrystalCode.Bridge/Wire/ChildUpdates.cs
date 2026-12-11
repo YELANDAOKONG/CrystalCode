@@ -12,11 +12,10 @@ namespace CrystalCode.Bridge.Wire;
 
 /// <summary>
 /// Child Agent activity. With the client opt-in
-/// (<c>clientCapabilities._meta.crystal.subagents</c>), each child is a
+/// (<c>clientCapabilities.subagents</c>), each child is a
 /// restricted session announced by <c>subagent_update</c> on the parent
 /// before any traffic under its id, and its events are mapped like the
-/// parent's under that id. Without it, which is plain ACP, no child session id
-/// is sent: the parent <c>task</c> tool call carries the child's status,
+/// parent's under that id. Without it, the parent <c>task</c> tool call carries the child's status,
 /// counts, and latest text.
 /// </summary>
 internal sealed class ChildUpdates
@@ -256,7 +255,7 @@ internal sealed class ChildUpdates
 
     private static string State(string status) => status is "queued" or "running" ? "running" : "idle";
 
-    /// <summary>ACP stop reasons, plus the RFD's <c>error</c>, for a settled child.</summary>
+    /// <summary>ACP stop reasons for a settled child.</summary>
     private static string? StopReason(ChildSessionDocument child) =>
         child.Status switch
         {

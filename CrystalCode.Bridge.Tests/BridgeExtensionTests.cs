@@ -16,7 +16,7 @@ namespace CrystalCode.Bridge.Tests;
 /// <summary>Children, compaction, fork, and the <c>_crystal/*</c> extensions.</summary>
 public sealed class BridgeExtensionTests
 {
-    private static readonly object Subagents = new { _meta = new { crystal = new { subagents = new { } } } };
+    private static readonly object Subagents = new { subagents = new { } };
 
     private static readonly object Notified = new { _meta = new { crystal = new { extensions = new { } } } };
 
@@ -35,7 +35,7 @@ public sealed class BridgeExtensionTests
         Assert.Equal(35, extensions.Length);
         Assert.Contains("_crystal/queue", crystal.GetProperty("eventKinds").EnumerateArray().Select(static value => value.GetString()));
         Assert.Equal("rfd", crystal.GetProperty("fork").GetString());
-        Assert.Equal("rfd", crystal.GetProperty("subagents").GetString());
+        Assert.False(crystal.TryGetProperty("subagents", out _));
         Assert.False(response.GetProperty("result").GetProperty("agentCapabilities").GetProperty("sessionCapabilities").TryGetProperty("fork", out _));
     }
 
@@ -823,14 +823,14 @@ public sealed class BridgeExtensionTests
     }
 
     [Fact]
-    public async Task RootSubagentsCapability_IsNotRead()
+    public async Task PrivateSubagentsCapability_UsesTheParentTaskCall()
     {
         var model = new ScriptedModel(false,
             ScriptedModel.ToolRound("task-1", "task", """{"agent":"general","label":"x","prompt":"Say hi"}"""),
             ScriptedModel.TextRound("hi"),
             ScriptedModel.TextRound("done"));
         await using var fixture = await BridgeFixture.StartAsync(model, options: static launch => launch with { Agents = "on", Approval = "full" });
-        var id = await fixture.OpenAsync(new { subagents = new { } });
+        var id = await fixture.OpenAsync(new { _meta = new { crystal = new { subagents = new { } } } });
 
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "delegate" } } });
 
@@ -838,6 +838,11 @@ public sealed class BridgeExtensionTests
         {
             Assert.DoesNotContain(fixture.Lines, static line => line.Contains("subagent_update", StringComparison.Ordinal));
         }
+
+        Assert.Contains(fixture.Updates(), static update =>
+            update.TryGetProperty("toolCallId", out var call) && call.GetString() == "task-1"
+            && update.TryGetProperty("content", out var content) && content.GetArrayLength() > 0
+            && content[0].GetProperty("content").GetProperty("text").GetString() == "hi");
     }
 
     private static string? Method(JsonElement message) =>

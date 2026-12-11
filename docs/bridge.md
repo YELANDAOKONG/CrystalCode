@@ -32,8 +32,8 @@ results.
 - Bridge does not call the client's `fs/*` or `terminal/*` methods. Tools run
   in this process under the host fence, budgets, and timeouts. Editors follow
   the agent through tool call `locations` and `diff` content.
-- ACP protocol version 1. That integer is ACP's own negotiation field, not a
-  version of a CrystalCode protocol. v2 is a draft and is not implemented.
+- Bridge negotiates ACP protocol version 1. The v2 Preview requires a
+  separate implementation.
 
 ## Deviations from ACP
 
@@ -50,7 +50,6 @@ never opts in sees plain ACP.
 | `session/load` and `session/resume` with a `cwd` that differs from the saved workspace | `cwd` is fixed after setup; `additionalDirectories` may differ only when the request `cwd` matches the session's `cwd` | The session moves to the request `cwd` after trust, as `/resume <path>` does, the live system prompt is refreshed for that directory, and the request's `additionalDirectories` apply. `session/list` then reports the new `cwd`. | `crystal.loadAcrossCwd: true` |
 | `/cd <path>`, `/space`, and `/access` inside a session | `cwd` is immutable and additional roots have no mid-session mutation | The slash commands still work. The change is reported in `session_info_update._meta.crystal` (`workspace`, `additionalDirectories`). A client that relies on a fixed `cwd` can avoid them; `session/list` reports the current values. | `crystal.mutableWorkspace: true` |
 | Session fork | Not in the stable schema: no `session/fork` method and no `sessionCapabilities.fork`; only the session fork RFD | `_crystal/session/fork` is the extension method. `session/fork` is also answered with the RFD's request and result shape for clients that implement the RFD. `sessionCapabilities.fork` is not sent. | `crystal.fork: "rfd"` |
-| Subagent sessions | Not in the stable schema: `ClientSessionCapabilities` has only `compaction`, `configOptions`, and `notices`, and there is no `subagent_update` variant; only the subagent sessions RFD | Read from `clientCapabilities._meta.crystal.subagents: {}`. Only then does Bridge send `subagent_update` on the parent and child traffic (`session/update`, `session/request_permission`, `elicitation/create`) under child session ids, in the RFD's shapes. A root `clientCapabilities.subagents` is not read, because the RFD may still change. | `crystal.subagents: "rfd"` |
 | `_crystal/*` notifications | ACP allows extension notifications; a client may ignore them | Sent only after `clientCapabilities._meta.crystal.extensions: {}`. `_crystal/*` requests are answered without it, because only a client that knows them sends them. | `crystal.eventKinds` |
 
 ## Projects and ownership
@@ -167,15 +166,16 @@ crystal bridge [session launch options] [-w|--workspace <PATH>] [--space]
   "authMethods": [],
   "agentCapabilities": {
     "loadSession": true,
+    "auth": {"status": {}},
     "promptCapabilities": {"image": true, "audio": true, "embeddedContext": true},
     "mcpCapabilities": {"http": true, "sse": true},
     "sessionCapabilities": {
-      "list": {}, "resume": {}, "close": {}, "additionalDirectories": {}
+      "list": {}, "resume": {}, "close": {}, "additionalDirectories": {}, "title": {}
     },
     "_meta": {"crystal": {
       "extensions": ["_crystal/..."], "eventKinds": ["..."],
       "loadAcrossCwd": true, "mutableWorkspace": true,
-      "fork": "rfd", "subagents": "rfd"
+      "fork": "rfd"
     }}
   }
 }
@@ -187,10 +187,9 @@ always 1, whatever the client sent.
 
 - `image`, `audio`, and `embeddedContext` are true. The current model and
   adapter determine which media can be attached. See Prompt content.
-- Fork and subagents are RFDs, not stable ACP, so they appear only under
-  `_meta.crystal` (see Deviations). When either reaches the stable schema,
-  the change that adopts it moves it to the spec field and updates this
-  document.
+- The session fork RFD is advertised under `_meta.crystal` (see Deviations).
+- The client enables standard subagents and plan operations through its
+  capabilities.
 - `_meta.crystal.extensions` lists every `_crystal/*` method this build
   answers, and `eventKinds` every `_crystal/*` notification. Both follow the
   build and carry no version.
@@ -198,6 +197,12 @@ always 1, whatever the client sent.
   `credentials.json` and the environment. A session request with no usable
   credential fails with `-32603`, `kind` `launch_refused`, and the launcher's
   English error.
+- `auth/status` reports credential readiness for the launch provider and
+  model before or during a session. Its `accounts` entries contain provider
+  labels and the active selection. Bridge reads local configuration,
+  environment variables, and credential stores without creating files or
+  contacting a provider. It sends `auth/status_update` when a local check
+  detects a change. Sign-in uses the existing terminal or slash command flow.
 - `session/load`, `session/resume`, and `session/fork` of a saved session that
   another process has open fail with `-32603`, `kind` `launch_refused`, and
   the text `Session is already open  <id>`. `/resume` inside a session reports
@@ -212,7 +217,8 @@ Client capabilities Bridge reads:
 | `session.notices` | Notes, errors, and retries become `notice`. Without it, prompt-origin command notes, errors, and turn-level failures become agent text; background notes and retries still require notices. |
 | `session.compaction` | Compaction becomes `compaction_update` and `compaction_summary_chunk`. Without it, a displayed summary becomes agent text. |
 | `session.configOptions.boolean` | Switches are sent as boolean options. Without it they are two-value selects. |
-| `_meta.crystal.subagents` (not ACP) | Child sessions are exposed as restricted sessions in the subagent RFD shapes. Without it, child progress goes into the parent `task` tool call and child prompts use the parent session id. See Deviations. |
+| `plan` | Todos become an item-based `plan_update` with a stable id. Clearing the checklist sends `plan_removed`. Without this capability Bridge sends the original `plan` update. |
+| `subagents` | Child Agents are exposed as restricted ACP sessions. Without it, progress and approval use the parent `task` tool call. |
 | `_meta.crystal.extensions` (not ACP) | `_crystal/*` notifications are sent. Without it none are. See Deviations. |
 | `fs`, `terminal`, `auth.terminal` | Read and ignored. |
 
@@ -226,6 +232,7 @@ Client capabilities Bridge reads:
 | `_crystal/session/fork {sessionId, cwd, ...}`, and RFD `session/fork` (not ACP) | `/fork <id>` semantics: a new id from that saved session, in `cwd`. The source file is not changed. |
 | `session/list {cwd, cursor}` | `SessionStore.List(workspaceRoot)`, newest first. `title` is the session topic, or the first user message without one, `updatedAt` the update time, `additionalDirectories` the saved outside-workspace roots, `_meta.crystal` carries `mode`, `planMode`, `userTurns`, and `createdAt`. Pages of 50 with an opaque cursor; an invalid cursor is `-32602`. Omitting `cwd` lists every workspace. |
 | `session/close {sessionId}` | Interrupt, collect, `CloseAsync`. The process stays up for another `session/new`. |
+| `session/set_title {sessionId, title}` | Names an idle active session through the shared topic setter and sends `session_info_update`. For an inactive session, locks the saved record and updates its operator title in the backend it was read from. Returns the normalized title. The saved title appears in `session/list`. Titles that normalize to empty return `-32602`. |
 | `session/set_mode` | The `mode` option's `/mode <id>` command. A mode not offered is `-32602`. |
 | `session/set_config_option` | See Configuration. |
 | `session/cancel` | `TryInterrupt`; pending permission and elicitation requests for that turn are cancelled and treated as deny. |
@@ -413,7 +420,7 @@ Crystal-aware client can tell sources apart. Child events also carry
 | `ApprovalReviewing` | `tool_call_update` `_meta.crystal.approval = {stage: primary\|extended, state: reviewing}` |
 | `ApprovalPassed` | `tool_call_update` status `in_progress`, `_meta.crystal.approval` with reason, risk, authority, summary, and verdicts |
 | `ToolResultsReceived` | `tool_call_update` `completed` or `failed` with content and `rawOutput` |
-| `TodosChanged` | `plan` |
+| `TodosChanged` | A complete `plan_update` checklist or `plan_removed` with the `plan` capability. Otherwise a complete `plan` checklist, empty when cleared. |
 | `SlashCommandsChanged` | `available_commands_update` |
 | `SessionOptionsChanged` | `config_option_update` with the complete list, and `current_mode_update` when the mode changed |
 | `SessionStarted`, `PreferencesChanged` | nothing of their own: the engine publishes `SessionOptionsChanged` for every value they change |
@@ -710,18 +717,22 @@ omits `title` when the topic did not change.
 
 ## Plans
 
-`TodosChanged` maps to `plan`: `content`, `status` (`pending`,
-`in_progress`, `completed`; `cancelled` is sent as `completed` with
-`_meta.crystal.status = cancelled`), and `priority` `medium`. Child todos go
+`TodosChanged` sends the full checklist. When the client advertises
+`clientCapabilities.plan`, Bridge sends `plan_update` with `type: "items"`
+and the stable `planId` `todos`. Clearing a published checklist sends
+`plan_removed`. Other clients receive `plan`, with an empty list on clear.
+Entries carry `content`, `priority` `medium`, and `status` (`pending`,
+`in_progress`, or `completed`). A cancelled item carries `completed` and
+`_meta.crystal.status = cancelled`. Child todos go
 to the child session when subagent sessions are enabled, and otherwise into
 the parent `task` call's `_meta.crystal.child.todos`; they never replace the
 parent plan.
 
 ## Children
 
-Subagent sessions are a deviation from ACP (see Deviations). They follow
-the subagent sessions RFD and are enabled only by
-`clientCapabilities._meta.crystal.subagents: {}`.
+An ACP client opts into subagent sessions with `clientCapabilities.subagents: {}`.
+Clients sending the former private capability use the parent task progress
+until they advertise the standard capability.
 
 With that opt-in: each child is announced by `subagent_update` on the parent
 (`sessionId` = child id, `title` = label, `description` = Agent name) before
@@ -732,8 +743,8 @@ child, and parent cancellation stops all children. Child approvals and
 forms are sent under the child session id and keep their child label; the
 child's call is announced in the child session before its permission.
 
-Without it, which is plain ACP: no `subagent_update` and no child session id
-is ever sent. The parent `task` tool call carries the child's status, model
+Without the capability, Bridge keeps updates and requests on the parent
+session. The parent `task` tool call carries the child's status, model
 calls, tool calls, and its latest text as `tool_call_update` content. Child
 approvals and forms use the parent session id and the parent `task` call's
 `toolCallId`, with the child label in the title and
@@ -910,13 +921,14 @@ a scripted model:
   ACP and still usable as a slash command, and `modes` present only with
   `mode`;
 - slash commands, reports, notices, compaction with and without
-  `session.compaction`, plans, usage, queue, follow-up prompts;
-- children with and without `_meta.crystal.subagents`: without it no
-  `subagent_update` and no child session id appears on the wire, and child
-  approvals use the parent session id and `task` call; with it child
-  approvals use the child session id; a root `clientCapabilities.subagents`
-  alone does not enable it; `initialize` never sends
-  `sessionCapabilities.fork` or any other non-schema field outside `_meta`;
+  `session.compaction`, plans with and without `plan`, usage, queue, and
+  follow-up prompts.
+- child announcements and approval routing with `clientCapabilities.subagents`,
+  and parent task progress for clients with no capability or the former
+  private capability.
+- live and saved session titles on SQLite and JSON, including invalid
+  titles, unknown sessions, and sessions held by another process.
+- read-only credential status and change notifications before a session.
 - `_crystal/*` methods, and no `_crystal/*` notification without
   `_meta.crystal.extensions`;
 - stdout carries only protocol lines even when a plugin writes to the

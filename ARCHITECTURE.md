@@ -371,6 +371,19 @@ the held updates before handling requests against the new active session.
 This keeps command updates ahead of the response even when the client sends
 a prompt as soon as it receives the session id.
 
+Bridge reads the standard `clientCapabilities.subagents` flag for child
+session routing and `clientCapabilities.plan` for checklist operations.
+`session/set_title` runs the live topic setter through `SessionRunner`.
+For saved sessions `SessionStore` uses the per-id lock and updates the
+backend that supplied the record, preserving its timestamps. Listing and
+renaming use the same Home and storage selection as launch.
+
+`SessionLauncher` reads authentication status using the launch provider
+and model overrides, local provider definitions, and credential stores.
+The snapshot contains readiness and provider labels. Bridge writes the
+ACP response and checks for changes while the initialized connection is
+open. The check performs no remote calls and does not initialize Home.
+
 Which session options a client sees as config options is operator
 configuration, not engine behavior. `BridgeHostSettings` (Engine
 `Configuration`, read and written by `DiskSettingsStore` as the `bridge`
@@ -391,7 +404,7 @@ command line.
 | Folder | Owns |
 | :--- | :--- |
 | `Transport` | `JsonRpcConnection` (one reader, one ordered writer, concurrent requests, `$/cancel_request` both ways, parse and batch errors), the error codes, `JsonRpcException`, and request field readers |
-| `Hosting` | `CrystalBridge` (the public entry), `BridgeOptions` (with the offered option ids), `BridgeAgent` (`initialize`, `session/new`, `load`, `resume`, `fork`, `list`, `prompt`, `cancel`, `set_mode`, `set_config_option`, `close`), `BridgeSession` (the live `CodingSession`, `SessionRunner`, the front-end contracts as forms, held updates, the ACP id that survives `/clear`, the `SessionState` behind `_crystal/snapshot`, child approval routing), `Extensions` (every `_crystal/*` method), `ReportCapture` (structured values for report requests), `ClientFeatures`, `LaunchTrustPrompt` (trust before a session exists), `SessionSetup`, and `TurnTracker` (which engine turn a prompt waits for, faults, clears) |
+| `Hosting` | `CrystalBridge` (the public entry), `BridgeOptions` (with the offered option ids), `BridgeAgent` (`initialize`, `auth/status`, `session/new`, `load`, `resume`, `fork`, `list`, `prompt`, `cancel`, `set_title`, `set_mode`, `set_config_option`, `close`), `BridgeSession` (the live `CodingSession`, `SessionRunner`, the front-end contracts as forms, held updates, the ACP id that survives `/clear`, the `SessionState` behind `_crystal/snapshot`, child approval routing), `Extensions` (every `_crystal/*` method), `ReportCapture` (structured values for report requests), `ClientFeatures`, `LaunchTrustPrompt` (trust before a session exists), `SessionSetup`, and `TurnTracker` (which engine turn a prompt waits for, faults, clears) |
 | `Prompts` | `PromptContent`: content blocks to submitted text, image attachment through the engine, file image links through `TryAttachImageFile`, and mention lines |
 | `Wire` | `SessionUpdates` (events to `session/update` and `_crystal/*` notifications, compaction updates, archive replay, with the mapped, notified, and deliberately unmapped lists), `ChildUpdates` (subagent sessions for a client that opts in, the parent `task` call otherwise), `CrystalWire` (extension values with the server's field names), `CatalogWire` (the model, Agent, skill, MCP, plugin, and background task results), `ToolCallWire`, `PermissionWire`, `TurnWire`, `ConfigWire` (config options and legacy modes from `SessionOptionsChanged`), `FormWire` (elicitation forms and answers), `McpServerWire` (client MCP servers as session definitions), `SessionList` |
 

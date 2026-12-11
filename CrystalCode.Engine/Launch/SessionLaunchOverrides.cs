@@ -195,19 +195,7 @@ public static class SessionLaunchOverrides
 
             if (request.SessionStorage is not null || request.SearchAllSessionStorages is not null)
             {
-                var storage = request.SessionStorage is null
-                    ? next.SessionStorage.Storage
-                    : request.SessionStorage.Trim().ToLowerInvariant() switch
-                    {
-                        "sqlite" => SessionStorageKind.Sqlite,
-                        "json" => SessionStorageKind.Json,
-                        _ => throw new ArgumentException("--session-storage must be sqlite or json.")
-                    };
-                next = next.WithSessionStorage(new SessionStorageOptions(
-                    storage,
-                    request.SearchAllSessionStorages is null
-                        ? next.SessionStorage.SearchAllBackends
-                        : ParseSwitch(request.SearchAllSessionStorages, "--search-all-session-storages")));
+                next = next.WithSessionStorage(ResolveSessionStorage(next.SessionStorage, request));
             }
 
             if (request.Rules is not null)
@@ -1043,6 +1031,23 @@ public static class SessionLaunchOverrides
             error = exception.Message;
             return false;
         }
+    }
+
+    internal static SessionStorageOptions ResolveSessionStorage(SessionStorageOptions configured, SessionLaunchOptions options)
+    {
+        var storage = options.SessionStorage is null
+            ? configured.Storage
+            : options.SessionStorage.Trim().ToLowerInvariant() switch
+            {
+                "sqlite" => SessionStorageKind.Sqlite,
+                "json" => SessionStorageKind.Json,
+                _ => throw new ArgumentException("--session-storage must be sqlite or json.")
+            };
+        return new SessionStorageOptions(
+            storage,
+            options.SearchAllSessionStorages is null
+                ? configured.SearchAllBackends
+                : ParseSwitch(options.SearchAllSessionStorages, "--search-all-session-storages"));
     }
 
     private static bool ParseSwitch(string text, string flag)

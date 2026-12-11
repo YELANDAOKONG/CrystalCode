@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 
 using CrystalCode.Bridge.Tests.Support;
 using CrystalCode.Bridge.Transport;
+using CrystalCode.Engine.Home;
+using CrystalCode.Engine.Home.Settings;
 
 using Xunit;
 
@@ -44,6 +46,50 @@ public sealed class BridgeLoginTests
 
     private static bool Elicitation(JsonElement message) =>
         message.TryGetProperty("method", out var method) && method.GetString() == "elicitation/create";
+
+    [Fact]
+    public async Task AuthenticationStatus_ReportsTheLaunchProviderBeforeAnySession()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false),
+            options: launch => launch with { Provider = "account", Model = "model-a" },
+            prepare: (home, _) => LoginFakeIntegration.WriteProviders(home.Root));
+        var initialized = await fixture.RequestAsync("initialize", new { protocolVersion = 1 });
+        var capabilities = initialized.GetProperty("result").GetProperty("agentCapabilities");
+        Assert.Equal(JsonValueKind.Object, capabilities.GetProperty("auth").GetProperty("status").ValueKind);
+
+        var before = await fixture.RequestAsync("auth/status", new { });
+        Assert.Equal("unauthenticated", before.GetProperty("result").GetProperty("state").GetString());
+
+        var home = new CrystalHome(fixture.Home);
+        var catalog = new DiskSettingsStore(home).LoadExistingOrDefaults().Catalog;
+        var provider = catalog.Providers["account"][0];
+        var credentials = new CredentialStore(home).Authentication;
+        await credentials.Open(provider).WriteAsync("""{"token":"test-auth-marker"}""", CancellationToken.None);
+
+        var notification = await fixture.WaitForAsync(static message =>
+            message.TryGetProperty("method", out var method) && method.GetString() == "auth/status_update");
+        var snapshot = notification.GetProperty("params");
+        Assert.Equal("authenticated", snapshot.GetProperty("state").GetString());
+        Assert.Contains(snapshot.GetProperty("accounts").EnumerateArray(), static account =>
+            account.GetProperty("label").GetString() == "account" && account.GetProperty("active").GetBoolean());
+
+        var after = await fixture.RequestAsync("auth/status", new { });
+        Assert.Equal("authenticated", after.GetProperty("result").GetProperty("state").GetString());
+        Assert.DoesNotContain("test-auth-marker", after.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("test-auth-marker", notification.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AuthenticationStatus_ForTheLocalProvider_IsNotRequired()
+    {
+        await using var fixture = await StartAsync();
+        await fixture.RequestAsync("initialize", new { protocolVersion = 1 });
+
+        var status = await fixture.RequestAsync("auth/status", new { });
+
+        Assert.Equal("not_required", status.GetProperty("result").GetProperty("state").GetString());
+    }
 
     [Fact]
     public async Task Login_IsAFormWithTheLinkAndTheAddressSignsIn()

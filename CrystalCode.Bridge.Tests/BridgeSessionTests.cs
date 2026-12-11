@@ -68,6 +68,58 @@ public sealed class BridgeSessionTests
         Assert.Equal("plan", update.GetProperty("params").GetProperty("update").GetProperty("currentModeId").GetString());
     }
 
+    [Theory]
+    [InlineData("sqlite", SessionStorageKind.Sqlite)]
+    [InlineData("json", SessionStorageKind.Json)]
+    public async Task SetTitle_RenamesTheLiveAndSavedSession(string storage, SessionStorageKind kind)
+    {
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false, ScriptedModel.TextRound("hello")),
+            options: launch => launch with { SessionStorage = storage });
+        var id = await fixture.OpenAsync();
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "greet" } } });
+
+        var renamed = await fixture.RequestAsync("session/set_title", new { sessionId = id, title = "  clear  " });
+        Assert.Equal("clear", renamed.GetProperty("result").GetProperty("title").GetString());
+        await fixture.WaitForUpdateAsync("session_info_update", static update =>
+            update.TryGetProperty("title", out var title) && title.GetString() == "clear");
+        await fixture.RequestAsync("session/close", new { sessionId = id });
+        var store = new SessionStore(new CrystalHome(fixture.Home), new SessionStorageOptions(kind));
+        Assert.True(store.TryLoad(id, out var before));
+        Assert.Equal("clear", before.Topic);
+
+        var saved = await fixture.RequestAsync("session/set_title", new { sessionId = id, title = "Archived title" });
+        Assert.Equal("Archived title", saved.GetProperty("result").GetProperty("title").GetString());
+        Assert.True(store.TryLoad(id, out var after));
+        Assert.Equal("Archived title", after.Topic);
+        Assert.Equal("operator", after.TopicSource);
+        Assert.Equal(before.UpdatedUtc, after.UpdatedUtc);
+        Assert.Equal(before.Items.Count, after.Items.Count);
+        var list = await fixture.RequestAsync("session/list", new { cwd = fixture.Workspace });
+        var summary = Assert.Single(list.GetProperty("result").GetProperty("sessions").EnumerateArray());
+        Assert.Equal("Archived title", summary.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task SetTitle_RejectsEmptyUnknownAndLockedSessions()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var id = await fixture.OpenAsync();
+        var invalid = await fixture.RequestAsync("session/set_title", new { sessionId = id, title = "  " });
+        Assert.Equal(-32602, invalid.GetProperty("error").GetProperty("code").GetInt32());
+        var unknown = await fixture.RequestAsync("session/set_title", new { sessionId = "unknown", title = "New" });
+        Assert.Equal(-32002, unknown.GetProperty("error").GetProperty("code").GetInt32());
+
+        var store = new SessionStore(new CrystalHome(fixture.Home));
+        store.Save(new SessionDocument { Id = "locked", Workspace = fixture.Workspace, Topic = "Original" });
+        Assert.True(store.TryLock("locked", out var held));
+        using var sessionLock = held;
+        var locked = await fixture.RequestAsync("session/set_title", new { sessionId = "locked", title = "New" });
+        Assert.Equal(-32603, locked.GetProperty("error").GetProperty("code").GetInt32());
+        Assert.True(store.TryLoad("locked", out var document));
+        Assert.Equal("Original", document.Topic);
+    }
+
     [Fact]
     public async Task SetConfigOption_ReturnsTheCompleteListAndRejectsUnofferedValues()
     {

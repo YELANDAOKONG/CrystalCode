@@ -32,14 +32,14 @@ public sealed class BridgeProtocolTests
         Assert.True(capabilities.GetProperty("mcpCapabilities").GetProperty("sse").GetBoolean());
         var session = capabilities.GetProperty("sessionCapabilities");
         Assert.Equal(
-            ["additionalDirectories", "close", "list", "resume"],
+            ["additionalDirectories", "close", "list", "resume", "title"],
             session.EnumerateObject().Select(static property => property.Name).Order(StringComparer.Ordinal));
         Assert.False(session.TryGetProperty("fork", out _));
         var crystal = capabilities.GetProperty("_meta").GetProperty("crystal");
         Assert.True(crystal.GetProperty("loadAcrossCwd").GetBoolean());
         // Nothing outside the schema at the root of a spec type.
         Assert.Equal(
-            ["_meta", "loadSession", "mcpCapabilities", "promptCapabilities", "sessionCapabilities"],
+            ["_meta", "auth", "loadSession", "mcpCapabilities", "promptCapabilities", "sessionCapabilities"],
             capabilities.EnumerateObject().Select(static property => property.Name).Order(StringComparer.Ordinal));
     }
 

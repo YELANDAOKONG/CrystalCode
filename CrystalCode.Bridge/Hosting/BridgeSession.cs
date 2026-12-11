@@ -70,7 +70,8 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             offeredOptions,
             extensions: features.Extensions,
             forms: features.Forms,
-            untitled: Untitled);
+            untitled: Untitled,
+            planOperations: features.Plan);
         Children = new ChildUpdates(
             SendTo,
             child => new SessionUpdates(
@@ -80,7 +81,8 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
                 features.BooleanOptions,
                 Attachment,
                 features.Compaction,
-                offered: offeredOptions),
+                offered: offeredOptions,
+                planOperations: features.Plan),
             features.Subagents);
     }
 
