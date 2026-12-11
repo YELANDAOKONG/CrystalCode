@@ -1061,7 +1061,7 @@ the adapter supports the corresponding inline modality and tool calls. The
 same checks apply to the independently selected child model. All viewing and
 description tools follow the `read` path fence. The four viewing tools use
 `ResourceFile` for validated inline reads up to 20 MiB. `ResourceFile` uses
-the same image signatures as `ImageFile` and returns `ImageContent` through
+the shared `ImageFormat` signature detector and returns `ImageContent` through
 the existing image attachment lifecycle. The `AudioContent`, `VideoContent`,
 and `FileContent` parts pass through tool-result hooks to the next model
 request. Hooks see the text, and a retry reuses the request. The session

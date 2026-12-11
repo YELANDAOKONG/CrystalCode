@@ -4702,7 +4702,7 @@ public sealed class CodingSession : ITurnObserver
 
         try
         {
-            image = ImageFile.Load(path, ReserveImageNumber());
+            image = ImageAttachment.Load(path, ReserveImageNumber());
             AddImage(image);
             return true;
         }
@@ -4772,13 +4772,13 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        if (data.Length > ImageFile.MaximumBytes)
+        if (data.Length > ImageAttachment.MaximumBytes)
         {
             error = "The image exceeds the 20 MiB host limit.";
             return false;
         }
 
-        var mimeType = ImageFile.DetectMimeType(data.Span);
+        var mimeType = ImageFormat.DetectMimeType(data.Span);
         if (mimeType is null)
         {
             error = "The image is not a supported PNG, JPEG, GIF, or WebP image.";

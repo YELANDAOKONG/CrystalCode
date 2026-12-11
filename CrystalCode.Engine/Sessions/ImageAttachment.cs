@@ -1,8 +1,12 @@
+using CrystalCode.Engine.Tools.Resources;
+
 namespace CrystalCode.Engine.Sessions;
 
 /// <summary>One immutable image attached to a session transcript.</summary>
 public sealed record ImageAttachment
 {
+    public const int MaximumBytes = ResourceFile.MaximumBytes;
+
     private readonly byte[]? _data;
 
     public ImageAttachment(int number, string mimeType, ReadOnlyMemory<byte> data)
@@ -21,14 +25,14 @@ public sealed record ImageAttachment
             throw new ArgumentException("Image data cannot be empty.", nameof(data));
         }
 
-        if (data.Length > ImageFile.MaximumBytes)
+        if (data.Length > ImageAttachment.MaximumBytes)
         {
             throw new ArgumentException(
                 "Image data exceeds the 20 MiB host limit.",
                 nameof(data));
         }
 
-        var detectedMimeType = ImageFile.DetectMimeType(data.Span);
+        var detectedMimeType = ImageFormat.DetectMimeType(data.Span);
         if (detectedMimeType is null)
         {
             throw new ArgumentException(
@@ -76,6 +80,34 @@ public sealed record ImageAttachment
         Number = number;
         MimeType = mimeType;
         Uri = uri;
+    }
+
+    internal static ImageAttachment Load(string path, int number)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var fullPath = Path.GetFullPath(path);
+        using var stream = new FileStream(
+            fullPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 81920,
+            FileOptions.SequentialScan);
+        if (stream.Length == 0)
+        {
+            throw new InvalidDataException("The image file is empty.");
+        }
+
+        if (stream.Length > MaximumBytes)
+        {
+            throw new InvalidDataException("The image file exceeds the 20 MiB host limit.");
+        }
+
+        var data = new byte[stream.Length];
+        stream.ReadExactly(data);
+        var mimeType = ImageFormat.DetectMimeType(data)
+            ?? throw new InvalidDataException($"The file is not a supported {ImageFormat.SupportedFormats}.");
+        return new ImageAttachment(number, mimeType, data);
     }
 
     public int Number { get; }

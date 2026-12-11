@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
 
+using CrystalCode.Engine.Tools.Resources;
+
 namespace CrystalCode.Engine.Sessions;
 
 /// <summary>Reads image bytes from the OS clipboard without capturing the screen.</summary>
@@ -62,7 +64,7 @@ public static class ClipboardImageReader
                     continue;
                 }
 
-                var mimeType = ImageFile.DetectMimeType(data);
+                var mimeType = ImageFormat.DetectMimeType(data);
                 if (mimeType is not null)
                 {
                     return (new ImageAttachment(number, mimeType, data), string.Empty);
@@ -175,7 +177,7 @@ public static class ClipboardImageReader
         try
         {
             var bytes = Convert.FromBase64String(encoded);
-            return bytes.Length > ImageFile.MaximumBytes
+            return bytes.Length > ImageAttachment.MaximumBytes
                 ? new CommandResult(CommandStatus.TooLarge, null)
                 : new CommandResult(CommandStatus.Success, bytes);
         }
@@ -262,7 +264,7 @@ public static class ClipboardImageReader
             "-e", "end try",
             "-e", $"set fileRef to open for access (POSIX file \"{escapedPath}\") with write permission",
             "-e", "set eof fileRef to 0",
-            "-e", $"write imageData to fileRef for {ImageFile.MaximumBytes + 1}",
+            "-e", $"write imageData to fileRef for {ImageAttachment.MaximumBytes + 1}",
             "-e", "close access fileRef"
         ];
 
@@ -297,7 +299,7 @@ public static class ClipboardImageReader
                 FileShare.Read,
                 bufferSize: 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (stream.Length > ImageFile.MaximumBytes)
+            if (stream.Length > ImageAttachment.MaximumBytes)
             {
                 return new CommandResult(CommandStatus.TooLarge, null);
             }
@@ -390,8 +392,8 @@ public static class ClipboardImageReader
             using var output = new MemoryStream();
             var buffer = new byte[81920];
             var maximumOutputBytes = OperatingSystem.IsWindows()
-                ? (ImageFile.MaximumBytes + 1) * 4 / 3 + 8
-                : ImageFile.MaximumBytes + 1;
+                ? (ImageAttachment.MaximumBytes + 1) * 4 / 3 + 8
+                : ImageAttachment.MaximumBytes + 1;
             while (true)
             {
                 var read = await process.StandardOutput.BaseStream.ReadAsync(

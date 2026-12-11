@@ -92,14 +92,8 @@ public sealed class ToolClassifier
         {
             ReadTool.ToolName => ClassifyRead(call.Arguments, "Read", pathRequired: true),
             MultiReadTool.ToolName => ClassifyReadBatch(call.Arguments),
-            DescribeResourceTool.ImageToolName => ClassifyRead(call.Arguments, "Describe image", pathRequired: true),
-            DescribeResourceTool.DocumentToolName => ClassifyRead(call.Arguments, "Describe document", pathRequired: true),
-            DescribeResourceTool.AudioToolName => ClassifyRead(call.Arguments, "Describe audio", pathRequired: true),
-            DescribeResourceTool.VideoToolName => ClassifyRead(call.Arguments, "Describe video", pathRequired: true),
-            ViewResourceTool.ImageToolName => ClassifyRead(call.Arguments, "View image", pathRequired: true),
-            ViewResourceTool.AudioToolName => ClassifyRead(call.Arguments, "View audio", pathRequired: true),
-            ViewResourceTool.VideoToolName => ClassifyRead(call.Arguments, "View video", pathRequired: true),
-            ViewResourceTool.DocumentToolName => ClassifyRead(call.Arguments, "View document", pathRequired: true),
+            var name when DescribeResourceTool.Names.Contains(name) || ViewResourceTool.Names.Contains(name) =>
+                ClassifyRead(call.Arguments, char.ToUpperInvariant(name[0]) + name[1..].Replace('_', ' '), pathRequired: true),
             ListTool.ToolName => ClassifyRead(call.Arguments, "List", pathRequired: false),
             TreeTool.ToolName => ClassifyRead(call.Arguments, "Tree", pathRequired: false),
             GlobTool.ToolName => ClassifyRead(call.Arguments, "Glob", pathRequired: false),

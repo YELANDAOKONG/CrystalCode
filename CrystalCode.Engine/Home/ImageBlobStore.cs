@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Home;
 
@@ -20,12 +21,12 @@ internal sealed class ImageBlobStore
 
     public string Store(ReadOnlySpan<byte> data, string mimeType)
     {
-        if (data.IsEmpty || data.Length > ImageFile.MaximumBytes)
+        if (data.IsEmpty || data.Length > ImageAttachment.MaximumBytes)
         {
             throw new InvalidDataException("Image data must be between 1 byte and 20 MiB.");
         }
 
-        if (!string.Equals(ImageFile.DetectMimeType(data), mimeType, StringComparison.Ordinal))
+        if (!string.Equals(ImageFormat.DetectMimeType(data), mimeType, StringComparison.Ordinal))
         {
             throw new InvalidDataException("Image MIME type does not match its content.");
         }
@@ -61,14 +62,14 @@ internal sealed class ImageBlobStore
     public IAttachmentContent? ReadAttachment(string? hash, string mimeType, long maximumBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
-        var limit = Math.Min(maximumBytes, ImageFile.MaximumBytes);
+        var limit = Math.Min(maximumBytes, ImageAttachment.MaximumBytes);
         return hash is not null && TryLoad(hash, mimeType, limit, out var bytes)
             ? new StoredAttachmentContent(bytes, Convert.FromHexString(hash).ToImmutableArray())
             : null;
     }
 
     public bool TryLoad(string? hash, string mimeType, out byte[] data) =>
-        TryLoad(hash, mimeType, ImageFile.MaximumBytes, out data);
+        TryLoad(hash, mimeType, ImageAttachment.MaximumBytes, out data);
 
     private bool TryLoad(string? hash, string mimeType, long maximumBytes, out byte[] data)
     {
@@ -109,7 +110,7 @@ internal sealed class ImageBlobStore
                     hash,
                     StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(
-                    ImageFile.DetectMimeType(bytes),
+                    ImageFormat.DetectMimeType(bytes),
                     mimeType,
                     StringComparison.Ordinal))
             {

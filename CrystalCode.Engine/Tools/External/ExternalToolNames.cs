@@ -1,11 +1,5 @@
 using System.Text.RegularExpressions;
 
-using CrystalCode.Engine.Tools.Questions;
-using CrystalCode.Engine.Tools.Shell;
-using CrystalCode.Engine.Tools.Todos;
-using CrystalCode.Engine.Tools.Web;
-using CrystalCode.Engine.Tools.Resources;
-
 namespace CrystalCode.Engine.Tools.External;
 
 /// <summary>
@@ -23,40 +17,7 @@ public static class ExternalToolNames
         RegexOptions.CultureInvariant | RegexOptions.Compiled,
         TimeSpan.FromSeconds(1));
 
-    private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
-    {
-        ReadTool.ToolName,
-        MultiReadTool.ToolName,
-        DescribeResourceTool.ImageToolName,
-        ViewResourceTool.ImageToolName,
-        ViewResourceTool.AudioToolName,
-        ViewResourceTool.VideoToolName,
-        ViewResourceTool.DocumentToolName,
-        DescribeResourceTool.AudioToolName,
-        DescribeResourceTool.VideoToolName,
-        DescribeResourceTool.DocumentToolName,
-        ListTool.ToolName,
-        TreeTool.ToolName,
-        GlobTool.ToolName,
-        GrepTool.ToolName,
-        SearchTool.ToolName,
-        TodoWriteTool.ToolName,
-        TodoReadTool.ToolName,
-        QuestionTool.ToolName,
-        EditTool.ToolName,
-        MultiEditTool.ToolName,
-        WriteTool.ToolName,
-        ApplyPatchTool.ToolName,
-        BashTool.ToolName,
-        BackgroundBashStartTool.ToolName,
-        BackgroundBashStatusTool.ToolName,
-        BackgroundBashLogsTool.ToolName,
-        BackgroundBashStopTool.ToolName,
-        SkillTool.ToolName,
-        TaskTool.ToolName,
-        WebSearchTool.ToolName,
-        WebFetchTool.ToolName
-    };
+    private static readonly HashSet<string> Reserved = new(BuiltInToolSelection.Names, StringComparer.Ordinal);
 
     public static StringComparer OverlayComparer =>
         OperatingSystem.IsWindows()

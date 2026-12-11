@@ -13,10 +13,12 @@ namespace CrystalCode.Engine.Tools.Resources;
 /// <summary>Returns a local image, audio, video, or document file to the current model.</summary>
 public sealed class ViewResourceTool : IMultimodalTool
 {
-    public const string ImageToolName = "view_image";
-    public const string AudioToolName = "view_audio";
-    public const string VideoToolName = "view_video";
-    public const string DocumentToolName = "view_document";
+    private const string NamePrefix = "view_";
+
+    public const string ImageToolName = NamePrefix + "image";
+    public const string AudioToolName = NamePrefix + "audio";
+    public const string VideoToolName = NamePrefix + "video";
+    public const string DocumentToolName = NamePrefix + "document";
 
     private static readonly JsonElement PathSchema = ToolSchema.Parse(
         """
@@ -32,7 +34,7 @@ public sealed class ViewResourceTool : IMultimodalTool
         }
         """);
 
-    internal static IReadOnlyList<string> Names { get; } = [ImageToolName, AudioToolName, VideoToolName, DocumentToolName];
+    internal static IReadOnlyList<string> Names { get; } = Array.AsReadOnly(ResourceKinds.All.Select(NameOf).ToArray());
 
     private readonly Workspace _workspace;
     private readonly ResourceKind _kind;
@@ -43,16 +45,8 @@ public sealed class ViewResourceTool : IMultimodalTool
         _workspace = workspace;
         _kind = kind;
         var word = ResourceKinds.Word(kind);
-        var name = kind switch
-        {
-            ResourceKind.Image => ImageToolName,
-            ResourceKind.Audio => AudioToolName,
-            ResourceKind.Video => VideoToolName,
-            ResourceKind.Document => DocumentToolName,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported resource kind.")
-        };
         Definition = ToolDefinition.Json(
-            name,
+            NameOf(kind),
             PathSchema,
             $"Loads a local {word} file for you to inspect directly. "
             + "path may be workspace-relative or absolute. "
@@ -62,6 +56,8 @@ public sealed class ViewResourceTool : IMultimodalTool
     }
 
     public ToolDefinition Definition { get; }
+
+    public static string NameOf(ResourceKind kind) => NamePrefix + ResourceKinds.Word(kind);
 
     internal static bool IsAvailable(ResourceKind kind, ModelSettings model, MultimodalChatCapabilities capabilities) =>
         ResourceKinds.Accepts(model, kind) && capabilities.SupportsTools

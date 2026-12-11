@@ -27,11 +27,8 @@ internal static class GrantFingerprint
                 MultiReadTool.PathsOf(call.Arguments).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)),
             ReadTool.ToolName when ToolArguments.TryReadRequiredString(call.Arguments, "path", out var readPath) =>
                 readPath.Replace('\\', '/'),
-            DescribeResourceTool.ImageToolName or ViewResourceTool.ImageToolName
-                or ViewResourceTool.AudioToolName or ViewResourceTool.VideoToolName or ViewResourceTool.DocumentToolName
-                or DescribeResourceTool.AudioToolName or DescribeResourceTool.VideoToolName
-                or DescribeResourceTool.DocumentToolName
-                when ToolArguments.TryReadRequiredString(call.Arguments, "path", out var mediaPath) =>
+            _ when (DescribeResourceTool.Names.Contains(call.Name) || ViewResourceTool.Names.Contains(call.Name))
+                && ToolArguments.TryReadRequiredString(call.Arguments, "path", out var mediaPath) =>
                 mediaPath.Replace('\\', '/'),
             ListTool.ToolName when ToolArguments.TryReadOptionalString(call.Arguments, "path", out var listPath)
                 && !string.IsNullOrWhiteSpace(listPath) =>

@@ -110,10 +110,10 @@ public sealed class SessionStoreImageTests
         var path = Path.Combine(root.Root, "huge.png");
         using (var stream = File.Create(path))
         {
-            stream.SetLength(ImageFile.MaximumBytes + 1L);
+            stream.SetLength(ImageAttachment.MaximumBytes + 1L);
         }
 
-        Assert.Throws<InvalidDataException>(() => ImageFile.Load(path, 1));
+        Assert.Throws<InvalidDataException>(() => ImageAttachment.Load(path, 1));
         Assert.False(Directory.Exists(root.Home.MediaDirectory));
     }
 

@@ -582,6 +582,16 @@ public sealed class ToolClassifierTests
     }
 
     [Fact]
+    public void ResourceToolNames_AreGroupedInResourceKindOrder()
+    {
+        Assert.Equal(
+            ["describe_image", "describe_audio", "describe_video", "describe_document",
+                "view_image", "view_audio", "view_video", "view_document"],
+            BuiltInToolSelection.Names.Where(name =>
+                DescribeResourceTool.Names.Contains(name) || ViewResourceTool.Names.Contains(name)));
+    }
+
+    [Fact]
     public void Classify_ResourceViewingTools_MatchReadPathRules()
     {
         using var root = new TemporaryWorkspace();

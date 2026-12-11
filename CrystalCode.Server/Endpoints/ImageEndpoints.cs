@@ -87,7 +87,7 @@ internal static class ImageEndpoints
     /// <summary>Returns null when the body exceeds the host image limit.</summary>
     private static async Task<byte[]?> ReadBytesAsync(HttpRequest request, CancellationToken cancellationToken)
     {
-        if (request.ContentLength > ImageFile.MaximumBytes)
+        if (request.ContentLength > ImageAttachment.MaximumBytes)
         {
             return null;
         }
@@ -97,7 +97,7 @@ internal static class ImageEndpoints
         int read;
         while ((read = await request.Body.ReadAsync(buffer, cancellationToken)) > 0)
         {
-            if (stream.Length + read > ImageFile.MaximumBytes)
+            if (stream.Length + read > ImageAttachment.MaximumBytes)
             {
                 return null;
             }

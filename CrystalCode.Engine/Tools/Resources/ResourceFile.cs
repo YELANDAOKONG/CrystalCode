@@ -3,7 +3,6 @@ using Crystal.Multimodal;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files.Interfaces;
-using CrystalCode.Engine.Sessions;
 
 namespace CrystalCode.Engine.Tools.Resources;
 
@@ -93,7 +92,7 @@ internal static class ResourceFile
     /// <summary>The formats the tool description and the rejection message name.</summary>
     public static string Formats(ResourceKind kind) => kind switch
     {
-        ResourceKind.Image => ImageFile.SupportedFormats,
+        ResourceKind.Image => ImageFormat.SupportedFormats,
         ResourceKind.Audio => "WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio",
         ResourceKind.Video => "MP4, MOV, WebM, AVI, FLV, MPEG, WMV, or 3GPP video",
         ResourceKind.Document => "PDF or UTF-8 plain text document",
@@ -118,7 +117,7 @@ internal static class ResourceFile
 
     private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch
     {
-        ResourceKind.Image => ImageFile.DetectMimeType(data),
+        ResourceKind.Image => ImageFormat.DetectMimeType(data),
         ResourceKind.Audio => AudioFormat.DetectMimeType(data),
         ResourceKind.Video => VideoFormat.DetectMimeType(data),
         ResourceKind.Document => DocumentFormat.DetectMimeType(data),

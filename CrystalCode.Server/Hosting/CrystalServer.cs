@@ -130,7 +130,7 @@ public sealed class CrystalServer : IAsyncDisposable
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
-            kestrel.Limits.MaxRequestBodySize = Engine.Sessions.ImageFile.MaximumBytes + 1024;
+            kestrel.Limits.MaxRequestBodySize = Engine.Sessions.ImageAttachment.MaximumBytes + 1024;
             if (_options.Socket is { } socket)
             {
                 if (File.Exists(socket))

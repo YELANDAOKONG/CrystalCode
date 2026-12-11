@@ -39,7 +39,7 @@ internal static class SessionMapper
                 || (document.Data is not { Length: > 0 }
                     && string.IsNullOrWhiteSpace(document.ContentHash)
                     && string.IsNullOrWhiteSpace(document.Uri))
-                || document.Data?.Length > ImageFile.MaximumBytes)
+                || document.Data?.Length > ImageAttachment.MaximumBytes)
             {
                 continue;
             }

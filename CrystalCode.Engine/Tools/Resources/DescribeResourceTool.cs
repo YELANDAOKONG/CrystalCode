@@ -12,12 +12,14 @@ namespace CrystalCode.Engine.Tools.Resources;
 /// </summary>
 public sealed class DescribeResourceTool : ITool
 {
-    public const string ImageToolName = "describe_image";
-    public const string AudioToolName = "describe_audio";
-    public const string VideoToolName = "describe_video";
-    public const string DocumentToolName = "describe_document";
+    private const string NamePrefix = "describe_";
 
-    internal static IReadOnlyList<string> Names { get; } = [ImageToolName, AudioToolName, VideoToolName, DocumentToolName];
+    public const string ImageToolName = NamePrefix + "image";
+    public const string AudioToolName = NamePrefix + "audio";
+    public const string VideoToolName = NamePrefix + "video";
+    public const string DocumentToolName = NamePrefix + "document";
+
+    internal static IReadOnlyList<string> Names { get; } = Array.AsReadOnly(ResourceKinds.All.Select(NameOf).ToArray());
 
     private readonly Workspace _workspace;
     private readonly ResourceKind _kind;
@@ -69,14 +71,7 @@ public sealed class DescribeResourceTool : ITool
 
     public ToolDefinition Definition { get; }
 
-    public static string NameOf(ResourceKind kind) => kind switch
-    {
-        ResourceKind.Image => ImageToolName,
-        ResourceKind.Audio => AudioToolName,
-        ResourceKind.Video => VideoToolName,
-        ResourceKind.Document => DocumentToolName,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown resource kind.")
-    };
+    public static string NameOf(ResourceKind kind) => NamePrefix + ResourceKinds.Word(kind);
 
     public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,

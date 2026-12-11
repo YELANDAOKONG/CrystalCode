@@ -5,6 +5,7 @@ using Crystal.Media;
 using Crystal.Multimodal;
 
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Tools.Resources;
 
 namespace CrystalCode.Engine.Tools.External;
 
@@ -312,7 +313,7 @@ internal static class ExecContentOutput
                 return OneImage.Fail("The image file is empty.");
             }
 
-            if (stream.Length > ImageFile.MaximumBytes)
+            if (stream.Length > ImageAttachment.MaximumBytes)
             {
                 return OneImage.Fail("The image file exceeds the 20 MiB host limit.");
             }
@@ -346,7 +347,7 @@ internal static class ExecContentOutput
             return false;
         }
 
-        var maximumChars = ((ImageFile.MaximumBytes + 2) / 3) * 4;
+        var maximumChars = ((ImageAttachment.MaximumBytes + 2) / 3) * 4;
         if (compact.Length > maximumChars)
         {
             error = "The image file exceeds the 20 MiB host limit.";
@@ -360,7 +361,7 @@ internal static class ExecContentOutput
             return false;
         }
 
-        if (written > ImageFile.MaximumBytes)
+        if (written > ImageAttachment.MaximumBytes)
         {
             error = "The image file exceeds the 20 MiB host limit.";
             return false;
@@ -378,7 +379,7 @@ internal static class ExecContentOutput
     {
         image = null!;
         error = string.Empty;
-        var detected = ImageFile.DetectMimeType(bytes);
+        var detected = ImageFormat.DetectMimeType(bytes);
         if (detected is null)
         {
             error = "The file is not a supported PNG, JPEG, GIF, or WebP image.";

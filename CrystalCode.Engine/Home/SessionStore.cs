@@ -4,6 +4,7 @@ using System.Text.Json;
 
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Resources;
 using CrystalCode.Storage.Sessions;
 
 namespace CrystalCode.Engine.Home;
@@ -621,9 +622,9 @@ public sealed class SessionStore
 
             if (image.Data is { Length: > 0 } data)
             {
-                if (data.Length > ImageFile.MaximumBytes
+                if (data.Length > ImageAttachment.MaximumBytes
                     || !string.Equals(
-                        ImageFile.DetectMimeType(data),
+                        ImageFormat.DetectMimeType(data),
                         image.MimeType,
                         StringComparison.Ordinal))
                 {
