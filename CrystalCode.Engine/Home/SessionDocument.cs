@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
@@ -41,11 +42,12 @@ public sealed class SessionDocument
     /// </summary>
     public List<SessionItemDocument>? Archive { get; set; }
 
-    public List<SessionImageDocument> Images { get; set; } = [];
+    [JsonRequired]
+    public List<SessionAttachmentDocument> Attachments { get; set; } = [];
 
     public List<ChildSessionDocument> Children { get; set; } = [];
 
-    public bool ImageMarkersTagged { get; set; }
+    public bool AttachmentMarkersTagged { get; set; }
 
     public List<SessionTodoDocument> Todos { get; set; } = [];
 

@@ -4,9 +4,9 @@ namespace CrystalCode.Storage.Sessions.Entities;
 
 /// <summary>
 /// An attachment a transcript marker refers to. The bytes live in the media store.
-/// The legacy table name keeps existing session databases readable.
+/// Document names and remote media URIs are stored independently.
 /// </summary>
-public sealed class ImageEntity : ISessionOwned
+public sealed class AttachmentEntity : ISessionOwned
 {
     public string SessionId { get; set; } = string.Empty;
 
@@ -19,6 +19,8 @@ public sealed class ImageEntity : ISessionOwned
     public string MimeType { get; set; } = string.Empty;
 
     public string? ContentHash { get; set; }
+
+    public string? FileName { get; set; }
 
     public string? Uri { get; set; }
 }

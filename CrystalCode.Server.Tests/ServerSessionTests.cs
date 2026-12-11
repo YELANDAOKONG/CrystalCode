@@ -887,7 +887,9 @@ public sealed class ServerSessionTests
         Assert.Equal(HttpStatusCode.NotFound, wrongKind.StatusCode);
 
         await fixture.PostAsync(fixture.Http, "/input", new { text = "What did I attach?" });
-        await events.WaitForAsync("turn.finished", _ => vision.Requests.Count == 2);
+        await events.WaitForAsync("turn.finished",
+            _ => events.Types().Count(static type => type == "turn.finished") == 2);
+        Assert.Equal(2, vision.Requests.Count);
         var restoredFile = Assert.Single(vision.Requests[1].Items.OfType<Crystal.Multimodal.Chat.MultimodalMessage>()
             .SelectMany(message => message.Contents).OfType<Crystal.Multimodal.FileContent>());
         Assert.Equal("sample.pdf", restoredFile.File.FileName);
@@ -898,7 +900,7 @@ public sealed class ServerSessionTests
         Assert.Equal("[Document #2]", next.GetProperty("marker").GetString());
 
         var exported = await fixture.GetAsync(fixture.Http, "/export?format=json");
-        var exportedAttachment = Assert.Single(exported.GetProperty("session").GetProperty("images").EnumerateArray());
+        var exportedAttachment = Assert.Single(exported.GetProperty("session").GetProperty("attachments").EnumerateArray());
         Assert.Equal(bytes, exportedAttachment.GetProperty("data").GetBytesFromBase64());
         var forked = await fixture.PostAsync(fixture.Http, "/input", new { text = "/fork" });
         Assert.True(forked.GetProperty("accepted").GetBoolean());

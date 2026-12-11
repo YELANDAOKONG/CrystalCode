@@ -497,8 +497,8 @@ public sealed class ChildSessionTests
             .Select(change => (change.Child.ModelCalls, change.Child.ToolCalls)).Distinct());
         Assert.Contains(Assert.Single(vision.Requests[1].Items.OfType<MultimodalToolResult>()).Contents,
             content => content is ImageContent);
-        Assert.Empty(saved.Images);
-        var image = Assert.Single(child.Images);
+        Assert.Empty(saved.Attachments);
+        var image = Assert.Single(child.Attachments);
         Assert.NotNull(image.ContentHash);
         Assert.Null(image.Data);
         Assert.Equal(30, child.CumulativeUsage!.InputTokenCount);
@@ -506,7 +506,7 @@ public sealed class ChildSessionTests
         var exportPath = Path.Combine(session.WorkspacePath, "child-export.json");
         await session.Session.SubmitAsync("/export json \"" + exportPath + "\"", CancellationToken.None);
         using var exported = JsonDocument.Parse(await File.ReadAllTextAsync(exportPath));
-        var exportedImage = exported.RootElement.GetProperty("session").GetProperty("children")[0].GetProperty("images")[0];
+        var exportedImage = exported.RootElement.GetProperty("session").GetProperty("children")[0].GetProperty("attachments")[0];
         Assert.NotNull(exportedImage.GetProperty("data").GetString());
     }
 

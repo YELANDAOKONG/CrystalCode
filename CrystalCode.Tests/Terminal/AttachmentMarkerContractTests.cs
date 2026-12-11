@@ -17,7 +17,7 @@ public sealed class AttachmentMarkerContractTests
     }
 
     [Fact]
-    public void NumberedAttachmentsRoundTripAndOnlyImagesProduceImageReferences()
+    public void NumberedAttachmentsRoundTripThroughOneParser()
     {
         var image = AttachmentMarkerText.Tag(ResourceKind.Image, 7);
         var audio = AttachmentMarkerText.Tag(ResourceKind.Audio, 3);
@@ -31,6 +31,9 @@ public sealed class AttachmentMarkerContractTests
         Assert.Equal("[Image #7] [Audio #3] [Video #4] [Document #5]", buffer.Text);
         Assert.Equal(buffer.Text, AttachmentMarkerText.Display(submitted));
         Assert.Equal(submitted, buffer.SubmissionText);
-        Assert.Equal("7", Assert.Single(AttachmentMarkerText.ImageMatches(submitted)).Groups[1].Value);
+        Assert.Equal(
+            [(ResourceKind.Image, 7), (ResourceKind.Audio, 3), (ResourceKind.Video, 4), (ResourceKind.Document, 5)],
+            AttachmentMarkerText.Matches(submitted).Select(marker => (marker.Kind, marker.Number)));
+        Assert.Empty(AttachmentMarkerText.Matches(buffer.Text));
     }
 }

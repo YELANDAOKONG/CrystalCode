@@ -12,31 +12,38 @@ namespace CrystalCode.Engine.Home;
 
 internal static class SessionMapper
 {
-    public static List<SessionImageDocument> WriteImages(
-        IEnumerable<ImageAttachment> images)
+    public static IEnumerable<SessionAttachmentDocument> WriteAttachments(
+        IEnumerable<ImageAttachment> images,
+        IEnumerable<KeyValuePair<(ResourceKind Kind, int Number), MultimodalContent>>? resources = null)
     {
         ArgumentNullException.ThrowIfNull(images);
-        return
-        [
-            .. images.OrderBy(static image => image.Number).Select(static image =>
-                new SessionImageDocument
-                {
-                    Number = image.Number,
-                    MimeType = image.MimeType,
-                    Data = image.Data?.ToArray(),
-                    Uri = image.Uri?.AbsoluteUri
-                })
-        ];
-    }
+        foreach (var image in images.OrderBy(static image => image.Number))
+        {
+            yield return new SessionAttachmentDocument
+            {
+                Number = image.Number,
+                MimeType = image.MimeType,
+                Data = image.Data?.ToArray(),
+                Uri = image.Uri?.AbsoluteUri
+            };
+        }
 
-    public static IReadOnlyDictionary<int, ImageAttachment> ReadImages(
-        IEnumerable<SessionImageDocument>? documents,
-        AttachmentBlobStore? store = null) =>
-        ReadAttachments(documents, store).Images;
+        foreach (var (key, content) in resources ?? [])
+        {
+            var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
+            yield return new SessionAttachmentDocument
+            {
+                Number = key.Number,
+                MimeType = mimeType,
+                FileName = fileName,
+                Data = source.Data.ToArray()
+            };
+        }
+    }
 
     public static (Dictionary<int, ImageAttachment> Images,
         Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Resources) ReadAttachments(
-        IEnumerable<SessionImageDocument>? documents,
+        IEnumerable<SessionAttachmentDocument>? documents,
         AttachmentBlobStore? store = null)
     {
         var images = new Dictionary<int, ImageAttachment>();
@@ -67,7 +74,7 @@ internal static class SessionMapper
         return (images, resources);
     }
 
-    private static ImageAttachment? ReadImage(SessionImageDocument document, string mimeType, byte[]? data)
+    private static ImageAttachment? ReadImage(SessionAttachmentDocument document, string mimeType, byte[]? data)
     {
         if (data is not null)
         {
@@ -86,22 +93,10 @@ internal static class SessionMapper
         return null;
     }
 
-    public static ResourceKind KindOf(SessionImageDocument document) =>
+    public static ResourceKind KindOf(SessionAttachmentDocument document) =>
         ResourceKinds.FromAttachmentMimeType(document.MimeType ?? string.Empty);
 
-    public static SessionImageDocument WriteResource(int number, MultimodalContent content)
-    {
-        var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
-        return new SessionImageDocument
-        {
-            Number = number,
-            MimeType = mimeType,
-            FileName = fileName,
-            Data = source.Data.ToArray()
-        };
-    }
-
-    private static byte[]? ReadData(SessionImageDocument document, AttachmentBlobStore? store)
+    public static byte[]? ReadData(SessionAttachmentDocument document, AttachmentBlobStore? store)
     {
         if (document.MimeType is not { } mimeType)
         {

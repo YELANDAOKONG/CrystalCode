@@ -1,6 +1,4 @@
-using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 using Crystal.Tools;
 
@@ -253,10 +251,9 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
 
         lock (_gate)
         {
-            foreach (Match marker in AttachmentMarkerText.ImageMatches(text))
+            foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
             {
-                if (int.TryParse(marker.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-                    && session.TryGetImage(number, out _))
+                if (kind == ResourceKind.Image && session.TryGetImage(number, out _))
                 {
                     // Returning an unsent image to the draft lets the next prompt name it once again.
                     _attached.Add(number);

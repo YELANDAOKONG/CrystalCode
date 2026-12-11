@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -6,6 +5,7 @@ using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
@@ -271,10 +271,9 @@ internal sealed class RunJsonStream
     private void WriteTool(ToolResult result)
     {
         _calls.Remove(result.CallId, out var call);
-        var images = AttachmentMarkerText.ImageMatches(result.Text)
-            .Select(static match => int.TryParse(match.Groups[1].Value, NumberStyles.None,
-                CultureInfo.InvariantCulture, out var number) ? number : 0)
-            .Where(static number => number > 0)
+        var images = AttachmentMarkerText.Matches(result.Text)
+            .Where(static marker => marker.Kind == ResourceKind.Image)
+            .Select(static marker => marker.Number)
             .Distinct()
             .ToArray();
         Emit(

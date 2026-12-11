@@ -240,7 +240,7 @@ public sealed class SessionStoreTests
         home.Home.EnsureCreated();
         File.WriteAllText(
             Path.Combine(home.Home.SessionsDirectory, "encoded.json"),
-            """{"id":"encoded","workspace":"/tmp/one","items":[{"kind":"message","role":"user","text":"café"}]}""",
+            """{"id":"encoded","workspace":"/tmp/one","attachments":[],"items":[{"kind":"message","role":"user","text":"café"}]}""",
             Encoding.GetEncoding(codePage));
 
         var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));

@@ -1034,9 +1034,9 @@ storage and replay, and approval and cost behavior are defined. Do not reserve
 a configuration field, command, public type, event, wire field, or tool-set
 format.
 
-TODO: add persistent audio, video, and document attachments and audio or video
-model output only after their terminal interaction, persistence, size, and
-provider semantics are defined. ACP (Bridge)
+TODO: persist audio, video, and document results from viewing tools and
+audio or video model output after their interaction, persistence, size,
+and provider semantics are defined. ACP (Bridge)
 stays the front end described in docs/bridge.md. Do not put that protocol in
 the engine and do not bypass approval, trust, or the tool boundary. ACP does
 not speak MCP itself. Editor-supplied MCP servers use the same MCP client as

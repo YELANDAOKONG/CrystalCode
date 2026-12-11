@@ -26,15 +26,12 @@ public static partial class AttachmentMarkerText
 
     public static string TagImage(int number) => Tag(ResourceKind.Image, number);
 
-    public static IEnumerable<Match> ImageMatches(string text) =>
-        TrustedMarker().Matches(text).Where(IsImage);
-
     public static IEnumerable<(Match Match, ResourceKind Kind, int Number)> Matches(string text)
     {
-        foreach (Match match in TrustedMarker().Matches(text))
+        foreach (Match match in MarkerPattern().Matches(text))
         {
-            if (int.TryParse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-                && number > 0
+            if (match.Groups["trusted"].Success
+                && TryReadNumber(match, out var number)
                 && ResourceKinds.TryParse(match.Groups["kind"].Value, out var kind))
             {
                 yield return (match, kind, number);
@@ -47,9 +44,7 @@ public static partial class AttachmentMarkerText
             .Select(marker => (marker.Kind, marker.Number)).Distinct();
 
     public static string Display(string text) =>
-        TrustedMarker().Replace(text, static match => match.Value[1..]);
-
-    private static bool IsImage(Match match) => match.Groups["kind"].Value == ResourceKinds.Title(ResourceKind.Image);
+        MarkerPattern().Replace(text, static match => match.Groups["trusted"].Success ? match.Value[1..] : match.Value);
 
     public static IReadOnlyList<ChatItem> ForTextModel(IReadOnlyList<ChatItem> items) =>
     [
@@ -85,23 +80,18 @@ public static partial class AttachmentMarkerText
     }
 
     private static string TagLegacyText(string text, IReadOnlySet<int> imageNumbers) =>
-        ImageMarker().Replace(text, match =>
-        {
-            if (match.Index > 0
-                && text[match.Index - 1] == Prefix)
-            {
-                return match.Value;
-            }
-
-            return int.TryParse(match.Groups[1].Value, out var number)
-                && imageNumbers.Contains(number)
+        MarkerPattern().Replace(text, match =>
+            !match.Groups["trusted"].Success
+            && match.Groups["kind"].Value == ResourceKinds.Title(ResourceKind.Image)
+            && TryReadNumber(match, out var number)
+            && imageNumbers.Contains(number)
                 ? Prefix + match.Value
-                : match.Value;
-        });
+                : match.Value);
 
-    [GeneratedRegex(@"\u2063\[(?<kind>Image|Audio|Video|Document) #(\d+)\]", RegexOptions.CultureInvariant)]
-    private static partial Regex TrustedMarker();
+    private static bool TryReadNumber(Match match, out int number) =>
+        int.TryParse(match.Groups["number"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out number)
+        && number > 0;
 
-    [GeneratedRegex(@"\[Image #(\d+)\]", RegexOptions.CultureInvariant)]
-    private static partial Regex ImageMarker();
+    [GeneratedRegex(@"(?<trusted>\u2063)?\[(?<kind>Image|Audio|Video|Document) #(?<number>[0-9]+)\]", RegexOptions.CultureInvariant)]
+    private static partial Regex MarkerPattern();
 }

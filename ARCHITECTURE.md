@@ -217,7 +217,8 @@ Tables are normalized by concern: `Sessions` contains list and stats metadata;
 `TranscriptItems` contains typed live and archive rows keyed by session, child,
 stream, and position; reasoning segments, access rules, disabled tools, todos,
 attachment references, child state, cache data, and Pursue history use separate
-tables with cascading ownership. No model-bound content is stored in a JSON
+tables with cascading ownership. `Attachments` stores all MIME kinds and
+keeps document filenames and remote image URLs in separate columns. No model-bound content is stored in a JSON
 column. Ordered transcript, cache-sample, and Pursue-check rows carry stable
 content hashes so an unchanged prefix is not rewritten.
 
@@ -238,7 +239,9 @@ SQLite holds POSIX locks on the same database in that process. SQLite opens
 existing files itself. Session locks remain
 per-id OS file locks under `sessions/`. Schema creation is
 serialized by SQLite's immediate write transaction; a nonzero schema version
-other than the version this build supports is refused. The native SQLite
+other than the version this build supports is refused. The attachment schema
+upgrade is documented in [Session storage formats](docs/session-storage.md).
+The native SQLite
 package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
 the provider's default native package requires glibc 2.34. Before release,
 database operations must be exercised on every supported Linux target.

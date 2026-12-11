@@ -271,7 +271,7 @@ public sealed class SideQuestionTests
         var marker = "__dangling_call__";
         var resume = new SessionDocument
         {
-            ImageMarkersTagged = true,
+            AttachmentMarkersTagged = true,
             Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "stable" }],
             Archive =
             [

@@ -100,17 +100,9 @@ internal sealed class SessionExporter(CrystalHome home, SessionStore sessionStor
         var document = data.CreateDocument();
         document.Items = TranscriptCodec.Write(TranscriptExport.ConversationItems(data.Archive));
         document.UpdatedUtc = DateTimeOffset.UtcNow;
-        document.Children = document.Children.Select(child =>
+        document.Children = document.Children.Select(child => child with
         {
-            var available = sessionStore.ReadImages(child.Images);
-            return child with
-            {
-                Images =
-                [
-                    .. SessionMapper.WriteImages(available.Values),
-                    .. child.Images.Where(image => !available.ContainsKey(image.Number))
-                ]
-            };
+            Attachments = sessionStore.InlineAttachments(child.Attachments)
         }).ToList();
         return SessionJsonExport.Render(data.Metadata, document, data.SystemText);
     }

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 using CrystalCode.Engine.Configuration;
 
 namespace CrystalCode.Engine.Home;
@@ -18,7 +20,8 @@ public sealed record ChildSessionDocument
     public SessionItemDocument[] Items { get; init; } = [];
     public SessionItemDocument[] Archive { get; init; } = [];
     public SessionTodoDocument[] Todos { get; init; } = [];
-    public SessionImageDocument[] Images { get; init; } = [];
+    [JsonRequired]
+    public SessionAttachmentDocument[] Attachments { get; init; } = [];
     public SessionUsageDocument? Usage { get; init; }
     public SessionUsageDocument? CumulativeUsage { get; init; }
     public int ModelCalls { get; init; }

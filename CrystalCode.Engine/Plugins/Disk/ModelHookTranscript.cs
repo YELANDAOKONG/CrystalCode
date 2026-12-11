@@ -1,10 +1,10 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Hooks;
 
@@ -229,7 +229,7 @@ internal static class ModelHookTranscript
             id,
             message.Role,
             AttachmentMarkerText.Display(message.Text),
-            ReadImages(message.Text, mediaTypes)),
+            ProjectImages(message.Text, mediaTypes)),
         ToolCall call => new PluginModelToolCall(id, call.CallId, call.Name, call.Arguments)
         {
             InputKind = call.InputKind
@@ -240,7 +240,7 @@ internal static class ModelHookTranscript
             toolNames.TryGetValue(result.CallId, out var name) ? name : string.Empty,
             AttachmentMarkerText.Display(result.Text),
             result.Status == ToolResultStatus.Success,
-            ReadImages(result.Text, mediaTypes)),
+            ProjectImages(result.Text, mediaTypes)),
         ChatReasoningItem reasoning => new PluginModelReasoning(id, ReasoningText(reasoning)),
         _ => throw new NotSupportedException(
             $"Model hook transcript does not support {item.GetType().Name}.")
@@ -397,15 +397,15 @@ internal static class ModelHookTranscript
 
     private static string DisplayMarker(int number) => $"[Image #{number}]";
 
-    private static List<PluginModelImage> ReadImages(
+    private static List<PluginModelImage> ProjectImages(
         string text,
         IReadOnlyDictionary<int, string> mediaTypes)
     {
         var images = new List<PluginModelImage>();
         var seen = new HashSet<int>();
-        foreach (Match match in AttachmentMarkerText.ImageMatches(text))
+        foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
         {
-            if (!int.TryParse(match.Groups[1].Value, out var number)
+            if (kind != ResourceKind.Image
                 || !seen.Add(number)
                 || !mediaTypes.TryGetValue(number, out var mediaType))
             {

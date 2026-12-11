@@ -20,7 +20,7 @@ public sealed class StoredSession
 
     public IReadOnlyList<TranscriptItemEntity> Archive { get; init; } = [];
 
-    public IReadOnlyList<ImageEntity> Images { get; init; } = [];
+    public IReadOnlyList<AttachmentEntity> Attachments { get; init; } = [];
 
     public IReadOnlyList<TodoEntity> Todos { get; init; } = [];
 

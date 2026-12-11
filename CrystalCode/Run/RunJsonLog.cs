@@ -199,7 +199,8 @@ internal sealed class RunJsonLog : IRunLog
                 writer.WriteNumber("toolCalls", child.ToolCalls);
                 writer.WritePropertyName("images");
                 writer.WriteStartArray();
-                foreach (var image in child.Images)
+                foreach (var image in child.Attachments.Where(static attachment =>
+                    attachment.MimeType?.StartsWith("image/", StringComparison.Ordinal) == true))
                 {
                     writer.WriteStartObject();
                     writer.WriteNumber("number", image.Number);

@@ -25,7 +25,8 @@ internal static class SessionFork
             CreatedUtc = createdUtc,
             Items = source.Items.Select(CloneItem).ToList(),
             Archive = source.Archive?.Select(CloneItem).ToList(),
-            Images = source.Images.OfType<SessionImageDocument>().Select(CloneImage).ToList(),
+            AttachmentMarkersTagged = source.AttachmentMarkersTagged,
+            Attachments = source.Attachments.OfType<SessionAttachmentDocument>().Select(CloneAttachment).ToList(),
             Todos = source.Todos.Select(CloneTodo).ToList(),
             UserTurns = Math.Max(0, source.UserTurns),
             ModelCalls = Math.Max(0, source.ModelCalls),
@@ -41,7 +42,7 @@ internal static class SessionFork
     {
         Items = child.Items.Select(CloneItem).ToArray(),
         Archive = child.Archive.Select(CloneItem).ToArray(),
-        Images = child.Images.Select(CloneImage).ToArray(),
+        Attachments = child.Attachments.Select(CloneAttachment).ToArray(),
         Notes = child.Notes.ToArray(),
         Tools = child.Tools.ToArray(),
         Todos = child.Todos.Select(CloneTodo).ToArray(),
@@ -76,16 +77,8 @@ internal static class SessionFork
             Kind = segment.Kind
         };
 
-    private static SessionImageDocument CloneImage(SessionImageDocument image) =>
-        new()
-        {
-            Number = image.Number,
-            MimeType = image.MimeType,
-            Data = image.Data?.ToArray(),
-            ContentHash = image.ContentHash,
-            FileName = image.FileName,
-            Uri = image.Uri
-        };
+    private static SessionAttachmentDocument CloneAttachment(SessionAttachmentDocument attachment) =>
+        attachment with { Data = attachment.Data?.ToArray() };
 
     private static SessionTodoDocument CloneTodo(SessionTodoDocument todo) =>
         new()

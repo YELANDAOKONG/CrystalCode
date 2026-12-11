@@ -73,9 +73,9 @@ public sealed class SessionJsonExportTests
                     Text = "See [Image #1]"
                 }
             ],
-            Images =
+            Attachments =
             [
-                new SessionImageDocument
+                new SessionAttachmentDocument
                 {
                     Number = 1,
                     MimeType = "image/png",
@@ -85,8 +85,8 @@ public sealed class SessionJsonExportTests
         };
         store.Save(session);
         Assert.True(store.TryLoad("image-export", out var stored));
-        Assert.Null(stored.Images[0].Data);
-        session.Images = SessionMapper.WriteImages(store.ReadImages(stored.Images).Values);
+        Assert.Null(stored.Attachments[0].Data);
+        session.Attachments = store.InlineAttachments(stored.Attachments).ToList();
         var metadata = new SessionExportMetadata(
             "image-export", "/tmp/demo", "deepseek", "deepseek-flash", "default",
             false, DateTimeOffset.UtcNow);
@@ -94,7 +94,7 @@ public sealed class SessionJsonExportTests
         var json = SessionJsonExport.Render(metadata, session, null);
 
         using var export = JsonDocument.Parse(json);
-        var image = export.RootElement.GetProperty("session").GetProperty("images")[0];
+        var image = export.RootElement.GetProperty("session").GetProperty("attachments")[0];
         Assert.Equal(Convert.ToBase64String(png), image.GetProperty("data").GetString());
         Assert.False(image.TryGetProperty("contentHash", out _));
     }

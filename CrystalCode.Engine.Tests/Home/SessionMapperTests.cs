@@ -58,9 +58,9 @@ public sealed class SessionMapperTests
     }
 
     [Fact]
-    public void WriteImages_ThenReadImages_RoundTripsInlineAndUriSources()
+    public void Attachments_RoundTripInlineAndUriSources()
     {
-        var written = SessionMapper.WriteImages(
+        var written = SessionMapper.WriteAttachments(
         [
             new ImageAttachment(
                 1,
@@ -72,7 +72,7 @@ public sealed class SessionMapperTests
                 new Uri("https://example.test/image.webp"))
         ]);
 
-        var read = SessionMapper.ReadImages(written);
+        var read = SessionMapper.ReadAttachments(written).Images;
 
         Assert.Equal(
             new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a },

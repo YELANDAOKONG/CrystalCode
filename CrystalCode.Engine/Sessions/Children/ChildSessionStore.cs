@@ -18,7 +18,7 @@ internal sealed class ChildSessionStore
                 {
                     Status = child.Status is "running" or "queued" ? "interrupted" : child.Status,
                     StopReason = child.Status is "running" or "queued" ? "interrupted" : child.StopReason,
-                    Items = child.Items ?? [], Archive = child.Archive ?? [], Images = child.Images ?? [],
+                    Items = child.Items ?? [], Archive = child.Archive ?? [], Attachments = child.Attachments ?? [],
                     Todos = child.Todos ?? [], Tools = child.Tools ?? [], Notes = child.Notes ?? [],
                     Model = child.Model ?? new Configuration.AgentModelSettings()
                 };

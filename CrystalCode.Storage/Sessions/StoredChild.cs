@@ -20,5 +20,5 @@ public sealed class StoredChild
 
     public IReadOnlyList<TodoEntity> Todos { get; init; } = [];
 
-    public IReadOnlyList<ImageEntity> Images { get; init; } = [];
+    public IReadOnlyList<AttachmentEntity> Attachments { get; init; } = [];
 }

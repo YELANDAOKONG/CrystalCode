@@ -87,7 +87,7 @@ public sealed class SessionStore
         }
         if (_options.Storage == SessionStorageKind.Sqlite)
         {
-            var sqliteDocument = CopyWithAttachments(document, PersistAttachments(document.Images));
+            var sqliteDocument = CopyWithAttachments(document, PersistAttachments(document.Attachments));
             try
             {
                 Database.Save(SessionStorageMapper.Write(sqliteDocument));
@@ -101,7 +101,7 @@ public sealed class SessionStore
         }
 
         var path = PathFor(id);
-        var stored = CopyWithAttachments(document, PersistAttachments(document.Images));
+        var stored = CopyWithAttachments(document, PersistAttachments(document.Attachments));
         AtomicFile.WriteText(path, JsonSerializer.Serialize(stored, HomeJson.Options), ownerOnly: true);
     }
 
@@ -125,13 +125,9 @@ public sealed class SessionStore
         return sessionLock is not null;
     }
 
-    internal IReadOnlyDictionary<int, ImageAttachment> ReadImages(
-        IEnumerable<SessionImageDocument> images) =>
-        SessionMapper.ReadImages(images, new AttachmentBlobStore(_home));
-
     internal (Dictionary<int, ImageAttachment> Images,
         Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Resources) ReadAttachments(
-        IEnumerable<SessionImageDocument> attachments) =>
+        IEnumerable<SessionAttachmentDocument> attachments) =>
         SessionMapper.ReadAttachments(attachments, new AttachmentBlobStore(_home));
 
     public bool TryLoad(string id, out SessionDocument document)
@@ -519,7 +515,7 @@ public sealed class SessionStore
             }
 
             parsed.Id = parsed.Id.Trim();
-            parsed.Images ??= [];
+            parsed.Attachments ??= [];
             document = parsed;
             return true;
         }
@@ -615,48 +611,48 @@ public sealed class SessionStore
     private string PathFor(string id) =>
         Path.Combine(_home.SessionsDirectory, id + ".json");
 
-    private List<SessionImageDocument> PersistAttachments(IEnumerable<SessionImageDocument> images)
+    internal SessionAttachmentDocument[] InlineAttachments(IEnumerable<SessionAttachmentDocument> attachments)
     {
         var store = new AttachmentBlobStore(_home);
-        var persisted = new List<SessionImageDocument>();
-        foreach (var image in images)
+        return [.. attachments.Select(attachment => SessionMapper.ReadData(attachment, store) is { } data
+            ? attachment with { Data = data, ContentHash = null }
+            : attachment)];
+    }
+
+    private List<SessionAttachmentDocument> PersistAttachments(IEnumerable<SessionAttachmentDocument> attachments)
+    {
+        var store = new AttachmentBlobStore(_home);
+        var persisted = new List<SessionAttachmentDocument>();
+        foreach (var attachment in attachments)
         {
-            if (image is null
-                || image.Number <= 0
-                || string.IsNullOrWhiteSpace(image.MimeType))
+            if (attachment is null
+                || attachment.Number <= 0
+                || string.IsNullOrWhiteSpace(attachment.MimeType))
             {
                 continue;
             }
 
-            if (image.Data is { Length: > 0 } data)
+            if (attachment.Data is { Length: > 0 } data)
             {
                 if (data.Length > ResourceFile.MaximumBytes
                     || !string.Equals(
-                        ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(image.MimeType), data),
-                        image.MimeType,
+                        ResourceFile.DetectMimeType(ResourceKinds.FromAttachmentMimeType(attachment.MimeType), data),
+                        attachment.MimeType,
                         StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                persisted.Add(new SessionImageDocument
+                persisted.Add(attachment with
                 {
-                    Number = image.Number,
-                    MimeType = image.MimeType,
-                    ContentHash = store.Store(data, image.MimeType),
-                    FileName = image.FileName
+                    ContentHash = store.Store(data, attachment.MimeType),
+                    Data = null,
+                    Uri = null
                 });
                 continue;
             }
 
-            persisted.Add(new SessionImageDocument
-            {
-                Number = image.Number,
-                MimeType = image.MimeType,
-                ContentHash = image.ContentHash,
-                FileName = image.FileName,
-                Uri = image.Uri
-            });
+            persisted.Add(attachment with { Data = null });
         }
 
         return persisted;
@@ -664,7 +660,7 @@ public sealed class SessionStore
 
     private SessionDocument CopyWithAttachments(
         SessionDocument source,
-        List<SessionImageDocument> images) => new()
+        List<SessionAttachmentDocument> attachments) => new()
     {
         Id = source.Id,
         Workspace = source.Workspace,
@@ -676,8 +672,8 @@ public sealed class SessionStore
         UpdatedUtc = source.UpdatedUtc,
         Items = source.Items,
         Archive = source.Archive,
-        ImageMarkersTagged = source.ImageMarkersTagged,
-        Images = images,
+        AttachmentMarkersTagged = source.AttachmentMarkersTagged,
+        Attachments = attachments,
         Todos = source.Todos,
         UserTurns = source.UserTurns,
         ModelCalls = source.ModelCalls,
@@ -692,7 +688,7 @@ public sealed class SessionStore
         Children = source.Children.Select(child => child with
         {
             Items = child.Items.ToArray(), Archive = child.Archive.ToArray(),
-            Images = PersistAttachments(child.Images).ToArray(),
+            Attachments = PersistAttachments(child.Attachments).ToArray(),
             Usage = CloneUsage(child.Usage),
             CumulativeUsage = CloneUsage(child.CumulativeUsage),
             Notes = child.Notes.ToArray()

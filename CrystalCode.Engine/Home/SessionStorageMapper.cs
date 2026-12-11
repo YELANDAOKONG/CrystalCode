@@ -28,7 +28,7 @@ internal static class SessionStorageMapper
                 Workspace = document.Workspace,
                 PlanMode = document.PlanMode,
                 Mode = document.Mode,
-                ImageMarkersTagged = document.ImageMarkersTagged,
+                AttachmentMarkersTagged = document.AttachmentMarkersTagged,
                 CreatedUtc = document.CreatedUtc,
                 UpdatedUtc = document.UpdatedUtc,
                 UserTurns = document.UserTurns,
@@ -56,7 +56,7 @@ internal static class SessionStorageMapper
             DisabledTools = WriteDisabled(document.DisabledBuiltInTools),
             Items = WriteItems(document.Items),
             Archive = WriteItems(document.Archive ?? document.Items),
-            Images = document.Images.Select(WriteImage).ToArray(),
+            Attachments = document.Attachments.Select(WriteAttachment).ToArray(),
             Todos = document.Todos.Select(WriteTodo).ToArray(),
             CacheTotals = WriteCache(document.CacheUsage),
             CacheWrites = WriteCacheWrites(document.CacheUsage?.WritesByLifetime),
@@ -76,7 +76,7 @@ internal static class SessionStorageMapper
             Workspace = header.Workspace,
             PlanMode = header.PlanMode,
             Mode = header.Mode,
-            ImageMarkersTagged = header.ImageMarkersTagged,
+            AttachmentMarkersTagged = header.AttachmentMarkersTagged,
             CreatedUtc = header.CreatedUtc,
             UpdatedUtc = header.UpdatedUtc,
             UserTurns = header.UserTurns,
@@ -88,7 +88,7 @@ internal static class SessionStorageMapper
             DisabledBuiltInTools = ReadDisabled(session.DisabledTools),
             Items = ReadItems(session.Items),
             Archive = ReadItems(session.Archive),
-            Images = session.Images.Select(ReadImage).ToList(),
+            Attachments = session.Attachments.Select(ReadAttachment).ToList(),
             Todos = session.Todos.Select(ReadTodo).ToList(),
             Usage = ReadUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
             CumulativeUsage = ReadUsage(
@@ -145,7 +145,7 @@ internal static class SessionStorageMapper
             Items = WriteItems(child.Items),
             Archive = WriteItems(child.Archive),
             Todos = child.Todos.Select(WriteTodo).ToArray(),
-            Images = child.Images.Select(WriteImage).ToArray()
+            Attachments = child.Attachments.Select(WriteAttachment).ToArray()
         };
     }
 
@@ -187,7 +187,7 @@ internal static class SessionStorageMapper
             Items = ReadItems(child.Items).ToArray(),
             Archive = ReadItems(child.Archive).ToArray(),
             Todos = child.Todos.Select(ReadTodo).ToArray(),
-            Images = child.Images.Select(ReadImage).ToArray(),
+            Attachments = child.Attachments.Select(ReadAttachment).ToArray(),
             Usage = ReadUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
             CumulativeUsage = ReadUsage(header.CumulativeInputTokens, header.CumulativeOutputTokens, header.CumulativeReasoningTokens),
             ModelCalls = header.ModelCalls,
@@ -363,24 +363,22 @@ internal static class SessionStorageMapper
         return plan.Count == 0 && work.Count == 0 ? null : new BuiltInToolDisablementDocument { Plan = plan, Work = work };
     }
 
-    private static ImageEntity WriteImage(SessionImageDocument image) => new()
+    private static AttachmentEntity WriteAttachment(SessionAttachmentDocument attachment) => new()
     {
-        Number = image.Number,
-        MimeType = image.MimeType ?? string.Empty,
-        ContentHash = image.ContentHash,
-        // The existing locator column stores remote image URLs and escaped
-        // relative document names without changing the session database schema.
-        Uri = image.FileName is { Length: > 0 } name ? Uri.EscapeDataString(name) : image.Uri
+        Number = attachment.Number,
+        MimeType = attachment.MimeType ?? string.Empty,
+        ContentHash = attachment.ContentHash,
+        FileName = attachment.FileName,
+        Uri = attachment.Uri
     };
 
-    private static SessionImageDocument ReadImage(ImageEntity image) => new()
+    private static SessionAttachmentDocument ReadAttachment(AttachmentEntity attachment) => new()
     {
-        Number = image.Number,
-        MimeType = image.MimeType,
-        ContentHash = image.ContentHash,
-        FileName = ResourceKinds.FromAttachmentMimeType(image.MimeType) == ResourceKind.Document
-            && image.Uri is { } name ? Uri.UnescapeDataString(name) : null,
-        Uri = ResourceKinds.FromAttachmentMimeType(image.MimeType) == ResourceKind.Image ? image.Uri : null
+        Number = attachment.Number,
+        MimeType = attachment.MimeType,
+        ContentHash = attachment.ContentHash,
+        FileName = attachment.FileName,
+        Uri = attachment.Uri
     };
 
     private static TodoEntity WriteTodo(SessionTodoDocument todo) => new()

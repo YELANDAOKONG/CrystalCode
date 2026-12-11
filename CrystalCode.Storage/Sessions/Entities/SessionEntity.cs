@@ -15,7 +15,7 @@ public sealed class SessionEntity
     /// <summary>Custom mode name. Null means Plan or Work, chosen by <see cref="PlanMode"/>.</summary>
     public string? Mode { get; set; }
 
-    public bool ImageMarkersTagged { get; set; }
+    public bool AttachmentMarkersTagged { get; set; }
 
     public DateTimeOffset? CreatedUtc { get; set; }
 

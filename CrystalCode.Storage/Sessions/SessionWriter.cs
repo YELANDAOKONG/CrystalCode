@@ -37,8 +37,8 @@ internal static class SessionWriter
             row.SessionId = id;
             row.Position = position;
         });
-        Replace(db.Images, row => row.SessionId == id && row.ChildId == ParentScope, session.Images,
-            (row, position) => KeyImage(row, id, ParentScope, position));
+        Replace(db.Attachments, row => row.SessionId == id && row.ChildId == ParentScope, session.Attachments,
+            (row, position) => KeyAttachment(row, id, ParentScope, position));
         Replace(db.Todos, row => row.SessionId == id && row.ChildId == ParentScope, session.Todos,
             (row, position) => KeyTodo(row, id, ParentScope, position));
         SyncTranscript(db, id, ParentScope, TranscriptStream.Live, session.Items);
@@ -60,7 +60,7 @@ internal static class SessionWriter
         var tools = new List<ChildToolEntity>();
         var notes = new List<ChildNoteEntity>();
         var todos = new List<TodoEntity>();
-        var images = new List<ImageEntity>();
+        var attachments = new List<AttachmentEntity>();
         for (var index = 0; index < children.Count; index++)
         {
             var child = children[index];
@@ -81,7 +81,7 @@ internal static class SessionWriter
                 row.Position = position;
             }));
             todos.AddRange(Keyed(child.Todos, (row, position) => KeyTodo(row, id, childId, position)));
-            images.AddRange(Keyed(child.Images, (row, position) => KeyImage(row, id, childId, position)));
+            attachments.AddRange(Keyed(child.Attachments, (row, position) => KeyAttachment(row, id, childId, position)));
             SyncTranscript(db, id, childId, TranscriptStream.Live, child.Items);
             SyncTranscript(db, id, childId, TranscriptStream.Archive, child.Archive);
         }
@@ -90,7 +90,7 @@ internal static class SessionWriter
         Replace(db.ChildTools, row => row.SessionId == id, tools, static (_, _) => { });
         Replace(db.ChildNotes, row => row.SessionId == id, notes, static (_, _) => { });
         Replace(db.Todos, row => row.SessionId == id && row.ChildId != ParentScope, todos, static (_, _) => { });
-        Replace(db.Images, row => row.SessionId == id && row.ChildId != ParentScope, images, static (_, _) => { });
+        Replace(db.Attachments, row => row.SessionId == id && row.ChildId != ParentScope, attachments, static (_, _) => { });
     }
 
     private static void SyncTranscript(
@@ -204,7 +204,7 @@ internal static class SessionWriter
             pursuit.Checks);
     }
 
-    private static void KeyImage(ImageEntity row, string id, string childId, int position)
+    private static void KeyAttachment(AttachmentEntity row, string id, string childId, int position)
     {
         row.SessionId = id;
         row.ChildId = childId;

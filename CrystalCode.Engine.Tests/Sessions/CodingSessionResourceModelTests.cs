@@ -39,7 +39,7 @@ public sealed class CodingSessionResourceModelTests
             .Select(definition => definition.Name).Where(name => name.StartsWith("view_", StringComparison.Ordinal)));
         Assert.Contains(Assert.Single(client.Requests[1].Items.OfType<MultimodalToolResult>()).Contents,
             part => part is ImageContent);
-        Assert.NotNull(Assert.Single(headless.ReadSaved().Images).ContentHash);
+        Assert.NotNull(Assert.Single(headless.ReadSaved().Attachments).ContentHash);
 
         await headless.RunTurnAsync("Keep looking at the same image.");
         Assert.Contains(Assert.Single(client.Requests[2].Items.OfType<MultimodalToolResult>()).Contents,

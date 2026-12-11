@@ -27,7 +27,7 @@ internal sealed class SessionDbContext : DbContext
 
     public DbSet<ReasoningSegmentEntity> ReasoningSegments => Set<ReasoningSegmentEntity>();
 
-    public DbSet<ImageEntity> Images => Set<ImageEntity>();
+    public DbSet<AttachmentEntity> Attachments => Set<AttachmentEntity>();
 
     public DbSet<TodoEntity> Todos => Set<TodoEntity>();
 

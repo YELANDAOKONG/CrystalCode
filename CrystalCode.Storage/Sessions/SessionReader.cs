@@ -33,7 +33,7 @@ internal static class SessionReader
 
         var transcripts = items.ToLookup(item => (item.ChildId, item.Stream));
         var todos = Ordered(db.Todos.Where(row => row.SessionId == id), static row => row.Position);
-        var images = Ordered(db.Images.Where(row => row.SessionId == id), static row => row.Position);
+        var attachments = Ordered(db.Attachments.Where(row => row.SessionId == id), static row => row.Position);
         var tools = Ordered(db.ChildTools.Where(row => row.SessionId == id), static row => row.Position);
         var notes = Ordered(db.ChildNotes.Where(row => row.SessionId == id), static row => row.Position);
         var children = Ordered(db.ChildSessions.Where(row => row.SessionId == id), static row => row.Position)
@@ -45,7 +45,7 @@ internal static class SessionReader
                 Items = [.. transcripts[(child.ChildId, TranscriptStream.Live)]],
                 Archive = [.. transcripts[(child.ChildId, TranscriptStream.Archive)]],
                 Todos = [.. todos.Where(todo => todo.ChildId == child.ChildId)],
-                Images = [.. images.Where(image => image.ChildId == child.ChildId)]
+                Attachments = [.. attachments.Where(attachment => attachment.ChildId == child.ChildId)]
             })
             .ToList();
 
@@ -56,7 +56,7 @@ internal static class SessionReader
             DisabledTools = Ordered(db.DisabledTools.Where(row => row.SessionId == id), static row => row.Position),
             Items = [.. transcripts[(ParentScope, TranscriptStream.Live)]],
             Archive = [.. transcripts[(ParentScope, TranscriptStream.Archive)]],
-            Images = [.. images.Where(image => image.ChildId == ParentScope)],
+            Attachments = [.. attachments.Where(attachment => attachment.ChildId == ParentScope)],
             Todos = [.. todos.Where(todo => todo.ChildId == ParentScope)],
             Children = children,
             CacheTotals = db.CacheTotals.AsNoTracking().SingleOrDefault(row => row.SessionId == id),

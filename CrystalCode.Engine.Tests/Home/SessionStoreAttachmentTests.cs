@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Crystal.Media;
 using Crystal.Multimodal;
+using Microsoft.Data.Sqlite;
 
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
@@ -11,7 +12,7 @@ using Xunit;
 
 namespace CrystalCode.Engine.Tests.Home;
 
-public sealed class SessionStoreImageTests
+public sealed class SessionStoreAttachmentTests
 {
     private static readonly byte[] Png =
         [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4];
@@ -25,7 +26,7 @@ public sealed class SessionStoreImageTests
 
         using var saved = JsonDocument.Parse(File.ReadAllText(
             Path.Combine(root.Home.SessionsDirectory, "image-session.json")));
-        var image = saved.RootElement.GetProperty("images")[0];
+        var image = saved.RootElement.GetProperty("attachments")[0];
         Assert.False(image.TryGetProperty("data", out _));
         var hash = image.GetProperty("contentHash").GetString();
         Assert.NotNull(hash);
@@ -38,8 +39,8 @@ public sealed class SessionStoreImageTests
         }
 
         Assert.True(store.TryLoad("image-session", out var loaded));
-        Assert.Equal(Png, store.ReadImages(loaded.Images)[1].Data?.ToArray());
-        Assert.Equal(2, store.ReadImages(loaded.Images).Count);
+        Assert.Equal(Png, store.ReadAttachments(loaded.Attachments).Images[1].Data?.ToArray());
+        Assert.Equal(2, store.ReadAttachments(loaded.Attachments).Images.Count);
     }
 
     [Fact]
@@ -49,7 +50,7 @@ public sealed class SessionStoreImageTests
         var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(CreateSession());
         Assert.True(store.TryLoad("image-session", out var original));
-        var hash = original.Images[0].ContentHash;
+        var hash = original.Attachments[0].ContentHash;
         Assert.NotNull(hash);
         File.Delete(Path.Combine(root.Home.MediaDirectory, hash));
 
@@ -60,11 +61,11 @@ public sealed class SessionStoreImageTests
             "image-session",
             out _,
             out _));
-        Assert.Single(store.ReadImages(loaded.Images));
+        Assert.Single(store.ReadAttachments(loaded.Attachments).Images);
         store.Save(loaded);
         Assert.True(store.TryLoad("image-session", out var saved));
-        Assert.Equal(hash, saved.Images[0].ContentHash);
-        Assert.Null(saved.Images[0].Data);
+        Assert.Equal(hash, saved.Attachments[0].ContentHash);
+        Assert.Null(saved.Attachments[0].Data);
     }
 
     [Fact]
@@ -74,13 +75,13 @@ public sealed class SessionStoreImageTests
         var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         store.Save(CreateSession());
         Assert.True(store.TryLoad("image-session", out var original));
-        var hash = original.Images[0].ContentHash;
+        var hash = original.Attachments[0].ContentHash;
         Assert.NotNull(hash);
         File.WriteAllBytes(Path.Combine(root.Home.MediaDirectory, hash), Png[..8]);
 
         Assert.True(store.TryLoad("image-session", out var loaded));
-        Assert.Single(store.ReadImages(loaded.Images));
-        Assert.Equal(2, loaded.Images.Count);
+        Assert.Single(store.ReadAttachments(loaded.Attachments).Images);
+        Assert.Equal(2, loaded.Attachments.Count);
 
         store.Save(CreateSession());
         Assert.Equal(Png, File.ReadAllBytes(Path.Combine(root.Home.MediaDirectory, hash)));
@@ -98,12 +99,12 @@ public sealed class SessionStoreImageTests
             JsonSerializer.Serialize(inlineSession, HomeJson.Options));
 
         Assert.True(store.TryLoad("image-session", out var loaded));
-        Assert.Equal(Png, store.ReadImages(loaded.Images)[1].Data?.ToArray());
+        Assert.Equal(Png, store.ReadAttachments(loaded.Attachments).Images[1].Data?.ToArray());
         store.Save(loaded);
         Assert.True(store.TryLoad("image-session", out var saved));
-        Assert.Null(saved.Images[0].Data);
-        Assert.NotNull(saved.Images[0].ContentHash);
-        Assert.Equal(Png, store.ReadImages(saved.Images)[1].Data?.ToArray());
+        Assert.Null(saved.Attachments[0].Data);
+        Assert.NotNull(saved.Attachments[0].ContentHash);
+        Assert.Equal(Png, store.ReadAttachments(saved.Attachments).Images[1].Data?.ToArray());
     }
 
     [Fact]
@@ -139,7 +140,7 @@ public sealed class SessionStoreImageTests
         using var root = new TemporaryHome();
         var store = new SessionStore(root.Home, new SessionStorageOptions(backend));
         var document = CreateSession();
-        document.Images.AddRange(
+        document.Attachments.AddRange(
         [
             new() { Number = 1, MimeType = "audio/wav", Data = "RIFF0000WAVE"u8.ToArray() },
             new() { Number = 2, MimeType = "video/mp4", Data = "0000ftypisom"u8.ToArray() },
@@ -149,23 +150,54 @@ public sealed class SessionStoreImageTests
         store.Save(document);
 
         Assert.True(store.TryLoad(document.Id!, out var loaded));
-        Assert.All(loaded.Images, row => Assert.Null(row.Data));
+        Assert.All(loaded.Attachments, row => Assert.Null(row.Data));
         Assert.Equal(4, Directory.GetFiles(root.Home.MediaDirectory).Length);
-        Assert.Equal(loaded.Images[^2].ContentHash, loaded.Images[^1].ContentHash);
-        var resources = store.ReadAttachments(loaded.Images).Resources;
+        Assert.Equal(loaded.Attachments[^2].ContentHash, loaded.Attachments[^1].ContentHash);
+        var resources = store.ReadAttachments(loaded.Attachments).Resources;
         Assert.IsType<AudioContent>(resources[(ResourceKind.Audio, 1)]);
         Assert.IsType<VideoContent>(resources[(ResourceKind.Video, 2)]);
         var file = Assert.IsType<FileContent>(resources[(ResourceKind.Document, 3)]).File;
         Assert.Equal("资料 100%.txt", file.FileName);
         Assert.Equal("hello"u8.ToArray(), Assert.IsType<InlineMediaSource>(file.Source).Data.ToArray());
-        Assert.Equal(Png, store.ReadImages(loaded.Images)[1].Data?.ToArray());
+        Assert.Equal(Png, store.ReadAttachments(loaded.Attachments).Images[1].Data?.ToArray());
+        if (backend == SessionStorageKind.Sqlite)
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(root.Root, "sessions.db"),
+                Mode = SqliteOpenMode.ReadOnly
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT FileName, Uri FROM Attachments WHERE MimeType = 'text/plain' AND Number = 3";
+            using var row = command.ExecuteReader();
+            Assert.True(row.Read());
+            Assert.Equal("资料 100%.txt", row.GetString(0));
+            Assert.True(row.IsDBNull(1));
+        }
 
-        var hash = loaded.Images[^1].ContentHash!;
+        var hash = loaded.Attachments[^1].ContentHash!;
         File.WriteAllBytes(Path.Combine(root.Home.MediaDirectory, hash), "changed"u8.ToArray());
-        Assert.Equal(2, store.ReadAttachments(loaded.Images).Resources.Count);
+        Assert.Equal(2, store.ReadAttachments(loaded.Attachments).Resources.Count);
         store.Save(loaded);
         Assert.True(store.TryLoad(document.Id!, out var saved));
-        Assert.Equal(hash, saved.Images[^1].ContentHash);
+        Assert.Equal(hash, saved.Attachments[^1].ContentHash);
+    }
+
+    [Fact]
+    public void TryLoad_RejectsLegacyJsonRatherThanDroppingItsAttachments()
+    {
+        using var root = new TemporaryHome();
+        root.Home.EnsureCreated();
+        var path = Path.Combine(root.Home.SessionsDirectory, "legacy.json");
+        const string legacy = """
+            {"id":"legacy","workspace":"/tmp/workspace","items":[],"images":[{"number":1,"mimeType":"image/png"}]}
+            """;
+        File.WriteAllText(path, legacy);
+        var store = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
+
+        Assert.False(store.TryLoad("legacy", out _));
+        Assert.Equal(legacy, File.ReadAllText(path));
     }
 
     private static SessionDocument CreateSession() => new()
@@ -181,10 +213,10 @@ public sealed class SessionStoreImageTests
                 Text = "Look at [Image #1] and [Image #2]"
             }
         ],
-        Images =
+        Attachments =
         [
-            new SessionImageDocument { Number = 1, MimeType = "image/png", Data = Png },
-            new SessionImageDocument
+            new SessionAttachmentDocument { Number = 1, MimeType = "image/png", Data = Png },
+            new SessionAttachmentDocument
             {
                 Number = 2,
                 MimeType = "image/webp",

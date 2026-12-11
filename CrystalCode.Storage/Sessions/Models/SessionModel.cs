@@ -33,10 +33,10 @@ internal static class SessionModel
             entity.OwnedBySession();
         });
 
-        builder.Entity<ImageEntity>(entity =>
+        builder.Entity<AttachmentEntity>(entity =>
         {
-            entity.ToTable("Images");
-            entity.HasKey(image => new { image.SessionId, image.ChildId, image.Position });
+            entity.ToTable("Attachments");
+            entity.HasKey(attachment => new { attachment.SessionId, attachment.ChildId, attachment.Position });
             entity.OwnedBySession();
         });
 

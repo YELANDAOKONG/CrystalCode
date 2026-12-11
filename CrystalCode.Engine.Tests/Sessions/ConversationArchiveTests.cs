@@ -63,7 +63,7 @@ public sealed class ConversationArchiveTests
         var head = "HEADTOKEN" + new string('a', 70_000);
         var resume = new SessionDocument
         {
-            ImageMarkersTagged = true,
+            AttachmentMarkersTagged = true,
             Items =
             [
                 new SessionItemDocument { Kind = "message", Role = "system", Text = "system" },
@@ -220,10 +220,10 @@ public sealed class ConversationArchiveTests
         var marker = AttachmentMarkerText.TagImage(1);
         var resume = new SessionDocument
         {
-            ImageMarkersTagged = true,
+            AttachmentMarkersTagged = true,
             Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "tail" }],
             Archive = [new SessionItemDocument { Kind = "message", Role = "user", Text = "shot " + marker }],
-            Images = [new SessionImageDocument { Number = 1, MimeType = "image/png", Data = Png }]
+            Attachments = [new SessionAttachmentDocument { Number = 1, MimeType = "image/png", Data = Png }]
         };
         using var headless = new HeadlessSession(new ScriptedStreamingClient(TextRound("ok")), resume);
         await headless.Session.StartAsync(CancellationToken.None);
@@ -231,7 +231,7 @@ public sealed class ConversationArchiveTests
         await headless.RunTurnAsync("again");
 
         var saved = headless.ReadSaved();
-        Assert.Contains(saved.Images, image => image.Number == 1);
+        Assert.Contains(saved.Attachments, image => image.Number == 1);
         Assert.Contains(
             saved.Archive!,
             item => item.Text is not null && item.Text.Contains(marker, StringComparison.Ordinal));
@@ -245,7 +245,7 @@ public sealed class ConversationArchiveTests
     private static SessionDocument ShortSession(params string[] turns) =>
         new()
         {
-            ImageMarkersTagged = true,
+            AttachmentMarkersTagged = true,
             Items =
             [
                 new SessionItemDocument { Kind = "message", Role = "system", Text = "system" },

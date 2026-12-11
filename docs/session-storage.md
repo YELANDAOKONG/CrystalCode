@@ -34,9 +34,9 @@ below are not part of this session document contract.
 | `createdUtc`, `updatedUtc` | ISO-8601 timestamp or null | Creation and latest-save timestamps. |
 | `items` | array of transcript items | Live transcript used as model context. |
 | `archive` | array of transcript items or null | Append-only operator history; null means use `items` when reading older documents. |
-| `images` | array of attachment references | Legacy property name for all four attachment kinds. Rows contain `number`, `mimeType`, optional base64 `data` or `contentHash`, optional document `fileName`, and optional remote image `uri`. |
+| `attachments` | array of attachment references | Required for parent and child session objects. Rows contain `number`, `mimeType`, optional base64 `data` or `contentHash`, optional document `fileName`, and optional remote image `uri`. |
 | `children` | array of child session objects | Child Agent metadata, model settings, transcripts, todos, attachments, usage, and notes. |
-| `imageMarkersTagged` | boolean | Whether image markers have been tagged in the transcript. |
+| `attachmentMarkersTagged` | boolean | Whether transcript attachment references carry the provenance prefix. Imported untagged image references can be tagged from the saved image numbers. |
 | `todos` | array of `{ id, content, status }` | Session todo list. |
 | `userTurns`, `modelCalls`, `toolCalls` | integer | Session activity counts. |
 | `usage`, `cumulativeUsage` | `{ inputTokenCount, outputTokenCount, reasoningTokenCount? }` or null | Last-turn and cumulative token usage. |
@@ -58,8 +58,32 @@ save. A remote image uses `uri`. JSON export inlines available bytes.
 The SQLite schema stores the same logical data in PascalCase relational tables
 and typed columns. Transcript items, reasoning segments, access rules, todos,
 attachments, child state, cache usage, and Pursue history are separate rows.
-The existing `Images` table stores all attachment kinds. Its `Uri` column
-holds an absolute URI for remote images or an escaped relative filename for
-documents. Dates are stored as UTC ticks, provider reasoning state as a
+The `Attachments` table stores all four kinds. `FileName` holds the document
+filename, and `Uri` holds the absolute URL of a remote image. Dates are stored as UTC ticks, provider reasoning state as a
 BLOB, and attachment bytes remain in the shared content-addressed media
 files.
+
+## Upgrade from the previous attachment schema
+
+SQLite session schema 2 requires an explicit upgrade. The new executable
+refuses schema 1. JSON session documents and JSON exports now use
+`attachments` and `attachmentMarkersTagged`.
+
+1. Stop CrystalCode and back up its Home, including `sessions.db`,
+   `sessions/`, and `media/`. Work on a copy first.
+2. With the previous executable, run
+   `crystal sessions convert --from sqlite --to json` against the copy if
+   it contains a SQLite database. Set `CRYSTAL_HOME` to the copy for the
+   conversion commands. If you have the same ID in both backends,
+   choose which copy to keep before converting. The previous executable
+   decodes document filenames from SQLite into the JSON `fileName` field.
+3. In each session JSON, rename the top-level `images` to `attachments`
+   and `imageMarkersTagged` to `attachmentMarkersTagged`. Rename every
+   child's `images` to `attachments`. Supply an empty `attachments` array
+   wherever the previous field was absent. For JSON exports, apply these
+   edits inside `session`. Preserve media hashes, filenames, and remote URIs.
+4. Move the schema 1 database and any SQLite sidecars out of the copy's
+   active Home. To recreate SQLite with the new executable, run
+   `crystal sessions convert --from json --to sqlite` there. For JSON-only
+   use, keep the converted JSON in `sessions/`. Keep `media/` with either
+   backend and verify a resumed session before replacing the active Home.

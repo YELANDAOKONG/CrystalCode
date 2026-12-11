@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 using Crystal;
 using Crystal.Agents;
@@ -373,7 +372,7 @@ public sealed class CodingSession : ITurnObserver
         TurnResult? result = null;
         var archive = TranscriptCodec.Read(child.Archive.ToList());
         var notes = child.Notes.ToList();
-        var images = new Dictionary<int, ImageAttachment>(_sessionStore.ReadImages(child.Images));
+        var images = _sessionStore.ReadAttachments(child.Attachments).Images;
         var extraUsage = new UsageAccumulator();
         var extraModelCalls = 0;
         var modelCallsBaseline = child.ModelCalls;
@@ -695,7 +694,12 @@ public sealed class CodingSession : ITurnObserver
             {
                 Archive = TranscriptCodec.Write(archive).ToArray(), Notes = notes.ToArray(),
                 Todos = SessionMapper.WriteTodos(todos.Snapshot()).ToArray(),
-                Images = [.. SessionMapper.WriteImages(images.Values), .. child.Images.Where(image => !images.ContainsKey(image.Number))],
+                Attachments =
+                [
+                    .. SessionMapper.WriteAttachments(images.Values),
+                    .. child.Attachments.Where(attachment => SessionMapper.KindOf(attachment) != ResourceKind.Image
+                        || !images.ContainsKey(attachment.Number))
+                ],
                 Status = result?.StopReason.Value ?? (cancellationToken.IsCancellationRequested ? "interrupted" : "failed"),
                 StopReason = result?.StopReason.Value
             };
@@ -1315,7 +1319,7 @@ public sealed class CodingSession : ITurnObserver
     private Dictionary<int, ImageAttachment> _images = [];
     private readonly ResourceTrimmer _resourceTrimmer = new();
     private readonly object _attachmentsGate = new();
-    private List<SessionImageDocument> _unavailableAttachments = [];
+    private List<SessionAttachmentDocument> _unavailableAttachments = [];
     private readonly List<(int Number, string? Origin)> _pendingImages = [];
     private readonly ResourceDrafts _resourceDrafts = new();
     private Dictionary<(ResourceKind Kind, int Number), MultimodalContent> _resources = [];
@@ -2381,14 +2385,14 @@ public sealed class CodingSession : ITurnObserver
     {
         numbers = [];
         var images = ImageSnapshot();
-        foreach (Match match in AttachmentMarkerText.ImageMatches(text))
+        foreach (var (_, kind, number) in AttachmentMarkerText.Matches(text))
         {
-            if (!int.TryParse(
-                    match.Groups[1].Value,
-                    NumberStyles.None,
-                    CultureInfo.InvariantCulture,
-                    out var number)
-                || !images.ContainsKey(number))
+            if (kind != ResourceKind.Image)
+            {
+                continue;
+            }
+
+            if (!images.ContainsKey(number))
             {
                 return false;
             }
@@ -6420,14 +6424,12 @@ public sealed class CodingSession : ITurnObserver
             CreatedUtc = _sessionCreatedUtc,
             Items = TranscriptCodec.Write(_turnActive ? CheckpointItems(_parentModelContext ?? _transcript) : _transcript),
             Archive = TranscriptCodec.Write(_turnActive ? CheckpointItems(archiveSnapshot) : archiveSnapshot),
-            ImageMarkersTagged = true,
-            Images =
+            AttachmentMarkersTagged = true,
+            Attachments =
             [
-                .. SessionMapper.WriteImages(
-                    ImageSnapshot().Values.Where(image => referencedMarkers.Contains((ResourceKind.Image, image.Number)))),
-                .. ResourceSnapshot()
-                    .Where(pair => referencedMarkers.Contains(pair.Key))
-                    .Select(pair => SessionMapper.WriteResource(pair.Key.Number, pair.Value)),
+                .. SessionMapper.WriteAttachments(
+                    ImageSnapshot().Values.Where(image => referencedMarkers.Contains((ResourceKind.Image, image.Number))),
+                    ResourceSnapshot().Where(pair => referencedMarkers.Contains(pair.Key))),
                 .. _unavailableAttachments.Where(attachment => referencedMarkers.Contains(
                     (SessionMapper.KindOf(attachment), attachment.Number)))
             ],
@@ -6953,10 +6955,10 @@ public sealed class CodingSession : ITurnObserver
             }
         }
 
-        var imageNumbers = document.Images.Where(static image => image is not null && SessionMapper.KindOf(image) == ResourceKind.Image)
+        var imageNumbers = document.Attachments.Where(static image => image is not null && SessionMapper.KindOf(image) == ResourceKind.Image)
             .Select(static image => image.Number)
             .ToHashSet();
-        _transcript = document.ImageMarkersTagged
+        _transcript = document.AttachmentMarkersTagged
             ? items
             : AttachmentMarkerText.TagLegacy(items, imageNumbers);
         var archive = document.Archive is null
@@ -6966,22 +6968,22 @@ public sealed class CodingSession : ITurnObserver
         {
             _archive = archive is null
                 ? [.. _transcript]
-                : document.ImageMarkersTagged
+                : document.AttachmentMarkersTagged
                     ? [.. archive]
                     : AttachmentMarkerText.TagLegacy(archive, imageNumbers);
         }
-        var (availableImages, availableResources) = _sessionStore.ReadAttachments(document.Images);
+        var (availableImages, availableResources) = _sessionStore.ReadAttachments(document.Attachments);
         lock (_attachmentsGate)
         {
             _images = availableImages;
             _resources = availableResources;
         }
 
-        _resourceDrafts.ReserveThrough(document.Images
+        _resourceDrafts.ReserveThrough(document.Attachments
             .Where(static attachment => attachment is not null && SessionMapper.KindOf(attachment) != ResourceKind.Image)
             .Select(static attachment => attachment.Number).DefaultIfEmpty(0).Max());
         _resourceTrimmer.Reset();
-        _unavailableAttachments = document.Images
+        _unavailableAttachments = document.Attachments
             .Where(image => image is not null
                 && image.Number > 0
                 && (SessionMapper.KindOf(image) == ResourceKind.Image
@@ -6993,7 +6995,8 @@ public sealed class CodingSession : ITurnObserver
         lock (_attachmentsGate)
         {
             _nextImageNumber = Math.Max(NextImageNumber(), (document.Children ?? [])
-                .Where(child => child is not null).SelectMany(child => child.Images ?? []).Select(image => image.Number).DefaultIfEmpty(0).Max() + 1);
+                .Where(child => child is not null).SelectMany(child => child.Attachments ?? [])
+                .Where(attachment => SessionMapper.KindOf(attachment) == ResourceKind.Image).Select(attachment => attachment.Number).DefaultIfEmpty(0).Max() + 1);
         }
         ReplaceLiveSystem();
 
@@ -10287,9 +10290,8 @@ public sealed class CodingSession : ITurnObserver
     }
 
     private static bool ReferencesImage(string text, IReadOnlyDictionary<int, ImageAttachment> images) =>
-        AttachmentMarkerText.ImageMatches(text).Any(marker =>
-            int.TryParse(marker.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-            && images.ContainsKey(number));
+        AttachmentMarkerText.Matches(text).Any(marker =>
+            marker.Kind == ResourceKind.Image && images.ContainsKey(marker.Number));
 
     private void CommitArchive(IReadOnlyList<ChatItem> items)
     {
