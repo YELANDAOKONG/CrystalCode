@@ -15,6 +15,7 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Engine.Plugins.Interfaces;
+using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Clients;
 using CrystalCode.Providers.Anthropic;
 using CrystalCode.Providers.Responses;
@@ -177,8 +178,11 @@ public sealed class DocumentFilesTests
         Assert.Equal(413, error.StatusCode);
     }
 
-    [Fact]
-    public async Task Complete_ConfirmsMissingFileBeforeReplayAndDeletesBothAttempts()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "{}")]
+    [InlineData(HttpStatusCode.OK, """{"id":"file_document1","expires_at":"2000-01-01T00:00:00Z"}""")]
+    public async Task Complete_ConfirmsMissingOrExpiredFileBeforeReplayAndDeletesBothAttempts(
+        HttpStatusCode metadataStatus, string metadata)
     {
         var uploads = 0;
         var sends = 0;
@@ -194,7 +198,7 @@ public sealed class DocumentFilesTests
             if (request.Method == HttpMethod.Get)
             {
                 Assert.EndsWith("file_document1", path, StringComparison.Ordinal);
-                return Task.FromResult(Json("{}", HttpStatusCode.NotFound));
+                return Task.FromResult(Json(metadata, metadataStatus));
             }
 
             if (request.Method == HttpMethod.Delete)
@@ -213,6 +217,74 @@ public sealed class DocumentFilesTests
         Assert.Equal(2, uploads);
         Assert.Equal(2, sends);
         Assert.Equal(new[] { "/v1/files/file_document1", "/v1/files/file_document2" }, deleted);
+    }
+
+    [Fact]
+    public async Task Stream_RecognizesTransientInferenceTransportFailureAfterUpload()
+    {
+        var transportFailure = new HttpRequestException("The connection closed before a response.");
+        var deleted = new List<string>();
+        using var transport = new HttpClient(new TestTransport((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/files")
+            {
+                return Task.FromResult(Json("""{"id":"file-document"}"""));
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                deleted.Add(path);
+                return Task.FromResult(Json("{}"));
+            }
+
+            Assert.Equal("/v1/responses", path);
+            return Task.FromException<HttpResponseMessage>(transportFailure);
+        }));
+        using var client = CreateClient(false, transport);
+        await using var stream = client.StreamAsync(Request(Document(21 * 1024 * 1024, "text/plain"))).GetAsyncEnumerator();
+
+        var error = await Assert.ThrowsAsync<FilesApiException>(() => stream.MoveNextAsync().AsTask());
+
+        Assert.Same(transportFailure, error.InnerException);
+        Assert.True(SessionRetry.TryDescribe(error, out _));
+        Assert.Equal(new[] { "/v1/files/file-document" }, deleted);
+    }
+
+    [Fact]
+    public async Task Complete_PreservesContextErrorWhenMetadataCannotConfirmAMissingFile()
+    {
+        using var transport = new HttpClient(new TestTransport((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/files")
+            {
+                return Task.FromResult(Json("""{"id":"file_document"}"""));
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                return Task.FromResult(Json("""{"id":"file_document","expires_at":"invalid"}"""));
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                return Task.FromResult(Json("{}"));
+            }
+
+            Assert.Equal("/v1/messages", path);
+            return Task.FromResult(Json("""{"error":{"code":"context_length_exceeded","message":"Echoed file_document"}}""",
+                HttpStatusCode.BadRequest));
+        }));
+        using var client = CreateClient(true, transport);
+
+        var error = await Assert.ThrowsAsync<FilesApiException>(() =>
+            client.CompleteAsync(Request(Document(21 * 1024 * 1024, "application/pdf"))));
+
+        var details = SessionRetry.DescribeFailure(error);
+        Assert.Equal("The model request exceeded the context window.", details.Summary);
+        Assert.Equal("context_length_exceeded", error.ErrorCode);
+        Assert.DoesNotContain("file_document", error.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

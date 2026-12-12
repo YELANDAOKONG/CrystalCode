@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 
 using Crystal;
@@ -195,9 +196,9 @@ internal sealed class DocumentFilesClient(
         {
             for (var index = 0; index < references.Length; index++)
             {
-                if (await files.IsMissingAsync(references[index].Id, token))
+                if (await files.IsMissingOrExpiredAsync(references[index].Id, token).ConfigureAwait(false))
                 {
-                    await DeleteAsync(owned);
+                    await DeleteAsync(owned).ConfigureAwait(false);
                     return new RemoteFileReferenceMissingException(index);
                 }
             }
@@ -206,7 +207,17 @@ internal sealed class DocumentFilesClient(
         var message = failure.StatusCode is { } status
             ? FormattableString.Invariant($"The model request with uploaded documents failed (HTTP {status}).")
             : "The model request with uploaded documents failed.";
-        return new FilesApiException(message, failure.StatusCode, failure.RetryAfter);
+        // An inference response may echo the request. Preserve retry signals without retaining its text.
+        var code = failure.ErrorCode?.ToLowerInvariant() switch
+        {
+            "context_length_exceeded" or "insufficient_quota" or "usage_not_included" or "invalid_prompt"
+                or "rate_limit_error" or "rate_limit_exceeded" or "too_many_requests"
+                or "overloaded_error" or "server_error" or "internal_error" or "api_error" => failure.ErrorCode,
+            _ => null
+        };
+        var transportFailure = failure.InnerException is HttpRequestException or IOException or SocketException
+            or TimeoutException or TaskCanceledException ? failure.InnerException : null;
+        return new FilesApiException(message, failure.StatusCode, failure.RetryAfter, code, transportFailure);
     }
 
     private async Task DeleteAsync(HashSet<string> owned)

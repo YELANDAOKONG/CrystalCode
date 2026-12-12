@@ -82,17 +82,33 @@ internal sealed class MultipartFilesClient(
         }
     }
 
-    public async Task<bool> IsMissingAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> IsMissingOrExpiredAsync(string id, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(CleanupTimeout);
         try
         {
             using var request = CreateRequest(HttpMethod.Get, id);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-            return response.StatusCode == HttpStatusCode.NotFound;
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return true;
+            }
+
+            if (!_anthropic || !response.IsSuccessStatusCode)
+            {
+                return false;
+            }
+
+            // Anthropic keeps metadata accessible after the file content expires.
+            using var metadata = await ReadMetadataAsync(response, deadline.Token).ConfigureAwait(false);
+            var data = metadata.RootElement;
+            return data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("id", out var fileId) && fileId.ValueKind == JsonValueKind.String
+                && fileId.ValueEquals(id) && ReadExpiration(data) is { } expiration && expiration <= DateTimeOffset.UtcNow;
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException)
+        catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException or FilesApiException)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return false;

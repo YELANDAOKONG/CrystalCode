@@ -525,8 +525,11 @@ are kept out of those tool results.
 
 The Anthropic Messages and OpenAI Responses transports submit multipart PDF
 and plain-text files to the official `/v1/files` endpoint with a one-hour
-expiry. The request owns the IDs, deletes them on exit, and replays only
-after metadata confirms a missing ID before the first stream event.
+expiry. The request owns the IDs, deletes them on exit, and replays a rejected
+request only when a metadata check confirms a missing ID or an expired
+Anthropic file before the first stream event. Other inference failures retain
+HTTP status, retry delays, recognized error codes, and transport causes. The
+error shown to the operator omits the provider response text.
 Anthropic encodes `document.source.file_id`; Responses encodes
 `input_file.file_id` and checks the combined known document size before
 upload. The codecs recognize a request-owned source by object identity.
