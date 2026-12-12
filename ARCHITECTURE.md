@@ -3618,9 +3618,10 @@ unavailable operator input, and the run result use Spectre panels. Round and
 turn summaries use compact headings. Layout uses the terminal width at
 launch or 80 columns when redirected. With `--cards off` or widths below
 12 columns, those sections use the heading and indented body layout.
-Redirected stdout and `NO_COLOR`
-disable generated ANSI styling. Formatted rows still pass through `RunOutput`
-for broken-stdout detection.
+Redirected stdout and `NO_COLOR` disable generated ANSI styling. The buffered
+Spectre renderer disables profile enrichment so CI environment variables cannot
+override the color decision. Formatted rows still pass through `RunOutput` for
+broken-stdout detection.
 
 Exit 0 means the turn completed and no operator prompt was denied or
 dismissed. Exit 1 is an

@@ -29,7 +29,9 @@ internal sealed class RunRichText
             Out = new AnsiConsoleOutput(_buffer),
             Ansi = color ? AnsiSupport.Yes : AnsiSupport.No,
             ColorSystem = color ? ColorSystemSupport.Standard : ColorSystemSupport.NoColors,
-            Interactive = InteractionSupport.No
+            Interactive = InteractionSupport.No,
+            // The GitHub Actions enricher can re-enable ANSI for the buffered renderer.
+            Enrichment = new() { UseDefaultEnrichers = false }
         });
         _console.Profile.Width = _width;
     }
