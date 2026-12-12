@@ -519,8 +519,10 @@ separate library with no terminal code. The product can:
   participating plugin providers in the detailed status report, with
   coverage for each reported metric;
 - include reported reasoning tokens in live and saved session usage, including
-  requests from child agents. `/stats` sums the reported counts and shows how
-  many sessions supplied a count;
+  requests from child agents. `/stats` sums the reported counts even when a
+  session's input and output totals are unknown, and shows how many sessions
+  supplied a count. A new fork contributes the counts reported by its own
+  requests;
 - show saved cache reads, writes, optional write lifetimes, and a
   token-weighted cache read rate in `/stats`. The rate uses the requests
   that report both a valid input total and a cache read count. A date

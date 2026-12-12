@@ -67,6 +67,9 @@ internal static class SessionStorageMapper
             CacheWrites = WriteCacheWrites(document.CacheUsage?.WritesByLifetime),
             CacheSamples = samples.Select(WriteSample).ToArray(),
             Children = document.Children.Select(WriteChild).ToArray(),
+            ReasoningTotals = document.ReasoningStats is { } reasoning
+                ? new ReasoningTotalsEntity { ReportedTokens = reasoning.ReportedTokens }
+                : null,
             Pursuit = WritePursuit(document.Pursue)
         };
     }
@@ -136,12 +139,16 @@ internal static class SessionStorageMapper
                 header.CumulativeInputTokens,
                 header.CumulativeOutputTokens,
                 header.CumulativeReasoningTokens),
+            ReasoningStats = ReadReasoningStats(session.ReasoningTotals),
             CacheUsage = ReadCache(session.CacheTotals, session.CacheWrites),
             CacheUsageSamples = session.CacheSamples.Select(ReadSample).ToImmutableList(),
             Children = session.Children.Select(child => ReadChild(child, strictAttachments)).ToList(),
             Pursue = ReadPursuit(session.Pursuit)
         };
     }
+
+    internal static SessionReasoningStats? ReadReasoningStats(ReasoningTotalsEntity? reasoning) =>
+        reasoning is null ? null : new SessionReasoningStats(reasoning.ReportedTokens);
 
     private static StoredChild WriteChild(ChildSessionDocument child)
     {

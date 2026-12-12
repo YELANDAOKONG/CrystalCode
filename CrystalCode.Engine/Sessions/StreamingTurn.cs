@@ -342,6 +342,7 @@ public sealed class StreamingTurn
     {
         var assembler = new ChatStreamAssembler();
         TokenUsage? attemptUsage = null;
+        long? reasoning = null;
         try
         {
             await foreach (var streamEvent in _client.StreamAsync(request, cancellationToken))
@@ -350,6 +351,7 @@ public sealed class StreamingTurn
                 if (streamEvent is ChatUsageReceived { Usage: not null } usageReceived)
                 {
                     attemptUsage = usageReceived.Usage;
+                    reasoning = attemptUsage.ReasoningTokenCount ?? reasoning;
                     // A mid-stream snapshot can carry a partial input side, so only
                     // the finished response may move the context figure.
                     _observer?.OnUsageUpdated(null, usage.Preview(attemptUsage));
@@ -366,6 +368,13 @@ public sealed class StreamingTurn
                 _observer?.OnUsageUpdated(attemptUsage, usage.Build());
             }
             throw;
+        }
+        finally
+        {
+            if (reasoning is { } tokens)
+            {
+                _observer?.OnReasoningUsed(tokens);
+            }
         }
     }
 

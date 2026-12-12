@@ -9,7 +9,8 @@ internal static class SessionReader
 {
     private const string ParentScope = "";
 
-    public static StoredSession? Load(SessionDbContext db, string id, bool includeContentParts = true)
+    public static StoredSession? Load(
+        SessionDbContext db, string id, bool includeContentParts = true, bool includeReasoningTotals = true)
     {
         var header = db.Sessions.AsNoTracking().SingleOrDefault(row => row.Id == id);
         if (header is null)
@@ -62,6 +63,9 @@ internal static class SessionReader
             Attachments = [.. attachments.Where(attachment => attachment.ChildId == ParentScope)],
             Todos = [.. todos.Where(todo => todo.ChildId == ParentScope)],
             Children = children,
+            ReasoningTotals = includeReasoningTotals
+                ? db.ReasoningTotals.AsNoTracking().SingleOrDefault(row => row.SessionId == id)
+                : null,
             CacheTotals = db.CacheTotals.AsNoTracking().SingleOrDefault(row => row.SessionId == id),
             CacheWrites = Ordered(db.CacheWrites.Where(row => row.SessionId == id), static row => row.Position),
             CacheSamples = LoadSamples(db, id),
@@ -80,7 +84,11 @@ internal static class SessionReader
             listed = listed.Where(row => workspaces.Contains(row.Workspace));
         }
 
-        var headers = listed.ToList();
+        var headers = (
+            from session in listed
+            join total in db.ReasoningTotals.AsNoTracking() on session.Id equals total.SessionId into reasoningTotals
+            from reasoning in reasoningTotals.DefaultIfEmpty()
+            select new { Header = session, Reasoning = reasoning }).ToList();
         var totals = (
             from total in db.CacheTotals.AsNoTracking()
             join session in listed on total.SessionId equals session.Id
@@ -120,14 +128,19 @@ internal static class SessionReader
 
         return
         [
-            .. headers.Select(header => new StoredSessionStats(
-                header,
-                totals.GetValueOrDefault(header.Id),
-                [.. writes[header.Id]],
-                [.. samplesBySession[header.Id]],
-                toolsBySession[header.Id]
-                    .Where(call => !string.IsNullOrWhiteSpace(call.Name))
-                    .ToDictionary(static call => call.Name!, static call => call.Count, StringComparer.Ordinal)))
+            .. headers.Select(entry =>
+            {
+                var id = entry.Header.Id;
+                return new StoredSessionStats(
+                    entry.Header,
+                    entry.Reasoning,
+                    totals.GetValueOrDefault(id),
+                    [.. writes[id]],
+                    [.. samplesBySession[id]],
+                    toolsBySession[id]
+                        .Where(call => !string.IsNullOrWhiteSpace(call.Name))
+                        .ToDictionary(static call => call.Name!, static call => call.Count, StringComparer.Ordinal));
+            })
         ];
     }
 

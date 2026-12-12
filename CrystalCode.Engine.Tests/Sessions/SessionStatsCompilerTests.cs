@@ -14,6 +14,80 @@ namespace CrystalCode.Engine.Tests.Sessions;
 
 public sealed class SessionStatsCompilerTests
 {
+    [Theory]
+    [InlineData(SessionStorageKind.Sqlite)]
+    [InlineData(SessionStorageKind.Json)]
+    public async Task Stats_KeepsReportedReasoningThroughMissingUsageAndResume(SessionStorageKind storage)
+    {
+        ChatStreamEvent[] missingUsage =
+        [
+            new ChatTextDelta(0, 0, ChatRole.Assistant, "done"),
+            new ChatCandidateCompleted(0, FinishReason.Stop)
+        ];
+        var options = new SessionStorageOptions(storage);
+        var settings = HeadlessSession.ScriptedSettings().WithSessionStorage(options);
+        using var session = new HeadlessSession(
+            new ScriptedStreamingClient(ReasonedReply(3, 7, null), missingUsage, ReasonedReply(5)),
+            settings: settings);
+        await session.Session.StartAsync(CancellationToken.None);
+        var id = session.Session.SessionId;
+        await session.RunTurnAsync("first");
+        await session.RunTurnAsync("missing usage");
+
+        var store = new SessionStore(session.Home, options);
+        Assert.True(store.TryLoad(id, out var saved));
+        Assert.Null(saved.CumulativeUsage);
+        Assert.Equal(7, saved.ReasoningStats?.ReportedTokens);
+        await session.Session.SubmitAsync("/stats", CancellationToken.None);
+        var beforeResume = Assert.Single(session.Observer.Events.OfType<StatsReported>()).Report;
+        Assert.Equal(7, beforeResume.ReasoningTokens);
+        Assert.Equal(1, beforeResume.ReasoningTrackedSessions);
+        Assert.Null(beforeResume.TotalTokens);
+
+        await session.Session.SubmitAsync("/clear", CancellationToken.None);
+        await session.Session.SubmitAsync($"/resume {id}", CancellationToken.None);
+        Assert.Equal(id, session.Session.SessionId);
+        await session.RunTurnAsync("after resume");
+        await session.Session.SubmitAsync("/stats", CancellationToken.None);
+        var resumed = session.Observer.Events.OfType<StatsReported>().Last().Report;
+        Assert.Equal(12, resumed.ReasoningTokens);
+        Assert.Equal(1, resumed.ReasoningTrackedSessions);
+        Assert.Null(resumed.TotalTokens);
+    }
+
+    [Theory]
+    [InlineData(SessionStorageKind.Sqlite)]
+    [InlineData(SessionStorageKind.Json)]
+    public async Task Stats_CountsOnlyReasoningReportedAfterFork(SessionStorageKind storage)
+    {
+        var options = new SessionStorageOptions(storage);
+        var settings = HeadlessSession.ScriptedSettings().WithSessionStorage(options);
+        using var session = new HeadlessSession(new ScriptedStreamingClient(ReasonedReply(7), ReasonedReply(0)),
+            settings: settings);
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("source");
+        var sourceId = session.Session.SessionId;
+        await session.Session.SubmitAsync("/fork", CancellationToken.None);
+        var forkId = session.Session.SessionId;
+        Assert.NotEqual(sourceId, forkId);
+
+        var store = new SessionStore(session.Home, options);
+        Assert.True(store.TryLoad(forkId, out var branch));
+        Assert.Equal(7, branch.CumulativeUsage?.ReasoningTokenCount);
+        Assert.Null(Assert.IsType<SessionReasoningStats>(branch.ReasoningStats).ReportedTokens);
+        await session.Session.SubmitAsync("/stats", CancellationToken.None);
+        var beforeRequest = Assert.Single(session.Observer.Events.OfType<StatsReported>()).Report;
+        Assert.Equal(2, beforeRequest.Sessions);
+        Assert.Equal(7, beforeRequest.ReasoningTokens);
+        Assert.Equal(1, beforeRequest.ReasoningTrackedSessions);
+
+        await session.RunTurnAsync("branch");
+        await session.Session.SubmitAsync("/stats", CancellationToken.None);
+        var afterRequest = session.Observer.Events.OfType<StatsReported>().Last().Report;
+        Assert.Equal(7, afterRequest.ReasoningTokens);
+        Assert.Equal(2, afterRequest.ReasoningTrackedSessions);
+    }
+
     [Fact]
     public async Task Stats_PreservesCacheUsageOnResumeAndCountsForkRequestsOnce()
     {
@@ -330,6 +404,13 @@ public sealed class SessionStatsCompilerTests
         Assert.Equal(["bash", "glob", "read"], report.TopTools.Select(static tool => tool.Name));
         Assert.All(report.TopTools, static tool => Assert.Equal(1, tool.Count));
     }
+
+    private static ChatStreamEvent[] ReasonedReply(params long?[] snapshots) =>
+    [
+        new ChatTextDelta(0, 0, ChatRole.Assistant, "done"),
+        .. snapshots.Select(static tokens => new ChatUsageReceived(new TokenUsage(30, 10, tokens))),
+        new ChatCandidateCompleted(0, FinishReason.Stop)
+    ];
 
     private static SessionDocument Session(
         DateTimeOffset created,

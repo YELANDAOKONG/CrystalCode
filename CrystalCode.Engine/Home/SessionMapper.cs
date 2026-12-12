@@ -195,6 +195,19 @@ internal static class SessionMapper
         };
     }
 
+    internal static TokenUsage? ReadStatsUsage(SessionDocument document) =>
+        ReadUsage(document.CumulativeUsage ?? (document.ModelCalls == 1 ? document.Usage : null));
+
+    internal static long? ReadReasoningStats(SessionDocument document)
+    {
+        if (document.ReasoningStats is { } stats)
+        {
+            return stats.ReportedTokens is >= 0 ? stats.ReportedTokens : null;
+        }
+
+        return ReadStatsUsage(document)?.ReasoningTokenCount;
+    }
+
     public static TokenUsage? ReadUsage(SessionUsageDocument? document)
     {
         if (document is null)

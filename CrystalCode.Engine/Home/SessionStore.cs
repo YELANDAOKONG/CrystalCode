@@ -468,6 +468,7 @@ public sealed class SessionStore
                         new SessionItemDocument { Kind = "tool_call", Name = pair.Key }, pair.Value)).ToList(),
                     Usage = StatsUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
                     CumulativeUsage = StatsUsage(header.CumulativeInputTokens, header.CumulativeOutputTokens, header.CumulativeReasoningTokens),
+                    ReasoningStats = SessionStorageMapper.ReadReasoningStats(stats.ReasoningTotals),
                     CacheUsage = cache,
                     CacheUsageSamples = stats.CacheSamples.Select(sample => new SessionCacheUsageSample(
                         sample.StartedUtc,
@@ -815,6 +816,7 @@ public sealed class SessionStore
         ToolCalls = source.ToolCalls,
         Usage = source.Usage,
         CumulativeUsage = source.CumulativeUsage,
+        ReasoningStats = source.ReasoningStats,
         CacheUsage = source.CacheUsage,
         CacheUsageSamples = source.CacheUsageSamples,
         Topic = source.Topic,

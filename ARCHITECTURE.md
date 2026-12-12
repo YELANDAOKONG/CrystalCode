@@ -248,9 +248,10 @@ SQLite holds POSIX locks on the same database in that process. SQLite opens
 existing files itself. Session locks remain
 per-id OS file locks under `sessions/`. Schema creation is
 serialized by SQLite's immediate write transaction; a nonzero schema version
-other than the version this build supports is refused. Schema 3 can be
-upgraded to schema 4 transactionally by adding its transcript-content table.
-The attachment schema upgrade is documented in [Session storage formats](docs/session-storage.md).
+outside the supported range is refused. Schemas 3 and 4 upgrade
+transactionally by adding any missing transcript-content and reasoning
+totals tables. Conversion reads either earlier schema without upgrading it.
+The upgrades are documented in [Session storage formats](docs/session-storage.md).
 The native SQLite
 package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
 the provider's default native package requires glibc 2.34. Before release,
@@ -2978,6 +2979,18 @@ The ChatGPT handler counts inference sends after it obtains a token, so a
 failed token lookup or refresh before the first send contributes zero. A
 JSON error body returned in place of an event stream still contributes
 the usage fields it supplies.
+
+`/stats` keeps a separate reasoning total for each session. A text or
+multimodal attempt contributes its latest reported reasoning count once when
+it settles, including a failed attempt with a reported count. Child attempts
+contribute to their parent session. Child compaction and Pursue checks and
+summaries contribute the reasoning count from their responses. This total
+is saved even if missing input or output reports make cumulative usage
+unknown. An explicit zero is a report. A new fork starts with no reasoning
+reports of its own and carries the source usage baseline for context and
+session status. Older sessions without a separate total use the saved
+cumulative reasoning count, or the saved last request for single-call
+sessions. Earlier forks lack enough information to remove inherited counts.
 
 `/stats` reads cache totals saved with each session. Each request contributes
 once to its turn's diagnostics and to its originating session's cache totals.

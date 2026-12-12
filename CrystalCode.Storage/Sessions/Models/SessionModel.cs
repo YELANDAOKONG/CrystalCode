@@ -7,6 +7,15 @@ namespace CrystalCode.Storage.Sessions.Models;
 /// <summary>The session header and the small ordered lists saved with it.</summary>
 internal static class SessionModel
 {
+    internal const string UpgradeReasoningTotals = """
+        CREATE TABLE "ReasoningTotals" (
+            "SessionId" TEXT NOT NULL CONSTRAINT "PK_ReasoningTotals" PRIMARY KEY,
+            "ReportedTokens" INTEGER NULL,
+            CONSTRAINT "FK_ReasoningTotals_Sessions_SessionId"
+                FOREIGN KEY ("SessionId") REFERENCES "Sessions" ("Id") ON DELETE CASCADE
+        );
+        """;
+
     public static void Configure(ModelBuilder builder)
     {
         builder.Entity<SessionEntity>(entity =>
@@ -23,6 +32,13 @@ internal static class SessionModel
         {
             entity.ToTable("AccessRules");
             entity.HasKey(rule => new { rule.SessionId, rule.Position });
+            entity.OwnedBySession();
+        });
+
+        builder.Entity<ReasoningTotalsEntity>(entity =>
+        {
+            entity.ToTable("ReasoningTotals");
+            entity.HasKey(total => total.SessionId);
             entity.OwnedBySession();
         });
 

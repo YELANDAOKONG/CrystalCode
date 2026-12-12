@@ -27,6 +27,9 @@ public interface ITurnObserver
 
     void OnUsageUpdated(TokenUsage? contextUsage, TokenUsage? turnCumulativeUsage = null);
 
+    /// <summary>Reports the last known reasoning count once for a settled request attempt.</summary>
+    void OnReasoningUsed(long tokens) { }
+
     /// <summary>Reports logical calls reserved in this turn, excluding retries.</summary>
     void OnCallCountsUpdated(int modelCalls, int toolCalls) { }
 

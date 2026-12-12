@@ -61,6 +61,9 @@ public sealed class SessionDocument
 
     public SessionUsageDocument? CumulativeUsage { get; set; }
 
+    /// <summary>Null for documents saved before reasoning was tracked separately.</summary>
+    public SessionReasoningStats? ReasoningStats { get; set; }
+
     /// <summary>Cache usage reported by requests sent from this session.</summary>
     public SessionCacheUsage? CacheUsage { get; set; }
 

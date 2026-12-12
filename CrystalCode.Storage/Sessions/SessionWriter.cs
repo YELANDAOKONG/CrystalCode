@@ -44,6 +44,13 @@ internal static class SessionWriter
         SyncTranscript(db, id, ParentScope, TranscriptStream.Live, session.Items);
         SyncTranscript(db, id, ParentScope, TranscriptStream.Archive, session.Archive);
         SaveChildren(db, id, session.Children);
+        db.ReasoningTotals.Where(row => row.SessionId == id).ExecuteDelete();
+        if (session.ReasoningTotals is { } reasoning)
+        {
+            reasoning.SessionId = id;
+            db.ReasoningTotals.Add(reasoning);
+        }
+
         SaveCache(db, id, session);
         SavePursuit(db, id, session.Pursuit);
         db.SaveChanges();

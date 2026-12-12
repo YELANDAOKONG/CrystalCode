@@ -386,9 +386,13 @@ public sealed class StreamingTurnTests
     {
         var observer = new TestObserver();
         var client = new BreakingStreamingClient(
-            [new ChatTextDelta(0, 0, ChatRole.Assistant, "par"), new ChatUsageReceived(new TokenUsage(100, 1))],
+            [
+                new ChatTextDelta(0, 0, ChatRole.Assistant, "par"),
+                new ChatUsageReceived(new TokenUsage(100, 1, 1)),
+                new ChatUsageReceived(new TokenUsage(100, 2, 2))
+            ],
             new DeepSeekException("slow down", statusCode: 429),
-            TextRound("done", new TokenUsage(100, 8)));
+            TextRound("done", new TokenUsage(100, 8, 3)));
         var turn = new StreamingTurn(
             client,
             new ToolExecutor(
@@ -401,8 +405,9 @@ public sealed class StreamingTurnTests
         var result = await turn.RunAsync([new ChatMessage(ChatRole.User, "hello")]);
 
         Assert.Equal(TurnStopReason.Completed, result.StopReason);
-        Assert.Equal(new TokenUsage(100, 8), result.Usage);
-        Assert.Equal(new TokenUsage(200, 9), result.AccumulatedUsage);
+        Assert.Equal(new TokenUsage(100, 8, 3), result.Usage);
+        Assert.Equal(new TokenUsage(200, 10, 5), result.AccumulatedUsage);
+        Assert.Equal([2L, 3L], observer.ReportedReasoning);
     }
 
     [Fact]
@@ -773,6 +778,10 @@ public sealed class StreamingTurnTests
         public bool ToolCallsBeforeResults { get; private set; }
 
         public List<SessionRetryAttempt> Retries { get; } = [];
+
+        public List<long> ReportedReasoning { get; } = [];
+
+        public void OnReasoningUsed(long tokens) => ReportedReasoning.Add(tokens);
 
         public void OnStreamEvent(ChatStreamEvent streamEvent) { }
 

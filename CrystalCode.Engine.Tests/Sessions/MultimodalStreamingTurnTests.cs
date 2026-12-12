@@ -37,6 +37,8 @@ public sealed class MultimodalStreamingTurnTests
         Assert.Equal([(1, 0), (1, 1), (2, 1)], observer.Counts);
         Assert.Equal((result.ModelCallCount, result.ToolCallCount), observer.Counts[^1]);
         Assert.Equal(["start", "issued", "result", "completed", "start", "completed"], observer.Rounds);
+        Assert.Equal([4L], observer.ReportedReasoning);
+        Assert.Null(result.AccumulatedUsage);
         var toolResult = Assert.Single(result.Transcript.OfType<ToolResult>());
         var reference = Assert.Single(SessionContent.FromToolResult(toolResult).Parts.OfType<SessionAttachmentPart>());
         Assert.Equal(1, reference.Number);
@@ -154,6 +156,10 @@ public sealed class MultimodalStreamingTurnTests
     {
         public List<(int ModelCalls, int ToolCalls)> Counts { get; } = [];
 
+        public List<long> ReportedReasoning { get; } = [];
+
+        public void OnReasoningUsed(long tokens) => ReportedReasoning.Add(tokens);
+
         public void OnCallCountsUpdated(int modelCalls, int toolCalls) => Counts.Add((modelCalls, toolCalls));
         public void OnStreamEvent(ChatStreamEvent streamEvent) { }
         public void OnRetry(SessionRetryAttempt attempt) { }
@@ -262,6 +268,7 @@ public sealed class MultimodalStreamingTurnTests
                     "call_1",
                     "render",
                     "{}");
+                yield return new MultimodalChatUsageReceived(new TokenUsage(20, 5, 4));
                 yield return new MultimodalChatCandidateCompleted(
                     0,
                     FinishReason.ToolCalls);

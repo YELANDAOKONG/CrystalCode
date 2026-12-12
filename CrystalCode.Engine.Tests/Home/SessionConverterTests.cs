@@ -70,6 +70,7 @@ public sealed class SessionConverterTests
         using var destination = new TemporaryHome();
         var json = new SessionStore(source.Home, new SessionStorageOptions(SessionStorageKind.Json));
         var original = CreateSession("parent", "live");
+        original.ReasoningStats = new SessionReasoningStats(ReportedTokens: 13);
         original.Archive = [new SessionItemDocument { Kind = "message", Role = "user", Text = "history" }];
         original.Items[0].Content =
         [
@@ -115,6 +116,7 @@ public sealed class SessionConverterTests
         Assert.False(sqlite.Exists("unselected"));
         Assert.True(sqlite.TryLoad("parent", out var copied));
         Assert.Equal(original.UpdatedUtc, copied.UpdatedUtc);
+        Assert.Equal(original.ReasoningStats, copied.ReasoningStats);
         Assert.Equal("history", Assert.Single(copied.Archive!).Text);
         Assert.Equal(1, copied.Items[0].Content![1].AttachmentNumber);
         Assert.Equal(Png, sqlite.ReadAttachments(copied.Attachments).Images[1].Data?.ToArray());
@@ -154,21 +156,28 @@ public sealed class SessionConverterTests
         Assert.Equal(["valid"], new SessionStore(root.Home).ListIds());
     }
 
-    [Fact]
-    public void Convert_ReadsSchemaThreeWithoutUpgradingTheSource()
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Convert_ReadsEarlierSchemasWithoutUpgradingTheSource(int version)
     {
         using var root = new TemporaryHome();
         var sqlite = new SessionStore(root.Home);
         sqlite.Save(CreateSession("legacy", "preserved"));
         var database = Path.Combine(root.Root, "sessions.db");
-        ExecuteSql(database, "DROP TABLE TranscriptContentParts; PRAGMA user_version = 3;");
+        if (version == 3)
+        {
+            ExecuteSql(database, "DROP TABLE TranscriptContentParts;");
+        }
+
+        ExecuteSql(database, $"DROP TABLE ReasoningTotals; PRAGMA user_version = {version};");
 
         var result = SessionConverter.Convert(root.Home, SessionStorageKind.Sqlite, SessionStorageKind.Json);
 
         Assert.Equal(1, result.Converted);
         Assert.Empty(result.Errors);
-        Assert.Equal(3L, ExecuteSql(database, "PRAGMA user_version;"));
-        Assert.Equal(0L, ExecuteSql(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'TranscriptContentParts';"));
+        Assert.Equal((long)version, ExecuteSql(database, "PRAGMA user_version;"));
+        Assert.Equal(0L, ExecuteSql(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'ReasoningTotals';"));
         var json = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         Assert.True(json.TryLoad("legacy", out var copied));
         Assert.Equal("preserved", copied.Items[0].Text);

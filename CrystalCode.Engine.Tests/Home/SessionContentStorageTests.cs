@@ -65,7 +65,7 @@ public sealed class SessionContentStorageTests
             copy.Open();
             original.BackupDatabase(copy);
             using var command = copy.CreateCommand();
-            command.CommandText = """DROP TABLE "TranscriptContentParts"; PRAGMA user_version = 3;""";
+            command.CommandText = """DROP TABLE "ReasoningTotals"; DROP TABLE "TranscriptContentParts"; PRAGMA user_version = 3;""";
             command.ExecuteNonQuery();
         }
 
@@ -83,9 +83,11 @@ public sealed class SessionContentStorageTests
             SessionContent.FromMessage(message).Parts);
 
         saved.Items = TranscriptCodec.Write([message]);
+        saved.ReasoningStats = new SessionReasoningStats(ReportedTokens: 7);
         upgraded.Save(saved);
         Assert.True(upgraded.TryLoad("legacy", out var rewritten));
         Assert.Null(Assert.Single(rewritten.Items).Text);
         Assert.Equal(3, Assert.Single(rewritten.Items).Content?.Count);
+        Assert.Equal(7, rewritten.ReasoningStats?.ReportedTokens);
     }
 }

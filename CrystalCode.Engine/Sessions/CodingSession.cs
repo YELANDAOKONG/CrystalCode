@@ -98,6 +98,7 @@ public sealed class CodingSession : ITurnObserver
     private TokenUsage? _childTurnUsage;
     private bool _childUsageComplete = true;
     private TokenUsage? _parentTurnUsage;
+    private long? _reportedReasoningTokens;
     private readonly Dictionary<string, TokenUsage?> _childLiveUsage = new(StringComparer.Ordinal);
     private int _childModelCalls;
     private int _childToolCalls;
@@ -509,7 +510,8 @@ public sealed class CodingSession : ITurnObserver
             }, _ => usageAfterCompaction = null,
                 () => Emit(new TodosChanged(todos.Snapshot())),
                 anchor => childAnchor = anchor,
-                UpdateCallCounts);
+                UpdateCallCounts,
+                tokens => RecordReasoning(tokens));
             var limits = _settings.Agents.Limits.ToTurnLimits();
             IReadOnlyList<ChatItem> reviewItems = items;
             async Task<CompactionOutcome> CompactAsync(IReadOnlyList<ChatItem> context, CancellationToken token)
@@ -557,6 +559,7 @@ public sealed class CodingSession : ITurnObserver
                         reportResponse: (response, _) =>
                         {
                             extraUsage.Add(response.Usage);
+                            RecordReasoning(response.Usage?.ReasoningTokenCount);
                             return Task.CompletedTask;
                         },
                         userText: (conversation, todoText, prior) => CompactionPrompt.UserText(conversation, todoText, prior,
@@ -6640,6 +6643,7 @@ public sealed class CodingSession : ITurnObserver
                 ? _parentTurnUsage is not null && (_ledger.ModelCalls == 0 || _ledger.CumulativeUsage is not null)
                     ? SessionLedger.Add(_ledger.CumulativeUsage, _parentTurnUsage) : null
                 : _ledger.CumulativeUsage),
+            ReasoningStats = new SessionReasoningStats(_reportedReasoningTokens),
             CacheUsage = cache.Usage,
             CacheUsageSamples = cache.Samples,
             Children = _children.Snapshot().ToList(),
@@ -6684,6 +6688,7 @@ public sealed class CodingSession : ITurnObserver
         _children.Clear();
         ReleaseChildClients();
         _ledger.Clear();
+        _reportedReasoningTokens = null;
         _todos.Clear();
         _pursue = null;
         BindReviewConversation();
@@ -7067,6 +7072,12 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var currentUsage = Volatile.Read(ref _providerUsage);
+        SessionReasoningStats reasoning;
+        lock (_usageGate)
+        {
+            reasoning = new SessionReasoningStats(_reportedReasoningTokens);
+        }
+
         var workspaceRoot = options.IncludeAllWorkspaces ? null : _workspace.Root;
         var report = SessionStatsCompiler.Compile(
             ReadStatsSessions(),
@@ -7086,15 +7097,25 @@ public sealed class CodingSession : ITurnObserver
                     var cache = currentUsage.CacheSnapshot();
                     document.CacheUsage = cache.Usage;
                     document.CacheUsageSamples = cache.Samples;
+                    document.ReasoningStats = reasoning;
                 }
 
                 yield return document;
             }
 
-            // A session not yet checkpointed has no stored document but may already have cache usage.
-            if (!currentListed && currentUsage.CacheSnapshot().Usage is not null)
+            // A session not yet checkpointed may already have reported usage.
+            if (!currentListed && (reasoning.ReportedTokens.HasValue || currentUsage.CacheSnapshot().Usage is not null))
             {
-                yield return CreateDocument();
+                SessionDocument document;
+                lock (_childGate)
+                {
+                    lock (_usageGate)
+                    {
+                        document = CreateDocument();
+                    }
+                }
+
+                yield return document;
             }
         }
     }
@@ -7201,6 +7222,7 @@ public sealed class CodingSession : ITurnObserver
             Math.Max(0, document.ToolCalls),
             SessionMapper.ReadUsage(document.Usage),
             SessionMapper.ReadUsage(document.CumulativeUsage));
+        _reportedReasoningTokens = SessionMapper.ReadReasoningStats(document);
         _queue.Clear();
         _resourceDrafts.Clear();
         BindReviewConversation();
@@ -9982,6 +10004,7 @@ public sealed class CodingSession : ITurnObserver
         lock (_usageGate)
         {
             _ledger.RecordChildUsage(1, 0, response.Usage);
+            RecordReasoning(response.Usage?.ReasoningTokenCount);
         }
 
         if (!SideQuestion.TryReadAnswer(response, out var answer, out var ignoredToolCall))
@@ -10047,6 +10070,7 @@ public sealed class CodingSession : ITurnObserver
                     lock (_usageGate)
                     {
                         _ledger.RecordChildUsage(1, 0, response.Usage);
+                        RecordReasoning(response.Usage?.ReasoningTokenCount);
                     }
 
                     return Task.CompletedTask;
@@ -11019,6 +11043,19 @@ public sealed class CodingSession : ITurnObserver
         if (rawNote is not null)
         {
             Note(rawNote);
+        }
+    }
+
+    void ITurnObserver.OnReasoningUsed(long tokens) => RecordReasoning(tokens);
+
+    private void RecordReasoning(long? tokens)
+    {
+        if (tokens is { } count)
+        {
+            lock (_usageGate)
+            {
+                _reportedReasoningTokens = checked(_reportedReasoningTokens.GetValueOrDefault() + count);
+            }
         }
     }
 

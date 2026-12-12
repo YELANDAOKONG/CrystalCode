@@ -257,6 +257,8 @@
   Use the same reasoning sum for live and saved usage. Preserve reported
   counts across requests that omit reasoning details and keep reasoning
   unknown when every count is absent.
+  Track reported reasoning for `/stats` independently of cumulative usage
+  completeness. Forks start a new reasoning total for statistics.
   A null limit is unlimited; omitted budget fields retain the finite defaults.
 - Built-in bash uses the same rule for `bashTimeoutSeconds`: omit it to keep
   600 seconds; `null` or `"unlimited"` removes the per-command timer.

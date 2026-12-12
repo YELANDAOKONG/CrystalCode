@@ -14,7 +14,8 @@ internal sealed class ChildTurnObserver(
     Action<int>? estimated = null,
     Action? toolsCompleted = null,
     Action<ContextAnchor>? anchored = null,
-    Action<int, int>? callCounts = null) : ITurnObserver
+    Action<int, int>? callCounts = null,
+    Action<long>? reasoningUsed = null) : ITurnObserver
 {
     public void OnStreamEvent(ChatStreamEvent streamEvent) => publish(new StreamReceived(streamEvent));
     public void OnRetry(SessionRetryAttempt attempt) => publish(new RetryScheduled(attempt));
@@ -46,4 +47,6 @@ internal sealed class ChildTurnObserver(
     }
     public void OnUsageUpdated(TokenUsage? contextUsage, TokenUsage? turnCumulativeUsage = null) =>
         usage?.Invoke(contextUsage, turnCumulativeUsage);
+
+    public void OnReasoningUsed(long tokens) => reasoningUsed?.Invoke(tokens);
 }

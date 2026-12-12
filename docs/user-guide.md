@@ -2171,9 +2171,11 @@ undated cache totals remain available in the unfiltered report.
 The Overview, Tokens, and Tools panels select sessions by update time.
 The Tokens panel shows how many selected sessions provided known totals or
 at least one reasoning count. Reasoning sums the reported counts, including
-explicit zeros. A request that omits reasoning details contributes no
-reasoning count. Total tokens add input and output, which already includes
-reasoning. Average and median use the sessions with known totals.
+explicit zeros, even when a session's input or output total is unknown.
+New forks contribute the reasoning reported by requests they send after
+the fork. Earlier forks may still include inherited counts. Total tokens
+add input and output, which already includes reasoning. Average and median
+use the sessions with known totals.
 
 `/statusline` does not replace `/status`. The status line is a configurable
 live summary, while `/status` remains a stable diagnostic report. Supported

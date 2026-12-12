@@ -19,10 +19,15 @@ namespace CrystalCode.Storage.Sessions;
 public sealed class SessionDatabase
 {
     /// <summary>The current session schema version.</summary>
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
 
     private static readonly object PrepareGate = new();
     private static readonly HashSet<string> Prepared = new(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<long, string> Upgrades = new Dictionary<long, string>
+    {
+        [3] = TranscriptModel.UpgradeContentParts,
+        [4] = SessionModel.UpgradeReasoningTotals
+    };
 
     private readonly string _path;
     private readonly DbContextOptions<SessionDbContext> _options;
@@ -112,7 +117,7 @@ public sealed class SessionDatabase
         using var transaction = connection.BeginTransaction(deferred: true);
         db.Database.UseTransaction(transaction);
         var version = ReadConversionVersion(db, transaction);
-        return SessionReader.Load(db, id, includeContentParts: version == SchemaVersion);
+        return SessionReader.Load(db, id, includeContentParts: version >= 4, includeReasoningTotals: version >= 5);
     }
 
     public IReadOnlyList<string> ListIds() => ListIds(readOnly: false);
@@ -174,10 +179,10 @@ public sealed class SessionDatabase
         command.Transaction = transaction;
         command.CommandText = "PRAGMA user_version;";
         var version = (long)command.ExecuteScalar()!;
-        if (version is not (3 or SchemaVersion))
+        if (version < 3 || version > SchemaVersion)
         {
             throw new InvalidDataException(
-                $"Session database schema {version} is unsupported for conversion. Supported schemas are 3 and {SchemaVersion}.");
+                $"Session database schema {version} is unsupported for conversion. Supported schemas are 3 through {SchemaVersion}.");
         }
 
         return version;
@@ -287,7 +292,7 @@ public sealed class SessionDatabase
 
             SqliteDatabaseFile.EnsureExists(_path);
             using var db = new SessionDbContext(_options);
-            SqliteSchema.Ensure(db, SchemaVersion, TranscriptModel.UpgradeContentParts);
+            SqliteSchema.Ensure(db, SchemaVersion, Upgrades);
             Prepared.Add(_path);
         }
     }

@@ -5,15 +5,15 @@ namespace CrystalCode.Storage.Infrastructure;
 
 /// <summary>
 /// Creates a database from the model, or confirms that an existing one was
-/// created by a supported schema version. A supplied additive upgrade runs
+/// created by a supported schema version. Additive upgrades run
 /// under the same lock as first creation.
 /// </summary>
 public static class SqliteSchema
 {
     /// <param name="context">A context whose connection is closed.</param>
     /// <param name="version">The schema version this build writes.</param>
-    /// <param name="upgradePreviousVersionSql">Optional SQL for the immediately preceding schema.</param>
-    public static void Ensure(DbContext context, int version, string? upgradePreviousVersionSql = null)
+    /// <param name="upgrades">Upgrade SQL keyed by its source schema version.</param>
+    public static void Ensure(DbContext context, int version, IReadOnlyDictionary<long, string> upgrades)
     {
         ArgumentNullException.ThrowIfNull(context);
         var connection = (SqliteConnection)context.Database.GetDbConnection();
@@ -32,15 +32,22 @@ public static class SqliteSchema
                 Execute(connection, context.Database.GenerateCreateScript(), transaction);
                 Execute(connection, $"PRAGMA user_version = {version};", transaction);
             }
-            else if (current == version - 1 && upgradePreviousVersionSql is not null)
-            {
-                Execute(connection, upgradePreviousVersionSql, transaction);
-                Execute(connection, $"PRAGMA user_version = {version};", transaction);
-            }
             else if (current != version)
             {
-                throw new InvalidDataException(
-                    $"Database schema version {current} is not supported. This build uses version {version}.");
+                var upgraded = current;
+                while (upgraded < version && upgrades.TryGetValue(upgraded, out var sql))
+                {
+                    Execute(connection, sql, transaction);
+                    upgraded++;
+                }
+
+                if (upgraded != version)
+                {
+                    throw new InvalidDataException(
+                        $"Database schema version {current} is not supported. This build uses version {version}.");
+                }
+
+                Execute(connection, $"PRAGMA user_version = {version};", transaction);
             }
 
             transaction.Commit();

@@ -97,15 +97,20 @@ holds the document filename, and `Uri` holds the absolute URL of a remote
 image. Dates are stored as UTC ticks, provider reasoning state as a BLOB,
 and attachment bytes remain in the shared content-addressed media files.
 
-## Upgrade from SQLite schema 3
+## Upgrade from SQLite schemas 3 and 4
 
-SQLite session schema 4 adds the `TranscriptContentParts` table. Opening a
-schema 3 database creates this table and updates the schema number in one
-transaction during normal session operation. Conversion reads a schema 3
-source without upgrading it. Legacy transcript rows keep their contents until the next
-save. Reading them restores trusted attachment associations in order, and
-saving a resumed session writes the recovered parts. Older JSON with saved
-marker text is also read and converted on save.
+SQLite session schema 5 adds the `ReasoningTotals` table. A row with a null
+count records that the session is tracked and no request has supplied a
+count. Saved sessions without a row still use their legacy usage snapshots.
+The equivalent JSON field is `reasoningStats`.
+
+Opening a schema 3 or 4 database during normal operation adds the missing
+tables in one transaction. Schema 3 also gains the `TranscriptContentParts`
+table introduced in schema 4. Conversion reads both earlier schemas without
+upgrading the source. Reading legacy transcript rows restores trusted
+attachment associations in order, and saving a resumed session writes
+the recovered parts. Older JSON with saved marker text is also read and
+converted on save.
 
 ## Upgrade from SQLite schema 1 or 2
 

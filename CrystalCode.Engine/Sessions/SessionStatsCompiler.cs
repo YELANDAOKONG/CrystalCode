@@ -62,18 +62,18 @@ internal static class SessionStatsCompiler
                 toolUsage[item.Name] = toolUsage.GetValueOrDefault(item.Name) + 1;
             }
 
-            var usage = SessionMapper.ReadUsage(session.CumulativeUsage
-                ?? (session.ModelCalls == 1 ? session.Usage : null));
+            var usage = SessionMapper.ReadStatsUsage(session);
             if (usage is not null)
             {
                 input += usage.InputTokenCount;
                 output += usage.OutputTokenCount;
                 totals.Add(usage.TotalTokenCount);
-                if (usage.ReasoningTokenCount is { } reasoned)
-                {
-                    reasoning += reasoned;
-                    reasoningTrackedSessions++;
-                }
+            }
+
+            if (SessionMapper.ReadReasoningStats(session) is { } reasoned)
+            {
+                reasoning += reasoned;
+                reasoningTrackedSessions++;
             }
 
             if (timestamp is null)
