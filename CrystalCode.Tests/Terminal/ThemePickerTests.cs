@@ -7,7 +7,7 @@ namespace CrystalCode.Tests.Terminal;
 
 public sealed class ThemePickerTests
 {
-    [Fact(Skip = "Fails on every CI runner but passes locally. See TODO.md Issues.")]
+    [Fact]
     public void Render_ListsNamesMarksTheSelectionAndCurrentAndShowsASample()
     {
         var text = Draw(ThemePicker.Render(["default", "dark", "light", "night"], 2, "dark", failure: null));
@@ -56,6 +56,8 @@ public sealed class ThemePickerTests
         {
             Ansi = Spectre.Console.AnsiSupport.No,
             ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
+            // The GitHub Actions enricher overrides AnsiSupport.No.
+            Enrichment = new() { UseDefaultEnrichers = false },
             Out = new Spectre.Console.AnsiConsoleOutput(writer)
         });
         console.Profile.Width = 100;
