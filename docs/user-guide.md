@@ -2793,9 +2793,12 @@ prompt files, `<env>`, `<clock>`, and `<approval>` blocks, and skill guidance.
 
 ## Sessions
 
-Sessions are written to `~/.crystal/sessions/<id>.json` after each
-completed turn, and again on an orderly exit when the transcript has
-a user message. A running turn is also saved after your message, after
+Sessions are written to `~/.crystal/sessions.db` by default, or to
+`~/.crystal/sessions/<id>.json` when `sessionStorage` is `json`. To preview
+or copy sessions between backends or Homes, use
+[`crystal sessions convert`](session-storage.md#copy-saved-sessions).
+A session is saved after each completed turn and again on an orderly exit
+when the transcript has a user message. A running turn is also saved after your message, after
 each model reply, and after each batch of tool results, so a crash, a
 `kill -9`, or a power loss loses at most the reply or tool batch that was in
 progress. Resuming such a session shows an interrupted tool call as not

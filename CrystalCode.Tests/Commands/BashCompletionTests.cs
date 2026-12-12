@@ -27,6 +27,8 @@ public sealed class BashCompletionTests : IDisposable
     [InlineData("crystal --approval-model ", "ON")]
     [InlineData("crystal run --format ", "JSON")]
     [InlineData("crystal sessions --from json convert --to sq", "SQLITE")]
+    [InlineData("crystal sessions convert --format j", "JSON")]
+    [InlineData("crystal sessions convert --to-ho", "--to-home")]
     [InlineData("crystal plugins list --", "--home")]
     [InlineData("crystal tools list --", "--source")]
     [InlineData("crystal mcp list --", "--workspace")]
@@ -73,6 +75,17 @@ public sealed class BashCompletionTests : IDisposable
 
         Assert.Equal([$"{workspace.FullName}/project"],
             Complete($"crystal -w '{workspace.FullName}/pro"));
+    }
+
+    [Fact]
+    public void CompleteBashLine_SessionIdUsesTheSelectedSourceHome()
+    {
+        var source = new CrystalHome(_root.CreateSubdirectory("source home").FullName);
+        new SessionStore(source, new SessionStorageOptions(SessionStorageKind.Json))
+            .Save(new SessionDocument { Id = "selected-id" });
+
+        Assert.Equal(["selected-id"],
+            Complete($"crystal sessions convert --from json --from-home '{source.Root}' --id sele"));
     }
 
     [Fact]

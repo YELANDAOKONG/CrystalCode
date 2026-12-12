@@ -190,8 +190,17 @@ internal static class CommandCompletion
 
         if (name != "api-base" && (valueName is "PATH" or "FILE"))
         {
-            var directoriesOnly = name is "home" or "workspace" or "allow-read" or "allow-write";
+            var directoriesOnly = name is "home" or "from-home" or "to-home" or "workspace" or "allow-read" or "allow-write";
             return Filter(PathCandidates(current, directoriesOnly), current, StringComparison.Ordinal);
+        }
+
+        if (commandPath is "sessions" or "sessions convert" && name == "id")
+        {
+            return SessionConvertSettings.TryKind(values.GetValueOrDefault("from"), out var kind)
+                ? TryReadCandidates(() => Filter(
+                    ReadSessionIds(CrystalHome.Resolve(values.GetValueOrDefault("from-home") ?? values.GetValueOrDefault("home")), kind),
+                    current, StringComparison.Ordinal))
+                : [];
         }
 
         return TryReadCandidates(() =>

@@ -42,9 +42,9 @@ public static class Program
                 .WithDescription("Serve one session to an ACP editor over stdin and stdout.");
             config.AddBranch<SessionConvertSettings>("sessions", sessions =>
             {
-                sessions.SetDescription("Convert saved sessions between JSON and SQLite.");
+                sessions.SetDescription("Copy saved sessions between JSON and SQLite stores.");
                 sessions.AddCommand<SessionConvertCommand>("convert")
-                    .WithDescription("Copy sessions between JSON and SQLite without deleting the source.");
+                    .WithDescription("Copy saved sessions within or between Crystal Homes.");
             });
             config.AddBranch<ExtensionSettings>("plugins", plugins =>
             {

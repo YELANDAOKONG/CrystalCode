@@ -72,6 +72,10 @@
   list, latest-session, and statistics queries, and exercise schema behavior
   against an actual SQLite database. Close the database creation descriptor
   before SQLite can open the file in the same process to preserve its POSIX locks.
+  Session conversion reads the SQLite source without schema preparation.
+  Check the source identity before deciding how to write the destination.
+  Use the session locks and an atomic no-overwrite commit by default, and
+  report invalid attachment data before committing the session.
 - Keep the remote file reference cache separate from session data. Cache
   handles are opaque and bounded. Credentials, signed URLs, and resumable
   upload URLs must not enter the cache. EF Core models its current schema,

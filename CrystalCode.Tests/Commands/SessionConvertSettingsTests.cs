@@ -1,8 +1,10 @@
+using System.Text.Json;
+
+using Xunit;
+
 using CrystalCode.Commands;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
-
-using Xunit;
 
 namespace CrystalCode.Tests.Commands;
 
@@ -13,7 +15,8 @@ public sealed class SessionConvertSettingsTests
     [InlineData(null)]
     [InlineData("text")]
     [InlineData("TEXT")]
-    public void Validate_AcceptsRichDefaultAndTextFormat(string? format)
+    [InlineData("json")]
+    public void Validate_AcceptsRichDefaultAndExplicitFormats(string? format)
     {
         var settings = new SessionConvertSettings
         {
@@ -32,7 +35,7 @@ public sealed class SessionConvertSettingsTests
         {
             From = "json",
             To = "sqlite",
-            Format = "json"
+            Format = "xml"
         };
 
         Assert.False(settings.Validate().Successful);
@@ -86,6 +89,44 @@ public sealed class SessionConvertSettingsTests
         }
 
         Assert.Contains("Converting session 1/1: session-one", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Converted 1; skipped 0.", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Converted 1; skipped 0; in use 0; errors 0.", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Execute_UsesSourceAndDestinationOverridesAndWritesOneJsonSummary()
+    {
+        using var baseDirectory = new TemporaryDirectory("crystal-convert-default-");
+        using var sourceDirectory = new TemporaryDirectory("crystal-convert-source-");
+        var source = new CrystalHome(sourceDirectory.Root);
+        var destination = Path.Combine(baseDirectory.Root, "new destination");
+        new SessionStore(source, new SessionStorageOptions(SessionStorageKind.Json)).Save(new SessionDocument
+        {
+            Id = "selected", Workspace = source.Root,
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "hello" }]
+        });
+        using var output = new StringWriter();
+        var previousOutput = Console.Out;
+        try
+        {
+            Console.SetOut(output);
+            var exit = await new SessionConvertCommand().ExecuteAsync(
+                null!,
+                new SessionConvertSettings
+                {
+                    Home = baseDirectory.Root, FromHome = source.Root, ToHome = destination,
+                    From = "json", To = "json", Id = "selected", DryRun = true, Format = "json"
+                },
+                CancellationToken.None);
+            Assert.Equal(0, exit);
+        }
+        finally
+        {
+            Console.SetOut(previousOutput);
+        }
+
+        using var summary = JsonDocument.Parse(output.ToString());
+        Assert.True(summary.RootElement.GetProperty("dryRun").GetBoolean());
+        Assert.Equal(1, summary.RootElement.GetProperty("wouldConvert").GetInt32());
+        Assert.False(Directory.Exists(destination));
     }
 }

@@ -227,9 +227,18 @@ The active database is `~/.crystal/sessions.db`; JSON sessions remain in
 (`sqlite` by default or `json`) and `searchAllSessionStorages` (false by
 default). Reads search the selected backend only unless the latter is on; a
 duplicate id resolves to the copy with the newest `UpdatedUtc`. Writes always
-go to the selected backend. `crystal sessions convert` copies in either
-direction and never removes the source. The JSON file format is described in
-[docs/session-storage.md](docs/session-storage.md).
+go to the selected backend. `crystal sessions convert` uses Engine's
+`SessionConverter` for selection, validation, and copying. Source SQLite
+reads use a read-only connection and a per-session snapshot. Schema 3 reads
+legacy transcript rows directly. Real conversion takes the per-id locks
+for both Homes, then commits each destination separately. SQLite checks
+for a duplicate inside its write transaction and JSON uses a no-replace
+move when overwrite is disabled. Engine checks parent and child attachment
+metadata and bytes and stores referenced local media in the destination Home
+before committing the session. Dry runs validate without taking session
+locks or saving. The executable owns progress, summaries, and signal
+handling. The CLI and JSON file format are described in
+[Session storage formats](docs/session-storage.md).
 
 SQLite uses WAL, a 30-second busy timeout, and `synchronous=FULL`. The
 host creates missing database files exclusively. A process-wide gate covers

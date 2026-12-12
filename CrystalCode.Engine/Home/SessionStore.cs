@@ -69,7 +69,90 @@ public sealed class SessionStore
             : File.Exists(PathFor(normalized));
     }
 
-    private void Save(SessionDocument document, bool updateTimestamp)
+    internal IReadOnlyList<string> ListConversionIds(string? id)
+    {
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            return Database.ListConversionIds(id);
+        }
+
+        if (!Directory.Exists(_home.SessionsDirectory))
+        {
+            throw new DirectoryNotFoundException("The source JSON sessions directory does not exist or cannot be read.");
+        }
+
+        if (id is null)
+        {
+            return ListIds();
+        }
+
+        return File.Exists(PathFor(id)) || new FileInfo(PathFor(id)).LinkTarget is not null ? [id] : [];
+    }
+
+    internal SessionDocument LoadForConversion(string id)
+    {
+        if (!IsValidId(id) || !string.Equals(id, id.Trim(), StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("The source storage contains an invalid session id.");
+        }
+
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            var stored = Database.LoadForConversion(id);
+            return stored is null
+                ? throw new InvalidDataException("The source session no longer exists.")
+                : SessionStorageMapper.Read(stored, strictAttachments: true);
+        }
+
+        var path = PathFor(id);
+        if (new FileInfo(path).LinkTarget is not null || !TryRead(path, out var document, normalizeId: false))
+        {
+            throw new InvalidDataException("Could not read the source session as a regular JSON file.");
+        }
+
+        if (!string.Equals(document.Id, id, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("The session id does not match the JSON file name.");
+        }
+
+        return document;
+    }
+
+    internal bool ConversionDestinationExists(string id, bool overwrite)
+    {
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            return Database.ConversionDestinationExists(id);
+        }
+
+        var path = PathFor(id);
+        if (Directory.Exists(path))
+        {
+            throw new IOException("The destination JSON session path is a directory.");
+        }
+
+        var isLink = new FileInfo(path).LinkTarget is not null;
+        if (overwrite && !isLink && TryRead(path, out var existing, normalizeId: false)
+            && !string.Equals(existing.Id, id, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("The destination JSON file contains a different session id.");
+        }
+
+        return isLink || File.Exists(path);
+    }
+
+    internal bool TrySaveConversion(SessionDocument document, bool overwrite) =>
+        Save(document, updateTimestamp: false, overwrite: overwrite, conversion: true);
+
+    internal void ValidateConversion(SessionDocument document)
+    {
+        if (_options.Storage == SessionStorageKind.Sqlite)
+        {
+            SessionStorageMapper.Write(document, strict: true);
+        }
+    }
+
+    private bool Save(SessionDocument document, bool updateTimestamp, bool overwrite = true, bool conversion = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         var id = document.Id?.Trim();
@@ -78,31 +161,32 @@ public sealed class SessionStore
             throw new ArgumentException("Session id is invalid.", nameof(document));
         }
 
-        _home.EnsureCreated();
+        if (!conversion)
+        {
+            _home.EnsureCreated();
+        }
+
         document.Id = id;
         if (updateTimestamp)
         {
             document.UpdatedUtc = DateTimeOffset.UtcNow;
             document.CreatedUtc ??= document.UpdatedUtc;
         }
+        var stored = conversion ? document : CopyWithAttachments(document, PersistAttachments(document.Attachments));
         if (_options.Storage == SessionStorageKind.Sqlite)
         {
-            var sqliteDocument = CopyWithAttachments(document, PersistAttachments(document.Attachments));
             try
             {
-                Database.Save(SessionStorageMapper.Write(sqliteDocument));
+                return Database.TrySave(SessionStorageMapper.Write(stored, strict: conversion), overwrite);
             }
             catch (DbException exception)
             {
                 throw new IOException("Session database could not be saved.", exception);
             }
-
-            return;
         }
 
-        var path = PathFor(id);
-        var stored = CopyWithAttachments(document, PersistAttachments(document.Attachments));
-        AtomicFile.WriteText(path, JsonSerializer.Serialize(stored, HomeJson.Options), ownerOnly: true);
+        return AtomicFile.WriteText(
+            PathFor(id), JsonSerializer.Serialize(stored, HomeJson.Options), ownerOnly: true, overwrite: overwrite);
     }
 
     /// <summary>
@@ -118,7 +202,7 @@ public sealed class SessionStore
             throw new ArgumentException("Session id is invalid.", nameof(id));
         }
 
-        _home.EnsureCreated();
+        Directory.CreateDirectory(_home.SessionsDirectory);
         sessionLock = SessionLock.TryAcquire(
             normalized,
             Path.Combine(_home.SessionsDirectory, normalized + ".lock"))!;
@@ -548,7 +632,7 @@ public sealed class SessionStore
         };
     }
 
-    private bool TryRead(string path, out SessionDocument document)
+    private bool TryRead(string path, out SessionDocument document, bool normalizeId = true)
     {
         document = null!;
         try
@@ -564,8 +648,12 @@ public sealed class SessionStore
                 return false;
             }
 
-            parsed.Id = parsed.Id.Trim();
-            parsed.Attachments ??= [];
+            if (normalizeId)
+            {
+                parsed.Id = parsed.Id.Trim();
+                parsed.Attachments ??= [];
+            }
+
             document = parsed;
             return true;
         }
@@ -651,7 +739,7 @@ public sealed class SessionStore
         }
     }
 
-    private static bool IsValidId(string id) =>
+    internal static bool IsValidId(string id) =>
         id.Length > 0
         && id is not "." and not ".."
         && id.IndexOfAny(Path.GetInvalidFileNameChars()) < 0

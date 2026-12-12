@@ -23,13 +23,13 @@ internal static class AtomicFile
     /// is replaced, so a link planted in a host-owned directory cannot
     /// redirect the write.
     /// </param>
-    public static void WriteText(string path, string text, bool ownerOnly, bool followLink = false)
+    public static bool WriteText(string path, string text, bool ownerOnly, bool followLink = false, bool overwrite = true)
     {
         ArgumentNullException.ThrowIfNull(text);
-        Write(path, Utf8.GetBytes(text), ownerOnly, followLink);
+        return Write(path, Utf8.GetBytes(text), ownerOnly, followLink, overwrite);
     }
 
-    public static void Write(string path, ReadOnlySpan<byte> data, bool ownerOnly, bool followLink = false)
+    public static bool Write(string path, ReadOnlySpan<byte> data, bool ownerOnly, bool followLink = false, bool overwrite = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
@@ -68,7 +68,15 @@ internal static class AtomicFile
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporaryPath, target, overwrite: true);
+            try
+            {
+                File.Move(temporaryPath, target, overwrite);
+                return true;
+            }
+            catch (IOException) when (!overwrite && (File.Exists(target) || new FileInfo(target).LinkTarget is not null))
+            {
+                return false;
+            }
         }
         finally
         {

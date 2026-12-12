@@ -14,9 +14,14 @@ namespace CrystalCode.Engine.Home;
 /// <summary>Maps the Engine's session interchange model to relational rows.</summary>
 internal static class SessionStorageMapper
 {
-    public static StoredSession Write(SessionDocument document)
+    public static StoredSession Write(SessionDocument document, bool strict = false)
     {
         ArgumentNullException.ThrowIfNull(document);
+        if (strict)
+        {
+            ValidateDocument(document);
+        }
+
         var usage = document.Usage;
         var cumulative = document.CumulativeUsage;
         var samples = document.CacheUsageSamples ?? ImmutableList<SessionCacheUsageSample>.Empty;
@@ -66,7 +71,43 @@ internal static class SessionStorageMapper
         };
     }
 
-    public static SessionDocument Read(StoredSession session)
+    private static void ValidateDocument(SessionDocument document)
+    {
+        if (document.Access is null || document.Access.Any(static rule => rule is null)
+            || document.Todos.Any(static todo => todo is null)
+            || document.CacheUsageSamples?.Any(static sample => sample is null) == true)
+        {
+            throw new InvalidDataException("Session metadata is invalid.");
+        }
+
+        ValidateItems(document.Items);
+        ValidateItems(document.Archive ?? document.Items);
+        var children = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var child in document.Children)
+        {
+            if (string.IsNullOrWhiteSpace(child.Id) || !children.Add(child.Id) || child.Model is null
+                || child.Tools is null || child.Notes is null
+                || child.Todos is null || child.Todos.Any(static todo => todo is null))
+            {
+                throw new InvalidDataException("Child session metadata is invalid.");
+            }
+
+            ValidateItems(child.Items);
+            ValidateItems(child.Archive);
+        }
+    }
+
+    private static void ValidateItems(IReadOnlyList<SessionItemDocument>? items)
+    {
+        if (items is null || items.Any(static item => item is null
+            || item.Content?.Any(static part => part is null) == true
+            || item.Segments?.Any(static segment => segment is null) == true))
+        {
+            throw new InvalidDataException("Session transcript contains an invalid item.");
+        }
+    }
+
+    public static SessionDocument Read(StoredSession session, bool strictAttachments = false)
     {
         ArgumentNullException.ThrowIfNull(session);
         var header = session.Header;
@@ -88,7 +129,7 @@ internal static class SessionStorageMapper
             DisabledBuiltInTools = ReadDisabled(session.DisabledTools),
             Items = ReadItems(session.Items),
             Archive = ReadItems(session.Archive),
-            Attachments = session.Attachments.Select(ReadAttachment).OfType<SessionAttachmentDocument>().ToList(),
+            Attachments = ReadAttachments(session.Attachments, strictAttachments).ToList(),
             Todos = session.Todos.Select(ReadTodo).ToList(),
             Usage = ReadUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
             CumulativeUsage = ReadUsage(
@@ -97,7 +138,7 @@ internal static class SessionStorageMapper
                 header.CumulativeReasoningTokens),
             CacheUsage = ReadCache(session.CacheTotals, session.CacheWrites),
             CacheUsageSamples = session.CacheSamples.Select(ReadSample).ToImmutableList(),
-            Children = session.Children.Select(ReadChild).ToList(),
+            Children = session.Children.Select(child => ReadChild(child, strictAttachments)).ToList(),
             Pursue = ReadPursuit(session.Pursuit)
         };
     }
@@ -149,7 +190,7 @@ internal static class SessionStorageMapper
         };
     }
 
-    private static ChildSessionDocument ReadChild(StoredChild child)
+    private static ChildSessionDocument ReadChild(StoredChild child, bool strictAttachments)
     {
         var header = child.Header;
         var model = new AgentModelSettings
@@ -187,7 +228,7 @@ internal static class SessionStorageMapper
             Items = ReadItems(child.Items).ToArray(),
             Archive = ReadItems(child.Archive).ToArray(),
             Todos = child.Todos.Select(ReadTodo).ToArray(),
-            Attachments = child.Attachments.Select(ReadAttachment).OfType<SessionAttachmentDocument>().ToArray(),
+            Attachments = ReadAttachments(child.Attachments, strictAttachments).ToArray(),
             Usage = ReadUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
             CumulativeUsage = ReadUsage(header.CumulativeInputTokens, header.CumulativeOutputTokens, header.CumulativeReasoningTokens),
             ModelCalls = header.ModelCalls,
@@ -385,9 +426,22 @@ internal static class SessionStorageMapper
         Uri = attachment.Uri
     };
 
-    private static SessionAttachmentDocument? ReadAttachment(AttachmentEntity attachment) =>
-        ResourceKinds.TryParse(attachment.Kind, out var kind)
-            ? new SessionAttachmentDocument
+    private static IEnumerable<SessionAttachmentDocument> ReadAttachments(
+        IEnumerable<AttachmentEntity> attachments, bool strict)
+    {
+        foreach (var attachment in attachments)
+        {
+            if (!ResourceKinds.TryParse(attachment.Kind, out var kind))
+            {
+                if (strict)
+                {
+                    throw new InvalidDataException($"Attachment {attachment.Number} has an unsupported kind.");
+                }
+
+                continue;
+            }
+
+            yield return new SessionAttachmentDocument
             {
                 Kind = kind,
                 Number = attachment.Number,
@@ -395,8 +449,9 @@ internal static class SessionStorageMapper
                 ContentHash = attachment.ContentHash,
                 FileName = attachment.FileName,
                 Uri = attachment.Uri
-            }
-            : null;
+            };
+        }
+    }
 
     private static TodoEntity WriteTodo(SessionTodoDocument todo) => new()
     {

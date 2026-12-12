@@ -9,7 +9,7 @@ internal static class SessionReader
 {
     private const string ParentScope = "";
 
-    public static StoredSession? Load(SessionDbContext db, string id)
+    public static StoredSession? Load(SessionDbContext db, string id, bool includeContentParts = true)
     {
         var header = db.Sessions.AsNoTracking().SingleOrDefault(row => row.Id == id);
         if (header is null)
@@ -17,10 +17,11 @@ internal static class SessionReader
             return null;
         }
 
-        var items = db.TranscriptItems
+        IQueryable<TranscriptItemEntity> transcriptRows = db.TranscriptItems
             .AsNoTracking()
-            .Include(item => item.Segments)
-            .Include(item => item.Content)
+            .Include(item => item.Segments);
+        var rows = includeContentParts ? transcriptRows.Include(item => item.Content) : transcriptRows;
+        var items = rows
             .Where(item => item.SessionId == id)
             .OrderBy(item => item.ChildId)
             .ThenBy(item => item.Stream)

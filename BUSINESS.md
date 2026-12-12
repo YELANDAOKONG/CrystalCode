@@ -1266,10 +1266,14 @@ writes still go only to the selected store. Process-only
 `--session-storage sqlite|json` and `--search-all-session-storages` flags are
 available on the terminal, `crystal run`, `crystal server`, `crystal web`, and
 `crystal bridge`. `crystal sessions convert --from json|sqlite --to json|sqlite`
-copies sessions without deleting the source; existing ids are skipped unless
-`--overwrite` is supplied. The JSON session shape is documented in
-[`docs/session-storage.md`](docs/session-storage.md). Images remain shared
-content-addressed files under `~/.crystal/media` for both backends.
+copies saved sessions and preserves their timestamps. Use `--id` for one
+session, `--dry-run` to preview, or `--from-home` and `--to-home` to copy
+between Homes. Existing destination ids are skipped unless `--overwrite`
+is supplied. An active session or invalid attachment is reported for retry.
+Both backends share content-addressed media within a Home. Cross-Home copies
+transfer the referenced local media with the session. The command preserves
+the source session and its saved paths. The CLI and JSON session shape are
+documented in [Session storage formats](docs/session-storage.md).
 Remote file references have a local cache and a preparation service available
 to in-process multimodal client factories. Gemini description uploads use a
 request-local reference. Persistent reuse awaits a defined credential scope.

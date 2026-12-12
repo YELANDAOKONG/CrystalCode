@@ -39,7 +39,9 @@ public sealed class SessionDatabase
 
     public string FilePath => _path;
 
-    public void Save(StoredSession session)
+    public void Save(StoredSession session) => TrySave(session, overwrite: true);
+
+    public bool TrySave(StoredSession session, bool overwrite)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(session.Header);
@@ -48,8 +50,14 @@ public sealed class SessionDatabase
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         using var transaction = connection.BeginTransaction(deferred: false);
         db.Database.UseTransaction(transaction);
+        if (!overwrite && db.Sessions.Any(row => row.Id == session.Header.Id))
+        {
+            return false;
+        }
+
         SessionWriter.Save(db, session);
         transaction.Commit();
+        return true;
     }
 
     public bool TryLoad(string id, out StoredSession session)
@@ -67,6 +75,46 @@ public sealed class SessionDatabase
         return db.Sessions.Any(row => row.Id == id);
     }
 
+    public bool ConversionDestinationExists(string id)
+    {
+        if (!HasConversionFile())
+        {
+            return false;
+        }
+
+        using var db = OpenConversionRead();
+        ReadConversionVersion(db);
+        return db.Sessions.Any(row => row.Id == id);
+    }
+
+    public IReadOnlyList<string> ListConversionIds(string? id)
+    {
+        if (!HasConversionFile())
+        {
+            throw new FileNotFoundException("The source session database does not exist.", _path);
+        }
+
+        using var db = OpenConversionRead();
+        ReadConversionVersion(db);
+        var rows = db.Sessions.AsNoTracking();
+        if (id is not null)
+        {
+            rows = rows.Where(row => row.Id == id);
+        }
+
+        return rows.OrderBy(row => row.Id).Select(row => row.Id).ToList();
+    }
+
+    public StoredSession? LoadForConversion(string id)
+    {
+        using var db = OpenConversionRead();
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        db.Database.UseTransaction(transaction);
+        var version = ReadConversionVersion(db, transaction);
+        return SessionReader.Load(db, id, includeContentParts: version == SchemaVersion);
+    }
+
     public IReadOnlyList<string> ListIds() => ListIds(readOnly: false);
 
     public IReadOnlyList<string> ListIds(bool readOnly)
@@ -80,7 +128,7 @@ public sealed class SessionDatabase
         return db.Sessions.AsNoTracking().OrderBy(row => row.Id).Select(row => row.Id).ToList();
     }
 
-    private SessionDbContext OpenReadOnly()
+    private SessionDbContext OpenReadOnly(int timeout = 1)
     {
         // Readline may request candidates repeatedly. Skip database preparation
         // and use a short timeout in case another process holds the file.
@@ -89,10 +137,50 @@ public sealed class SessionDatabase
             DataSource = _path,
             Mode = SqliteOpenMode.ReadOnly,
             Pooling = false,
-            DefaultTimeout = 1
+            DefaultTimeout = timeout
         };
         var options = new DbContextOptionsBuilder<SessionDbContext>().UseSqlite(connection.ToString()).Options;
         return new SessionDbContext(options);
+    }
+
+    private bool HasConversionFile()
+    {
+        if (new FileInfo(_path).LinkTarget is not null || Directory.Exists(_path))
+        {
+            throw new IOException("The session database must be a regular file.");
+        }
+
+        return SqliteDatabaseFile.IsAvailableForRead(_path);
+    }
+
+    private SessionDbContext OpenConversionRead()
+    {
+        var db = OpenReadOnly(SqlitePragmaInterceptor.BusyTimeoutMilliseconds / 1000);
+        try
+        {
+            db.Database.OpenConnection();
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
+    }
+
+    private static long ReadConversionVersion(SessionDbContext db, SqliteTransaction? transaction = null)
+    {
+        using var command = ((SqliteConnection)db.Database.GetDbConnection()).CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "PRAGMA user_version;";
+        var version = (long)command.ExecuteScalar()!;
+        if (version is not (3 or SchemaVersion))
+        {
+            throw new InvalidDataException(
+                $"Session database schema {version} is unsupported for conversion. Supported schemas are 3 and {SchemaVersion}.");
+        }
+
+        return version;
     }
 
     /// <summary>The distinct workspace paths as saved, for the caller to match against.</summary>

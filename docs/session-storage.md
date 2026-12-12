@@ -8,12 +8,40 @@ CrystalCode supports two session backends, selected by `sessionStorage` in
 
 `searchAllSessionStorages` is `false` by default. When it is `true`, reads
 search both backends and resolve a duplicate id to the document with the later
-`updatedUtc`; writes still target only the selected backend. `crystal sessions
-convert --from json|sqlite --to json|sqlite` copies sessions in either
-direction. It skips destination ids unless `--overwrite` is specified and
-leaves the source untouched. The default output uses a rich progress bar and
-reports converted and skipped totals. Use `--format text` for plain per-session
-progress and a plain-text summary.
+`updatedUtc`; writes still target only the selected backend.
+
+## Copy saved sessions
+
+```sh
+crystal sessions convert --from json --to sqlite --dry-run
+crystal sessions convert --from sqlite --to json --id SESSION_ID \
+  --from-home "/path/to/source" --to-home "/path/to/destination"
+```
+
+| Option | Behavior |
+| --- | --- |
+| `--from <sqlite\|json>`, `--to <sqlite\|json>` | Required backends. A copy within one Home requires different backends. Separate Homes also support copying between stores of the same kind. |
+| `--home <PATH>` | Default for both paths. Without it, use `CRYSTAL_HOME` or `~/.crystal`. |
+| `--from-home <PATH>`, `--to-home <PATH>` | Override either Home independently. Paths are directories. Relative paths are resolved from the current working directory. |
+| `--id <ID>` | Copy one exact session id. By default, scan the source store. |
+| `--dry-run` | Check source data, destination conflicts, and attachments for sessions that would be copied. A preview creates no session, lock, or media files and does not check whether a session is currently held. |
+| `--overwrite` | Replace destination sessions with matching ids. The default skips an existing destination id. |
+| `--format <text\|json>` | Choose plain per-session progress and a summary, or a single JSON summary. By default, a terminal gets a progress bar and redirected output gets plain text. |
+
+The command preserves session ids, timestamps, workspace paths, and access
+paths. It copies referenced local media when moving between Homes, including
+media used by child sessions. Remote image references stay as URLs. Missing
+source stores, invalid or missing media, and mismatched JSON ids are reported as errors. A copy
+holds the source and destination session locks while processing each id.
+The source session data remains available. The command leaves backend
+selection and other Home settings to the operator.
+
+The exit code is `0` when all sessions were copied or skipped because the
+destination already has them, `1` for an error or an occupied session, and
+`130` for an interruption. Sessions already committed remain available and
+the command can be run again. The JSON summary contains `dryRun`,
+`converted`, `wouldConvert`, `skipped`, `occupied` session ids, `errors`,
+and `cancelled`.
 
 ## JSON session document
 
@@ -73,7 +101,8 @@ and attachment bytes remain in the shared content-addressed media files.
 
 SQLite session schema 4 adds the `TranscriptContentParts` table. Opening a
 schema 3 database creates this table and updates the schema number in one
-transaction. Legacy transcript rows keep their contents until the next
+transaction during normal session operation. Conversion reads a schema 3
+source without upgrading it. Legacy transcript rows keep their contents until the next
 save. Reading them restores trusted attachment associations in order, and
 saving a resumed session writes the recovered parts. Older JSON with saved
 marker text is also read and converted on save.

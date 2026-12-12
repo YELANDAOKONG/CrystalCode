@@ -77,7 +77,7 @@ internal static class SessionMapper
         return (images, resources);
     }
 
-    private static ImageAttachment? ReadImage(SessionAttachmentDocument document, string mimeType, byte[]? data)
+    internal static ImageAttachment? ReadImage(SessionAttachmentDocument document, string mimeType, byte[]? data)
     {
         if (data is not null)
         {
