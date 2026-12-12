@@ -109,11 +109,14 @@ public sealed class TaskRunHostTests
         Assert.False(store.Load().Plugins);
     }
 
-    [Fact]
-    public async Task RichFormat_UsesFormattedOutputAndHonorsColorSupport()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("on", true)]
+    [InlineData("off", false)]
+    public async Task RichFormat_RespectsCardSelectionAndKeepsMarkdownAndColor(string? cards, bool showCards)
     {
         using var fixture = new RunFixture();
-        var settings = Copy(fixture.Settings("Say hello"), format: "rich");
+        var settings = Copy(fixture.Settings("Say hello"), format: "rich", cards: cards);
         var result = await fixture.RunAsync(
             new ScriptedRunClient(AllowReview, TextRound("Hello **there**.")),
             settings,
@@ -123,9 +126,26 @@ public sealed class TaskRunHostTests
         Assert.Contains("[Round (1)]", result.Output, StringComparison.Ordinal);
         Assert.Contains("there", result.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("**there**", result.Output, StringComparison.Ordinal);
-        Assert.Contains("╭", result.Output, StringComparison.Ordinal);
+        Assert.Equal(showCards, result.Output.Contains('╭'));
+        Assert.Contains("[Run]", result.Output, StringComparison.Ordinal);
         Assert.Contains("  Completed", result.Output, StringComparison.Ordinal);
         Assert.Contains("\u001b[", result.Output, StringComparison.Ordinal);
+        fixture.AssertSettingsUnchanged();
+    }
+
+    [Fact]
+    public async Task RichFormat_RejectsAnUnknownCardValue()
+    {
+        using var fixture = new RunFixture();
+        var client = new ScriptedRunClient(AllowReview, TextRound("unused"));
+        var settings = Copy(fixture.Settings("Say hello"), format: "rich", cards: "maybe");
+
+        var result = await fixture.RunAsync(client, settings);
+
+        Assert.Equal(RunExit.Invalid, result.Code);
+        Assert.Contains("--cards must be on or off.", result.Error, StringComparison.Ordinal);
+        Assert.Empty(result.Output);
+        Assert.Equal(0, client.RequestCount);
     }
 
     [Fact]
@@ -1121,7 +1141,8 @@ public sealed class TaskRunHostTests
         string? approvalProvider = null,
         string? approvalModelId = null,
         string? approvalThinking = null,
-        string[]? promptAttachment = null) =>
+        string[]? promptAttachment = null,
+        string? cards = null) =>
         new()
         {
             TaskText = settings.TaskText,
@@ -1137,6 +1158,7 @@ public sealed class TaskRunHostTests
             ModelCalls = modelCalls,
             PromptSet = promptSet,
             Format = format,
+            Cards = cards,
             ShowThinking = showThinking,
             ApprovalModel = approvalModel,
             ApprovalProvider = approvalProvider,

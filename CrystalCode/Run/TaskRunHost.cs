@@ -32,6 +32,18 @@ internal static class TaskRunHost
             return RunExit.Invalid;
         }
 
+        bool? cards = settings.Cards?.Trim().ToLowerInvariant() switch
+        {
+            null or "on" => true,
+            "off" => false,
+            _ => null
+        };
+        if (cards is not { } showCards)
+        {
+            await error.WriteLineAsync("--cards must be on or off.");
+            return RunExit.Invalid;
+        }
+
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var stdout = new RunOutput(output, stop);
         IRunLog log = format switch
@@ -42,7 +54,8 @@ internal static class TaskRunHost
                 settings.ShowThinking,
                 richFormatting: format == RunFormat.Rich,
                 colorOutput: colorOutput,
-                outputWidth: outputWidth)
+                outputWidth: outputWidth,
+                showCards: showCards)
         };
         var observer = new RunObserver(log);
         var approvals = new UnattendedApprovalPrompt();

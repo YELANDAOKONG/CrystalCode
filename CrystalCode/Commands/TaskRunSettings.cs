@@ -28,4 +28,7 @@ public sealed class TaskRunSettings : SessionLaunchSettings
 
     [CommandOption("--format <default|rich|json>")]
     public string? Format { get; init; }
+
+    [CommandOption("--cards <on|off>")]
+    public string? Cards { get; init; }
 }

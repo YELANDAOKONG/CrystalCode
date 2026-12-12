@@ -406,6 +406,7 @@ checks the directory. `unlimited` removes that one cap.
 | `--show-thinking` | Print reasoning text for this run, and label each reply `[Assistant]`. Independent of `verboseThinking` |
 | `--pursue` | Treat the task as the objective of `/pursue`: the run continues until the checker finds it met, is blocked, or a limit is reached. Checker model and limits come from `pursueModel`, `pursueLimits`, and the `--pursue-*` flags. Exit codes: met 0, blocked 2 (4 if an operator prompt was denied), limit 3, checker failure 2 |
 | `--format` | `default` for plain text, `rich` for Markdown and terminal cards, or `json` for one JSON object per line |
+| `--cards <on\|off>` | Show cards in `rich` output for this run. Default `on` |
 
 `--approval-model off` cannot be combined with `--approval-provider` or
 `--approval-model-id`. `--approval-model on` needs a saved approval model
@@ -460,6 +461,9 @@ approvals, errors, unavailable operator input, and the run result. Tool output
 and thinking text remain literal. Rich output uses built-in styles and adapts
 to the terminal width. Redirected output uses an 80-column layout. The layout
 still works when stdout is redirected or `NO_COLOR` is set, with color disabled.
+
+Use `--format rich --cards off` for headings and indented details with
+the same Markdown rendering and color behavior.
 
 ### JSON Lines
 

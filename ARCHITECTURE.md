@@ -3580,7 +3580,7 @@ approval-model switch
 and every `--extended-approval` flag.
 A later interactive preference command writes the field the operator changed,
 and can also write a `--provider` or `--model` passed at launch. It does not
-write the other launch overrides. The task text, `--format`,
+write the other launch overrides. The task text, `--format`, `--cards`,
 `--show-thinking`, `--space`, and `--workspace-trust` stay on `crystal run`.
 Slash commands are rejected on `crystal run` so they cannot change
 saved settings. Secrets are not command flags.
@@ -3616,8 +3616,9 @@ resume hint when the session closes successfully.
 Thinking and tool results remain literal. Tool results, approvals, errors,
 unavailable operator input, and the run result use Spectre panels. Round and
 turn summaries use compact headings. Layout uses the terminal width at
-launch or 80 columns when redirected. At widths below 12 columns, cards use
-the heading and indented body layout. Redirected stdout and `NO_COLOR`
+launch or 80 columns when redirected. With `--cards off` or widths below
+12 columns, those sections use the heading and indented body layout.
+Redirected stdout and `NO_COLOR`
 disable generated ANSI styling. Formatted rows still pass through `RunOutput`
 for broken-stdout detection.
 

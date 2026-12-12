@@ -16,12 +16,14 @@ internal sealed class RunRichText
     private readonly IAnsiConsole _console;
     private readonly bool _color;
     private readonly int _width;
+    private readonly bool _showCards;
 
-    public RunRichText(TextWriter output, bool color, int? width)
+    public RunRichText(TextWriter output, bool color, int? width, bool showCards)
     {
         _output = output;
         _color = color;
         _width = width is > 0 ? width.Value : DefaultWidth;
+        _showCards = showCards;
         _console = AnsiConsole.Create(new AnsiConsoleSettings
         {
             Out = new AnsiConsoleOutput(_buffer),
@@ -63,7 +65,7 @@ internal sealed class RunRichText
     public void WriteCard(string label, string body, string color)
     {
         var titleStyle = $"bold {color}";
-        if (_width < MinimumCardWidth)
+        if (!_showCards || _width < MinimumCardWidth)
         {
             WriteLabel(label, titleStyle);
             if (body.Length > 0)

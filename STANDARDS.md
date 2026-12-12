@@ -363,7 +363,7 @@ a tool, an operator prompt that is denied with a non-zero exit, and a
 failed request. The headless suites exercise plain output and JSON Lines
 rounds, approvals, child invocation identity, saved-session failures, and
 early exits and signals in the executable. Rich output tests cover Markdown
-across streamed deltas, literal tool output, cards, narrow widths, and ANSI
+across streamed deltas, literal tool output, the card toggle, narrow widths, and ANSI
 color selection. The multimodal turn tests
 verify round events around image tool calls. `crystal server` is tested in CrystalCode.Server.Tests
 against a real Kestrel listener on a loopback port chosen by the OS and a

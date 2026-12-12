@@ -315,6 +315,7 @@ separate library with no terminal code. The product can:
   decisions, and a final run result. `--format rich` renders assistant Markdown
   and uses cards for tool results, approval activity, errors, unavailable
   operator input, and the final run result. Tool bodies remain literal text.
+  `--cards on|off` controls cards for the current rich run and defaults to on.
   Color is enabled only when stdout is a terminal and `NO_COLOR` is unset.
   `--format json` writes JSON Lines with the same run facts in a
   machine-readable format. Review and Audit still use the

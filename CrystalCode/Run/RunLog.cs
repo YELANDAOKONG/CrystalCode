@@ -34,14 +34,15 @@ internal sealed class RunLog : IRunLog
         bool showThinking,
         bool richFormatting = false,
         bool colorOutput = false,
-        int? outputWidth = null)
+        int? outputWidth = null,
+        bool showCards = true)
     {
         ArgumentNullException.ThrowIfNull(output);
         _output = output;
         _showThinking = showThinking;
         if (richFormatting)
         {
-            _rich = new RunRichText(output, colorOutput, outputWidth);
+            _rich = new RunRichText(output, colorOutput, outputWidth, showCards);
         }
     }
 
