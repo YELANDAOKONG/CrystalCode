@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 
+using Crystal.Reasoning;
+
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Plugins.Disk;
 using CrystalCode.Plugins.Clients;
@@ -20,6 +22,8 @@ public sealed class PluginHttpRequestHandlerTests
     {
         var received = new List<(string? Credential, string? RequestId, string Body)>();
         var notes = new List<string>();
+        var contexts = new List<PluginHttpContext>();
+        var responses = new List<(HttpStatusCode Status, PluginHttpContext Context)>();
         var endpoint = new Uri("https://proxy.example.test/generate");
         var rewrite = new Hook((request, provider, model) =>
         {
@@ -42,7 +46,18 @@ public sealed class PluginHttpRequestHandlerTests
             var authorization = Assert.Single(request.Headers["authorization"]);
             return request with { Headers = request.Headers.SetItem("x-signature", [authorization]) };
         });
-        var pipeline = new PluginHookPipeline([], notes.Add, [rewrite, throwing, invalid, sign],
+        var observer = new HttpHook(
+            context => contexts.Add(context),
+            (response, context) =>
+            {
+                responses.Add((response.StatusCode, context));
+                return response with
+                {
+                    StatusCode = HttpStatusCode.Accepted,
+                    Headers = response.Headers.SetItem("x-processed", ["yes"])
+                };
+            });
+        var pipeline = new PluginHookPipeline([], notes.Add, [rewrite, throwing, invalid, sign, observer],
             new Dictionary<IPluginRawHook, string> { [throwing] = "throwing-plugin", [invalid] = "invalid-plugin" });
         var transport = new Transport(async (request, token) =>
         {
@@ -59,7 +74,8 @@ public sealed class PluginHttpRequestHandlerTests
         });
         var credential = new ProviderCredential(string.Empty, new RetryingAuthentication { InnerHandler = transport })
         {
-            WrapInferenceTransport = inner => new PluginHttpRequestHandler(inner, () => pipeline, "account", "model")
+            InferenceHooks = new PluginHttpHooks(() => pipeline, () =>
+                new PluginHttpContext("account", "model", "responses", PluginHttpPurpose.Compaction, "child", "parent"))
         };
         using var client = credential.CreateInferenceHttpClient(TimeSpan.FromSeconds(5));
         using var original = new HttpRequestMessage(HttpMethod.Post, "https://model.example.test/inference")
@@ -70,10 +86,23 @@ public sealed class PluginHttpRequestHandlerTests
         original.Headers.Add("x-request-id", "request-1");
         original.Options.Set(ProviderHttpRequestOptions.AdditionalAttempt,
             retry => retry.Headers.Add("x-request-id", "request-2"));
+        var reasoning = new ReasoningOptions(tokenBudget: 300);
+        original.Options.Set(ProviderHttpRequestOptions.Reasoning, reasoning);
+        original.Options.Set(ProviderHttpRequestOptions.IsStreaming, true);
 
         using var response = await client.SendAsync(original);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("yes", Assert.Single(response.Headers.GetValues("x-processed")));
+        var observed = Assert.Single(responses);
+        Assert.Equal(HttpStatusCode.OK, observed.Status);
+        Assert.Equal(PluginHttpPurpose.Compaction, observed.Context.Purpose);
+        Assert.NotEqual(Guid.Empty, observed.Context.InferenceId);
+        Assert.Equal("parent", observed.Context.ParentSessionId);
+        Assert.Same(reasoning, observed.Context.Reasoning);
+        Assert.True(observed.Context.IsStreaming);
+        Assert.Equal(2, contexts.Count);
+        Assert.All(contexts, context => Assert.Same(observed.Context, context));
         Assert.Equal(
             [("Bearer sample-1", "request-1", "{\"changed\":true}"), ("Bearer sample-2", "request-2", "{\"changed\":true}")],
             received);
@@ -94,10 +123,31 @@ public sealed class PluginHttpRequestHandlerTests
         });
         var pipeline = new PluginHookPipeline([], rawHooks: [hook]);
         var transport = new Transport((_, _) => throw new InvalidOperationException("Unexpected send."));
-        using var client = new HttpClient(new PluginHttpRequestHandler(transport, () => pipeline, "api", "model"));
+        var credential = new ProviderCredential(string.Empty)
+        {
+            InferenceHooks = new PluginHttpHooks(() => pipeline, () =>
+                new PluginHttpContext("api", "model", "responses", PluginHttpPurpose.Turn, "session", null))
+        };
+        using var client = credential.CreateInferenceHttpClient(TimeSpan.FromSeconds(5), transport);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             client.GetAsync("https://model.example.test/inference", cancellation.Token));
+    }
+
+    private sealed class HttpHook(
+        Action<PluginHttpContext> request,
+        Func<PluginHttpResponse, PluginHttpContext, PluginHttpResponse?> response) : IPluginRawHook
+    {
+        public ValueTask<PluginHttpRequest?> RewriteHttpRequestAsync(
+            PluginHttpRequest value, PluginHttpContext context, CancellationToken cancellationToken)
+        {
+            request(context);
+            return ValueTask.FromResult<PluginHttpRequest?>(null);
+        }
+
+        public ValueTask<PluginHttpResponse?> RewriteHttpResponseAsync(
+            PluginHttpResponse value, PluginHttpContext context, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(response(value, context));
     }
 
     private sealed class Hook(Func<PluginHttpRequest, string, string, PluginHttpRequest?> rewrite) : IPluginRawHook

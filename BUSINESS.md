@@ -480,9 +480,13 @@ separate library with no terminal code. The product can:
   string, and replace an approval classification with any risk, authority,
   summary, and prompt requirement. An enabled plugin may also rewrite the
   outbound model inference HTTP method, URI, headers, and body after
-  authentication. This applies to every inference send, including retries,
-  on every operator surface and in `crystal run`. The plugin's replacement
-  can forward credentials to a new address. Installing and enabling the
+  authentication. The plugin's replacement can forward credentials to
+  a new address. A raw hook may also transform the effective response status,
+  headers, and streaming body before the model adapter reads it. Request and
+  response hooks receive shared context about the inference call, including
+  its purpose, session and parent session, model settings, and reasoning
+  options when supplied by the adapter. This applies on every operator surface
+  and in `crystal run`. Installing and enabling the
   plugin authorizes its code to run without an additional prompt. The
   session names each plugin that registers a raw hook. Ordinary hooks stay
   append-only for those prompts and

@@ -8,7 +8,7 @@ namespace CrystalCode.Engine.Sessions.Interfaces;
 internal interface IReviewerHost : ISettingsHost
 {
     /// <summary>Builds the client for an enabled reviewer, or reports why it cannot.</summary>
-    bool TryPrepareClient(ApprovalModelSettings settings, out IStreamingChatClient? client, out string error);
+    bool TryPrepareClient(ApprovalModelSettings settings, bool extended, out IStreamingChatClient? client, out string error);
 
     /// <summary>Makes <paramref name="client"/> the reviewer's client and releases the previous one.</summary>
     void ReplaceClient(bool extended, ApprovalModelSettings settings, IStreamingChatClient? client);

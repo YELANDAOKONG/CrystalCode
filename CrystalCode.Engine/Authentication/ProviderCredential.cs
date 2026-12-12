@@ -1,3 +1,5 @@
+using CrystalCode.Engine.Plugins.Disk;
+
 namespace CrystalCode.Engine.Authentication;
 
 /// <summary>
@@ -20,7 +22,7 @@ public sealed record ProviderCredential
     /// </summary>
     public DelegatingHandler? Handler { get; }
 
-    internal Func<HttpMessageHandler, HttpMessageHandler>? WrapInferenceTransport { get; init; }
+    internal PluginHttpHooks? InferenceHooks { get; init; }
 
     /// <summary>
     /// Builds an HTTP client around the handler. The client owns the handler.
@@ -36,7 +38,7 @@ public sealed record ProviderCredential
         return new HttpClient(Handler, disposeHandler: true) { Timeout = timeout };
     }
 
-    /// <summary>Builds a caller-owned client for model inference, with session raw hooks after authentication.</summary>
+    /// <summary>Builds a caller-owned client with authentication and the inference HTTP raw hooks.</summary>
     public HttpClient CreateInferenceHttpClient(TimeSpan timeout, HttpMessageHandler? transport = null)
     {
         var last = Handler;
@@ -46,13 +48,15 @@ public sealed record ProviderCredential
         }
 
         var terminal = last?.InnerHandler ?? transport ?? new SocketsHttpHandler();
-        var sender = WrapInferenceTransport?.Invoke(terminal) ?? terminal;
+        var sender = InferenceHooks?.WrapRequest(terminal) ?? terminal;
         if (last is not null && !ReferenceEquals(last.InnerHandler, sender))
         {
             last.InnerHandler = sender;
         }
 
-        return new HttpClient(Handler ?? sender, disposeHandler: true) { Timeout = timeout };
+        var authenticated = Handler ?? sender;
+        var receiver = InferenceHooks?.WrapResponse(authenticated) ?? authenticated;
+        return new HttpClient(receiver, disposeHandler: true) { Timeout = timeout };
     }
 
     // The key is a secret.

@@ -12,9 +12,10 @@
   providers and session files, so it stays identical on every platform.
 - Crystal-authored diagnostics rules still apply to host logs: no credentials,
   no raw API keys, no secret file contents.
-- Report outbound HTTP raw hook failures by plugin directory, stage, and
-  exception type. Keep the exception message and the request data out of
-  hook diagnostics.
+- Report HTTP raw hook failures by plugin directory, stage, and exception
+  type. Keep exception messages and request and response data out of hook
+  diagnostics. Preserve lazy response body reads and dispose the transport
+  body and all applied wrappers when the response closes.
 - Comments explain constraints and intent rather than syntax.
 - Do not leave commented-out production code.
 - Do not modify dependencies without explicit user authorization.

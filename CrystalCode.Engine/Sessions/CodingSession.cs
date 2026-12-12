@@ -545,7 +545,7 @@ public sealed class CodingSession : ITurnObserver
                             .WithThinkingEffort(_settings.CompactionModel.ThinkingEffort)
                         : selectedModel;
                 }
-                var summaryClient = CreateClient(summarySelection.WithOutputTokenCap(compactionLimits.SummaryOutputCap()), auxiliary: true);
+                var summaryClient = CreateClient(summarySelection.WithOutputTokenCap(compactionLimits.SummaryOutputCap()), PluginHttpPurpose.Compaction);
                 try
                 {
                     var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget, () =>
@@ -3607,6 +3607,7 @@ public sealed class CodingSession : ITurnObserver
 
     private bool TryPrepareReviewerClient(
         ApprovalModelSettings settings,
+        bool extended,
         out IStreamingChatClient? client,
         out string error)
     {
@@ -3637,7 +3638,7 @@ public sealed class CodingSession : ITurnObserver
 
         try
         {
-            client = CreateClient(approvalSettings, auxiliary: true);
+            client = CreateClient(approvalSettings, extended ? PluginHttpPurpose.ExtendedReview : PluginHttpPurpose.Review);
             return true;
         }
         catch (Exception exception) when (exception is ArgumentException
@@ -5722,16 +5723,16 @@ public sealed class CodingSession : ITurnObserver
     /// A new client on the session model. Plugin calls stay off the instance
     /// that is streaming the current turn.
     /// </summary>
-    private IStreamingChatClient CreateSideSessionClient() => CreateClient(_settings, auxiliary: true);
+    private IStreamingChatClient CreateSideSessionClient() => CreateClient(_settings, PluginHttpPurpose.PluginClient);
 
-    private (IStreamingChatClient Client, IDisposable? Lifetime) OpenAuxiliaryClient(HarnessSettings settings)
+    private (IStreamingChatClient Client, IDisposable? Lifetime) OpenTopicClient(HarnessSettings settings)
     {
-        var client = CreateClient(settings, auxiliary: true);
+        var client = CreateClient(settings, PluginHttpPurpose.TopicNaming);
         return (client, ReferenceEquals(client, _client) ? null : client as IDisposable);
     }
 
     private IStreamingMultimodalChatClient? CreateSideImageClient() =>
-        CreateMultimodalClient(_settings, auxiliary: true, ResourceKind.Image);
+        CreateMultimodalClient(_settings, PluginHttpPurpose.PluginClient, ResourceKind.Image);
 
     private IReadOnlyDictionary<ResourceKind, ResourceDescriber> CreateResourceDescribers()
     {
@@ -5778,7 +5779,7 @@ public sealed class CodingSession : ITurnObserver
 
         var client = CreateMultimodalClient(
                 _settings.ForResource(_settings.ResourceModels.For(kind)),
-                auxiliary: true,
+                PluginHttpPurpose.ResourceDescription,
                 kind)
             ?? throw new InvalidOperationException(
                 $"The {ResourceKinds.Word(kind)} model does not accept {ResourceKinds.Word(kind)} input.");
@@ -5794,7 +5795,7 @@ public sealed class CodingSession : ITurnObserver
             throw new InvalidOperationException("Review is using the session model.");
         }
 
-        return CreateClient(_settings.ForReviewer(approval), auxiliary: true);
+        return CreateClient(_settings.ForReviewer(approval), PluginHttpPurpose.PluginClient);
     }
 
     /// <summary>
@@ -5827,15 +5828,15 @@ public sealed class CodingSession : ITurnObserver
         };
     }
 
-    private IStreamingChatClient CreateClient(HarnessSettings settings, bool auxiliary = false)
+    private IStreamingChatClient CreateClient(HarnessSettings settings, PluginHttpPurpose purpose = PluginHttpPurpose.Turn)
     {
         if (!_credentials.TryOpen(settings.ActiveProvider, FindIntegration, out var credential, out var error))
         {
             throw new InvalidOperationException(error);
         }
 
-        credential = WithInferenceHooks(credential, settings);
-        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, auxiliary);
+        credential = WithInferenceHooks(credential, settings, purpose);
+        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose != PluginHttpPurpose.Turn);
         if (_loadedPlugins.TryCreateOverrideClient(settings, credential, RequestContext, out var overridden)
             && overridden is not null)
         {
@@ -5855,7 +5856,7 @@ public sealed class CodingSession : ITurnObserver
 
     private IStreamingMultimodalChatClient? CreateMultimodalClient(
         HarnessSettings settings,
-        bool auxiliary = false,
+        PluginHttpPurpose purpose = PluginHttpPurpose.Turn,
         ResourceKind? kind = null)
     {
         if (!_credentials.TryOpen(settings.ActiveProvider, FindIntegration, out var credential, out var error))
@@ -5871,18 +5872,19 @@ public sealed class CodingSession : ITurnObserver
             return null;
         }
 
-        credential = WithInferenceHooks(credential, settings);
+        credential = WithInferenceHooks(credential, settings, purpose, kind);
+        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose != PluginHttpPurpose.Turn);
         var protocol = settings.ActiveProvider.Protocol;
         IStreamingMultimodalChatClient? client;
         if (!_loadedPlugins.OverridesProtocol(settings)
             && _plugins.Clients.Any(factory => factory.CanCreate(protocol)))
         {
             client = _plugins.CreateMultimodalClient(
-                settings, credential, () => CaptureProviderRequest(settings, auxiliary), _fileRequests);
+                settings, credential, RequestContext, _fileRequests);
         }
         else
         {
-            client = _loadedPlugins.CreateMultimodal(settings, credential, () => CaptureProviderRequest(settings, auxiliary));
+            client = _loadedPlugins.CreateMultimodal(settings, credential, RequestContext);
         }
         if (client is null)
         {
@@ -5902,12 +5904,44 @@ public sealed class CodingSession : ITurnObserver
         return null;
     }
 
-    private ProviderCredential WithInferenceHooks(ProviderCredential credential, HarnessSettings settings) =>
+    private ProviderCredential WithInferenceHooks(
+        ProviderCredential credential,
+        HarnessSettings settings,
+        PluginHttpPurpose purpose,
+        ResourceKind? resource = null) =>
         credential with
         {
-            WrapInferenceTransport = transport => new PluginHttpRequestHandler(
-                transport, () => Volatile.Read(ref _hooks), settings.Provider.Value, settings.Model)
+            InferenceHooks = new PluginHttpHooks(
+                () => Volatile.Read(ref _hooks), () => CaptureHttpContext(settings, purpose, resource))
         };
+
+    private PluginHttpContext CaptureHttpContext(
+        HarnessSettings settings, PluginHttpPurpose purpose, ResourceKind? resource)
+    {
+        var sessionId = Volatile.Read(ref _providerUsage).SessionId;
+        var child = _childRequestId.Value;
+        if (purpose == PluginHttpPurpose.Turn && _insideApprovalPolicy.Value)
+        {
+            purpose = PluginHttpPurpose.Review;
+        }
+
+        return new PluginHttpContext(
+            settings.Provider.Value,
+            settings.Model,
+            settings.ActiveProvider.Protocol.Value,
+            purpose,
+            child ?? sessionId,
+            child is null ? null : sessionId)
+        {
+            Mode = child is null ? CurrentModeName() : EffectiveChildPlanMode ? ModeCatalog.Plan : ModeCatalog.Work,
+            ResourceKind = resource is { } kind ? ResourceKinds.Word(kind) : null,
+            SessionThinking = _thinkingEffort.Value,
+            ServiceTier = settings.ServiceTier,
+            Speed = settings.Speed,
+            ContextWindow = settings.ContextWindow,
+            MaxOutputTokens = settings.MaxOutputTokens
+        };
+    }
 
     private bool AcceptsSessionImages => SupportsImageInput(_settings, _multimodalClient);
 
@@ -8345,7 +8379,7 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (!TryPrepareReviewerClient(_settings.ApprovalModel, out var client, out var error)
+        if (!TryPrepareReviewerClient(_settings.ApprovalModel, extended: false, out var client, out var error)
             || client is null)
         {
             throw new InvalidOperationException(
@@ -8429,7 +8463,7 @@ public sealed class CodingSession : ITurnObserver
         var key = ApprovalClientKey(reviewer);
         if (_extendedClient is null || _extendedClientKey != key)
         {
-            if (!TryPrepareReviewerClient(reviewer, out var client, out var error) || client is null)
+            if (!TryPrepareReviewerClient(reviewer, extended: true, out var client, out var error) || client is null)
             {
                 throw new InvalidOperationException(
                     string.IsNullOrWhiteSpace(error)
@@ -8533,7 +8567,7 @@ public sealed class CodingSession : ITurnObserver
         {
             using (BeginOrigin(null))
             {
-                _topicNaming.Start(() => OpenAuxiliaryClient(selected), request, announce);
+                _topicNaming.Start(() => OpenTopicClient(selected), request, announce);
             }
         }
         finally
@@ -8638,11 +8672,11 @@ public sealed class CodingSession : ITurnObserver
         // follows the model this client will serve. The key is stored only
         // after that choice is committed.
         var host = _settings.WithCompactionModel(settings);
-        return CreateClient(selected.WithOutputTokenCap(LimitsFor(host).SummaryOutputCap()), auxiliary: true);
+        return CreateClient(selected.WithOutputTokenCap(LimitsFor(host).SummaryOutputCap()), PluginHttpPurpose.Compaction);
     }
 
     private IStreamingChatClient CreateSummaryClient(HarnessSettings selected) =>
-        CreateClient(selected.WithOutputTokenCap(LimitsFor(selected).SummaryOutputCap()), auxiliary: true);
+        CreateClient(selected.WithOutputTokenCap(LimitsFor(selected).SummaryOutputCap()), PluginHttpPurpose.Compaction);
 
     private void ReplaceCompactionClient(CompactionModelSettings settings, IStreamingChatClient? client)
     {
@@ -10014,7 +10048,7 @@ public sealed class CodingSession : ITurnObserver
         ChatResponse response;
         try
         {
-            client = CreateClient(selected, auxiliary: true);
+            client = CreateClient(selected, PluginHttpPurpose.Pursue);
             owned = !ReferenceEquals(client, _client);
             var checkClient = client;
             response = await SessionRetry.RunAsync(
@@ -10105,7 +10139,7 @@ public sealed class CodingSession : ITurnObserver
         IStreamingChatClient? summaryClient = null;
         try
         {
-            summaryClient = CreateClient(summarySelection.WithOutputTokenCap(limits.SummaryOutputCap()), auxiliary: true);
+            summaryClient = CreateClient(summarySelection.WithOutputTokenCap(limits.SummaryOutputCap()), PluginHttpPurpose.PursueCompaction);
             var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget, () => { });
             var compactor = new ContextCompactor(
                 budgeted,
@@ -10229,9 +10263,10 @@ public sealed class CodingSession : ITurnObserver
 
         public bool TryPrepareClient(
             ApprovalModelSettings settings,
+            bool extended,
             out IStreamingChatClient? client,
             out string error) =>
-            session.TryPrepareReviewerClient(settings, out client, out error);
+            session.TryPrepareReviewerClient(settings, extended, out client, out error);
 
         public void ReplaceClient(bool extended, ApprovalModelSettings settings, IStreamingChatClient? client) =>
             session.ReplaceReviewerClient(extended, settings, client);
@@ -11194,7 +11229,7 @@ public sealed class CodingSession : ITurnObserver
         var ownedSummary = false;
         try
         {
-            client = CreateClient(_settings, auxiliary: true);
+            client = CreateClient(_settings, PluginHttpPurpose.SideQuestion);
             owned = !ReferenceEquals(client, _client);
             var compactor = CreateCompactor(
                 () =>

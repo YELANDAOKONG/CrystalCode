@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using Crystal.Reasoning;
+
 using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Providers.Protocol;
@@ -8,20 +10,33 @@ namespace CrystalCode.Providers.Protocol;
 internal sealed class ProtocolRequestTracking : IDisposable
 {
     private readonly ProviderRequestContext? _context;
+    private readonly ReasoningOptions? _reasoning;
     private readonly Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> _readUsage;
     private ProviderRequestUsage _usage = new(0);
     private int _attempts;
 
     public ProtocolRequestTracking(
         Func<ProviderRequestContext>? requestContext,
+        ReasoningOptions? reasoning,
         Func<JsonElement, ProviderRequestUsage, ProviderRequestUsage?> readUsage)
     {
         _context = requestContext?.Invoke();
+        _reasoning = reasoning;
         _readUsage = readUsage;
     }
 
     public ProtocolOptions Bind(ProtocolOptions options) =>
         _context is null ? options : options with { ActiveRequest = _context };
+
+    public void DescribeHttpRequest(HttpRequestMessage request, bool stream, bool multimodal)
+    {
+        request.Options.Set(ProviderHttpRequestOptions.IsStreaming, stream);
+        request.Options.Set(ProviderHttpRequestOptions.IsMultimodal, multimodal);
+        if (_reasoning is not null)
+        {
+            request.Options.Set(ProviderHttpRequestOptions.Reasoning, _reasoning);
+        }
+    }
 
     public void RecordAttempts(HttpRequestMessage request)
     {

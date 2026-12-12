@@ -46,7 +46,7 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, _codec.CreateRequestUsageReader());
         if (_codec.StreamCompletionReader is { } readCompletion)
         {
             var streamedBody = _codec.WriteRequest(tracking.Bind(_options), request, stream: true);
@@ -82,7 +82,7 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, _codec.CreateRequestUsageReader());
         var body = _codec.WriteRequest(tracking.Bind(_options), request, stream: true);
         using var response = await SendAsync(tracking, body, stream: true, cancellationToken)
             .ConfigureAwait(false);
@@ -162,6 +162,7 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
         _codec.AddRequestHeaders(request, tracking.Bind(_options));
 
         RequestHeaders.Apply(request, _httpHeaders);
+        tracking.DescribeHttpRequest(request, stream, multimodal: false);
 
         cancellationToken.ThrowIfCancellationRequested();
         HttpResponseMessage? response = null;

@@ -784,6 +784,7 @@ refuses only what it cannot represent.
 | `RewriteCompaction` | Replace the compaction user prompt, or the summary body that is stored, with any string, including an empty one | Choose which history is folded, or replace the compactor |
 | `RewriteApproval` | After ordinary approval hooks, set any risk, any authority, any summary, and either prompt requirement. The approval policy then uses that classification | Skip that policy |
 | `RewriteHttpRequestAsync` | After authentication, replace the method, absolute HTTP(S) URI, headers, content headers, or buffered body of a model inference send | Change the HTTP version, version policy, or private request options through this callback |
+| `RewriteHttpResponseAsync` | After account authentication handles any retry, replace the effective status, headers, content headers, or streaming body before the model adapter reads them | Change the 401 already handled by the account integration |
 
 `RebuildModelAsync` sees the same requests as `TransformModelAsync` and
 runs first. The stored transcript and the archive stay as they were.
@@ -825,17 +826,41 @@ runs first. The stored transcript and the archive stay as they were.
   risk, change authority, change the summary, or clear the prompt
   requirement. The approval policy uses the result.
 
-An HTTP raw hook receives provider and model names and an immutable
-`PluginHttpRequest`. Return `null` to keep it, or use `with` to replace
-fields. Header names in the snapshot are case-insensitive and values can
-repeat. A null body means the request has no content. The returned URI
-receives the returned headers and body, including any credentials from
-the original request that the hook kept. A thrown exception or invalid HTTP
-replacement leaves the previous request in place. Cancellation stops the send.
+Both HTTP raw hooks receive the same immutable `PluginHttpContext`.
+`Purpose` distinguishes normal turns, compaction, review, extended review,
+side questions, topic naming, resource descriptions, Pursue checks and
+compaction, and plugin client calls. A `ParentSessionId` identifies a child
+call. `InferenceId` correlates the request, any authentication resend, and
+the final response. Context also includes the mode, resource kind when
+available, provider, protocol, model, service tier, speed, and token limits.
+`SessionThinking` is the operator's session selection. `Reasoning` contains
+the actual Crystal reasoning options passed to the adapter, including mode,
+effort, output, and token budget when set. Built-in adapters also supply
+`IsStreaming` and `IsMultimodal`. Custom factories can populate those
+optional facts on the HTTP request with `ProviderHttpRequestOptions`. The
+older request hook overload with separate provider and model strings is
+still called when a plugin only implements that overload.
+
+The hooks return `null` to keep the current message, or use `with` to replace
+fields. Header names in snapshots are case-insensitive and values can
+repeat. A null request body means no content. The returned URI receives
+the returned headers and body, including any credentials the hook kept.
+A thrown hook exception or invalid replacement leaves the previous
+message in place. Cancellation propagates.
+
+For a response body change, set `PluginHttpResponse.TransformBodyAsync`.
+The callback opens a readable stream over the previous body, or supplies a
+replacement stream. The host calls it on the first body read and pulls
+streaming data as the consumer reads. Forward the cancellation token to
+asynchronous reads. The host owns both streams and releases them with the
+response. An inherited `Content-Length` is removed when the body changes.
+If a transform or its stream fails after the response is accepted, the
+read fails and a diagnostic names the plugin and exception type.
 
 The hook runs for built-in text and multimodal inference, including Review,
-compaction, and other auxiliary model calls. It also runs on application
-retries and authentication resends. Custom factories can opt in with
+compaction, and other auxiliary model calls. The request hook runs again
+on application retries and authentication resends. The response hook runs
+for each response delivered to the adapter. Custom factories can opt in with
 `CreateInferenceHttpClient`. Uploads and file metadata, login and token
 endpoints, web tools, MCP, and transport-internal redirects are outside
 this hook.

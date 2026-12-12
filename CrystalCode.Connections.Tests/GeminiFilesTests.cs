@@ -874,7 +874,8 @@ public sealed class GeminiFilesTests
             var pipeline = new PluginHookPipeline([], rawHooks: [hook]);
             credential = credential with
             {
-                WrapInferenceTransport = inner => new PluginHttpRequestHandler(inner, () => pipeline, "gemini", "model")
+                InferenceHooks = new PluginHttpHooks(() => pipeline, () =>
+                    new PluginHttpContext("gemini", "model", "gemini", PluginHttpPurpose.Turn, "session", null))
             };
         }
 

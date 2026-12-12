@@ -60,7 +60,7 @@ internal sealed class CompatibleMultimodalChatClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, CompatibleWire.ReadRequestUsage);
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, CompatibleWire.ReadRequestUsage);
         var body = CompatibleMultimodalRequestWriter.Write(
             _profile,
             _options,
@@ -98,7 +98,7 @@ internal sealed class CompatibleMultimodalChatClient
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, CompatibleWire.ReadRequestUsage);
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, CompatibleWire.ReadRequestUsage);
         var body = CompatibleMultimodalRequestWriter.Write(
             _profile,
             _options,
@@ -177,6 +177,7 @@ internal sealed class CompatibleMultimodalChatClient
             stream ? "text/event-stream" : "application/json"));
 
         RequestHeaders.Apply(request, _httpHeaders);
+        tracking.DescribeHttpRequest(request, stream, multimodal: true);
 
         cancellationToken.ThrowIfCancellationRequested();
         HttpResponseMessage? response = null;

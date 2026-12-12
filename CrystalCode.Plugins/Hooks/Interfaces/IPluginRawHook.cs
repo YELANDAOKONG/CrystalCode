@@ -11,6 +11,13 @@ namespace CrystalCode.Plugins.Hooks.Interfaces;
 /// </summary>
 public interface IPluginRawHook
 {
+    /// <summary>Rewrites one inference HTTP send with its source and model settings.</summary>
+    ValueTask<PluginHttpRequest?> RewriteHttpRequestAsync(
+        PluginHttpRequest request,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        RewriteHttpRequestAsync(request, context.Provider, context.Model, cancellationToken);
+
     /// <summary>
     /// Returns a replacement for one model inference HTTP send, or null to
     /// keep the current request. Runs after authentication, including on a
@@ -23,6 +30,17 @@ public interface IPluginRawHook
         string model,
         CancellationToken cancellationToken = default) =>
         ValueTask.FromResult<PluginHttpRequest?>(null);
+
+    /// <summary>
+    /// Rewrites the effective inference response after authentication and
+    /// before provider parsing. Return null to keep it. Body transforms are
+    /// composed in load order and opened only when the body is read.
+    /// </summary>
+    ValueTask<PluginHttpResponse?> RewriteHttpResponseAsync(
+        PluginHttpResponse response,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<PluginHttpResponse?>(null);
 
     /// <summary>
     /// Returns the item list for this model call, or null to keep the current

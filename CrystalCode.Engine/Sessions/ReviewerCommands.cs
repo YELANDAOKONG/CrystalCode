@@ -254,7 +254,7 @@ internal sealed class ReviewerCommands(IReviewerHost host)
             return;
         }
 
-        if (!host.TryPrepareClient(next, out var client, out var prepareError))
+        if (!host.TryPrepareClient(next, extended, out var client, out var prepareError))
         {
             host.Error(prepareError);
             return;

@@ -52,7 +52,7 @@ internal sealed class ProtocolMultimodalChatClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, _codec.CreateRequestUsageReader());
         if (_codec.StreamCompletionReader is { } readCompletion)
         {
             var streamedBody = WriteRequest(tracking, request, stream: true);
@@ -73,7 +73,7 @@ internal sealed class ProtocolMultimodalChatClient
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, _codec.CreateRequestUsageReader());
         var body = EncodeRequest(tracking, request, stream: false);
         return body.Length <= maximumBytes
             ? await SendCompletionAsync(tracking, body, cancellationToken).ConfigureAwait(false)
@@ -82,7 +82,7 @@ internal sealed class ProtocolMultimodalChatClient
 
     internal int MeasureRequest(MultimodalChatRequest request, bool stream)
     {
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, _codec.CreateRequestUsageReader());
         return EncodeRequest(tracking, request, stream).Length;
     }
 
@@ -112,7 +112,7 @@ internal sealed class ProtocolMultimodalChatClient
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, request.Reasoning, _codec.CreateRequestUsageReader());
         var body = WriteRequest(tracking, request, stream: true);
         using var response = await SendAsync(tracking, body, stream: true, cancellationToken)
             .ConfigureAwait(false);
@@ -206,6 +206,7 @@ internal sealed class ProtocolMultimodalChatClient
         _codec.AddRequestHeaders(request, tracking.Bind(_options));
 
         RequestHeaders.Apply(request, _httpHeaders);
+        tracking.DescribeHttpRequest(request, stream, multimodal: true);
 
         cancellationToken.ThrowIfCancellationRequested();
         HttpResponseMessage? response = null;

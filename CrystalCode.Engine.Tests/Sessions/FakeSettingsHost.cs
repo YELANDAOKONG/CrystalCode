@@ -139,7 +139,7 @@ internal sealed class FakeSettingsHost(HarnessSettings settings)
 
     public int TodoListings { get; private set; }
 
-    public bool TryPrepareClient(ApprovalModelSettings settings, out IStreamingChatClient? client, out string error)
+    public bool TryPrepareClient(ApprovalModelSettings settings, bool extended, out IStreamingChatClient? client, out string error)
     {
         client = null;
         error = PrepareError ?? string.Empty;

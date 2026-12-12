@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 
 using CrystalCode.Plugins.Hooks;
@@ -8,35 +6,33 @@ namespace CrystalCode.Engine.Plugins.Disk;
 
 internal sealed class PluginHttpRequestHandler(
     HttpMessageHandler transport,
-    Func<PluginHookPipeline> currentPipeline,
-    string provider,
-    string model) : DelegatingHandler(transport)
+    Func<(PluginHookPipeline Pipeline, PluginHttpContext Context)?> active) : DelegatingHandler(transport)
 {
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        var pipeline = currentPipeline();
-        if (pipeline.RawHooks.Count == 0)
+        if (active() is not { } call)
         {
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
-        using var replacement = await RewriteAsync(request, pipeline, cancellationToken).ConfigureAwait(false);
+        using var replacement = await RewriteAsync(request, call.Pipeline, call.Context, cancellationToken).ConfigureAwait(false);
         return await base.SendAsync(replacement ?? request, cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask<HttpRequestMessage?> RewriteAsync(
         HttpRequestMessage request,
         PluginHookPipeline pipeline,
+        PluginHttpContext context,
         CancellationToken cancellationToken)
     {
         var content = request.Content;
         var current = new PluginHttpRequest(
             request.Method,
             request.RequestUri!,
-            SnapshotHeaders(request.Headers),
-            SnapshotHeaders(content?.Headers),
+            PluginHttpHeaders.Snapshot(request.Headers),
+            PluginHttpHeaders.Snapshot(content?.Headers),
             content is null
                 ? null
                 : ImmutableCollectionsMarshal.AsImmutableArray(
@@ -50,7 +46,7 @@ internal sealed class PluginHttpRequestHandler(
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    var next = await hook.RewriteHttpRequestAsync(current, provider, model, cancellationToken)
+                    var next = await hook.RewriteHttpRequestAsync(current, context, cancellationToken)
                         .ConfigureAwait(false);
                     if (next is null)
                     {
@@ -64,7 +60,7 @@ internal sealed class PluginHttpRequestHandler(
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    pipeline.ReportHttpHookFailure(hook, exception);
+                    pipeline.ReportHttpHookFailure(hook, "http-request", exception);
                 }
             }
 
@@ -98,11 +94,11 @@ internal sealed class PluginHttpRequestHandler(
                 request.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
             }
 
-            CopyHeaders(request.Headers, next.Headers);
+            PluginHttpHeaders.Copy(request.Headers, next.Headers);
             if (next.Body is { } body)
             {
                 request.Content = new ReadOnlyMemoryContent(body.AsMemory());
-                CopyHeaders(request.Content.Headers, next.ContentHeaders);
+                PluginHttpHeaders.Copy(request.Content.Headers, next.ContentHeaders);
             }
 
             return request;
@@ -111,27 +107,6 @@ internal sealed class PluginHttpRequestHandler(
         {
             request.Dispose();
             throw;
-        }
-    }
-
-    private static ImmutableDictionary<string, ImmutableArray<string>> SnapshotHeaders(HttpHeaders? headers) =>
-        headers is null
-            ? ImmutableDictionary.Create<string, ImmutableArray<string>>(StringComparer.OrdinalIgnoreCase)
-            : headers.NonValidated.ToImmutableDictionary(
-                header => header.Key, header => header.Value.ToImmutableArray(), StringComparer.OrdinalIgnoreCase);
-
-    private static void CopyHeaders(
-        HttpHeaders destination,
-        ImmutableDictionary<string, ImmutableArray<string>> headers)
-    {
-        foreach (var header in headers)
-        {
-            if (header.Value.Any(value => value is null || value.Any(character =>
-                    (character < ' ' && character != '\t') || character == '\u007f'))
-                || !destination.TryAddWithoutValidation(header.Key, header.Value))
-            {
-                throw new InvalidOperationException("The raw hook returned an invalid HTTP header.");
-            }
         }
     }
 }

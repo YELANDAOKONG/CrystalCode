@@ -484,8 +484,8 @@ Binds engine settings to the Providers adapters. Owns the built-in provider
 catalog and vendor default values, and one client factory and plugin per
 built-in protocol (`ConnectionsHost` registers them). Every built-in
 factory builds its inference `HttpClient` through `ProviderCredential`
-(`CredentialHttp`). It composes the integration handler, when present,
-before the session's outbound raw hooks. The adapter skips its key header
+(`CredentialHttp`). It places the integration handler between the
+session's response and request raw hook handlers. The adapter skips its key header
 for account logins because the key is empty. A factory that
 does not override the credential overloads refuses a handler instead of
 dropping it. A model's optional `responses` object (`ResponsesRequestSettings`)
@@ -4521,20 +4521,40 @@ changed its request, the engine writes a hedged note naming the hook. That
 rebuild does not write the archive.
 
 `RewriteHttpRequestAsync` receives immutable snapshots of the method, URI,
-request headers, content headers, and buffered body, plus provider and
-model names. For built-in inference the Engine supplies a session-owned
+request headers, content headers, and buffered body. For built-in inference
+the Engine supplies a session-owned
 handler, and Connections installs it after any authentication handler and
 before the terminal HTTP handler. Both text and multimodal adapters use
 that path, including inference after file preparation. The hook runs in
 load order on every application-level send, including an authentication
-resend after a 401. It uses the current loaded plugin pipeline at the
-start of each send. Replacements preserve the transport's HTTP version,
+resend after a 401. The pipeline and context are captured when the outer
+inference handler starts the call. Replacements preserve the transport's HTTP version,
 version policy, and request options. The host skips hook exceptions and
 invalid HTTP representations and reports the plugin directory and
 exception type. Cancellation propagates. The hook covers custom provider
 inference when the factory uses `PluginClientRequest.CreateInferenceHttpClient`.
 File transfers, OAuth, web tools, MCP, and transport-internal redirects use
 their own paths.
+
+`RewriteHttpResponseAsync` receives the response after the account handler
+finishes renewal and resends. Its replacement status and headers are used
+by the provider parser and model retry policy. Body transforms compose
+in load order and open lazily. Streaming readers pull from the result
+without a host buffer, and ordinary buffered reads use the same transform
+chain. A body transform failure ends the read because bytes may already
+have been consumed. The host releases the replacement and original
+streams with the response, and discards a length inherited from a body
+the hook transformed.
+
+Both HTTP hooks receive the same `PluginHttpContext`, including an inference
+ID shared with any account resend, the purpose, the session and parent IDs,
+parent or child mode, protocol and model selection, session thinking gear,
+service tier, speed, and token limits. The inner handler shares the captured
+context across account request clones. Built-in adapters tag the request
+with its actual text or multimodal shape, streaming choice, and Crystal
+reasoning options before serialization overrides or raw hooks affect the
+wire body. Custom factories can supply these optional facts through
+`ProviderHttpRequestOptions`.
 
 `RewritePrompt` and `RewriteCompaction` run after the ordinary append for
 that text. Each may replace the full string with any text, including an

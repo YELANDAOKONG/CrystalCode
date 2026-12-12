@@ -41,9 +41,9 @@ internal sealed class PluginHookPipeline
 
     public IReadOnlyList<IPluginRawHook> RawHooks => _rawHooks;
 
-    public void ReportHttpHookFailure(IPluginRawHook hook, Exception exception) =>
+    public void ReportHttpHookFailure(IPluginRawHook hook, string stage, Exception exception, bool skipped = true) =>
         Write("Raw hook", _rawHookOwners?.GetValueOrDefault(hook) ?? hook.GetType().Name,
-            "http-request", exception.GetType().Name);
+            stage, exception.GetType().Name, skipped);
 
     public async ValueTask StartAsync(PluginSession session, CancellationToken cancellationToken)
     {
@@ -651,7 +651,7 @@ internal sealed class PluginHookPipeline
     private void ReportRaw(IPluginRawHook hook, string stage, string detail) =>
         Write("Raw hook", hook.GetType().Name, stage, detail);
 
-    private void Write(string label, string name, string stage, string detail)
+    private void Write(string label, string name, string stage, string detail, bool skipped = true)
     {
         var message = string.IsNullOrWhiteSpace(detail) ? "it failed." : detail.Trim();
         lock (_seen)
@@ -662,6 +662,7 @@ internal sealed class PluginHookPipeline
             }
         }
 
-        _report?.Invoke($"{label} '{name}' {stage} was skipped: {message}");
+        var outcome = skipped ? "was skipped" : "failed";
+        _report?.Invoke($"{label} '{name}' {stage} {outcome}: {message}");
     }
 }
