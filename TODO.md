@@ -33,8 +33,7 @@ stable fence identity or per-block streaming coalescing, so queue pressure
 can leave fences in ordinary code colors until revisited.
 See [BUSINESS.md](BUSINESS.md#plugin-syntax-highlighting) for the current
 capability and [docs/plugins.md](docs/plugins.md#syntax-tokenizers) for its
-contract. Server, Bridge, and `crystal run` retain original text without
-tokenization.
+contract. Server, Bridge, and `crystal run` do not request tokenization.
 
 ## Issues
 

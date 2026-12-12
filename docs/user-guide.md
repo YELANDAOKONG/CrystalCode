@@ -405,7 +405,7 @@ checks the directory. `unlimited` removes that one cap.
 | `--disable-tool <name>` | Repeatable. Omits that built-in tool for this process. An unknown name refuses to start. Does not write the file, and does not free the name |
 | `--show-thinking` | Print reasoning text for this run, and label each reply `[Assistant]`. Independent of `verboseThinking` |
 | `--pursue` | Treat the task as the objective of `/pursue`: the run continues until the checker finds it met, is blocked, or a limit is reached. Checker model and limits come from `pursueModel`, `pursueLimits`, and the `--pursue-*` flags. Exit codes: met 0, blocked 2 (4 if an operator prompt was denied), limit 3, checker failure 2 |
-| `--format` | `default` for plain text, `rich` for colored terminal output, or `json` for one JSON object per line |
+| `--format` | `default` for plain text, `rich` for Markdown and terminal cards, or `json` for one JSON object per line |
 
 `--approval-model off` cannot be combined with `--approval-provider` or
 `--approval-model-id`. `--approval-model on` needs a saved approval model
@@ -454,11 +454,12 @@ session was saved, its resume hint follows the result.
 
 ### Rich text
 
-Use `crystal run --format rich "Summarize the repository."` for the same
-readable trace with colored section headings and indented details. It uses the
-built-in Spectre.Console styles rather than the saved terminal theme. Color is
-disabled when stdout is redirected or `NO_COLOR` is set; the structured layout
-remains available without ANSI codes.
+Use `crystal run --format rich "Summarize the repository."` to render assistant
+Markdown, including lists, code blocks, and tables. Cards frame tool results,
+approvals, errors, unavailable operator input, and the run result. Tool output
+and thinking text remain literal. Rich output uses built-in styles and adapts
+to the terminal width. Redirected output uses an 80-column layout. The layout
+still works when stdout is redirected or `NO_COLOR` is set, with color disabled.
 
 ### JSON Lines
 
@@ -1500,9 +1501,9 @@ to provide one.
 Unmatched fences and text between tokens use `code` on `codeBg`. Existing diff
 colors take precedence over token colors. User messages, thinking, tool and
 result panels, inline code, and approval previews do not use tokenizers.
-Highlighting changes presentation only: saved conversations, model requests,
-and exports keep the original text. Server, Bridge, and `crystal run` keep
-original text without requesting tokenization or adding syntax fields.
+Highlighting changes presentation only. Saved conversations, model requests,
+and exports keep the original text. Server, Bridge, and `crystal run` do not
+request tokenization or add syntax fields.
 
 Tokenizer work runs away from painting. A block longer than 65,536 UTF-16 code
 units is left in the ordinary code style. A tokenizer that throws, exceeds

@@ -209,4 +209,59 @@ public sealed class RunLogTests
             Assert.DoesNotContain("\u001b[", text, StringComparison.Ordinal);
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RichFormatting_RendersAssistantMarkdownAndKeepsToolTextLiteral(bool showThinking)
+    {
+        var output = new StringWriter();
+        var log = new RunLog(output, showThinking, richFormatting: true);
+        log.OnEvent(new StreamReceived(
+            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "**Trace**")));
+        log.OnEvent(new StreamReceived(
+            new ChatTextDelta(0, 0, ChatRole.Assistant, "# Summary\n- **up")));
+        log.OnEvent(new StreamReceived(
+            new ChatTextDelta(0, 0, ChatRole.Assistant,
+                "dated**\n\n| Name | Status |\n| --- | --- |\n| Build | passed |\n\n"
+                + "```diff\n+ [green]new[/]\n-old\n```")));
+        log.OnEvent(new ToolCallsIssued(
+            [JsonToolCall("read", "read", """{"path":"report.md"}""")]));
+        log.OnEvent(new ApprovalDecisionReported("read", "policy", "allow", "policy"));
+        log.OnEvent(new ToolResultsReceived(
+            [new ToolResult("read", "**literal** [green]log[/]\u001b[31m", ToolResultStatus.Success)]));
+        log.Finish(new RunResult(RunExit.Completed, "completed"));
+
+        var text = output.ToString();
+        Assert.Contains("# Summary", text, StringComparison.Ordinal);
+        Assert.Contains("* updated", text, StringComparison.Ordinal);
+        Assert.Contains("Build  passed", text, StringComparison.Ordinal);
+        Assert.Contains("+ [green]new[/]", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("```", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("**updated**", text, StringComparison.Ordinal);
+        Assert.Contains("│ [Approval]", text, StringComparison.Ordinal);
+        Assert.Contains("│ [Read] report.md", text, StringComparison.Ordinal);
+        Assert.Contains("│ **literal** [green]log[/]", text, StringComparison.Ordinal);
+        Assert.Contains("│ [Run]", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b", text, StringComparison.Ordinal);
+        Assert.Equal(showThinking, text.Contains("[Assistant]", StringComparison.Ordinal));
+        Assert.Equal(showThinking, text.Contains("**Trace**", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(10, false)]
+    [InlineData(24, true)]
+    public void RichFormatting_KeepsCardContentAtNarrowWidths(int width, bool hasBorder)
+    {
+        var output = new StringWriter();
+        var log = new RunLog(output, showThinking: false, richFormatting: true, outputWidth: width);
+        log.OnEvent(new OperatorInputUnavailable("question", "q1"));
+        log.Finish(new RunResult(RunExit.Denied, "denied"));
+
+        var text = output.ToString();
+        Assert.Equal(hasBorder, text.Contains('╭'));
+        Assert.Contains("[Input Unavailable]", text, StringComparison.Ordinal);
+        Assert.Contains("question", text, StringComparison.Ordinal);
+        Assert.Contains("Denied", text, StringComparison.Ordinal);
+    }
 }

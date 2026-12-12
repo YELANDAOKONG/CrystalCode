@@ -19,7 +19,8 @@ internal static class TaskRunHost
         bool inputRedirected,
         PluginRegistry? plugins,
         CancellationToken cancellationToken,
-        bool colorOutput = false)
+        bool colorOutput = false,
+        int? outputWidth = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(input);
@@ -40,7 +41,8 @@ internal static class TaskRunHost
                 stdout,
                 settings.ShowThinking,
                 richFormatting: format == RunFormat.Rich,
-                colorOutput: colorOutput)
+                colorOutput: colorOutput,
+                outputWidth: outputWidth)
         };
         var observer = new RunObserver(log);
         var approvals = new UnattendedApprovalPrompt();

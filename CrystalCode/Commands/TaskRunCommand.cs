@@ -25,10 +25,10 @@ public sealed class TaskRunCommand : AsyncCommand<TaskRunSettings>
         var console = AnsiConsole.Console;
         var formatParsed = RunFormat.TryParse(settings.Format, out var format, out _);
         var json = formatParsed && format == RunFormat.Json;
-        var colorOutput = formatParsed
+        var richTerminal = formatParsed
             && format == RunFormat.Rich
-            && !Console.IsOutputRedirected
-            && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+            && !Console.IsOutputRedirected;
+        var colorOutput = richTerminal && Environment.GetEnvironmentVariable("NO_COLOR") is null;
         if (json)
         {
             Console.SetOut(error);
@@ -48,7 +48,8 @@ public sealed class TaskRunCommand : AsyncCommand<TaskRunSettings>
                 Console.IsInputRedirected,
                 plugins: null,
                 stop.Token,
-                colorOutput: colorOutput);
+                colorOutput: colorOutput,
+                outputWidth: richTerminal ? console.Profile.Width : null);
         }
         finally
         {

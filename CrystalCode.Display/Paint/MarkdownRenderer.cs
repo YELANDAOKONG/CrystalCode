@@ -9,15 +9,31 @@ namespace CrystalCode.Display.Paint;
 /// and inline styling. A table that cannot be parsed or laid out is painted
 /// as ordinary lines.
 /// </summary>
-public static class MarkdownRenderer
+public sealed class MarkdownRenderer
 {
     private const string TableIndent = "  ";
     private const string TableGap = "  ";
     private const int TableMinColumnWidth = 4;
 
+    private static readonly MarkdownRenderer _themed = new(Theme.Get);
+    private static readonly MarkdownRenderer _builtIn = new(Theme.GetBuiltIn);
+
+    private readonly Func<string, string> _style;
+
+    private MarkdownRenderer(Func<string, string> style) => _style = style;
+
     public static IReadOnlyList<PaintLine> Render(string markdown, int width) => Render(markdown, width, null);
 
     public static IReadOnlyList<PaintLine> Render(
+        string markdown,
+        int width,
+        Func<string, string, IReadOnlyList<SyntaxSpan>?>? syntaxTokens) =>
+        _themed.RenderLines(markdown, width, syntaxTokens);
+
+    public static IReadOnlyList<PaintLine> RenderBuiltIn(string markdown, int width) =>
+        _builtIn.RenderLines(markdown, width, null);
+
+    private IReadOnlyList<PaintLine> RenderLines(
         string markdown,
         int width,
         Func<string, string, IReadOnlyList<SyntaxSpan>?>? syntaxTokens)
@@ -45,7 +61,7 @@ public static class MarkdownRenderer
                     .FirstOrDefault()?.ToLowerInvariant();
                 if (info.Length > 0)
                 {
-                    lines.Add(PaintLine.Colored(Theme.Muted, $"    ── {info} ──"));
+                    lines.Add(PaintLine.Colored(_style(nameof(Theme.Muted)), $"    ── {info} ──"));
                 }
 
                 var start = index + 1;
@@ -88,7 +104,7 @@ public static class MarkdownRenderer
         return lines;
     }
 
-    private static void RenderLooseLine(
+    private void RenderLooseLine(
         List<PaintLine> lines,
         string raw,
         int width,
@@ -100,7 +116,7 @@ public static class MarkdownRenderer
         {
             var ruleWidth = Math.Max(Math.Min(width - 4, 40), 10);
             var ruleText = "  " + new string('─', ruleWidth);
-            lines.Add(PaintLine.Colored(Theme.Rule, ruleText));
+            lines.Add(PaintLine.Colored(_style(nameof(Theme.Rule)), ruleText));
             return;
         }
 
@@ -131,7 +147,7 @@ public static class MarkdownRenderer
         RenderParagraph(lines, raw, width, pieces, scratch, markup);
     }
 
-    private static void RenderHeading(
+    private void RenderHeading(
         List<PaintLine> lines,
         int level,
         string text,
@@ -147,9 +163,9 @@ public static class MarkdownRenderer
 
         var style = level switch
         {
-            1 => $"[{Theme.Heading} underline]",
-            2 => $"[{Theme.Heading}]",
-            _ => $"[{Theme.Accent}]"
+            1 => $"[{_style(nameof(Theme.Heading))} underline]",
+            2 => $"[{_style(nameof(Theme.Heading))}]",
+            _ => $"[{_style(nameof(Theme.Accent))}]"
         };
 
         var plain = "  " + prefix + text;
@@ -160,7 +176,7 @@ public static class MarkdownRenderer
         }
     }
 
-    private static void RenderBlockquote(
+    private void RenderBlockquote(
         List<PaintLine> lines,
         string text,
         int width,
@@ -172,7 +188,7 @@ public static class MarkdownRenderer
         var availWidth = Math.Max(width - 6, 8);
         if (body.Length == 0)
         {
-            lines.Add(new PaintLine($"  [{Theme.Muted}]│[/]", "  │ "));
+            lines.Add(new PaintLine($"  [{_style(nameof(Theme.Muted))}]│[/]", "  │ "));
             return;
         }
 
@@ -182,7 +198,7 @@ public static class MarkdownRenderer
             var end = NextWrap(body, start, availWidth);
             var plain = "  │ " + body[start..end];
             markup.Clear();
-            markup.Append("  [").Append(Theme.Muted).Append("]│[/] [").Append(Theme.Chrome).Append(']');
+            markup.Append("  [").Append(_style(nameof(Theme.Muted))).Append("]│[/] [").Append(_style(nameof(Theme.Chrome))).Append(']');
             AppendMarkup(markup, body, start, end, pieces);
             markup.Append("[/]");
             lines.Add(new PaintLine(markup.ToString(), plain));
@@ -190,7 +206,7 @@ public static class MarkdownRenderer
         }
     }
 
-    private static void RenderFencedLine(
+    private void RenderFencedLine(
         List<PaintLine> lines,
         string raw,
         string? fenceLang,
@@ -205,33 +221,33 @@ public static class MarkdownRenderer
         {
             if (raw.StartsWith('+') && !raw.StartsWith("+++", StringComparison.Ordinal))
             {
-                AddWrapped(lines, "    " + raw, Theme.DiffAdded, width, onBackground: Theme.DiffAddedBg);
+                AddWrapped(lines, "    " + raw, _style(nameof(Theme.DiffAdded)), width, onBackground: _style(nameof(Theme.DiffAddedBg)));
                 return;
             }
 
             if (raw.StartsWith('-') && !raw.StartsWith("---", StringComparison.Ordinal))
             {
-                AddWrapped(lines, "    " + raw, Theme.DiffRemoved, width, onBackground: Theme.DiffRemovedBg);
+                AddWrapped(lines, "    " + raw, _style(nameof(Theme.DiffRemoved)), width, onBackground: _style(nameof(Theme.DiffRemovedBg)));
                 return;
             }
 
             if (raw.StartsWith("@@", StringComparison.Ordinal))
             {
-                AddWrapped(lines, "    " + raw, Theme.Accent, width);
+                AddWrapped(lines, "    " + raw, _style(nameof(Theme.Accent)), width);
                 return;
             }
         }
 
         if (tokens is null || tokens.Count == 0)
         {
-            AddWrapped(lines, "    " + raw, Theme.Code, width, onBackground: Theme.CodeBg);
+            AddWrapped(lines, "    " + raw, _style(nameof(Theme.Code)), width, onBackground: _style(nameof(Theme.CodeBg)));
             return;
         }
 
         var offset = 0;
         foreach (var wrapped in TextWidth.Wrap("    " + raw, width))
         {
-            var markup = new StringBuilder($"[{Theme.Code} on {Theme.CodeBg}]");
+            var markup = new StringBuilder($"[{_style(nameof(Theme.Code))} on {_style(nameof(Theme.CodeBg))}]");
             var cursor = 0;
             foreach (var token in tokens)
             {
@@ -415,11 +431,11 @@ public static class MarkdownRenderer
         var pieces = new List<InlinePiece>();
         var visible = ApplyInline(plain, pieces, new StringBuilder());
         var markup = new StringBuilder();
-        AppendMarkup(markup, visible, 0, visible.Length, pieces);
+        _themed.AppendMarkup(markup, visible, 0, visible.Length, pieces);
         return markup.ToString();
     }
 
-    private static void RenderListItem(
+    private void RenderListItem(
         List<PaintLine> lines,
         string prefix,
         string text,
@@ -449,7 +465,7 @@ public static class MarkdownRenderer
         }
     }
 
-    private static PaintLine ListLine(
+    private PaintLine ListLine(
         bool isOrdered,
         string prefix,
         int indent,
@@ -466,8 +482,8 @@ public static class MarkdownRenderer
         {
             var bullet = isOrdered ? prefix : "*";
             var bulletMarkup = isOrdered
-                ? $"[{Theme.Accent}]{bullet}[/]"
-                : $"[{Theme.Muted}]*[/]";
+                ? $"[{_style(nameof(Theme.Accent))}]{bullet}[/]"
+                : $"[{_style(nameof(Theme.Muted))}]*[/]";
             markup.Append("  ").Append(bulletMarkup).Append(' ');
             AppendMarkup(markup, body, start, end, pieces);
             return new PaintLine(markup.ToString(), "  " + bullet + " " + slice);
@@ -479,7 +495,7 @@ public static class MarkdownRenderer
         return new PaintLine(markup.ToString(), pad + slice);
     }
 
-    private static void RenderParagraph(
+    private void RenderParagraph(
         List<PaintLine> lines,
         string raw,
         int width,
@@ -508,7 +524,7 @@ public static class MarkdownRenderer
         AppendWrapped(lines, plain, width, pieces, markup);
     }
 
-    private static void AppendWrapped(
+    private void AppendWrapped(
         List<PaintLine> lines,
         string plain,
         int width,
@@ -583,7 +599,7 @@ public static class MarkdownRenderer
         return visible.ToString();
     }
 
-    private static void AppendMarkup(
+    private void AppendMarkup(
         StringBuilder markup,
         string text,
         int start,
@@ -618,7 +634,7 @@ public static class MarkdownRenderer
 
             markup.Append(piece.Kind switch
             {
-                InlineKind.Code => $"[{Theme.Code}]",
+                InlineKind.Code => $"[{_style(nameof(Theme.Code))}]",
                 InlineKind.Bold => "[bold]",
                 InlineKind.Italic => "[italic]",
                 InlineKind.Strike => "[strikethrough]",
@@ -766,7 +782,7 @@ public static class MarkdownRenderer
         return true;
     }
 
-    private static bool TryAppendTable(
+    private bool TryAppendTable(
         List<PaintLine> lines,
         string[] source,
         int start,
@@ -893,7 +909,7 @@ public static class MarkdownRenderer
         return cursor == text.Length;
     }
 
-    private static bool TryLayoutTable(
+    private bool TryLayoutTable(
         List<PaintLine> lines,
         ParsedTable table,
         int width,
@@ -1083,7 +1099,7 @@ public static class MarkdownRenderer
         return cut;
     }
 
-    private static bool TryAppendAligned(
+    private bool TryAppendAligned(
         List<PaintLine> lines,
         ParsedTable table,
         int[] widths,
@@ -1108,7 +1124,7 @@ public static class MarkdownRenderer
         return true;
     }
 
-    private static bool TryAppendRow(
+    private bool TryAppendRow(
         List<PaintLine> lines,
         TableCell[] cells,
         int[] widths,
@@ -1142,7 +1158,7 @@ public static class MarkdownRenderer
         return true;
     }
 
-    private static bool TryEmitScreenRow(
+    private bool TryEmitScreenRow(
         List<PaintLine> lines,
         TableCell[] cells,
         List<(int Start, int End)>[] wrapped,
@@ -1211,7 +1227,7 @@ public static class MarkdownRenderer
         return true;
     }
 
-    private static bool TryAppendRule(
+    private bool TryAppendRule(
         List<PaintLine> lines,
         int[] widths,
         int width,
@@ -1241,14 +1257,14 @@ public static class MarkdownRenderer
         }
 
         markup.Clear();
-        markup.Append('[').Append(Theme.Muted).Append(']');
+        markup.Append('[').Append(_style(nameof(Theme.Muted))).Append(']');
         markup.Append(MarkupText.Escape(plain.ToString()));
         markup.Append("[/]");
         lines.Add(new PaintLine(markup.ToString(), plain.ToString()));
         return true;
     }
 
-    private static bool TryAppendStacked(
+    private bool TryAppendStacked(
         List<PaintLine> lines,
         ParsedTable table,
         int budget,
@@ -1289,7 +1305,7 @@ public static class MarkdownRenderer
         return true;
     }
 
-    private static bool TryAppendField(
+    private bool TryAppendField(
         List<PaintLine> lines,
         string text,
         int budget,
@@ -1328,7 +1344,7 @@ public static class MarkdownRenderer
         return true;
     }
 
-    private static void AppendSliceMarkup(
+    private void AppendSliceMarkup(
         StringBuilder markup,
         string text,
         int start,
@@ -1343,7 +1359,7 @@ public static class MarkdownRenderer
 
         if (heading || pieces is null)
         {
-            markup.Append('[').Append(Theme.Heading).Append(']');
+            markup.Append('[').Append(_style(nameof(Theme.Heading))).Append(']');
             markup.Append(MarkupText.Escape(text[start..end]));
             markup.Append("[/]");
             return;

@@ -698,7 +698,7 @@ CrystalCode (executable):
 | Folder | Owns |
 | :--- | :--- |
 | `Commands` | Spectre.Console.Cli commands. Bare `crystal` stays the terminal. `space` opens the operator space under the data directory. `run` is the headless task command. `server` resolves the server token (`ServerTokenSource`) and signals (`ShutdownSignals`) and starts `CrystalCode.Server`. `web` is the same command through the shared `ServerCommandSettings`, with `--api-base` absent, `--spa-fallback` added, and the front end directory taken from `CrystalHome.WebDirectory`. `bridge` captures the raw stdio streams, rebinds console output to stderr, registers signals, opens the optional `--debug` sink (stderr or an appended file), and starts `CrystalCode.Bridge`. `version` prints the build identity. `login` and `logout` run `AccountSignIn` for one account provider with a console `ILoginInteraction` (`Terminal/ConsoleLoginInteraction`, `Terminal/BrowserLauncher`) |
-| `Run` | Unattended front end for `crystal run`: plain-text or JSON-lines log, denied operator prompts, unsupported questions, and exit codes. Overrides and launch preparation come from `CrystalCode.Engine.Launch` |
+| `Run` | Unattended front end for `crystal run`: plain, rich, or JSON Lines output, denied operator prompts, unsupported questions, and exit codes. Overrides and launch preparation come from `CrystalCode.Engine.Launch` |
 | `Terminal` | Host loop, event projection, session renderer, status and tool-list widgets, progress and tool-call text (`ToolCallText` reveals hidden characters in the engine's `ToolCallSummary`), transcript replay, session picker, question overlay, startup trust and resume prompts (`StartupPrompt`), slash-option mapping |
 | `Terminal/Approvals` | Approval prompt, card, diff preview, and keys |
 
@@ -3610,6 +3610,17 @@ result text. Labels use square brackets, exit status uses parentheses, and
 omitted-line markers use angle brackets. The readable trace ends with a
 resume hint when the session closes successfully.
 
+`--format rich` uses the same `RunLog` events and reply buffer.
+`RunRichText` renders the assistant reply when the buffer is flushed, using
+`MarkdownRenderer` with the built-in palette and no tokenizer callback.
+Thinking and tool results remain literal. Tool results, approvals, errors,
+unavailable operator input, and the run result use Spectre panels. Round and
+turn summaries use compact headings. Layout uses the terminal width at
+launch or 80 columns when redirected. At widths below 12 columns, cards use
+the heading and indented body layout. Redirected stdout and `NO_COLOR`
+disable generated ANSI styling. Formatted rows still pass through `RunOutput`
+for broken-stdout detection.
+
 Exit 0 means the turn completed and no operator prompt was denied or
 dismissed. Exit 1 is an
 invalid command, configuration, credential, workspace, or prompt set. Exit
@@ -4231,7 +4242,7 @@ optional service callback after plugins are attached, not an event. A plugin
 reload replaces and retires the service, and session close retires it. No
 plugin object enters `SessionEvent`, and no syntax event, wire field, or route
 is added. Server, Bridge, and `crystal run` omit the callback and never request
-tokenization; their assistant text remains unchanged.
+tokenization. The rich run format renders Markdown with the built-in palette.
 
 The terminal host owns a theme-independent token cache bounded to 128 entries
 and 8 MiB, a queue of 32 requests, two workers, and a 150 ms scheduling delay.

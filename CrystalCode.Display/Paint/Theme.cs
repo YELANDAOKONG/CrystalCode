@@ -598,7 +598,9 @@ public static class Theme
         return true;
     }
 
-    private static string Get(string name) => _current[name];
+    internal static string Get(string name) => _current[name];
+
+    internal static string GetBuiltIn(string name) => DefaultPalette[name];
 
     private static bool HasBackground(string value) =>
         Style.TryParse(value.Trim(), out var style)

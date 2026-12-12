@@ -22,6 +22,23 @@ public sealed class ThemeTests : IDisposable
     }
 
     [Fact]
+    public void RenderBuiltIn_KeepsMarkdownStylesAfterAnInteractiveThemeChange()
+    {
+        const string markdown = "# Title\nText with `code`.";
+        var original = MarkdownRenderer.RenderBuiltIn(markdown, 80).ToArray();
+        var applied = Theme.TryApply(new Dictionary<string, string>
+        {
+            ["heading"] = "green",
+            ["code"] = "red"
+        }, out var error);
+
+        Assert.True(applied, error);
+        Assert.Equal(original, MarkdownRenderer.RenderBuiltIn(markdown, 80).ToArray());
+        Assert.Contains(MarkdownRenderer.Render(markdown, 80), line =>
+            line.Markup.Contains("[green underline]", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void TryApply_RejectsUnknownNamesAndBadStylesWithoutChange()
     {
         Assert.False(Theme.TryApply(new Dictionary<string, string> { ["nope"] = "red" }, out var unknown));

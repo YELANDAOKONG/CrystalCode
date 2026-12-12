@@ -1,7 +1,5 @@
 using System.Text;
 
-using Spectre.Console;
-
 using Crystal.Chat;
 using Crystal.Tools;
 
@@ -13,7 +11,7 @@ using CrystalCode.Terminal;
 namespace CrystalCode.Run;
 
 /// <summary>
-/// Readable plain-text trace for one unattended run. Tool bodies are shortened.
+/// Readable trace for one unattended run. Tool bodies are shortened.
 /// Thinking text is kept only when requested. With that request, each assistant
 /// reply is labeled so a blank line inside the thinking cannot hide the reply.
 /// The observer is called from the turn thread.
@@ -25,29 +23,25 @@ internal sealed class RunLog : IRunLog
     private readonly object _gate = new();
     private readonly StringBuilder _reply = new();
     private readonly StringBuilder _thinking = new();
-    private readonly StringWriter? _formattedOutput;
-    private readonly IAnsiConsole? _console;
-    private readonly bool _colorOutput;
+    private readonly RunRichText? _rich;
     private readonly ReasoningStreamText _thinkingText = new();
     private readonly Dictionary<string, ToolCall> _calls = new(StringComparer.Ordinal);
     private bool _wrote;
     private int _round;
 
-    public RunLog(TextWriter output, bool showThinking, bool richFormatting = false, bool colorOutput = false)
+    public RunLog(
+        TextWriter output,
+        bool showThinking,
+        bool richFormatting = false,
+        bool colorOutput = false,
+        int? outputWidth = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         _output = output;
         _showThinking = showThinking;
-        _colorOutput = colorOutput;
         if (richFormatting)
         {
-            _formattedOutput = new StringWriter();
-            _console = AnsiConsole.Create(new AnsiConsoleSettings
-            {
-                Out = new AnsiConsoleOutput(_formattedOutput),
-                Ansi = colorOutput ? AnsiSupport.Yes : AnsiSupport.No,
-                ColorSystem = colorOutput ? ColorSystemSupport.Standard : ColorSystemSupport.NoColors
-            });
+            _rich = new RunRichText(output, colorOutput, outputWidth);
         }
     }
 
@@ -64,7 +58,8 @@ internal sealed class RunLog : IRunLog
             Flush();
             var status = RunExit.Token(result.Code);
             var detail = result.PlainStatus ?? (result.Reason == status ? null : result.Reason);
-            WriteSection("[Run]", detail is null ? Humanize(status) : $"{Humanize(status)} ({Humanize(detail)})");
+            WriteSection("[Run]", detail is null ? Humanize(status) : $"{Humanize(status)} ({Humanize(detail)})",
+                cardColor: result.Code == RunExit.Completed ? "cyan" : "red");
 
             if (hint is not null)
             {
@@ -107,7 +102,7 @@ internal sealed class RunLog : IRunLog
                 case ApprovalReviewing reviewing:
                     Flush();
                     var toolName = string.IsNullOrWhiteSpace(reviewing.Call.Name) ? "tool" : reviewing.Call.Name;
-                    WriteSection("[Approval]", $"Reviewing {toolName} ({Humanize(reviewing.Stage.Value)})");
+                    WriteSection("[Approval]", $"Reviewing {toolName} ({Humanize(reviewing.Stage.Value)})", cardColor: "yellow");
                     break;
                 case ApprovalDecisionReported decision:
                     Flush();
@@ -117,11 +112,11 @@ internal sealed class RunLog : IRunLog
                         approval += $" ({Humanize(decision.Reason)})";
                     }
 
-                    WriteSection("[Approval]", approval);
+                    WriteSection("[Approval]", approval, cardColor: "yellow");
                     break;
                 case OperatorInputUnavailable unavailable:
                     Flush();
-                    WriteSection("[Input Unavailable]", unavailable.Source);
+                    WriteSection("[Input Unavailable]", unavailable.Source, cardColor: "red");
                     break;
                 case CompactionStarted compaction:
                     Flush();
@@ -150,7 +145,7 @@ internal sealed class RunLog : IRunLog
                     break;
                 case ErrorWritten error:
                     Flush();
-                    WriteSection("[Error]", error.Failure?.ToDisplayText() ?? error.Text);
+                    WriteSection("[Error]", error.Failure?.ToDisplayText() ?? error.Text, cardColor: "red");
                     break;
                 case NoteWritten note:
                     Flush();
@@ -219,13 +214,34 @@ internal sealed class RunLog : IRunLog
 
         var text = _reply.ToString();
         _reply.Clear();
-        if (_showThinking && Normalize(text).Length > 0)
+        var normalized = Normalize(text);
+        if (normalized.Length == 0)
+        {
+            return;
+        }
+
+        if (_rich is null && _showThinking)
         {
             WriteSection("[Assistant]", text);
             return;
         }
 
-        WriteParagraph(text);
+        WriteBreak();
+        if (_rich is null)
+        {
+            WriteNormalized(normalized);
+        }
+        else
+        {
+            if (_showThinking)
+            {
+                _rich.WriteLabel("[Assistant]", StyleFor("[Assistant]"));
+            }
+
+            _rich.WriteMarkdown(normalized);
+        }
+
+        _wrote = true;
     }
 
     private static string FormatRound(ModelRoundFinished round)
@@ -276,39 +292,34 @@ internal sealed class RunLog : IRunLog
     private void WriteTool(ToolCall? call, ToolResult result)
     {
         var summary = call is null ? "Tool" : Summary(call);
-        var body = Indent(RunToolBody.Format(call?.Name, result.Status, result.Text));
-        WriteSection(Heading(summary), body);
+        var body = RunToolBody.Format(call?.Name, result.Status, result.Text);
+        WriteSection(Heading(summary), _rich is null ? Indent(body) : body,
+            cardColor: result.Status == ToolResultStatus.Failure ? "red" : "blue");
     }
 
-    private void WriteParagraph(string text)
-    {
-        var normalized = Normalize(text);
-        if (normalized.Length == 0)
-        {
-            return;
-        }
-
-        WriteBreak();
-        WriteNormalized(normalized);
-        _wrote = true;
-    }
-
-    private void WriteSection(string label, string body)
+    private void WriteSection(string label, string body, string? cardColor = null)
     {
         var normalized = Normalize(body);
         WriteBreak();
-        if (_console is null || !_colorOutput)
+        if (_rich is null)
         {
             _output.WriteLine(label);
+            if (normalized.Length > 0)
+            {
+                WriteNormalized(normalized);
+            }
+        }
+        else if (cardColor is not null)
+        {
+            _rich.WriteCard(label, normalized, cardColor);
         }
         else
         {
-            WriteFormattedLine($"[{StyleFor(label)}]{Markup.Escape(label)}[/]");
-        }
-
-        if (normalized.Length > 0)
-        {
-            WriteNormalized(normalized, indent: _console is not null);
+            _rich.WriteLabel(label, StyleFor(label));
+            if (normalized.Length > 0)
+            {
+                _rich.WriteLiteral(normalized);
+            }
         }
 
         _wrote = true;
@@ -322,30 +333,21 @@ internal sealed class RunLog : IRunLog
         }
     }
 
-    private void WriteNormalized(string text, bool indent = false)
+    private void WriteNormalized(string text)
     {
         foreach (var line in text.Split('\n'))
         {
-            _output.WriteLine(indent && line.Length > 0 ? "  " + line : line);
+            _output.WriteLine(line);
         }
     }
 
     private static string StyleFor(string label) => label switch
     {
-        "[Approval]" => "bold yellow",
         "[Compaction]" => "bold magenta",
-        "[Error]" or "[Input Unavailable]" => "bold red",
-        "[Run]" or "[Turn]" => "bold cyan",
+        "[Turn]" => "bold cyan",
         _ when label.StartsWith("[Round (", StringComparison.Ordinal) => "bold cyan",
         _ => "bold blue"
     };
-
-    private void WriteFormattedLine(string markup)
-    {
-        _formattedOutput!.GetStringBuilder().Clear();
-        _console!.MarkupLine(markup);
-        _output.WriteLine(_formattedOutput.ToString().TrimEnd('\r', '\n'));
-    }
 
     private static string Normalize(string text) =>
         text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');

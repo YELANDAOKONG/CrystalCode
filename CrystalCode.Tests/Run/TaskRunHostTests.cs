@@ -115,12 +115,15 @@ public sealed class TaskRunHostTests
         using var fixture = new RunFixture();
         var settings = Copy(fixture.Settings("Say hello"), format: "rich");
         var result = await fixture.RunAsync(
-            new ScriptedRunClient(AllowReview, TextRound("Hello there.")),
+            new ScriptedRunClient(AllowReview, TextRound("Hello **there**.")),
             settings,
             colorOutput: true);
 
         Assert.Equal(RunExit.Completed, result.Code);
         Assert.Contains("[Round (1)]", result.Output, StringComparison.Ordinal);
+        Assert.Contains("there", result.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("**there**", result.Output, StringComparison.Ordinal);
+        Assert.Contains("╭", result.Output, StringComparison.Ordinal);
         Assert.Contains("  Completed", result.Output, StringComparison.Ordinal);
         Assert.Contains("\u001b[", result.Output, StringComparison.Ordinal);
     }

@@ -128,9 +128,8 @@ separate library with no terminal code. The product can:
   as a background token value leaves the terminal background visible. `/theme` lists and
   selects it and writes `config.json`; `--theme <name>` on `crystal`,
   `crystal space`, and `crystal run` affects that process only. Themes are
-  Home-only so a repository cannot change the interface. `crystal run` rich
-  text uses built-in semantic styles rather than this theme; plain text output
-  and other front ends do not use it;
+  Home-only so a repository cannot change the interface. `crystal run --format rich`
+  uses built-in styles independent of the interactive theme;
 - run an operator-authored command, or a named plugin notifier, when the
   session waits for the operator, such as a desktop notification or a
   webhook. `operatorNotify` in `config.json` holds the `command` or the
@@ -313,9 +312,11 @@ separate library with no terminal code. The product can:
   named prompt attachments, skills, external tools, rule files, and turn quotas for that process only.
   They are not written to `config.json` or `prompt.json`. Stdout is a
   readable plain-text trace by default, including model rounds, approval
-  decisions, and a final run result. `--format rich` uses Spectre.Console for
-  colored section headings and indented details, with color only when stdout is
-  a terminal. `--format json` writes JSON Lines with the same run facts in a
+  decisions, and a final run result. `--format rich` renders assistant Markdown
+  and uses cards for tool results, approval activity, errors, unavailable
+  operator input, and the final run result. Tool bodies remain literal text.
+  Color is enabled only when stdout is a terminal and `NO_COLOR` is unset.
+  `--format json` writes JSON Lines with the same run facts in a
   machine-readable format. Review and Audit still use the
   reviewing model. That model can be a separate provider and model, and the
   choice can be turned off.
@@ -665,8 +666,9 @@ share work, and a full queue drops its oldest pending request. Prefix-related
 bodies remain independent because fences have no stable identity. Large
 entries or busy streams may retain ordinary code colors until revisited.
 Replacing the service clears the cache and drops late
-results. Server, Bridge, and `crystal run` keep the original text and do not
-request tokenization; no syntax wire fields or routes are added. See
+results. Server, Bridge, and `crystal run` do not request tokenization.
+Server, Bridge, and the default and JSON run formats keep original assistant
+Markdown. No syntax wire fields or routes are added. See
 [docs/plugins.md](docs/plugins.md#syntax-tokenizers).
 
 ## Pursue
