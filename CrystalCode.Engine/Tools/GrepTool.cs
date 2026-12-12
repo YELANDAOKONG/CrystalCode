@@ -76,7 +76,7 @@ public sealed class GrepTool : ITool
 
     public ToolDefinition Definition { get; }
 
-    public ValueTask<ToolOutput> InvokeAsync(
+    public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,
         CancellationToken cancellationToken = default)
     {
@@ -130,11 +130,6 @@ public sealed class GrepTool : ITool
             return Fail("Invalid regular expression: " + exception.Message);
         }
 
-        if (string.IsNullOrWhiteSpace(relativePath))
-        {
-            relativePath = null;
-        }
-
         GlobPattern? fileGlob = null;
         if (!string.IsNullOrWhiteSpace(globText)
             && !GlobPattern.TryCreate(globText, out fileGlob, out var globError))
@@ -142,7 +137,7 @@ public sealed class GrepTool : ITool
             return Fail(globError);
         }
 
-        if (!TextSearchFiles.TryCollect(_workspace, relativePath, out var files, out var error))
+        if (!TextSearchFiles.TryEnumerate(_workspace, relativePath, out var files, out var error, cancellationToken))
         {
             return Fail(error);
         }
@@ -161,17 +156,18 @@ public sealed class GrepTool : ITool
                 continue;
             }
 
-            if (!TextSearchFiles.IsSearchable(file))
+            using var reader = await TextSearchFiles.OpenTextAsync(file, cancellationToken);
+            if (reader is null)
             {
                 continue;
             }
 
-            stopped = mode switch
-            {
-                FilesMode => AppendFile(file, relative, expression, limit, builder, ref emitted, cancellationToken),
-                CountMode => AppendCount(file, relative, expression, limit, builder, ref emitted, cancellationToken),
-                _ => AppendContent(file, relative, expression, context, limit, builder, ref emitted, cancellationToken)
-            };
+            var remaining = limit - emitted;
+            var (count, hasMore) = mode == ContentMode
+                ? await AppendContentAsync(reader, relative, expression, context, remaining, builder, cancellationToken)
+                : await AppendFileAsync(reader, relative, expression, mode, remaining, builder, cancellationToken);
+            emitted += count;
+            stopped = hasMore;
             if (stopped)
             {
                 break;
@@ -180,203 +176,179 @@ public sealed class GrepTool : ITool
 
         if (emitted == 0)
         {
-            return ValueTask.FromResult(new ToolOutput("No matches."));
+            return new ToolOutput("No matches.");
         }
 
-        var text = builder.ToString().TrimEnd();
-        if (text.Length > WorkspaceLimits.MaximumToolOutputCharacters)
+        var text = builder.ToString();
+        if (text.Length > WorkspaceLimits.MaximumToolOutputCharacters + 1
+            || (text.Length == WorkspaceLimits.MaximumToolOutputCharacters + 1
+                && text[^1] != ToolOutputText.LineSeparator))
         {
-            return ValueTask.FromResult(new ToolOutput(ToolOutputText.Truncate(text)));
+            return new ToolOutput(ToolOutputText.Truncate(text));
         }
 
+        text = text.TrimEnd();
         if (stopped)
         {
             var unit = mode == ContentMode ? "matches" : "files";
             text += ToolOutputText.LineSeparator + $"[truncated to {limit} {unit}]";
         }
 
-        return ValueTask.FromResult(new ToolOutput(text));
+        return new ToolOutput(text);
     }
 
-    private static ValueTask<ToolOutput> Fail(string message) =>
-        ValueTask.FromResult(new ToolOutput(message, ToolResultStatus.Failure));
+    private static ToolOutput Fail(string message) => new(message, ToolResultStatus.Failure);
 
-    /// <summary>
-    /// Prints matching lines with optional context. Returns true when the
-    /// search must stop because the limit or the output size was reached.
-    /// </summary>
-    private static bool AppendContent(
-        string fullPath,
+    private static async ValueTask<(int Count, bool Stopped)> AppendContentAsync(
+        StreamReader reader,
         string relative,
         Regex expression,
         int context,
-        int limit,
+        int remaining,
         StringBuilder builder,
-        ref int emitted,
         CancellationToken cancellationToken)
     {
-        var lines = File.ReadAllLines(fullPath);
-        var matches = FindMatchingLines(lines, expression, limit - emitted, cancellationToken, out var hasMore);
-        var printedThrough = -1;
-        for (var index = 0; index < matches.Length; index++)
+        var leading = new Queue<string>(context);
+        var lineNumber = 0;
+        var printedThrough = 0;
+        var contextThrough = 0;
+        var count = 0;
+        var scanFinished = false;
+        var hasMore = false;
+
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
-            if (!matches[index])
+            lineNumber++;
+            var isMatch = false;
+            if (!scanFinished)
             {
-                continue;
+                try
+                {
+                    isMatch = expression.IsMatch(line);
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    scanFinished = true;
+                }
+
+                if (isMatch && count == remaining)
+                {
+                    hasMore = true;
+                    scanFinished = true;
+                    isMatch = false;
+                }
             }
 
-            var start = Math.Max(index - context, printedThrough + 1);
-            var end = Math.Min(index + context, lines.Length - 1);
-            var separate = printedThrough >= 0
-                ? start > printedThrough + 1
-                : builder.Length > 0;
-            if (context > 0 && separate && end >= start)
+            if (isMatch)
             {
-                ToolOutputText.AppendLine(builder, "--");
+                var firstLine = lineNumber - leading.Count;
+                if (context > 0 && builder.Length > 0
+                    && (printedThrough == 0 || firstLine > printedThrough + 1))
+                {
+                    ToolOutputText.AppendLine(builder, "--");
+                }
+
+                count++;
+                while (leading.TryDequeue(out var before))
+                {
+                    if (AppendContentLine(builder, relative, firstLine++, '-', before))
+                    {
+                        return (count, true);
+                    }
+                }
+
+                contextThrough = lineNumber + context;
             }
 
-            for (var line = start; line <= end; line++)
+            if (lineNumber <= contextThrough)
             {
-                var isMatch = matches[line];
-                var marker = isMatch ? ':' : '-';
-                builder.Append(relative).Append(marker).Append(line + 1).Append(marker);
-                ToolOutputText.AppendLine(builder, lines[line]);
+                printedThrough = lineNumber;
+                if (AppendContentLine(builder, relative, lineNumber, isMatch ? ':' : '-', line))
+                {
+                    return (count, true);
+                }
             }
-
-            printedThrough = Math.Max(printedThrough, end);
-            emitted++;
-            if (builder.Length > WorkspaceLimits.MaximumToolOutputCharacters)
+            else if (scanFinished)
             {
-                return true;
+                break;
+            }
+            else if (context > 0)
+            {
+                if (leading.Count == context)
+                {
+                    leading.Dequeue();
+                }
+
+                leading.Enqueue(line);
             }
         }
 
-        return hasMore;
+        return (count, hasMore);
     }
 
-    private static bool[] FindMatchingLines(
-        string[] lines,
-        Regex expression,
-        int remaining,
-        CancellationToken cancellationToken,
-        out bool hasMore)
+    private static bool AppendContentLine(
+        StringBuilder builder,
+        string path,
+        int lineNumber,
+        char marker,
+        string line)
     {
-        hasMore = false;
-        var matches = new bool[lines.Length];
-        for (var index = 0; index < lines.Length; index++)
+        builder.Append(path).Append(marker).Append(lineNumber).Append(marker);
+        // Keep one extra character so the shared truncation marker is emitted.
+        var capacity = Math.Max(0, WorkspaceLimits.MaximumToolOutputCharacters + 1 - builder.Length);
+        if (line.Length > capacity)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            bool isMatch;
+            builder.Append(line.AsSpan(0, capacity));
+            return true;
+        }
+
+        ToolOutputText.AppendLine(builder, line);
+        return builder.Length > WorkspaceLimits.MaximumToolOutputCharacters + 1;
+    }
+
+    private static async ValueTask<(int Count, bool Stopped)> AppendFileAsync(
+        StreamReader reader,
+        string relative,
+        Regex expression,
+        string mode,
+        int remaining,
+        StringBuilder builder,
+        CancellationToken cancellationToken)
+    {
+        var count = 0;
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        {
             try
             {
-                isMatch = expression.IsMatch(lines[index]);
+                if (!expression.IsMatch(line))
+                {
+                    continue;
+                }
             }
             catch (RegexMatchTimeoutException)
             {
                 break;
-            }
-
-            if (!isMatch)
-            {
-                continue;
             }
 
             if (remaining == 0)
             {
-                hasMore = true;
-                break;
-            }
-
-            matches[index] = true;
-            remaining--;
-        }
-
-        return matches;
-    }
-
-    private static bool AppendFile(
-        string fullPath,
-        string relative,
-        Regex expression,
-        int limit,
-        StringBuilder builder,
-        ref int emitted,
-        CancellationToken cancellationToken)
-    {
-        if (CountMatchingLines(fullPath, expression, stopAfterFirstLine: true, cancellationToken) == 0)
-        {
-            return false;
-        }
-
-        if (emitted >= limit)
-        {
-            return true;
-        }
-
-        ToolOutputText.AppendLine(builder, relative);
-        emitted++;
-        return builder.Length > WorkspaceLimits.MaximumToolOutputCharacters;
-    }
-
-    private static bool AppendCount(
-        string fullPath,
-        string relative,
-        Regex expression,
-        int limit,
-        StringBuilder builder,
-        ref int emitted,
-        CancellationToken cancellationToken)
-    {
-        var count = CountMatchingLines(fullPath, expression, stopAfterFirstLine: false, cancellationToken);
-        if (count == 0)
-        {
-            return false;
-        }
-
-        if (emitted >= limit)
-        {
-            return true;
-        }
-
-        builder.Append(relative).Append(':');
-        ToolOutputText.AppendLine(builder, count.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        emitted++;
-        return builder.Length > WorkspaceLimits.MaximumToolOutputCharacters;
-    }
-
-    private static int CountMatchingLines(
-        string fullPath,
-        Regex expression,
-        bool stopAfterFirstLine,
-        CancellationToken cancellationToken)
-    {
-        var count = 0;
-        foreach (var line in File.ReadLines(fullPath))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            bool isMatch;
-            try
-            {
-                isMatch = expression.IsMatch(line);
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                break;
-            }
-
-            if (!isMatch)
-            {
-                continue;
+                return (0, true);
             }
 
             count++;
-            if (stopAfterFirstLine)
+            if (mode == FilesMode)
             {
                 break;
             }
         }
 
-        return count;
-    }
+        if (count == 0)
+        {
+            return (0, false);
+        }
 
+        var text = mode == FilesMode ? relative : FormattableString.Invariant($"{relative}:{count}");
+        ToolOutputText.AppendLine(builder, text);
+        return (1, builder.Length > WorkspaceLimits.MaximumToolOutputCharacters + 1);
+    }
 }

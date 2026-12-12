@@ -218,7 +218,10 @@ public sealed class Workspace
         || name.Equals("web-credentials.json", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("authentication-credentials.", StringComparison.OrdinalIgnoreCase);
 
-    public IEnumerable<string> EnumerateFiles(string directoryFullPath)
+    public IEnumerable<string> EnumerateFiles(string directoryFullPath) =>
+        EnumerateFiles(directoryFullPath, CancellationToken.None);
+
+    internal IEnumerable<string> EnumerateFiles(string directoryFullPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directoryFullPath);
 
@@ -230,6 +233,7 @@ public sealed class Workspace
 
         while (pending.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var current = pending.Pop();
             if (!visited.Add(current) || !IsInside(current, fence))
             {
@@ -248,6 +252,7 @@ public sealed class Workspace
 
             foreach (var file in files)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!TryAcceptEnumerated(file, fence, out var resolved))
                 {
                     continue;
@@ -276,6 +281,7 @@ public sealed class Workspace
 
             foreach (var child in children)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (IsIgnoredDirectoryName(Path.GetFileName(child)))
                 {
                     continue;

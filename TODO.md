@@ -250,11 +250,10 @@ behavior stands until a specific change defines otherwise.
   defined. Do not reserve a command, public type, or tool-set format for
   them. This item does not authorize changes under `../Crystal`. Provider
   adapters still implement only Crystal chat contracts and do not own tools.
-- Built-in tool optimization. Improving how the built-in tools behave and
-  perform. Which tools and which improvements are not defined. It is not a
-  new tool, not operator configuration of tool limits (that question is under
-  Pending evaluation), and not a change to approval, trust, or the workspace
-  fence. Do not reserve a configuration field, command, or public type.
+- Further built-in tool optimization. The completed `grep` and `search`
+  improvements are described in [File tool results](ARCHITECTURE.md#file-tool-results).
+  Define each additional change before implementation. Operator configuration
+  of tool limits is under Pending evaluation.
 - Bridge model choices in editors that flatten groups. Model names from
   different providers can look identical in an editor that ignores ACP
   select groups. Whether and how the label names the provider is not

@@ -325,9 +325,11 @@ separate library with no terminal code. The product can:
   that process and does not record the directory;
 - read source and search code in Plan and Work. `read` reads one file range;
   `multi_read` returns several numbered ranges or per-range errors in one
-  bounded result. `grep` accepts a single expression or several independent
-  expressions sharing one scan and labels matching lines with their pattern
-  numbers. Both tools use the existing directory access and approval policy;
+  bounded result. `grep` accepts one expression and streams matching lines
+  with optional neighboring context. `search` ranks matching files and bounds
+  each page by output size, returning the offset of the first omitted file
+  when there are more results. File tools use the existing directory access and
+  approval policy;
 - manage multiple accessible directories per session through `/access` and
   repeatable `--allow-read` / `--allow-write` launch options. `read` permits
   built-in file reads and searches; `write` includes reads and lets file changes
@@ -954,13 +956,10 @@ implemented in the current build.
   defined. Do not reserve a command, public type, or tool-set format for
   them. This item does not authorize changes under `../Crystal`. Provider
   adapters still implement only Crystal chat contracts and do not own tools.
-- Built-in tool optimization. Improving how the built-in tools behave and
-  perform. Which tools and which improvements are not defined. It is not a
-  new tool, not operator configuration of tool limits (that question is under
-  Pending evaluation below), and not a change to approval, trust, or the
-  workspace fence. Current tool behavior stands until a specific change
-  defines otherwise. Do not reserve a configuration field, command, or public
-  type.
+- Further built-in tool optimization. Define the affected tools and intended
+  improvements before implementing them. Approval, trust, and the workspace
+  fence stay as they are. Operator configuration of tool limits is under
+  Pending evaluation below.
 - Bridge model choices in editors that flatten groups. `crystal bridge`
   sends the `model` config option (and the two approval model options) as
   ACP select groups, one per provider, with `provider/model` as the value
@@ -1177,11 +1176,6 @@ set.
 - A `/web` change during a turn or compaction waits for the next turn, like
   `/model`. The running turn keeps the tools and backend it started with. A bare
   `/web` is always allowed.
-
-TODO: optimize the built-in tools only after the affected tools and the
-intended improvements are defined. Approval, trust, the workspace fence, and
-`ToolInvocationPolicy` stay as they are. This is not the undecided question of
-operator-configurable tool limits.
 
 They were deferred until the product had a concrete use case and enough runtime
 infrastructure to support them safely; they are not excluded from the product.

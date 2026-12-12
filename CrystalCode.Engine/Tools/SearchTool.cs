@@ -25,7 +25,8 @@ public sealed class SearchTool : ITool
         + "Searches only the requested root, not all authorized directories. "
         + $"Use offset (1-based) and limit to page through the ranked files; limit defaults to "
         + $"{WorkspaceLimits.DefaultSearchFileLimit} files and is capped at {WorkspaceLimits.MaximumSearchFiles}. "
-        + "Skips binary files, credential paths, and common build directories. "
+        + "The output size may shorten a page; use the continuation offset. "
+        + "Binary and oversized files can match by name only. Skips credential paths and common build directories. "
         + "Batch independent searches in parallel.";
 
     private readonly Workspace _workspace;
@@ -74,7 +75,7 @@ public sealed class SearchTool : ITool
 
     public ToolDefinition Definition { get; }
 
-    public ValueTask<ToolOutput> InvokeAsync(
+    public async ValueTask<ToolOutput> InvokeAsync(
         ToolCall call,
         CancellationToken cancellationToken = default)
     {
@@ -88,19 +89,15 @@ public sealed class SearchTool : ITool
             || !ToolArguments.TryReadOptionalInt32(call.Arguments, "offset", out var offset)
             || !ToolArguments.TryReadOptionalInt32(call.Arguments, "limit", out var limit))
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Arguments must include query, with optional path and glob strings, "
-                    + "caseSensitive boolean, and offset and limit integers.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                "Arguments must include query, with optional path and glob strings, "
+                + "caseSensitive boolean, and offset and limit integers.",
+                ToolResultStatus.Failure);
         }
 
         if (offset is <= 0 || limit is <= 0)
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "offset and limit must be positive when supplied.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput("offset and limit must be positive when supplied.", ToolResultStatus.Failure);
         }
 
         var options = RegexOptions.CultureInvariant;
@@ -116,27 +113,19 @@ public sealed class SearchTool : ITool
         }
         catch (ArgumentException exception)
         {
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    "Invalid regular expression: " + exception.Message,
-                    ToolResultStatus.Failure));
-        }
-
-        if (string.IsNullOrWhiteSpace(relativePath))
-        {
-            relativePath = null;
+            return new ToolOutput("Invalid regular expression: " + exception.Message, ToolResultStatus.Failure);
         }
 
         GlobPattern? fileGlob = null;
         if (!string.IsNullOrWhiteSpace(globText)
             && !GlobPattern.TryCreate(globText, out fileGlob, out var globError))
         {
-            return ValueTask.FromResult(new ToolOutput(globError, ToolResultStatus.Failure));
+            return new ToolOutput(globError, ToolResultStatus.Failure);
         }
 
-        if (!TextSearchFiles.TryCollect(_workspace, relativePath, out var files, out var error))
+        if (!TextSearchFiles.TryEnumerate(_workspace, relativePath, out var files, out var error, cancellationToken))
         {
-            return ValueTask.FromResult(new ToolOutput(error, ToolResultStatus.Failure));
+            return new ToolOutput(error, ToolResultStatus.Failure);
         }
 
         var candidates = new List<Candidate>();
@@ -154,11 +143,12 @@ public sealed class SearchTool : ITool
             var nameMatch = TryIsMatch(regex, relative);
             var count = 0;
             var capped = false;
-            var previews = new List<PreviewLine>();
-            if (TextSearchFiles.IsSearchable(file))
+            List<PreviewLine>? previews = null;
+            using var reader = await TextSearchFiles.OpenTextAsync(file, cancellationToken);
+            if (reader is not null)
             {
                 var lineNumber = 0;
-                foreach (var line in File.ReadLines(file))
+                while (await reader.ReadLineAsync(cancellationToken) is { } line)
                 {
                     lineNumber++;
                     if (!TryIsMatch(regex, line))
@@ -173,9 +163,13 @@ public sealed class SearchTool : ITool
                     }
 
                     count++;
-                    if (previews.Count < WorkspaceLimits.MaximumSearchPreviewLinesPerFile)
+                    if (count <= WorkspaceLimits.MaximumSearchPreviewLinesPerFile)
                     {
-                        previews.Add(new PreviewLine(lineNumber, line));
+                        previews ??= [];
+                        var text = line.Length > WorkspaceLimits.MaximumSearchPreviewCharacters
+                            ? line[..WorkspaceLimits.MaximumSearchPreviewCharacters] + "..."
+                            : line;
+                        previews.Add(new PreviewLine(lineNumber, text));
                     }
                 }
             }
@@ -188,7 +182,7 @@ public sealed class SearchTool : ITool
 
         if (candidates.Count == 0)
         {
-            return ValueTask.FromResult(new ToolOutput("No matches."));
+            return new ToolOutput("No matches.");
         }
 
         candidates.Sort(static (left, right) =>
@@ -210,31 +204,52 @@ public sealed class SearchTool : ITool
         if (start > candidates.Count)
         {
             var noun = candidates.Count == 1 ? "file" : "files";
-            return ValueTask.FromResult(
-                new ToolOutput(
-                    $"Search matched {candidates.Count} {noun}; offset {start} is past the end.",
-                    ToolResultStatus.Failure));
+            return new ToolOutput(
+                $"Search matched {candidates.Count} {noun}; offset {start} is past the end.",
+                ToolResultStatus.Failure);
         }
 
         var maximum = Math.Min(
             limit ?? WorkspaceLimits.DefaultSearchFileLimit,
             WorkspaceLimits.MaximumSearchFiles);
+        return new ToolOutput(RenderPage(candidates, start, maximum, cancellationToken));
+    }
+
+    private static string RenderPage(
+        List<Candidate> candidates,
+        int start,
+        int maximum,
+        CancellationToken cancellationToken)
+    {
         var pageCount = Math.Min(maximum, candidates.Count - start + 1);
         var builder = new StringBuilder();
-        for (var index = start - 1; index < start - 1 + pageCount; index++)
+        var entry = new StringBuilder();
+        // Reserve enough room to resume even when the character cap shortens the page.
+        var maximumNote = Continuation(pageCount, candidates.Count, candidates.Count);
+        var shown = 0;
+        for (; shown < pageCount; shown++)
         {
-            AppendCandidate(builder, candidates[index]);
+            cancellationToken.ThrowIfCancellationRequested();
+            entry.Clear();
+            AppendCandidate(entry, candidates[start - 1 + shown]);
+            if (builder.Length + entry.Length + maximumNote.Length + 1 > WorkspaceLimits.MaximumToolOutputCharacters)
+            {
+                break;
+            }
+
+            builder.Append(entry);
         }
 
-        if (start - 1 + pageCount < candidates.Count)
+        if (start - 1 + shown < candidates.Count)
         {
-            ToolOutputText.AppendLine(
-                builder,
-                $"[showing {pageCount} of {candidates.Count} files; continue with offset {start + pageCount}]");
+            ToolOutputText.AppendLine(builder, Continuation(shown, candidates.Count, start + shown));
         }
 
-        return ValueTask.FromResult(new ToolOutput(builder.ToString().TrimEnd()));
+        return builder.ToString().TrimEnd();
     }
+
+    private static string Continuation(int shown, int total, int next) =>
+        $"[showing {shown} of {total} files; continue with offset {next}]";
 
     private static bool TryIsMatch(Regex regex, string text)
     {
@@ -250,32 +265,33 @@ public sealed class SearchTool : ITool
 
     private static void AppendCandidate(StringBuilder builder, Candidate candidate)
     {
-        var header = new StringBuilder();
-        header.Append(candidate.RelativePath);
+        builder.Append(candidate.RelativePath);
         if (candidate.NameMatch)
         {
-            header.Append("  (name)");
+            builder.Append("  (name)");
         }
 
         if (candidate.Count > 0)
         {
-            header.Append(candidate.NameMatch ? " " : "  ");
-            header.Append(candidate.Count);
+            builder.Append(candidate.NameMatch ? " " : "  ");
+            builder.Append(candidate.Count);
             if (candidate.Capped)
             {
-                header.Append('+');
+                builder.Append('+');
             }
 
-            header.Append(candidate.Count == 1 && !candidate.Capped ? " match" : " matches");
+            builder.Append(candidate.Count == 1 && !candidate.Capped ? " match" : " matches");
         }
 
-        ToolOutputText.AppendLine(builder, header.ToString());
+        builder.Append(ToolOutputText.LineSeparator);
+        if (candidate.Previews is null)
+        {
+            return;
+        }
+
         foreach (var preview in candidate.Previews)
         {
-            var text = preview.Text.Length > WorkspaceLimits.MaximumSearchPreviewCharacters
-                ? preview.Text[..WorkspaceLimits.MaximumSearchPreviewCharacters] + "..."
-                : preview.Text;
-            ToolOutputText.AppendLine(builder, $"  {preview.LineNumber}: {text}");
+            ToolOutputText.AppendLine(builder, $"  {preview.LineNumber}: {preview.Text}");
         }
     }
 
@@ -284,7 +300,7 @@ public sealed class SearchTool : ITool
         bool NameMatch,
         int Count,
         bool Capped,
-        List<PreviewLine> Previews);
+        List<PreviewLine>? Previews);
 
     private sealed record PreviewLine(int LineNumber, string Text);
 }

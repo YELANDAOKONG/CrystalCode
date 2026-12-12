@@ -166,6 +166,44 @@ public sealed class GrepToolTests
         Assert.Equal("a.txt:1:hit\na.txt:2:hit\n[truncated to 2 matches]", output.Text);
     }
 
+    [Theory]
+    [InlineData("hit\nhit\nend\nhit\n", "a.txt:1:hit\na.txt-2-hit\na.txt-3-end\n[truncated to 1 matches]")]
+    [InlineData("hit\none\ntwo\nhit\n", "a.txt:1:hit\na.txt-2-one\na.txt-3-two\n[truncated to 1 matches]")]
+    [InlineData("hit\none\ntwo\nend\n", "a.txt:1:hit\na.txt-2-one\na.txt-3-two")]
+    public async Task InvokeAsync_MatchLimit_PreservesTrailingContext(string content, string expected)
+    {
+        using var root = new TemporaryWorkspace();
+        File.WriteAllText(Path.Combine(root.Path, "a.txt"), content);
+        var tool = new GrepTool(new Workspace(root.Path));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", GrepTool.ToolName, """{"pattern":"hit","context":2,"limit":1}"""));
+
+        Assert.Equal(expected, output.Text);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task InvokeAsync_LongMatchingLine_ReportsActualTruncation(int excess)
+    {
+        using var root = new TemporaryWorkspace();
+        const string prefix = "a.txt:1:";
+        const string matchingText = "hit";
+        var padding = WorkspaceLimits.MaximumToolOutputCharacters - prefix.Length - matchingText.Length;
+        var line = matchingText + new string(' ', padding + excess);
+        File.WriteAllText(Path.Combine(root.Path, "a.txt"), $"{line}\n");
+        var tool = new GrepTool(new Workspace(root.Path));
+
+        var output = await tool.InvokeAsync(
+            JsonToolCall("1", GrepTool.ToolName, """{"pattern":"hit"}"""));
+
+        var expected = excess == 0
+            ? prefix + matchingText
+            : $"{prefix}{line[..^excess]}\n[truncated to {WorkspaceLimits.MaximumToolOutputCharacters} characters]";
+        Assert.Equal(expected, output.Text);
+    }
+
     [Fact]
     public async Task InvokeAsync_LimitStopsFilesMode()
     {

@@ -2022,15 +2022,23 @@ Results appear in request order. Per-range failures are reported inline. The
 call succeeds if any processed range succeeds. Each range has a 20,000-character
 budget and the batch stops at the common tool output limit.
 
-`grep` accepts one `pattern` or 1 to 8 independent `patterns`. Multiple patterns
-share one scan and a line counts once even if several match. Single-pattern
-content prints `path:line:text`. Array input prints `path:line:[1,2] text`,
-with 1-based positions from the input array. `output_mode` `files` lists each
-matching path once and `count` prints `path:count`. `context` (0 to 50) adds
-neighboring lines as `path-line-text`, with `--` between separate groups; a
-context line that two matches share is printed once. `limit` defaults to 2,000
-and is capped at 10,000 matches in `content` mode, or files in the other modes;
-a stop at the limit says so. Output is also bounded by the tool output size.
+`grep` accepts a single `pattern`. Content prints `path:line:text`.
+`output_mode` `files` lists each matching path once and `count` prints
+`path:count`. `context` (0 to 50) adds neighboring lines as `path-line-text`,
+with `--` between separate groups. Content mode streams each file and buffers
+at most the requested number of leading context lines. Shared context appears
+once, and the last emitted match retains its trailing context when possible.
+`limit` defaults to 2,000 and accepts up to 10,000 matches in `content` mode,
+or files in the other modes. The limit note requires another match beyond the
+limit. Output is also bounded by the tool output size.
+
+`grep` and `search` enumerate candidate paths lazily through the existing
+workspace traversal. Text search probes and reads each eligible file through
+one stream. `search` keeps only clipped preview text and ranks all matching
+paths before rendering a page. The common output limit applies to whole file
+entries, including their previews and the page continuation note. When the
+page is shortened, the note points to the first omitted result in the same
+rank order.
 
 A model entry on a `responses` provider may declare `textTools`. The factory
 then gives the adapter a `TextToolBinding` for `apply_patch` and its one

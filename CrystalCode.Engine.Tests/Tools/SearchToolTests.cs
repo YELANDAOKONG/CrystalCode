@@ -163,6 +163,49 @@ public sealed class SearchToolTests
     }
 
     [Fact]
+    public async Task InvokeAsync_PageExceedsOutputLimit_ContinuesAtFirstOmittedFile()
+    {
+        using var root = new TemporaryWorkspace();
+        var pathStem = new string('a', 150);
+        var preview = new string('x', WorkspaceLimits.MaximumSearchPreviewCharacters);
+        var files = Enumerable.Range(1, WorkspaceLimits.MaximumSearchFiles)
+            .Select(index => FormattableString.Invariant($"{pathStem}{index:D3}.log"))
+            .ToArray();
+        foreach (var file in files)
+        {
+            File.WriteAllText(Path.Combine(root.Path, file), $"{preview}\n{preview}\n");
+        }
+
+        var tool = new SearchTool(new Workspace(root.Path));
+        var first = await tool.InvokeAsync(JsonToolCall(
+            "1",
+            SearchTool.ToolName,
+            $$"""{"query":"x","limit":{{WorkspaceLimits.MaximumSearchFiles}}}"""));
+
+        Assert.Equal(ToolResultStatus.Success, first.Status);
+        Assert.True(first.Text.Length <= WorkspaceLimits.MaximumToolOutputCharacters);
+        var firstPage = first.Text.Split('\n');
+        var shown = (firstPage.Length - 1) / 3;
+        Assert.InRange(shown, 1, files.Length - 1);
+        Assert.Equal(
+            $"[showing {shown} of {files.Length} files; continue with offset {shown + 1}]",
+            firstPage[^1]);
+        Assert.Equal(
+            files.Take(shown).Select(static file => $"{file}  2 matches"),
+            firstPage.Where(static line => line.EndsWith("  2 matches", StringComparison.Ordinal)));
+
+        var continued = await tool.InvokeAsync(JsonToolCall(
+            "2",
+            SearchTool.ToolName,
+            $$"""{"query":"x","limit":{{WorkspaceLimits.MaximumSearchFiles}},"offset":{{shown + 1}}}"""));
+
+        Assert.Equal(ToolResultStatus.Success, continued.Status);
+        Assert.Equal(
+            files.Skip(shown).Select(static file => $"{file}  2 matches"),
+            continued.Text.Split('\n').Where(static line => line.EndsWith("  2 matches", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task InvokeAsync_HotFileCapsCountAndKeepsOtherFiles()
     {
         using var root = new TemporaryWorkspace();

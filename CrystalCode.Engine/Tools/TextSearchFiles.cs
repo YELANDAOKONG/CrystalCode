@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace CrystalCode.Engine.Tools;
 
 /// <summary>
@@ -7,21 +9,22 @@ namespace CrystalCode.Engine.Tools;
 internal static class TextSearchFiles
 {
     /// <summary>
-    /// Collects candidate files for one search call. A null path searches the
-    /// whole workspace. Credential paths are rejected.
+    /// Resolves the requested root before lazily enumerating candidate files.
+    /// A blank path searches the whole workspace.
     /// </summary>
-    public static bool TryCollect(
+    public static bool TryEnumerate(
         Workspace workspace,
         string? relativePath,
-        out List<string> files,
-        out string error)
+        out IEnumerable<string> files,
+        out string error,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         files = [];
         error = string.Empty;
-        if (relativePath is null)
+        if (string.IsNullOrWhiteSpace(relativePath))
         {
-            AddSearchable(workspace.EnumerateFiles(workspace.Root), files);
+            files = EnumerateCandidates(workspace, workspace.Root, cancellationToken);
             return true;
         }
 
@@ -44,32 +47,76 @@ internal static class TextSearchFiles
 
         if (File.Exists(location))
         {
-            files.Add(location);
+            files = [location];
             return true;
         }
 
-        AddSearchable(workspace.EnumerateFiles(location), files);
+        files = EnumerateCandidates(workspace, location, cancellationToken);
         return true;
     }
 
     /// <summary>
-    /// True when the file is small enough and not binary, so its contents may
-    /// be searched. Name matching does not require this check.
+    /// Opens searchable text using the same stream for probing and reading.
+    /// Name matching does not require opening the file.
     /// </summary>
-    public static bool IsSearchable(string fullPath)
+    public static async ValueTask<StreamReader?> OpenTextAsync(
+        string fullPath,
+        CancellationToken cancellationToken)
     {
-        var info = new FileInfo(fullPath);
-        return info.Length <= WorkspaceLimits.MaximumGrepFileBytes
-            && !Workspace.LooksBinary(fullPath);
+        var stream = new FileStream(
+            fullPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: WorkspaceLimits.BinaryProbeBytes,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        try
+        {
+            if (stream.Length > WorkspaceLimits.MaximumGrepFileBytes
+                || await LooksBinaryAsync(stream, cancellationToken))
+            {
+                stream.Dispose();
+                return null;
+            }
+
+            stream.Position = 0;
+            return new StreamReader(stream);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
-    private static void AddSearchable(IEnumerable<string> paths, List<string> files)
+    private static async ValueTask<bool> LooksBinaryAsync(FileStream stream, CancellationToken cancellationToken)
     {
-        foreach (var path in paths)
+        var buffer = ArrayPool<byte>.Shared.Rent(WorkspaceLimits.BinaryProbeBytes);
+        try
+        {
+            var read = await stream.ReadAtLeastAsync(
+                buffer.AsMemory(0, WorkspaceLimits.BinaryProbeBytes),
+                WorkspaceLimits.BinaryProbeBytes,
+                throwOnEndOfStream: false,
+                cancellationToken);
+            return buffer.AsSpan(0, read).Contains((byte)0);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static IEnumerable<string> EnumerateCandidates(
+        Workspace workspace,
+        string location,
+        CancellationToken cancellationToken)
+    {
+        foreach (var path in workspace.EnumerateFiles(location, cancellationToken))
         {
             if (!Workspace.IsCredentialPath(path))
             {
-                files.Add(path);
+                yield return path;
             }
         }
     }

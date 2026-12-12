@@ -10,6 +10,9 @@
   (`ToolOutputText.LineSeparator`, `ToolOutputText.AppendLine`), never
   `Environment.NewLine` or `StringBuilder.AppendLine`. Tool text reaches
   providers and session files, so it stays identical on every platform.
+- Keep workspace content scans cancellable during traversal and line reads.
+  A shortened `search` page keeps complete file entries and includes the
+  continuation offset within the output budget.
 - Crystal-authored diagnostics rules still apply to host logs: no credentials,
   no raw API keys, no secret file contents.
 - Report HTTP raw hook failures by plugin directory, stage, and exception
