@@ -335,9 +335,10 @@ failures carry the slot and original cause in a separate exception. Session
 retry treats those failures and unresolved missing references as final for
 the attempt. Its surfaced details omit raw upload errors. A stream may replay
 only before it exposes its first event, including usage or metadata. The
-failed enumerator is disposed before replay. The official Gemini Files API
-description client uses this service with an unknown persistence scope, so
-its uploaded references are valid for the current request only.
+failed enumerator is disposed before replay. The final expiration pass starts
+again when any slot is replaced. The official Gemini Files API client uses
+this service with an unknown persistence scope for descriptions and session
+requests, so its uploaded references are valid for the current request only.
 
 ### CrystalCode.Server
 
@@ -515,7 +516,7 @@ its model-specific duration, page and context limits. A generation 403 or 404
 only replays when the authoritative file metadata endpoint also reports that
 the specific upload is missing: Gemini answers a deleted or expired file with
 403 `PERMISSION_DENIED` as often as 404. An upload that fails while waiting
-for processing, and every uploaded file after its description request
+for processing, and every uploaded file after its model request
 finishes, is deleted on a best-effort basis, because these references are valid
 for one request only and would otherwise hold project quota for 48 hours. Description tools use fixed messages for
 credential or permission rejection, quota or rate limiting, and upload or
@@ -1129,8 +1130,15 @@ attachment kind, MIME type, and document filename. The kind selects which
 detector validates the bytes against their recorded MIME type. Requests replay attachments in transcript order. An
 unavailable attachment or unsupported modality renders as its text label,
 and retries replay the same request. Session references are shared by
-resume, fork, and JSON export. The cap is 20 MiB per file and per prompt for non-image
-attachments. Terminal paste reads copied local files and Linux audio, video,
+resume, fork, and JSON export. Non-image files up to 20 MiB share a 20 MiB
+prompt budget. An adapter that declares session upload support can accept
+larger files within the declared modality limit and the 100 MB prompt and
+draft budget for large files. The media store accepts the same per-file
+host ceiling when loading saved non-image media. The Gemini adapter
+replaces large or over-budget inline slots with request-only Files API
+references in wire order, including attachments restored from history.
+The engine publishes Uploading and WaitingForModel through ActivityChanged.
+Terminal paste reads copied local files and Linux audio, video,
 or PDF clipboard bytes when exposed by the clipboard reader. Local file
 paths in terminal paste and ACP links follow the workspace file attachment
 fence and reject credential paths. Server receives bytes from its client
@@ -3500,9 +3508,10 @@ is written to `access.json`. `SessionOptionsChanged` carries the selectable
 session settings, each value naming the slash command that selects it; the
 session publishes it at start and whenever a value or its choices change, and
 not when nothing changed. `CodingSession.TryAttachImageFile` attaches an
-image file with `/attach`'s checks and returns the staged image.
+image file with the shared workspace and draft checks.
 The terminal routes its built-in `/attach` through `TryHandleAttachmentCommand`
-and adds the resulting reference to its composer. `HelpText` and `StatsText` render `/help` and `/stats` as plain text
+and adds the resulting image, audio, video, or document reference to its composer.
+`HelpText` and `StatsText` render `/help` and `/stats` as plain text
 beside `StatusText` and `ToolListText`.
 `crystal server` is the HTTP front end on this contract
 ([docs/server.md](docs/server.md)). It uses `SessionLauncher`,

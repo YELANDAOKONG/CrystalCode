@@ -136,6 +136,32 @@ public sealed class SessionStoreAttachmentTests
     [Theory]
     [InlineData(SessionStorageKind.Json)]
     [InlineData(SessionStorageKind.Sqlite)]
+    public void LargeDocument_RestoresFromTheSessionMediaStore(SessionStorageKind backend)
+    {
+        using var root = new TemporaryHome();
+        var store = new SessionStore(root.Home, new SessionStorageOptions(backend));
+        var document = CreateSession();
+        var bytes = new byte[ResourceKinds.MaximumAttachmentBytes + 1];
+        "%PDF-1.7"u8.CopyTo(bytes);
+        bytes[^1] = 1;
+        document.Attachments.Add(new()
+        {
+            Kind = ResourceKind.Document, Number = 1, MimeType = "application/pdf", FileName = "large.pdf", Data = bytes
+        });
+        store.Save(document);
+
+        Assert.True(store.TryLoad(document.Id!, out var loaded));
+        var saved = loaded.Attachments[^1];
+        Assert.Null(saved.Data);
+        Assert.NotNull(saved.ContentHash);
+        var resource = Assert.IsType<FileContent>(store.ReadAttachments(loaded.Attachments).Resources[(ResourceKind.Document, 1)]);
+        Assert.Equal("large.pdf", resource.File.FileName);
+        Assert.True(bytes.AsSpan().SequenceEqual(Assert.IsType<InlineMediaSource>(resource.File.Source).Data.Span));
+    }
+
+    [Theory]
+    [InlineData(SessionStorageKind.Json)]
+    [InlineData(SessionStorageKind.Sqlite)]
     public void Attachments_ShareTheBlobStoreAndKeepDamagedReferences(SessionStorageKind backend)
     {
         using var root = new TemporaryHome();

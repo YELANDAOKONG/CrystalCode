@@ -44,6 +44,7 @@ public sealed class BridgeParityTests
         ["Close"] = "CloseAsync covers it",
         ["TrySetDirectoryAccess"] = "/access as prompt text",
         ["TryAttachResource"] = "audio and embedded resource content blocks",
+        ["GetMaximumAttachmentBytes"] = "Engine applies the active model limit when Bridge stages the decoded media",
         ["TryAttachResourceFile"] = "file:// resource links",
         ["SubmitDraftAsync"] = "Terminal prompt capture; this surface uses SessionRunner",
         ["TryHandleAttachmentCommand"] = "Terminal /attach command",

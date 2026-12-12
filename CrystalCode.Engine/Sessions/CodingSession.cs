@@ -24,6 +24,7 @@ using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Engine.Events.Interfaces;
 using CrystalCode.Engine.Formatting;
 using CrystalCode.Engine.Home;
@@ -4827,7 +4828,7 @@ public sealed class CodingSession : ITurnObserver
         Note($"Attached  {image.Marker}  {Path.GetFileName(path)}");
     }
 
-    /// <summary>Handles the built-in terminal attachment command, returning a staged image or an error.</summary>
+    /// <summary>Handles the built-in terminal attachment command, returning staged media or an error.</summary>
     public bool TryHandleAttachmentCommand(string input, out SessionAttachmentPart? attachment, out string error)
     {
         attachment = null;
@@ -4839,8 +4840,16 @@ public sealed class CodingSession : ITurnObserver
         }
 
         CloseRecallWindow();
-        if (TryParseAttachmentPath(command.Argument, out var path, out error)
-            && TryAttachImageFile(path, out var image, out error))
+        if (!TryParseAttachmentPath(command.Argument, out var path, out error))
+        {
+            return true;
+        }
+
+        if (ResourceKinds.TryIdentifyAttachment(null, path, out var kind))
+        {
+            (attachment, error) = TryAttachResourceFile(kind, path);
+        }
+        else if (TryAttachImageFile(path, out var image, out error))
         {
             attachment = new SessionAttachmentPart(ResourceKind.Image, image!.Number);
         }
@@ -4866,7 +4875,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (paths.Count != 1 || string.IsNullOrWhiteSpace(paths[0]))
         {
-            error = "Usage: /attach <workspace-image-path>";
+            error = "Usage: /attach <workspace-file-path>";
             return false;
         }
 
@@ -4906,6 +4915,29 @@ public sealed class CodingSession : ITurnObserver
     private bool AcceptsResourceInput(ResourceKind kind) =>
         _multimodalClient is { } client && ResourceKinds.AcceptsInline(kind, _settings.ActiveModel, client.Capabilities);
 
+    /// <summary>Maximum draft attachment size for the currently selected model and modality.</summary>
+    public int GetMaximumAttachmentBytes(ResourceKind kind)
+    {
+        if (kind == ResourceKind.Image)
+        {
+            return AcceptsSessionImages ? ResourceFile.MaximumBytes : 0;
+        }
+
+        if (!AcceptsResourceInput(kind))
+        {
+            return 0;
+        }
+
+        var uploadLimit = (_multimodalClient as IMultimodalFileUploadClient)?.GetMaximumSessionUploadBytes(ResourceKinds.Modality(kind));
+        return (int)Math.Clamp(uploadLimit ?? ResourceFile.MaximumBytes,
+            ResourceFile.MaximumBytes, ResourceKinds.MaximumSessionUploadBytes);
+    }
+
+    private static string AttachmentTooLarge(ResourceKind kind, int limit) =>
+        limit == ResourceFile.MaximumBytes
+            ? $"The {ResourceKinds.Word(kind)} file exceeds the 20 MiB host limit."
+            : FormattableString.Invariant($"The {ResourceKinds.Word(kind)} file exceeds the attachment limit of {limit} bytes.");
+
     /// <summary>Stages validated media bytes for the caller's draft.</summary>
     public bool TryAttachResource(
         ResourceKind kind,
@@ -4927,15 +4959,16 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var name = ResourceKinds.Word(kind);
-        if (!AcceptsResourceInput(kind))
+        var limit = GetMaximumAttachmentBytes(kind);
+        if (limit == 0)
         {
             error = $"The selected model and provider do not support {name} input through this attachment path.";
             return false;
         }
 
-        if (bytes.IsEmpty || bytes.Length > ResourceFile.MaximumBytes)
+        if (bytes.IsEmpty || bytes.Length > limit)
         {
-            error = bytes.IsEmpty ? $"The {name} file is empty." : $"The {name} file exceeds the 20 MiB host limit.";
+            error = bytes.IsEmpty ? $"The {name} file is empty." : AttachmentTooLarge(kind, limit);
             return false;
         }
 
@@ -4955,7 +4988,8 @@ public sealed class CodingSession : ITurnObserver
     public (SessionAttachmentPart? Attachment, string Error) TryAttachResourceFile(ResourceKind kind, string path)
     {
         var name = ResourceKinds.Word(kind);
-        if (kind == ResourceKind.Image || !AcceptsResourceInput(kind))
+        var limit = GetMaximumAttachmentBytes(kind);
+        if (kind == ResourceKind.Image || limit == 0)
         {
             return (null, $"The selected model and provider do not support {name} input through this attachment path.");
         }
@@ -4979,9 +5013,9 @@ public sealed class CodingSession : ITurnObserver
         {
             using var stream = ResourceFile.Open(fullPath);
             var length = stream.Length;
-            if (length == 0 || length > ResourceFile.MaximumBytes)
+            if (length == 0 || length > limit)
             {
-                return (null, length == 0 ? $"The {name} file is empty." : $"The {name} file exceeds the 20 MiB host limit.");
+                return (null, length == 0 ? $"The {name} file is empty." : AttachmentTooLarge(kind, limit));
             }
 
             var bytes = new byte[(int)length];
@@ -5786,7 +5820,11 @@ public sealed class CodingSession : ITurnObserver
                 ledger.Record(scope, settings.Provider.Value, settings.Model, usage, startedUtc);
                 PublishCacheUsage();
             },
-            IsAuxiliary: auxiliary);
+            IsAuxiliary: auxiliary)
+        {
+            ReportAttachmentUpload = auxiliary ? null : uploading =>
+                PublishToolEvent(new ActivityChanged(uploading ? SessionActivity.Uploading : SessionActivity.WaitingForModel))
+        };
     }
 
     private IStreamingChatClient CreateClient(HarnessSettings settings, bool auxiliary = false)
@@ -9093,16 +9131,16 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        if (!_resourceDrafts.Validate(content, CurrentOrigin, AcceptsResourceInput, out var resourceError))
+        if (!_resourceDrafts.Validate(content, CurrentOrigin, GetMaximumAttachmentBytes, out var resourceError))
         {
             Error(resourceError);
             return false;
         }
 
         var queued = _queue.Contents();
-        if (forQueue && !_resourceDrafts.FitsQueue(content, queued))
+        if (forQueue && _resourceDrafts.QueueBudgetError(content, queued) is { Length: > 0 } budgetError)
         {
-            Error("Queued prompt attachments exceed the 20 MiB combined limit.");
+            Error(budgetError);
             return false;
         }
 
@@ -9493,7 +9531,7 @@ public sealed class CodingSession : ITurnObserver
             content = attachPendingImages ? AttachPendingImages(input) : input;
             // Queued submissions were validated together before acceptance.
             // The outbound projection can fall back to labels after a model change.
-            if (!fromQueue && !_resourceDrafts.Validate(content, CurrentOrigin, AcceptsResourceInput, out var resourceError))
+            if (!fromQueue && !_resourceDrafts.Validate(content, CurrentOrigin, GetMaximumAttachmentBytes, out var resourceError))
             {
                 Error(resourceError);
                 return;
@@ -10407,7 +10445,7 @@ public sealed class CodingSession : ITurnObserver
             var resourceTrim = _settings.EffectiveResourceTrim;
             var acceptsImages = AcceptsSessionImages;
             var resources = ResourceSnapshot()
-                .Where(pair => AcceptsResourceInput(pair.Key.Kind))
+                .Where(pair => ResourceFile.InlineDetails(pair.Value).Source.Length <= GetMaximumAttachmentBytes(pair.Key.Kind))
                 .ToDictionary();
 
             Task<TurnResult> Run(

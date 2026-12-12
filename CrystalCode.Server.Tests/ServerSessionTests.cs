@@ -931,6 +931,45 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
+    public async Task LargeDocument_StagesThroughKestrelAndPublishesUploadingActivity()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vision = new VisionModel { MaximumUploadBytes = 50_000_000, BeforeFirstResponse = release.Task };
+        await using var fixture = await ServerFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: launch => launch with { Provider = "seen", Model = "files" },
+            prepare: (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
+                """{"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"files":{"contextWindow":8192,"fileInput":true}}}}"""));
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        var bytes = new byte[21 * 1024 * 1024];
+        "%PDF-1.7"u8.CopyTo(bytes);
+        using var upload = await fixture.Http.PostAsync("/resources/document?name=large.pdf", new ByteArrayContent(bytes));
+        upload.EnsureSuccessStatusCode();
+        var staged = await ServerFixture.ReadJsonAsync(upload);
+        var number = staged.GetProperty("number").GetInt32();
+        var accepted = await fixture.PostAsync(fixture.Http, "/input", new { content = Parts("read ", "document", number) });
+        Assert.True(accepted.GetProperty("accepted").GetBoolean());
+        try
+        {
+            await events.WaitForAsync("activity.changed", static value =>
+                value.GetProperty("data").GetProperty("activity").GetString() == "uploading");
+            Assert.Equal("uploading", (await fixture.GetAsync(fixture.Http, "/snapshot")).GetProperty("activity").GetString());
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await events.WaitForAsync("activity.changed", static value =>
+            value.GetProperty("data").GetProperty("activity").GetString() == "waiting_for_model");
+        await events.WaitForAsync("turn.finished");
+        Assert.Equal("idle", (await fixture.GetAsync(fixture.Http, "/snapshot")).GetProperty("activity").GetString());
+        var downloaded = await fixture.Http.GetByteArrayAsync($"/resources/document/{number}");
+        Assert.True(bytes.AsSpan().SequenceEqual(downloaded));
+    }
+
+    [Fact]
     public async Task QueuedAttachments_RejectAnOversizedAdditionWithoutLosingAcceptedPrompts()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -130,7 +130,7 @@ internal static class ResourceFile
     }
 
     internal static bool MatchesMimeType(ResourceKind kind, string mimeType, ReadOnlySpan<byte> data) =>
-        ResourceKinds.All.Contains(kind) && !data.IsEmpty && data.Length <= MaximumBytes
+        ResourceKinds.All.Contains(kind) && !data.IsEmpty && data.Length <= ResourceKinds.SessionStorageLimit(kind)
         && string.Equals(DetectMimeType(kind, data), mimeType, StringComparison.Ordinal);
 
     private static string? DetectMimeType(ResourceKind kind, ReadOnlySpan<byte> data) => kind switch

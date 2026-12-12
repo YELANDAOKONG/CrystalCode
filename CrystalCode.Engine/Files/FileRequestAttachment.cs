@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 
 using CrystalCode.Engine.Files.Interfaces;
 
@@ -18,6 +19,22 @@ public sealed class FileRequestAttachment<T> where T : class
     {
         ArgumentNullException.ThrowIfNull(encoded);
         return new FileRequestAttachment<T>((_, _) => Task.FromResult(new PreparedFileReference<T>(encoded)));
+    }
+
+    /// <summary>Uploads a request slot from validated, stable inline bytes acquired only during preparation.</summary>
+    public static FileRequestAttachment<T> Upload(
+        Func<ReadOnlyMemory<byte>> getBytes,
+        Func<Stream, CancellationToken, Task<FileUploadResult<T>>> upload)
+    {
+        ArgumentNullException.ThrowIfNull(getBytes);
+        ArgumentNullException.ThrowIfNull(upload);
+        return new FileRequestAttachment<T>((preparation, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            var bytes = getBytes();
+            var content = new StoredAttachmentContent(bytes, SHA256.HashData(bytes.Span).ToImmutableArray());
+            return preparation.PrepareAsync<T>(content, null, static (_, _) => ValueTask.FromResult<T?>(null), upload, token);
+        });
     }
 
     /// <summary>Uses authorized, validated content and a provider upload that returns a ready reference.</summary>

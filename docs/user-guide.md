@@ -1236,7 +1236,9 @@ CLI `--provider` and `--model` override that selection for one run;
 `/context` stores each model's selected budget in `contextSelections`.
 `/tier` and `/speed` store each model's token in `tierSelections` and `speedSelections`.
 
-### Gemini Files API for description tools
+<a id="gemini-files-api-for-description-tools"></a>
+
+### Gemini Files API for descriptions and session attachments
 
 For an official Gemini Developer API provider using an API key, set
 `"filesApi": true` in the endpoint's `options` object. Edit the file that
@@ -1257,10 +1259,18 @@ available before requesting a description. Sizes are limited to 2 GB
 for audio and video and 50 MB for documents, before Gemini's model-specific
 limits.
 
+With the same option enabled on the session model's provider, attach a file
+with `/attach <workspace-file-path>`, paste a supported file, or stage it
+through Server or Bridge. Audio and video may be up to 100 MB and documents
+up to 50 MB. Files above 20 MiB share a 100 MB budget per prompt or queued
+batch. The session uploads those files before inference and can upload
+smaller attachments when replaying them would exceed the inline request
+budget. The terminal shows **Uploading** during transfer and processing.
+
 The Gemini Files API has a shared **20 GB storage quota per project**.
-Gemini automatically deletes uploaded files after **48 hours**. Each
-description that uses the Files API uploads a fresh copy. CrystalCode deletes
-that copy once the description finishes or the upload fails, so repeated large
+Gemini automatically deletes uploaded files after **48 hours**. Each request
+that uses the Files API uploads a fresh copy. CrystalCode deletes
+that copy when the request finishes, fails, or is cancelled, so repeated large
 uploads do not fill the quota. If the delete itself fails, the file stays
 until Gemini expires it.
 
@@ -1395,11 +1405,12 @@ in the same key batch. The composer and transcript show
 `[Image #N]`; pasted markers have a distinct color and behave as one editing
 unit. Typing the same text does not attach an image. Raw image data is kept out
 of rendered text.
-Copy a supported audio, video, PDF, or UTF-8 text file and paste it into the
-terminal composer with Ctrl+V. Linux also accepts audio, video, and PDF bytes
+Use `/attach <workspace-file-path>` or paste a supported audio, video, PDF,
+or UTF-8 text file into the terminal composer with Ctrl+V. Linux also accepts audio, video, and PDF bytes
 when the clipboard advertises that media type. The current model and its
 adapter must accept the corresponding inline input. Non-image attachments
-are limited to 20 MiB combined per prompt. Submitted attachments are stored
+are limited to 20 MiB combined per prompt. [Opt-in Gemini Files API](#gemini-files-api-for-descriptions-and-session-attachments)
+adds a separate budget for larger files. Submitted attachments are stored
 with the session. Resume and fork restore them, and later model requests
 send them when the current model and adapter support the corresponding
 input. The transcript displays numbered labels. JSON exports include the
@@ -2093,7 +2104,7 @@ Submitting returns the transcript viewport to the latest output.
 | `/plan` | | Toggle Plan / Work |
 | `/mode` | | List modes, or switch with `/mode <name>` |
 | `/approval` | | Cycle or set `default`, `edit`, `review`, `audit`, `full`. `model` shows or sets the approval model; `thinking`, `tier`, `speed`, and `context` cycle or set its gear and slots; `extended` configures extended approval |
-| `/attach` | | Attach an image from the workspace |
+| `/attach` | | Attach a supported media file from the workspace |
 | `/pursue` | | Work toward an objective until a checker model finds it met. `start <objective>`, `pause`, `resume`, `clear`, and `status` control it. `model [provider model]`, `thinking`, `tier`, `speed`, and `context` configure the checker like `/topic`; `compaction model [provider model]`, then `thinking`, `tier`, `speed`, `context`, sets the model that summarizes older entries for the checker (bare `compaction model` returns to the session compaction setting); `limit <name> <number|unlimited>` sets continuations, stalls, model-calls, tool-calls, duration (seconds), or wait (seconds). Settings write `config.json`. Approval and access rules still apply to every continuation |
 | `/title` | | Name the session; `/title <text>` is the same as `/topic set <text>`. Words such as `clear` and `on` are literal title text. Empty or invalid text shows a usage error. Refused during a turn or compaction; no topic subcommand completions |
 | `/topic` | | Show the session topic and naming settings. `/topic <text>` or `set <text>` names the session; `clear` removes the name; `regenerate` asks the topic model again. `on` and `off` switch naming. `resume on` or `resume off` sets whether a resumed session without a topic is named. `model [provider model]` selects its own model, and a bare `model` returns to the session model. `thinking` cycles or sets its gear; `tier`, `speed`, and `context` do the same for its own model. Settings write `config.json` |
@@ -2287,7 +2298,7 @@ is the workspace root.
 | `multi_read` | Plan, Work | Read 1 to 20 text ranges in one call (`files`, an array of entries with `path`, optional 1-based `offset` and `limit`). Repeat a path to read disjoint ranges. Results or errors are returned in request order within the output budget |
 | `describe_image` | Plan, Work | Describe an image through `imageModel` (`path`, optional `question`). Omitted while `imageModel` is off |
 | `describe_audio` | Plan, Work | Describe an audio file through `audioModel` (`path`, optional `question`). WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `audioModel` is off. The audio model's provider must accept audio input; Gemini does |
-| `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text. 20 MiB inline, with larger inputs through [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
+| `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text. 20 MiB inline, with larger inputs through [opt-in Gemini Files API](#gemini-files-api-for-descriptions-and-session-attachments). Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
 | `describe_video` | Plan, Work | Describe a video through `videoModel` (`path`, optional `question`). MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `videoModel` is off. The video model's provider must accept video input; Gemini does |
 | `view_image` | Plan, Work | Show an image to the current model (`path`). Present only while that model accepts images |
 | `view_audio` | Plan, Work | Send WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio to the current model (`path`) when it and its adapter support audio input |

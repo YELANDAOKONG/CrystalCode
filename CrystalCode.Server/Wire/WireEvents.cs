@@ -371,6 +371,7 @@ public static class WireEvents
         SessionActivity.WaitingForModel => "waiting_for_model",
         SessionActivity.CheckingObjective => "checking_objective",
         SessionActivity.WaitingForTask => "waiting_for_task",
+        SessionActivity.Uploading => "uploading",
         _ => "unknown"
     };
 

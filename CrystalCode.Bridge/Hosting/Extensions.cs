@@ -362,10 +362,18 @@ internal static class Extensions
     {
         var kind = CrystalWire.ReadResourceKind(parameters);
         var data = JsonParams.RequiredString(parameters, "data");
-        const int maximumBase64 = ((ResourceKinds.MaximumAttachmentBytes + 2) / 3) * 4;
-        if (data.Length > maximumBase64)
+        var limit = await bridge.Runner!.InvokeAsync(session => session.GetMaximumAttachmentBytes(kind), BridgeSession.DraftOrigin);
+        if (limit == 0)
         {
-            throw JsonRpcException.InvalidParams("The resource exceeds the 20 MiB host limit.");
+            var name = ResourceKinds.Word(kind);
+            throw JsonRpcException.InvalidParams(kind == ResourceKind.Image
+                ? "The selected model and provider do not support image input."
+                : $"The selected model and provider do not support {name} input through this attachment path.");
+        }
+
+        if (data.Length > ((limit + 2) / 3) * 4)
+        {
+            throw JsonRpcException.InvalidParams(FormattableString.Invariant($"The resource exceeds the attachment limit of {limit} bytes."));
         }
 
         byte[] bytes;

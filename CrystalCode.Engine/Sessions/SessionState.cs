@@ -152,6 +152,7 @@ public sealed class SessionState
                 break;
             case TurnFinished finished:
                 _turnActive = false;
+                _activity = SessionActivity.Idle;
                 CommitRound();
                 _lastTurn = finished;
                 _usage = finished.Usage;

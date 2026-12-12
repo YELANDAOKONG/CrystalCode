@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 using Crystal;
 using Crystal.Media;
@@ -11,19 +12,20 @@ using CrystalCode.Providers.Gemini;
 
 namespace CrystalCode.Connections.Gemini;
 
-/// <summary>Prepares one description attachment before handing the request to the Gemini chat adapter.</summary>
+/// <summary>Prepares and owns Files API uploads for Gemini chat and description requests.</summary>
 internal sealed class GeminiUploadMultimodalClient(
     GeminiMultimodalProvider model,
     GeminiFilesClient files,
     MultimodalFileRequests requests,
     HttpClient transport,
     HttpClient filesTransport,
-    int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit)
+    int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit,
+    Func<Action<bool>?>? reportUpload = null)
     : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
 {
     // Gemini accepts up to 100 MB of inline data per request. The limit applies to the whole request,
     // so the measured JSON body (base64, prompts, request overrides) is compared with it, not the file size.
-    internal const int DefaultInlineRequestLimit = 100_000_000;
+    internal const int DefaultInlineRequestLimit = GeminiMultimodalProvider.InlineRequestLimit;
     private const long MediaLimit = 2_000_000_000;
     private const long DocumentLimit = 50_000_000;
 
@@ -36,13 +38,79 @@ internal sealed class GeminiUploadMultimodalClient(
         _ => null
     };
 
-    public Task<MultimodalChatResponse> CompleteAsync(
-        MultimodalChatRequest request, CancellationToken cancellationToken = default) =>
-        model.CompleteAsync(request, cancellationToken);
+    public long? GetMaximumSessionUploadBytes(ContentModality modality) => GetMaximumUploadBytes(modality);
 
-    public IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(
-        MultimodalChatRequest request, CancellationToken cancellationToken = default) =>
-        model.StreamAsync(request, cancellationToken);
+    public async Task<MultimodalChatResponse> CompleteAsync(
+        MultimodalChatRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var plan = new GeminiSessionFileRequest(request, model, inlineRequestLimit, stream: false);
+        var uploaded = new List<GeminiUploadedFile>();
+        try
+        {
+            return await requests.CompleteAsync(SessionUploads(plan, uploaded), async (references, token) =>
+            {
+                try
+                {
+                    return await model.CompleteAsync(plan.WithReferences(references), token);
+                }
+                catch (GeminiException exception) when (!references.IsEmpty)
+                {
+                    throw await ClassifySendFailureAsync(exception, references, uploaded, token);
+                }
+            }, cancellationToken);
+        }
+        finally
+        {
+            await DeleteAllAsync(uploaded);
+        }
+    }
+
+    public async IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(
+        MultimodalChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var plan = new GeminiSessionFileRequest(request, model, inlineRequestLimit, stream: true);
+        var uploaded = new List<GeminiUploadedFile>();
+        try
+        {
+            await foreach (var item in requests.StreamAsync(SessionUploads(plan, uploaded), StreamPreparedAsync, cancellationToken))
+            {
+                yield return item;
+            }
+        }
+        finally
+        {
+            await DeleteAllAsync(uploaded);
+        }
+
+        async IAsyncEnumerable<MultimodalChatStreamEvent> StreamPreparedAsync(
+            ImmutableArray<GeminiUploadedFile> references, [EnumeratorCancellation] CancellationToken token)
+        {
+            await using var stream = model.StreamAsync(plan.WithReferences(references), token).GetAsyncEnumerator(token);
+            while (await MoveNextAsync())
+            {
+                yield return stream.Current;
+            }
+
+            async ValueTask<bool> MoveNextAsync()
+            {
+                try
+                {
+                    return await stream.MoveNextAsync();
+                }
+                catch (GeminiException exception) when (!references.IsEmpty)
+                {
+                    throw await ClassifySendFailureAsync(exception, references, uploaded, token);
+                }
+            }
+        }
+    }
+
+    private FileRequestAttachment<GeminiUploadedFile>[] SessionUploads(
+        GeminiSessionFileRequest plan, List<GeminiUploadedFile> uploaded) =>
+        plan.Uploads.Select(slot => FileRequestAttachment<GeminiUploadedFile>.Upload(() => slot.Source.Data,
+            (stream, token) => UploadAsync(stream, slot.Source.Length!.Value, slot.MimeType, uploaded, token))).ToArray();
 
     public async Task<MultimodalChatResponse> CompleteWithInlineFileAsync(
         MultimodalChatRequest request,
@@ -66,13 +134,20 @@ internal sealed class GeminiUploadMultimodalClient(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return await CompleteWithUploadAsync(request, getContent(), cancellationToken);
+        return await CompleteDescriptionAsync(request, getContent(), tryInline: false, cancellationToken);
     }
 
     public Task<MultimodalChatResponse> CompleteWithUploadAsync(
         MultimodalChatRequest request,
         IAttachmentContent content,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CompleteDescriptionAsync(request, content, tryInline: true, cancellationToken);
+
+    private Task<MultimodalChatResponse> CompleteDescriptionAsync(
+        MultimodalChatRequest request,
+        IAttachmentContent content,
+        bool tryInline,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(content);
@@ -97,7 +172,7 @@ internal sealed class GeminiUploadMultimodalClient(
         }
 
         var mime = UploadMimeType(media);
-        return Base64Length(content.Length) <= inlineRequestLimit
+        return tryInline && Base64Length(content.Length) <= inlineRequestLimit
             ? CompleteInlineOrUploadAsync()
             : UploadAndCompleteAsync();
 
@@ -120,19 +195,25 @@ internal sealed class GeminiUploadMultimodalClient(
                 ?? await UploadAndCompleteAsync();
         }
 
-        Task<MultimodalChatResponse> UploadAndCompleteAsync()
+        async Task<MultimodalChatResponse> UploadAndCompleteAsync()
         {
+            var uploaded = new List<GeminiUploadedFile>();
             var attachment = FileRequestAttachment<GeminiUploadedFile>.Upload(
                 content, scope: null, decode: static (_, _) => ValueTask.FromResult<GeminiUploadedFile?>(null),
-                upload: async (stream, token) =>
-                {
-                    var file = await files.UploadAsync(stream, content.Length, mime.Value, token);
-                    return new FileUploadResult<GeminiUploadedFile>(file, RemoteExpiresUtc: file.ExpiresAt);
-                });
-            return requests.CompleteAsync([attachment], SendAsync, cancellationToken);
+                upload: (stream, token) => UploadAsync(stream, content.Length, mime, uploaded, token));
+            try
+            {
+                return await requests.CompleteAsync([attachment],
+                    (references, token) => SendAsync(references, uploaded, token), cancellationToken);
+            }
+            finally
+            {
+                await DeleteAllAsync(uploaded);
+            }
         }
 
-        async Task<MultimodalChatResponse> SendAsync(ImmutableArray<GeminiUploadedFile> references, CancellationToken token)
+        async Task<MultimodalChatResponse> SendAsync(
+            ImmutableArray<GeminiUploadedFile> references, List<GeminiUploadedFile> uploaded, CancellationToken token)
         {
             var file = references[0];
             blocks[slot] = WithReference(media, new UriMediaSource(file.Uri, content.Length, file.ExpiresAt), mime);
@@ -149,29 +230,63 @@ internal sealed class GeminiUploadMultimodalClient(
             }
             catch (GeminiException exception)
             {
-                token.ThrowIfCancellationRequested();
-                // Gemini reports a deleted or expired file as 403 as often as 404, so the metadata lookup decides.
-                if (exception.StatusCode is 403 or 404 && await ConfirmMissingAsync(file.Name, token))
-                {
-                    throw new RemoteFileReferenceMissingException(0);
-                }
-
-                // Gemini may echo the uploaded reference or request body in an error.
-                var message = exception.StatusCode is { } status
-                    ? FormattableString.Invariant($"Gemini description request failed (HTTP {status}).")
-                    : "Gemini description request failed.";
-                throw new GeminiException(message, exception.StatusCode, retryAfter: exception.RetryAfter);
-            }
-            finally
-            {
-                // Without a persistence scope this reference serves only this request, so do not
-                // leave it in the project's Files API quota until it expires.
-                await DeleteQuietlyAsync(file.Name);
+                throw await ClassifySendFailureAsync(exception, references, uploaded, token, description: true);
             }
         }
     }
 
     private static long Base64Length(long length) => (length + 2) / 3 * 4;
+
+    private async Task<FileUploadResult<GeminiUploadedFile>> UploadAsync(Stream stream, long length, MediaMimeType mime,
+        List<GeminiUploadedFile> uploaded, CancellationToken token)
+    {
+        var report = reportUpload?.Invoke();
+        report?.Invoke(true);
+        try
+        {
+            var file = await files.UploadAsync(stream, length, mime.Value, token);
+            uploaded.Add(file);
+            return new FileUploadResult<GeminiUploadedFile>(file, RemoteExpiresUtc: file.ExpiresAt);
+        }
+        finally
+        {
+            report?.Invoke(false);
+        }
+    }
+
+    private async Task<Exception> ClassifySendFailureAsync(GeminiException exception,
+        ImmutableArray<GeminiUploadedFile> references, List<GeminiUploadedFile> uploaded,
+        CancellationToken token, bool description = false)
+    {
+        token.ThrowIfCancellationRequested();
+        if (exception.StatusCode is 403 or 404)
+        {
+            for (var index = 0; index < references.Length; index++)
+            {
+                var file = references[index];
+                if (await ConfirmMissingAsync(file.Name, token))
+                {
+                    // Release the rejected attempt's uploads before a possible replay.
+                    await DeleteAllAsync(uploaded);
+                    return new RemoteFileReferenceMissingException(index);
+                }
+            }
+        }
+
+        // The provider can echo the reference or request body.
+        var subject = description ? "Gemini description request" : "Gemini request";
+        var message = exception.StatusCode is { } status
+            ? FormattableString.Invariant($"{subject} failed (HTTP {status}).")
+            : $"{subject} failed.";
+        return new GeminiException(message, exception.StatusCode, retryAfter: exception.RetryAfter);
+    }
+
+    private async Task DeleteAllAsync(List<GeminiUploadedFile> uploaded)
+    {
+        var deletions = uploaded.Select(file => DeleteQuietlyAsync(file.Name)).ToArray();
+        uploaded.Clear();
+        await Task.WhenAll(deletions);
+    }
 
     public void Dispose()
     {
@@ -198,7 +313,8 @@ internal sealed class GeminiUploadMultimodalClient(
         {
             return await files.IsMissingAsync(name, cancellationToken);
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException)
+        catch (Exception exception) when (exception is GeminiException or HttpRequestException
+            or IOException or TimeoutException or OperationCanceledException)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return false;
@@ -209,12 +325,13 @@ internal sealed class GeminiUploadMultimodalClient(
     {
         AudioContent audio => audio.Audio.Source is ReplayableStreamMediaSource or InlineMediaSource,
         VideoContent video => video.Video.Source is ReplayableStreamMediaSource or InlineMediaSource,
-        FileContent file => file.File.Source is ReplayableStreamMediaSource,
+        FileContent file => file.File.Source is ReplayableStreamMediaSource or InlineMediaSource,
         _ => false
     };
 
-    private static MediaMimeType UploadMimeType(MultimodalContent block) => block switch
+    internal static MediaMimeType UploadMimeType(MultimodalContent block) => block switch
     {
+        ImageContent image => image.Image.MimeType,
         AudioContent audio => audio.Audio.MimeType,
         VideoContent { Video.MimeType.Value: "video/mov" } => new MediaMimeType("video/quicktime"),
         VideoContent video => video.Video.MimeType,
@@ -222,8 +339,9 @@ internal sealed class GeminiUploadMultimodalClient(
         _ => throw new ArgumentException("Gemini cannot upload this type of media.", nameof(block))
     };
 
-    private static MultimodalContent WithReference(MultimodalContent block, MediaSource source, MediaMimeType mime) => block switch
+    internal static MultimodalContent WithReference(MultimodalContent block, MediaSource source, MediaMimeType mime) => block switch
     {
+        ImageContent image => new ImageContent(new ImageMedia(source, mime)),
         AudioContent audio => new AudioContent(new AudioMedia(
             source, mime, audio.Audio.Codec, audio.Audio.Duration, audio.Audio.SampleRate, audio.Audio.ChannelCount)),
         VideoContent video => new VideoContent(new VideoMedia(

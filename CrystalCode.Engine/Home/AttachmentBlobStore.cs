@@ -21,9 +21,9 @@ internal sealed class AttachmentBlobStore
 
     public string Store(ResourceKind kind, ReadOnlySpan<byte> data, string mimeType)
     {
-        if (data.IsEmpty || data.Length > ResourceFile.MaximumBytes)
+        if (data.IsEmpty || data.Length > ResourceKinds.SessionStorageLimit(kind))
         {
-            throw new InvalidDataException("Attachment data must be between 1 byte and 20 MiB.");
+            throw new InvalidDataException("Attachment data is outside the session media size limit.");
         }
 
         if (!ResourceFile.MatchesMimeType(kind, mimeType, data))
@@ -44,7 +44,7 @@ internal sealed class AttachmentBlobStore
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        if (TryLoad(kind, hash, mimeType, out _))
+        if (HasContent(path, hash, data.Length))
         {
             if (!OperatingSystem.IsWindows())
             {
@@ -62,14 +62,33 @@ internal sealed class AttachmentBlobStore
     public IAttachmentContent? ReadAttachment(ResourceKind kind, string? hash, string mimeType, long maximumBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
-        var limit = Math.Min(maximumBytes, ResourceFile.MaximumBytes);
+        var limit = Math.Min(maximumBytes, ResourceKinds.SessionStorageLimit(kind));
         return hash is not null && TryLoad(kind, hash, mimeType, limit, out var bytes)
             ? new StoredAttachmentContent(bytes, Convert.FromHexString(hash).ToImmutableArray())
             : null;
     }
 
     public bool TryLoad(ResourceKind kind, string? hash, string mimeType, out byte[] data) =>
-        TryLoad(kind, hash, mimeType, ResourceFile.MaximumBytes, out data);
+        TryLoad(kind, hash, mimeType, ResourceKinds.SessionStorageLimit(kind), out data);
+
+    private static bool HasContent(string path, string hash, int length)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            {
+                return false;
+            }
+
+            using var stream = File.OpenRead(path);
+            return stream.Length == length && Convert.ToHexString(SHA256.HashData(stream))
+                .Equals(hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     private bool TryLoad(ResourceKind kind, string? hash, string mimeType, long maximumBytes, out byte[] data)
     {

@@ -8,6 +8,10 @@ namespace CrystalCode.Engine.Configuration;
 public static class ResourceKinds
 {
     public const int MaximumAttachmentBytes = 20 * 1024 * 1024;
+    public const int MaximumSessionUploadBytes = 100_000_000;
+
+    internal static int SessionStorageLimit(ResourceKind kind) =>
+        kind == ResourceKind.Image ? MaximumAttachmentBytes : MaximumSessionUploadBytes;
 
     public static IReadOnlyList<ResourceKind> All { get; } = [ResourceKind.Image, ResourceKind.Audio, ResourceKind.Video, ResourceKind.Document];
 

@@ -2,6 +2,7 @@ using System.Globalization;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 
 using CrystalCode.Engine.Configuration;
@@ -33,14 +34,52 @@ internal static class AttachmentEndpoints
                 return Json.Problem(503, "The session is not ready.");
             }
 
-            var data = await ReadBytesAsync(context.Request, token);
-            if (data is null)
-            {
-                return Json.Problem(413, "The resource exceeds the 20 MiB host limit.");
-            }
-
             var client = AccessGuard.Client(context);
             var requestId = context.Request.Query["clientRequestId"].ToString();
+            if (server.Requests.Find(client, requestId) is { } previous)
+            {
+                return WriteOutcome(await previous.WaitAsync(token));
+            }
+
+            var limit = await runner.InvokeAsync(session => session.GetMaximumAttachmentBytes(resourceKind), client);
+            if (limit == 0)
+            {
+                var name = ResourceKinds.Word(resourceKind);
+                return Json.Problem(400, resourceKind == ResourceKind.Image
+                    ? "The selected model and provider do not support image input."
+                    : $"The selected model and provider do not support {name} input through this attachment path.");
+            }
+
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature
+                && feature.MaxRequestBodySize is { } existingLimit && existingLimit <= limit)
+            {
+                // Allow the bounded reader to detect the first byte beyond the attachment limit.
+                feature.MaxRequestBodySize = (long)limit + 1;
+            }
+
+            byte[]? data;
+            try
+            {
+                data = await ReadBytesAsync(context.Request, limit, token);
+            }
+            catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                data = null;
+            }
+            catch (Exception exception) when (exception is EndOfStreamException
+                or BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest })
+            {
+                return Json.Problem(400, "The attachment request body is incomplete.");
+            }
+
+            if (data is null)
+            {
+                var message = limit == ResourceKinds.MaximumAttachmentBytes
+                    ? "The resource exceeds the 20 MiB host limit."
+                    : FormattableString.Invariant($"The resource exceeds the attachment limit of {limit} bytes.");
+                return Json.Problem(413, message);
+            }
+
             var fileName = context.Request.Query["name"].ToString();
             var outcome = await server.Requests.RunOnceAsync(client, requestId, async () =>
             {
@@ -58,9 +97,7 @@ internal static class AttachmentEndpoints
                     }))
                     : RequestOutcome.Error(400, result.error);
             });
-            return outcome.Problem is not null
-                ? Json.Problem(outcome.Status, outcome.Problem)
-                : Results.Text(outcome.Json!, "application/json");
+            return WriteOutcome(outcome);
         });
 
         app.MapGet("/resources/{kind}/{number}", async (HttpContext context, string kind, string number) =>
@@ -91,6 +128,10 @@ internal static class AttachmentEndpoints
         });
     }
 
+    private static IResult WriteOutcome(RequestOutcome outcome) => outcome.Problem is not null
+        ? Json.Problem(outcome.Status, outcome.Problem)
+        : Results.Text(outcome.Json!, "application/json");
+
     private static IResult ReadAttachment(ResourceKind kind,
         (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri) attachment)
     {
@@ -108,11 +149,18 @@ internal static class AttachmentEndpoints
     }
 
     /// <summary>Returns null when the body exceeds the host attachment limit.</summary>
-    private static async Task<byte[]?> ReadBytesAsync(HttpRequest request, CancellationToken cancellationToken)
+    private static async Task<byte[]?> ReadBytesAsync(HttpRequest request, int limit, CancellationToken cancellationToken)
     {
-        if (request.ContentLength > ResourceKinds.MaximumAttachmentBytes)
+        if (request.ContentLength > limit)
         {
             return null;
+        }
+
+        if (request.ContentLength is { } length)
+        {
+            var data = new byte[checked((int)length)];
+            await request.Body.ReadExactlyAsync(data, cancellationToken);
+            return data;
         }
 
         using var stream = new MemoryStream();
@@ -120,7 +168,7 @@ internal static class AttachmentEndpoints
         int read;
         while ((read = await request.Body.ReadAsync(buffer, cancellationToken)) > 0)
         {
-            if (stream.Length + read > ResourceKinds.MaximumAttachmentBytes)
+            if (stream.Length + read > limit)
             {
                 return null;
             }

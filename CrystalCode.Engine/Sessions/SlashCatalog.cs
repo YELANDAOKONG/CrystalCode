@@ -78,7 +78,7 @@ public static class SlashCatalog
             ["start", "status", "pause", "resume", "clear", "model", "thinking", "tier", "speed", "context", "compaction", "limit"]),
         new(SessionVerb.Describe, "describe", [], "Show or set the image, audio, video, and document description models",
             ["image", "audio", "video", "document"]),
-        new(SessionVerb.Attach, "attach", ["image"], "Attach a workspace image"),
+        new(SessionVerb.Attach, "attach", ["image"], "Attach a workspace media file"),
         new(SessionVerb.Quick, "quick", ["shortcuts"], "List quick prompts or send one by name", ["list", "send"]),
         new(SessionVerb.Edit, "edit", ["editor"], "Open the full-screen editor (F8 in the terminal)"),
         new(SessionVerb.Export, "export", [], "Export markdown, json, or show usage"),

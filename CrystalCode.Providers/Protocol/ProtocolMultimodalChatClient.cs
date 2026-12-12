@@ -18,17 +18,20 @@ internal sealed class ProtocolMultimodalChatClient
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
     private readonly IReadOnlyDictionary<string, string> _httpHeaders;
+    private readonly int? _maximumRequestBytes;
 
     public ProtocolMultimodalChatClient(
         IMultimodalProtocolCodec codec,
         ProtocolOptions options,
         HttpClient? httpClient,
-        IReadOnlyDictionary<string, string>? httpHeaders = null)
+        IReadOnlyDictionary<string, string>? httpHeaders = null,
+        int? maximumRequestBytes = null)
     {
         ArgumentNullException.ThrowIfNull(codec);
         ArgumentNullException.ThrowIfNull(options);
         _codec = codec;
         _options = options;
+        _maximumRequestBytes = maximumRequestBytes;
         _httpHeaders = RequestHeaders.Validate(httpHeaders, codec.ReservedHeaders);
         if (httpClient is null)
         {
@@ -70,10 +73,16 @@ internal sealed class ProtocolMultimodalChatClient
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
         using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
-        var body = WriteRequest(tracking, request, stream: false);
+        var body = EncodeRequest(tracking, request, stream: false);
         return body.Length <= maximumBytes
             ? await SendCompletionAsync(tracking, body, cancellationToken).ConfigureAwait(false)
             : null;
+    }
+
+    internal int MeasureRequest(MultimodalChatRequest request, bool stream)
+    {
+        using var tracking = new ProtocolRequestTracking(_options.RequestContext, _codec.CreateRequestUsageReader());
+        return EncodeRequest(tracking, request, stream).Length;
     }
 
     private async Task<MultimodalChatResponse> SendCompletionAsync(
@@ -156,7 +165,18 @@ internal sealed class ProtocolMultimodalChatClient
         }
     }
 
-    private byte[] WriteRequest(ProtocolRequestTracking tracking, MultimodalChatRequest request, bool stream) =>
+    private byte[] WriteRequest(ProtocolRequestTracking tracking, MultimodalChatRequest request, bool stream)
+    {
+        var body = EncodeRequest(tracking, request, stream);
+        if (body.Length > _maximumRequestBytes)
+        {
+            throw _codec.CreateException("The model request is too large. Trim older attachments or reduce the input.", statusCode: 413);
+        }
+
+        return body;
+    }
+
+    private byte[] EncodeRequest(ProtocolRequestTracking tracking, MultimodalChatRequest request, bool stream) =>
         RequestBodyOverlay.Apply(_codec.WriteRequest(tracking.Bind(_options), request, stream), _options.RequestBody);
 
     private async Task<HttpResponseMessage> SendAsync(

@@ -272,25 +272,33 @@ internal sealed class FileReferencePreparation(
             attachments[index] = await prepare[index](cancellationToken);
         }
 
-        for (var index = 0; index < attachments.Length; index++)
+        var replaced = new bool[attachments.Length];
+        while (true)
         {
-            if (!HasExpired(attachments[index]))
+            cancellationToken.ThrowIfCancellationRequested();
+            var index = Array.FindIndex(attachments, HasExpired);
+            if (index < 0)
             {
-                continue;
+                return [.. attachments];
             }
 
-            await InvalidateAsync(attachments[index], cancellationToken);
-            var replacement = await prepare[index](cancellationToken);
-            if (HasExpired(replacement))
+            try
             {
-                throw new FileAttachmentPreparationException(
-                    index, new IOException("The remote file reference expired before the request was sent."));
+                await InvalidateAsync(attachments[index], cancellationToken);
+                if (replaced[index])
+                {
+                    throw new IOException("The remote file reference expired before the request was sent.");
+                }
+            }
+            catch (Exception exception)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new FileAttachmentPreparationException(index, exception);
             }
 
-            attachments[index] = replacement;
+            attachments[index] = await prepare[index](cancellationToken);
+            replaced[index] = true;
         }
-
-        return [.. attachments];
     }
 
     private bool HasExpired<T>(PreparedFileReference<T> attachment) where T : class =>

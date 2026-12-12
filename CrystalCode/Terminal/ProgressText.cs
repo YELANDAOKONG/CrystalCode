@@ -18,6 +18,7 @@ namespace CrystalCode.Terminal;
 public static class ProgressText
 {
     public const string WaitingForModel = "Waiting For Model";
+    public const string Uploading = "Uploading";
 
     public const string Thinking = "Thinking";
 

@@ -39,6 +39,131 @@ public sealed class GeminiFilesTests
     private const string Active = """{"name":"files/first-file","state":"ACTIVE","uri":"https://generativelanguage.googleapis.com/v1beta/files/first-file"}""";
     private const string Result = """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}""";
 
+    [Theory]
+    [InlineData(21 * 1024 * 1024, GeminiUploadMultimodalClient.DefaultInlineRequestLimit)]
+    [InlineData(1024, 1000)]
+    public async Task SessionStream_UploadsLargeOrOverBudgetHistoryAndReportsUploadActivity(int length, int limit)
+    {
+        using var home = new TemporaryDirectory();
+        var bytes = new byte[length];
+        "%PDF-1.7"u8.CopyTo(bytes);
+        var activity = new List<bool>();
+        var transport = new ScriptedTransport(
+            (request, _) =>
+            {
+                Assert.Equal(new[] { true }, activity);
+                Assert.Equal(UploadPath, request.RequestUri!.AbsolutePath);
+                return Completed(UploadStarted());
+            },
+            async (request, token) =>
+            {
+                Assert.Equal(length, request.Content!.Headers.ContentLength);
+                await using var body = await request.Content.ReadAsStreamAsync(token);
+                Assert.Equal(SHA256.HashData(bytes), await SHA256.HashDataAsync(body, token));
+                return Json(UploadFile(Active));
+            },
+            async (request, token) =>
+            {
+                Assert.Equal(new[] { true, false }, activity);
+                Assert.EndsWith(":streamGenerateContent", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStreamAsync(token));
+                var content = body.RootElement.GetProperty("contents");
+                var parts = content[0].GetProperty("parts");
+                Assert.Equal("before", parts[0].GetProperty("text").GetString());
+                Assert.Equal(FileUri, parts[1].GetProperty("fileData").GetProperty("fileUri").GetString());
+                Assert.Equal("after", parts[2].GetProperty("text").GetString());
+                Assert.Equal("follow up", content[2].GetProperty("parts")[0].GetProperty("text").GetString());
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"data: {Result}\n\n", Encoding.UTF8, "text/event-stream")
+                };
+            },
+            ExpectDelete());
+        var client = CreateClient(home.Root, transport, limit, activity.Add);
+        using var lifetime = (IDisposable)client;
+        var file = new FileContent(new FileMedia(new InlineMediaSource(bytes), new MediaMimeType("application/pdf")));
+        var request = new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User, [new TextContent("before"), file, new TextContent("after")]),
+            new MultimodalMessage(MultimodalChatRole.Assistant, [new TextContent("previous answer")]),
+            new MultimodalMessage(MultimodalChatRole.User, [new TextContent("follow up")])
+        ]);
+        var events = new List<MultimodalChatStreamEvent>();
+        await foreach (var item in client.StreamAsync(request))
+        {
+            events.Add(item);
+        }
+
+        Assert.Contains(events, item => item is MultimodalMessageTextDelta { Text: "done" });
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task SessionStream_CleansUpEarlierUploadWhenAnotherFails()
+    {
+        using var home = new TemporaryDirectory();
+        var activity = new List<bool>();
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Active))),
+            (_, _) => Completed(Json("""{"error":{"message":"private provider detail"}}""", HttpStatusCode.TooManyRequests)),
+            ExpectDelete());
+        var client = CreateClient(home.Root, transport, 400, activity.Add);
+        using var lifetime = (IDisposable)client;
+        var first = new InlineMediaSource(new byte[1024]);
+        var second = new InlineMediaSource(new byte[2048]);
+        var request = new MultimodalChatRequest(
+        [
+            new MultimodalMessage(MultimodalChatRole.User,
+                [new FileContent(new FileMedia(first, new MediaMimeType("application/pdf"))),
+                 new FileContent(new FileMedia(second, new MediaMimeType("application/pdf")))])
+        ]);
+        await using var stream = client.StreamAsync(request).GetAsyncEnumerator();
+        var failure = await Assert.ThrowsAsync<FileAttachmentPreparationException>(() => stream.MoveNextAsync().AsTask());
+        Assert.Equal(1, failure.AttachmentIndex);
+        Assert.Contains("quota or rate limit", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(new[] { true, false, true, false }, activity);
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task DescribeDocument_UsesUploadWhenTheInlineRequestDoesNotFit()
+    {
+        using var home = new TemporaryDirectory();
+        var path = Path.Combine(home.Root, "report.pdf");
+        await File.WriteAllBytesAsync(path, "%PDF-1.7\n"u8.ToArray());
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(Active))),
+            (_, _) => Completed(Json(Result)),
+            ExpectDelete());
+        var client = CreateClient(home.Root, transport, ForceUpload);
+        using var lifetime = (IDisposable)client;
+        var describer = new ResourceDescriber(() => client, "system", null, _ => "describe");
+
+        Assert.Equal("done", await describer.DescribeFileAsync(ResourceKind.Document, path, null, default));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Fact]
+    public async Task DescribeVideo_DeletesAFileRejectedBeforeInference()
+    {
+        using var home = new TemporaryDirectory();
+        var expired = Active.Replace("\"state\":\"ACTIVE\"",
+            "\"state\":\"ACTIVE\",\"expirationTime\":\"2000-01-01T00:00:00Z\"", StringComparison.Ordinal);
+        var transport = new ScriptedTransport(
+            (_, _) => Completed(UploadStarted()),
+            (_, _) => Completed(Json(UploadFile(expired))),
+            ExpectDelete());
+        var client = CreateClient(home.Root, transport, ForceUpload);
+        using var lifetime = (IDisposable)client;
+        var content = new Attachment();
+        var upload = Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client);
+
+        await Assert.ThrowsAsync<FileAttachmentPreparationException>(() => upload.CompleteWithUploadAsync(Request(content), content));
+        Assert.Equal(0, transport.Pending);
+    }
+
     [Fact]
     public async Task Files_WaitsForProcessingAndKeepsTheKeyOffTheUploadUrl()
     {
@@ -734,11 +859,12 @@ public sealed class GeminiFilesTests
     }
 
     private static IStreamingMultimodalChatClient CreateClient(
-        string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000)
+        string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000, Action<bool>? report = null)
     {
         var factory = new GeminiClientFactory(timeout => new HttpClient(transport) { Timeout = timeout }, inlineRequestLimit);
         return factory.CreateMultimodal(Settings(filesApi: true), new ProviderCredential(Key),
-            () => new ProviderRequestContext("test", null, _ => { }), new MultimodalFileRequests(root));
+            () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
+            new MultimodalFileRequests(root));
     }
 
     private static HarnessSettings Settings(bool filesApi)

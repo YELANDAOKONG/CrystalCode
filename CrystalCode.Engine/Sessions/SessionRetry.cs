@@ -176,6 +176,7 @@ public static class SessionRetry
             401 or 403 => "The model provider denied access. Check the configured credentials and model access.",
             404 => "The model provider could not find the requested model or endpoint.",
             408 or 504 => "The request timed out.",
+            413 => "The model request is too large. Trim older attachments or reduce the input.",
             429 => "The model provider rate limit was reached.",
             >= 500 and < 600 => "The model provider returned a server error.",
             _ when exception is TimeoutException or OperationCanceledException => "The request timed out.",
@@ -258,7 +259,7 @@ public static class SessionRetry
 
     private static bool IsNonRetryableStatus(ChatProviderException? fault)
     {
-        return fault?.StatusCode is 401 or 403;
+        return fault?.StatusCode is 401 or 403 or 413;
     }
 
     private static bool IsRetryableStatus(ChatProviderException? fault)

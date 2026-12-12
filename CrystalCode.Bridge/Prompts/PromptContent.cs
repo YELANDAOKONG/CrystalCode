@@ -57,7 +57,7 @@ internal static class PromptContent
                 "image" => await ImageAsync(JsonParams.RequiredString(block, "data"), attach, warnings),
                 "audio" => await AudioAsync(block, attachResource!),
                 "resource" => await ResourceAsync(block, attach, warnings, attachResource),
-                "resource_link" => await LinkAsync(block, attachFile, attachResourceFile, claimDraft),
+                "resource_link" => await LinkAsync(block, attachFile, warnings, attachResourceFile, claimDraft),
                 _ => throw JsonRpcException.InvalidParams("Unsupported content block type.")
             };
             if (part is SessionTextPart text)
@@ -118,17 +118,16 @@ internal static class PromptContent
         JsonElement block,
         Func<ResourceKind, ReadOnlyMemory<byte>, string?, Task<PromptAttachmentResult>> attach)
     {
-        var data = DecodeResource(JsonParams.RequiredString(block, "data"), "audio.data");
+        var data = DecodeResource(JsonParams.RequiredString(block, "data"), "audio.data", ResourceKinds.MaximumSessionUploadBytes);
         var result = await attach(ResourceKind.Audio, data, null);
         return result.Attachment ?? throw JsonRpcException.InvalidParams(result.Error);
     }
 
-    private static byte[] DecodeResource(string base64, string field)
+    private static byte[] DecodeResource(string base64, string field, int limit)
     {
-        const int maximumBase64 = ((ImageAttachment.MaximumBytes + 2) / 3) * 4;
-        if (base64.Length > maximumBase64)
+        if (base64.Length > ((limit + 2) / 3) * 4)
         {
-            throw JsonRpcException.InvalidParams("The resource exceeds the 20 MiB host limit.");
+            throw JsonRpcException.InvalidParams(FormattableString.Invariant($"The resource exceeds the attachment limit of {limit} bytes."));
         }
 
         try
@@ -158,13 +157,23 @@ internal static class PromptContent
         if (resource.TryGetProperty("text", out var textElement) && textElement.ValueKind == JsonValueKind.String)
         {
             var text = textElement.GetString()!;
-            if (attachResource is not null && mimeType == "text/plain"
-                && System.Text.Encoding.UTF8.GetByteCount(text) <= ImageAttachment.MaximumBytes)
+            if (attachResource is not null && mimeType == "text/plain")
             {
+                var byteCount = System.Text.Encoding.UTF8.GetByteCount(text);
+                if (byteCount > ResourceKinds.MaximumSessionUploadBytes)
+                {
+                    throw JsonRpcException.InvalidParams("The document exceeds the 100 MB session upload limit.");
+                }
+
                 var result = await attachResource(ResourceKind.Document, System.Text.Encoding.UTF8.GetBytes(text), heading);
                 if (result.Attachment is { } attachment)
                 {
                     return attachment;
+                }
+
+                if (byteCount > ResourceKinds.MaximumAttachmentBytes)
+                {
+                    throw JsonRpcException.InvalidParams(result.Error);
                 }
             }
 
@@ -172,19 +181,28 @@ internal static class PromptContent
         }
 
         var blob = JsonParams.RequiredString(resource, "blob");
-        var bytes = DecodeResource(blob, "resource.blob");
+        var kind = ResourceKind.Image;
+        var isImage = mimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
+        var isResource = !isImage && attachResource is not null && ResourceKinds.TryIdentifyAttachment(mimeType, heading, out kind);
+        var bytes = DecodeResource(blob, "resource.blob",
+            isResource ? ResourceKinds.MaximumSessionUploadBytes : ResourceKinds.MaximumAttachmentBytes);
 
-        if (mimeType is not null && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        if (isImage)
         {
             return await AttachAsync(bytes, attach, warnings);
         }
 
-        if (attachResource is not null && ResourceKinds.TryIdentifyAttachment(mimeType, heading, out var kind))
+        if (isResource)
         {
-            var result = await attachResource(kind, bytes, heading);
+            var result = await attachResource!(kind, bytes, heading);
             if (result.Attachment is { } attachment)
             {
                 return attachment;
+            }
+
+            if (bytes.Length > ResourceKinds.MaximumAttachmentBytes)
+            {
+                throw JsonRpcException.InvalidParams(result.Error);
             }
 
             if (!IsTextMime(mimeType))
@@ -209,6 +227,7 @@ internal static class PromptContent
     /// image, or no image input), the link becomes the file mention.
     /// </summary>
     private static async Task<SessionContentPart> LinkAsync(JsonElement block, Func<string, Task<PromptAttachmentResult>> attachFile,
+        List<string> warnings,
         Func<ResourceKind, string, Task<PromptAttachmentResult>>? attachResourceFile,
         Func<SessionAttachmentPart, Task<bool>>? claimDraft)
     {
@@ -230,10 +249,15 @@ internal static class PromptContent
                 return image;
             }
 
-            if (attachResourceFile is not null && ResourceKinds.TryIdentifyAttachment(mimeType, path, out var kind)
-                && (await attachResourceFile(kind, path)).Attachment is { } attachment)
+            if (attachResourceFile is not null && ResourceKinds.TryIdentifyAttachment(mimeType, path, out var kind))
             {
-                return attachment;
+                var result = await attachResourceFile(kind, path);
+                if (result.Attachment is { } attachment)
+                {
+                    return attachment;
+                }
+
+                warnings.Add(ResourceKinds.Title(kind) + " not attached: " + OneLine(result.Error));
             }
         }
 

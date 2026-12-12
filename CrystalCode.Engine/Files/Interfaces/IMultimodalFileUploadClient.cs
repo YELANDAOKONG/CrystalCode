@@ -9,6 +9,9 @@ public interface IMultimodalFileUploadClient : IStreamingMultimodalChatClient
     /// <summary>Returns the effective upload input limit for this model and modality, or null when unsupported.</summary>
     long? GetMaximumUploadBytes(ContentModality modality);
 
+    /// <summary>Returns the upload limit for attachments in ordinary multimodal requests.</summary>
+    long? GetMaximumSessionUploadBytes(ContentModality modality) => null;
+
     /// <summary>
     /// Completes a validated inline description request. Clients with a smaller wire budget
     /// can use <paramref name="getContent"/> to upload the same bytes before sending.

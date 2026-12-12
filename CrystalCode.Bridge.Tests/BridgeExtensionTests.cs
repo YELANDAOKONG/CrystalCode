@@ -6,6 +6,7 @@ using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 
 using CrystalCode.Bridge.Tests.Support;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Prompts;
 
@@ -219,6 +220,51 @@ public sealed class BridgeExtensionTests
         var snapshot = (await fixture.RequestAsync("_crystal/snapshot", new { sessionId = id })).GetProperty("result");
         Assert.Equal("Tidy the build", snapshot.GetProperty("chrome").GetProperty("topic").GetString());
         Assert.Equal("idle", snapshot.GetProperty("activity").GetString());
+    }
+
+    [Fact]
+    public async Task LargeDocumentLink_ReportsUploadingToAnOptedInClient()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vision = new VisionModel
+        {
+            MaximumUploadBytes = 50_000_000,
+            BeforeFirstResponse = token => release.Task.WaitAsync(token)
+        };
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false) { Vision = vision },
+            options: static launch => launch with { Provider = "seen", Model = "files" },
+            prepare: static (home, _) => File.WriteAllText(Path.Combine(home.Root, "providers.json"),
+                """{"seen":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"files":{"contextWindow":8192,"fileInput":true}}}}"""));
+        var path = Path.Combine(fixture.Workspace, "large.pdf");
+        using (var file = File.Create(path))
+        {
+            file.Write("%PDF-1.7"u8);
+            file.SetLength(ResourceKinds.MaximumAttachmentBytes + 1L);
+        }
+
+        var id = await fixture.OpenAsync(Notified);
+        var (_, running) = await fixture.StartRequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new[] { new { type = "resource_link", uri = new Uri(path).AbsoluteUri, name = "large.pdf", mimeType = "application/pdf" } }
+        });
+        try
+        {
+            await fixture.WaitForAsync(static message => Method(message) == "_crystal/activity"
+                && message.GetProperty("params").GetProperty("activity").GetString() == "uploading");
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await fixture.WaitForAsync(static message => Method(message) == "_crystal/activity"
+            && message.GetProperty("params").GetProperty("activity").GetString() == "waiting_for_model");
+        Assert.Equal("end_turn", (await running.WaitAsync(BridgeFixture.Wait)).GetProperty("result").GetProperty("stopReason").GetString());
+        var attached = Assert.Single(Assert.Single(vision.Requests).Items.OfType<MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<FileContent>());
+        Assert.Equal(ResourceKinds.MaximumAttachmentBytes + 1L, attached.File.Source.Length);
     }
 
     [Fact]

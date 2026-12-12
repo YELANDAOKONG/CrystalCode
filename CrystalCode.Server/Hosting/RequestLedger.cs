@@ -19,6 +19,12 @@ public sealed class RequestLedger
         _time = time ?? TimeProvider.System;
     }
 
+    internal Task<RequestOutcome>? Find(string client, string? requestId) =>
+        !string.IsNullOrWhiteSpace(requestId)
+        && _entries.TryGetValue(Key(client, requestId), out var entry)
+        && entry.Expires > _time.GetUtcNow()
+            ? entry.Result.Value : null;
+
     /// <summary>
     /// Runs <paramref name="work"/> once per key. A repeat while the first is
     /// still running waits for the same result.
@@ -32,10 +38,12 @@ public sealed class RequestLedger
         }
 
         Prune();
-        var key = client + "\n" + requestId.Trim();
+        var key = Key(client, requestId);
         var entry = _entries.GetOrAdd(key, _ => new Entry(new Lazy<Task<RequestOutcome>>(work), _time.GetUtcNow() + Lifetime));
         return entry.Result.Value;
     }
+
+    private static string Key(string client, string requestId) => client + "\n" + requestId.Trim();
 
     private void Prune()
     {

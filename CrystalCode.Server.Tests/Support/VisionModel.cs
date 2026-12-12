@@ -5,10 +5,12 @@ using Crystal.Media;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 
+using CrystalCode.Engine.Files.Interfaces;
+
 namespace CrystalCode.Server.Tests.Support;
 
 /// <summary>An image-capable model that answers every request with one line.</summary>
-internal sealed class VisionModel : IStreamingMultimodalChatClient
+internal sealed class VisionModel : IMultimodalFileUploadClient
 {
     public MultimodalChatCapabilities Capabilities { get; } = new(
         [new MultimodalContentCapability(ContentModality.Text),
@@ -19,6 +21,18 @@ internal sealed class VisionModel : IStreamingMultimodalChatClient
         [new MultimodalContentCapability(ContentModality.Text)], supportsTools: true);
 
     public List<MultimodalChatRequest> Requests { get; } = [];
+
+    public int? MaximumUploadBytes { get; init; }
+
+    public Func<Action<bool>?>? UploadActivity { get; set; }
+
+    public long? GetMaximumUploadBytes(ContentModality modality) => MaximumUploadBytes;
+
+    public long? GetMaximumSessionUploadBytes(ContentModality modality) => MaximumUploadBytes;
+
+    public Task<MultimodalChatResponse> CompleteWithUploadAsync(
+        MultimodalChatRequest request, IAttachmentContent content, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 
     public Task? BeforeFirstResponse { get; init; }
 
@@ -36,9 +50,18 @@ internal sealed class VisionModel : IStreamingMultimodalChatClient
             Requests.Add(request);
         }
 
-        if (first && BeforeFirstResponse is { } wait)
+        var report = MaximumUploadBytes is null ? null : UploadActivity?.Invoke();
+        report?.Invoke(true);
+        try
         {
-            await wait.WaitAsync(cancellationToken);
+            if (first && BeforeFirstResponse is { } wait)
+            {
+                await wait.WaitAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            report?.Invoke(false);
         }
 
         await Task.Yield();

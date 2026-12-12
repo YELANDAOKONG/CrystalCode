@@ -324,6 +324,39 @@ public sealed class FileReferencePreparationTests
     }
 
     [Fact]
+    public async Task Send_RechecksEarlierSlotsAfterReplacingALaterSlot()
+    {
+        using var home = new TemporaryHome();
+        var clock = new TestClock();
+        var prepare = new FileReferencePreparation(await RemoteFileReferenceStore.OpenAsync(home.Root, clock), clock);
+        var earlierCalls = 0;
+        var laterCalls = 0;
+
+        var result = await prepare.SendAsync<string, string>(
+        [
+            _ => Task.FromResult(new PreparedFileReference<string>(
+                $"earlier-{++earlierCalls}", IsRemote: true, RemoteExpiresUtc: clock.Now.AddMinutes(5))),
+            _ =>
+            {
+                if (++laterCalls == 2)
+                {
+                    clock.Now += TimeSpan.FromMinutes(6);
+                }
+
+                return Task.FromResult(new PreparedFileReference<string>(
+                    $"later-{laterCalls}", IsRemote: true, RemoteExpiresUtc: clock.Now.AddMinutes(laterCalls == 1 ? 0 : 30)));
+            }
+        ],
+        (files, _) =>
+        {
+            Assert.Equal(new[] { "earlier-2", "later-2" }, files);
+            return Task.FromResult("done");
+        }, _ => null);
+
+        Assert.Equal("done", result);
+    }
+
+    [Fact]
     public async Task Send_FailsPreparationWhenAReplacementIsAlreadyExpired()
     {
         using var home = new TemporaryHome();

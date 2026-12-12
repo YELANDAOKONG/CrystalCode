@@ -3,8 +3,11 @@ using System.Runtime.CompilerServices;
 using Crystal.Chat;
 
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Authentication;
+using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Plugins.Interfaces;
+using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Bridge.Tests.Support;
 
@@ -44,6 +47,19 @@ internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClient
 
     public Crystal.Multimodal.Chat.IStreamingMultimodalChatClient? CreateMultimodal(HarnessSettings settings, string apiKey) =>
         ResourceKinds.All.Any(kind => ResourceKinds.Accepts(settings.ActiveModel, kind)) ? Vision : null;
+
+    public Crystal.Multimodal.Chat.IStreamingMultimodalChatClient? CreateMultimodal(
+        HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext> requestContext,
+        MultimodalFileRequests fileRequests)
+    {
+        var client = CreateMultimodal(settings, credential.ApiKey);
+        if (client is VisionModel vision)
+        {
+            vision.UploadActivity = () => requestContext().ReportAttachmentUpload;
+        }
+
+        return client;
+    }
 
     public IAsyncEnumerable<ChatStreamEvent> StreamAsync(ChatRequest request, CancellationToken cancellationToken = default)
     {

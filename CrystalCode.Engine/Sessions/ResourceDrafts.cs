@@ -16,8 +16,11 @@ internal sealed class ResourceDrafts
     public bool TryAdd(ResourceKind kind, MultimodalContent content, string? owner, int bytes, out int number)
     {
         number = 0;
+        var upload = bytes > ResourceFile.MaximumBytes;
+        var byteLimit = upload ? ResourceKinds.MaximumSessionUploadBytes : MaximumDraftBytes;
         if (_nextNumber > int.MaxValue || _drafts.Count >= MaximumDrafts
-            || _drafts.Values.Sum(entry => (long)entry.Bytes) + bytes > MaximumDraftBytes)
+            || _drafts.Values.Where(entry => (entry.Bytes > ResourceFile.MaximumBytes) == upload)
+                .Sum(entry => (long)entry.Bytes) + bytes > byteLimit)
         {
             return false;
         }
@@ -36,9 +39,10 @@ internal sealed class ResourceDrafts
         _drafts[key] = (draft.Content, owner, draft.Bytes, draft.Queued);
     }
 
-    public bool Validate(SessionContent content, string? owner, Func<ResourceKind, bool> accepts, out string error)
+    public bool Validate(SessionContent content, string? owner, Func<ResourceKind, int> maximumBytes, out string error)
     {
-        long bytes = 0;
+        long inlineBytes = 0;
+        long uploadBytes = 0;
         foreach (var positions in content.Attachments.Where(part => part.Kind != ResourceKind.Image)
                      .GroupBy(part => (part.Kind, part.Number)))
         {
@@ -49,26 +53,57 @@ internal sealed class ResourceDrafts
                 return false;
             }
 
-            if (!accepts(marker.Kind))
+            var limit = maximumBytes(marker.Kind);
+            if (limit == 0)
             {
                 error = $"The selected model and provider do not support {ResourceKinds.Word(marker.Kind)} input.";
                 return false;
             }
 
-            bytes += draft.Bytes * (long)positions.Count();
+            if (draft.Bytes > limit)
+            {
+                error = "The selected model and provider do not accept this attachment size. Enable file uploads, remove the attachment, or switch models.";
+                return false;
+            }
+
+            var used = draft.Bytes * (long)positions.Count();
+            if (draft.Bytes > ResourceFile.MaximumBytes)
+            {
+                uploadBytes += used;
+            }
+            else
+            {
+                inlineBytes += used;
+            }
         }
 
-        error = bytes > ResourceFile.MaximumBytes ? "Prompt attachments exceed the 20 MiB combined limit." : string.Empty;
+        error = BudgetError(inlineBytes, uploadBytes, "Prompt");
         return error.Length == 0;
     }
 
-    public bool FitsQueue(SessionContent content, IReadOnlyList<SessionContent> queued) =>
-        queued.Append(content)
+    public string QueueBudgetError(SessionContent content, IReadOnlyList<SessionContent> queued)
+    {
+        var sizes = queued.Append(content)
             .SelectMany(message => message.Attachments)
             .Where(part => part.Kind != ResourceKind.Image)
             .Select(part => (part.Kind, part.Number))
-            .Sum(key => _drafts.TryGetValue(key, out var draft) ? (long)draft.Bytes : 0)
-            <= ResourceFile.MaximumBytes;
+            .Select(key => _drafts.TryGetValue(key, out var draft) ? (long)draft.Bytes : 0)
+            .ToArray();
+        return BudgetError(sizes.Where(size => size <= ResourceFile.MaximumBytes).Sum(),
+            sizes.Where(size => size > ResourceFile.MaximumBytes).Sum(), "Queued prompt");
+    }
+
+    private static string BudgetError(long inlineBytes, long uploadBytes, string subject)
+    {
+        if (inlineBytes > ResourceFile.MaximumBytes)
+        {
+            return $"{subject} attachments exceed the 20 MiB combined limit for small files.";
+        }
+
+        return uploadBytes > ResourceKinds.MaximumSessionUploadBytes
+            ? $"{subject} large attachments exceed the 100 MB combined upload limit."
+            : string.Empty;
+    }
 
     public void MarkQueued(SessionContent content, string? owner)
     {

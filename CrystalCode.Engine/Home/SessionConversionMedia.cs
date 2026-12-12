@@ -64,8 +64,7 @@ internal sealed class SessionConversionMedia(
     {
         if (attachment.Data is { } inline)
         {
-            if (inline.Length == 0 || inline.Length > ResourceFile.MaximumBytes
-                || !ResourceFile.MatchesMimeType(attachment.Kind, mimeType, inline))
+            if (!ResourceFile.MatchesMimeType(attachment.Kind, mimeType, inline))
             {
                 throw new InvalidDataException($"{label} has invalid inline data.");
             }

@@ -441,6 +441,7 @@ Crystal-aware client can tell sources apart. Child events also carry
 | `ConversationCleared` | `session_info_update` with `title` and the new `_meta.crystal.engineSessionId` |
 | `TurnFinished` (in the prompt response) | `session_info_update` with the saved `title` and `updatedAt` |
 | `PromptHistoryLoaded`, `ImageHistoryInvalidated` | `_crystal/promptHistory`, `_crystal/attachmentsInvalidated` |
+| `ActivityChanged` | `_crystal/activity`, including `uploading` during provider file transfer and processing |
 | `ChildSessionChanged`, `ChildEventReceived` | see Children |
 | `ChildViewRequested` | `_crystal/childView` |
 
@@ -805,8 +806,19 @@ attachment is returned to the composer. Once committed, its draft URI
 expires. Discard cached references on `_crystal/attachmentsInvalidated`.
 A label such as `[Image #2]` is ordinary text.
 
+On an opted-in Gemini endpoint, ACP audio and embedded resources, local
+media links, and staged drafts can carry audio or video up to 100 MB and
+documents up to 50 MB. Larger-than-20-MiB files use the Files API during the
+turn. Extension clients receive `_crystal/activity` with `uploading` and
+then `waiting_for_model`. They receive large committed media as ACP resource
+links and can fetch the bytes with `_crystal/attachment/get`, using the kind
+and number in the link. If provider preparation fails, the prompt returns
+the standard failed-turn outcome and the client receives a sanitized error.
+
 Every new public `CodingSession` member must be mapped here or in a standard
 method, or listed as an exclusion. The parity tests enforce it.
+`GetMaximumAttachmentBytes` supplies the current model's intake limit for
+`_crystal/attachment/attach` and the engine applies it to ACP prompt blocks.
 `PasteClipboardAttachmentsAsync` is excluded because it reads this machine's
 clipboard. Clients can upload their own clipboard bytes through
 `_crystal/attachment/attach`.

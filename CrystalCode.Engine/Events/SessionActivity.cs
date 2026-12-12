@@ -1,7 +1,7 @@
 namespace CrystalCode.Engine.Events;
 
 /// <summary>
-/// Engine-originated work that is not part of a streaming model round.
+/// Engine activity reported to the operator, including preparation before inference.
 /// </summary>
 public enum SessionActivity
 {
@@ -12,5 +12,6 @@ public enum SessionActivity
     NamingTopic,
     WaitingForModel,
     CheckingObjective,
-    WaitingForTask
+    WaitingForTask,
+    Uploading
 }

@@ -182,15 +182,15 @@ separate library with no terminal code. The product can:
   A side question may prune its own copy without changing the main
   conversation's context accounting.
   Resource trimming, on by default, bounds the resources a model request
-  carries (images today) so a session that holds many tool-returned images
+  carries so a session that holds many tool-returned resources
   does not exceed the provider's request size. A provider definition may set
   its own `resourceTrim` limits, because request size limits differ by
   endpoint. It only changes what is sent: the transcript, the
-  saved session, resume, fork, and export keep every image, and the model
-  sees an omitted image as its `[Image #N]` marker text. `resourceTrim` in
+  saved session, resume, fork, and export keep every attachment, and the model
+  sees an omitted attachment as its marker text. `resourceTrim` in
   `config.json` sets the limits, and `/trim` leaves older resources out on
-  demand. Images the operator attached are kept unless `includeUserResources`
-  is set. Audio and video are not covered because they are not supported yet;
+  demand. Attachments the operator supplied are kept unless
+  `includeUserResources` is set;
 - ask before the first interactive session in a directory, when workspace
   trust is on (the default). Trust is the git root when the workspace is
   inside a repository, and the workspace itself otherwise. A yes is
@@ -1355,12 +1355,21 @@ an unset context is that model's first declared budget, and the session
 summaries when enabled; omitted or off, summaries use the session model.
 Operators can attach audio, video, PDFs, and UTF-8 text to a prompt. The
 current model must declare the matching input and its adapter must accept
-inline bytes for that modality. Terminal paste accepts supported copied
+inline bytes for that modality. Terminal `/attach` and paste accept supported
 local files. Server accepts raw bytes, and Bridge accepts ACP audio,
-embedded resources, and supported local file links. The input is bounded
-to 20 MiB of non-image attachments per prompt, including a batch of queued
-follow-ups. New follow-ups that exceed the batch limit are refused at
-submission. Images, audio, video, and
+embedded resources, and supported local file links. Small non-image files share
+a 20 MiB budget per prompt, including a batch of queued
+follow-ups. An official Gemini provider with `options.filesApi` enabled
+also accepts larger audio, video, and document attachments. The host allows
+up to 100 MB combined for files above 20 MiB in one prompt or queued batch,
+subject to the selected modality's upload limit (50 MB per document).
+The session uploads these files and also moves inline media to Files API
+references when the encoded request would exceed Gemini's inline budget.
+The terminal shows Uploading during transfer and processing. Server and
+extension-aware Bridge clients receive the same activity. Request-only remote
+files are cleaned up on completion, failure, and cancellation. The session
+keeps the local media so a later request can use it again.
+New follow-ups that exceed a batch limit are refused at submission. Images, audio, video, and
 documents submitted in a prompt share one session media store. Resume and
 fork restore the attachments, and later requests replay them when the
 current model and adapter accept the corresponding input. The terminal

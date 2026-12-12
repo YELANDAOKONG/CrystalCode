@@ -840,7 +840,21 @@ internal sealed class SessionUpdates
                 var media = _attachment(attachment.Kind, attachment.Number);
                 if (media is { Data: { } data } inline)
                 {
-                    WriteAttachment(writer, attachment.Kind, attachment.Number, inline.MimeType, inline.FileName, data);
+                    if (_extensions && data.Length > ResourceKinds.MaximumAttachmentBytes)
+                    {
+                        var name = inline.FileName ?? ResourceKinds.Word(attachment.Kind);
+                        writer.WriteStartObject("content");
+                        writer.WriteString("type", "resource_link");
+                        writer.WriteString("name", name);
+                        writer.WriteString("uri", AttachmentUri(attachment.Kind, attachment.Number, name));
+                        writer.WriteString("mimeType", inline.MimeType);
+                        writer.WriteNumber("size", data.Length);
+                        writer.WriteEndObject();
+                    }
+                    else
+                    {
+                        WriteAttachment(writer, attachment.Kind, attachment.Number, inline.MimeType, inline.FileName, data);
+                    }
                 }
                 else if (media is { Uri: { } uri } remote)
                 {
@@ -872,10 +886,9 @@ internal sealed class SessionUpdates
         }
         else
         {
-            var name = Uri.EscapeDataString(fileName ?? ResourceKinds.Word(kind));
             writer.WriteString("type", "resource");
             writer.WriteStartObject("resource");
-            writer.WriteString("uri", $"crystal-resource://attachment/{ResourceKinds.Word(kind)}/{number}/{name}");
+            writer.WriteString("uri", AttachmentUri(kind, number, fileName ?? ResourceKinds.Word(kind)));
             writer.WriteString("mimeType", mimeType);
             writer.WriteBase64String("blob", data.Span);
             writer.WriteEndObject();
@@ -883,6 +896,9 @@ internal sealed class SessionUpdates
 
         writer.WriteEndObject();
     }
+
+    private static string AttachmentUri(ResourceKind kind, int number, string name) =>
+        $"crystal-resource://attachment/{ResourceKinds.Word(kind)}/{number}/{Uri.EscapeDataString(name)}";
 
     private void Stream(ChatStreamEvent streamEvent)
     {

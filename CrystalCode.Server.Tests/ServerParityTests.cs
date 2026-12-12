@@ -84,6 +84,7 @@ public sealed class ServerParityTests
         ["Close"] = "CloseAsync covers it",
         ["TrySetDirectoryAccess"] = "/access through POST /input",
         ["TryAttachResource"] = "POST /resources/{kind}",
+        ["GetMaximumAttachmentBytes"] = "POST /resources/{kind} validates the upload size before reading",
         ["TryAttachResourceFile"] = "Terminal and Bridge clipboard file paths",
         ["SubmitDraftAsync"] = "Terminal prompt capture; this surface uses SessionRunner",
         ["TryHandleAttachmentCommand"] = "Terminal /attach command",

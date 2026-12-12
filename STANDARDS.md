@@ -100,10 +100,12 @@
   byte transfer by file length. Retry transient metadata reads, including the
   missing-file confirmation, within the deadline of their phase. Treat 403
   `PERMISSION_DENIED` like 404 only after the metadata lookup confirms the
-  file is gone. Delete request-only remote files after use and after a
-  failed upload, without letting cleanup replace the real result. Use
+  file is gone. Track request-only remote files as soon as their names
+  are known and delete them on success, failure, or cancellation, including
+  preparation failures before inference. Cleanup must preserve the real result. Use
   HTTP status and allowlisted structured error codes for upload failure text.
-  Measure serialized Gemini audio and video requests before choosing inline delivery.
+  Check the encoded Gemini request budget before choosing inline delivery
+  for session or description media. Validate large media limits before staging.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.

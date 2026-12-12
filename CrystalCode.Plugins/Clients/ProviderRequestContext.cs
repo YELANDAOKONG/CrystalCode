@@ -5,4 +5,7 @@ public sealed record ProviderRequestContext(
     string SessionId,
     string? ParentSessionId,
     Action<ProviderRequestUsage> ReportUsage,
-    bool IsAuxiliary = false);
+    bool IsAuxiliary = false)
+{
+    public Action<bool>? ReportAttachmentUpload { get; init; }
+}

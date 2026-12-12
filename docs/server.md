@@ -294,7 +294,7 @@ and the `server.state` event.
   and the command line replaces it. Invalid entries stop startup.
 - Twenty failed authentications from one address within a minute return 429
   for the rest of that minute. JSON bodies are limited to 1 MiB; attachment
-  uploads keep the 20 MiB host limit.
+  uploads use the active session's media limits.
 
 ## Message content and attachments
 
@@ -353,7 +353,7 @@ form. Send exactly one of `content` and `text`.
 | `POST /mode` | operate | `cycle` moves forward through Work, Plan, and enabled custom modes in name order. Also accepts `toggle-plan` or `set` with a name. Returns `mode`, `planMode`, and `pending`. During a turn the change applies on the next turn |
 | `POST /verbose` | operate | `{"target","enabled"}`: `SetVerbose` (Ctrl+O and Ctrl+G) |
 | `PUT /draft` | operate | `{"content":[...]}`: releases unreferenced attachments in this client's draft. An empty array clears the draft |
-| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, and `mimeType`. Submit the reference in the same client's `content`. Each upload is limited to 20 MiB, with a 20 MiB combined non-image attachment limit per prompt. |
+| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, and `mimeType`. Submit the reference in the same client's `content`. The default limit is 20 MiB. Gemini with Files API enabled accepts audio and video up to 100 MB and documents up to 50 MB. Oversize bodies return 413. |
 | `GET /resources/{kind}/{number}` | observe | Reads a committed attachment, or an owning operator’s draft attachment. Returns the original MIME type and bytes, with a filename for documents when available. Remote images return `{ mimeType, uri }`. Missing content returns 404. Audio and video support byte ranges. |
 | `GET /quick-prompts` | observe | The F6 catalog |
 | `POST /quick-prompts/{name}/send` | operate | `SubmitQuickPromptAsync`; Fill stays in the client |
@@ -384,8 +384,14 @@ Slash commands, including the commands run by `PUT /options/{id}`, do not
 consume the client's draft attachments. Report removal through `PUT /draft`.
 If the model or adapter cannot accept a submitted attachment, the prompt
 returns `accepted: false` and the client keeps its draft attachment. Queued
-follow-ups submit together and share the 20 MiB non-image limit. An addition
-that would exceed that limit is refused before it enters the queue.
+follow-ups submit together. They share the 20 MiB limit for non-image files
+at or below 20 MiB and the 100 MB limit for larger files. An addition that
+would exceed either budget is refused before it enters the queue.
+
+During provider file transfer and processing, `activity.changed` and the
+snapshot report `uploading`. The activity returns to `waiting_for_model`
+when preparation finishes. A failed provider upload ends the turn with a
+sanitized error and leaves the submitted attachment available in history.
 
 `POST /input` accepts `/quick` or `/quick list` (alias `/shortcuts`) to list
 the Home catalog through `report.document`, including disabled reasons.

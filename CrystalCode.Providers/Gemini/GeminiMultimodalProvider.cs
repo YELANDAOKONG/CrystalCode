@@ -5,6 +5,7 @@ namespace CrystalCode.Providers.Gemini;
 
 public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, IDisposable
 {
+    internal const int InlineRequestLimit = 100_000_000;
     private readonly ProtocolMultimodalChatClient _client;
 
     public GeminiMultimodalProvider(GeminiOptions options, HttpClient? httpClient = null)
@@ -21,7 +22,7 @@ public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, I
         _client = new ProtocolMultimodalChatClient(
             new GeminiMultimodalCodec(options.Model),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, options.BaseUri.IdnHost == "generativelanguage.googleapis.com" ? InlineRequestLimit : null);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;
@@ -34,6 +35,8 @@ public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, I
     internal Task<MultimodalChatResponse?> CompleteIfRequestFitsAsync(
         MultimodalChatRequest request, int maximumBytes, CancellationToken cancellationToken) =>
         _client.CompleteIfRequestFitsAsync(request, maximumBytes, cancellationToken);
+
+    internal int MeasureRequest(MultimodalChatRequest request, bool stream) => _client.MeasureRequest(request, stream);
 
     public IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(
         MultimodalChatRequest request,
