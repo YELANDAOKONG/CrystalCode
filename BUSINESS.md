@@ -590,8 +590,8 @@ separate library with no terminal code. The product can:
   fork start without a topic. The topic is shown in `/sessions`, the resume
   picker, Server session lists, Bridge `session/list` and `session_info_update`
   titles, chrome, and the optional `topic` custom status-line field. An ACP
-  editor can set the title of the idle active session or a saved session
-  that no process holds open. Approval,
+  editor can set the title of an idle active session once it has a
+  conversation, or a saved session that no process holds open. Approval,
   trust, and `ToolInvocationPolicy` stay as they are;
 - configure an audio, a video, and a document description model (`audioModel`,
   `videoModel`, `documentModel`) alongside the image model. Audio, video, and

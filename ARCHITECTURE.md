@@ -373,7 +373,8 @@ a prompt as soon as it receives the session id.
 
 Bridge reads the standard `clientCapabilities.subagents` flag for child
 session routing and `clientCapabilities.plan` for checklist operations.
-`session/set_title` runs the live topic setter through `SessionRunner`.
+`session/set_title` runs the live topic setter through `SessionRunner` and
+requires a conversation so the title can be saved before the reply.
 For saved sessions `SessionStore` uses the per-id lock and updates the
 backend that supplied the record, preserving its timestamps. Listing and
 renaming use the same Home and storage selection as launch.
@@ -382,7 +383,8 @@ renaming use the same Home and storage selection as launch.
 and model overrides, local provider definitions, and credential stores.
 The snapshot contains readiness and provider labels. Bridge writes the
 ACP response and checks for changes while the initialized connection is
-open. The check performs no remote calls and does not initialize Home.
+open. Responses and updates share one snapshot in output queue order.
+The check performs no remote calls and does not initialize Home.
 
 Which session options a client sees as config options is operator
 configuration, not engine behavior. `BridgeHostSettings` (Engine

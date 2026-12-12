@@ -81,6 +81,28 @@ public sealed class BridgeLoginTests
     }
 
     [Fact]
+    public async Task AuthenticationStatus_ReportsReversionAfterAnExplicitQuery()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(
+            new ScriptedModel(false),
+            options: launch => launch with { Provider = "account", Model = "model-a" },
+            prepare: (home, _) => LoginFakeIntegration.WriteProviders(home.Root));
+        await fixture.RequestAsync("initialize", new { protocolVersion = 1 });
+
+        var home = new CrystalHome(fixture.Home);
+        var provider = new DiskSettingsStore(home).LoadExistingOrDefaults().Catalog.Providers["account"][0];
+        var credentials = new CredentialStore(home).Authentication;
+        await credentials.Open(provider).WriteAsync("""{"token":"test-auth-marker"}""", CancellationToken.None);
+        var response = await fixture.RequestAsync("auth/status", new { });
+        Assert.Equal("authenticated", response.GetProperty("result").GetProperty("state").GetString());
+        Assert.True(await credentials.RemoveAsync(provider.Name, CancellationToken.None));
+
+        await fixture.WaitForAsync(static message =>
+            message.TryGetProperty("method", out var method) && method.GetString() == "auth/status_update"
+            && message.GetProperty("params").GetProperty("state").GetString() == "unauthenticated");
+    }
+
+    [Fact]
     public async Task AuthenticationStatus_ForTheLocalProvider_IsNotRequired()
     {
         await using var fixture = await StartAsync();

@@ -28,7 +28,9 @@ internal sealed class BridgeAgent : IJsonRpcHandler
     private readonly BridgeOptions _options;
     private readonly JsonRpcConnection _connection;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
-    private readonly TaskCompletionSource<LaunchAuthenticationStatus> _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _authenticationGate = new();
+    private LaunchAuthenticationStatus? _lastAuthentication;
     private ClientFeatures _features = ClientFeatures.None;
     private BridgeSession? _active;
     private long _prompts;
@@ -100,19 +102,24 @@ internal sealed class BridgeAgent : IJsonRpcHandler
     {
         try
         {
-            var previous = await _initialized.Task.WaitAsync(cancellationToken);
+            await _initialized.Task.WaitAsync(cancellationToken);
             using var timer = new PeriodicTimer(AuthenticationPollInterval);
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                var current = SessionLauncher.ReadAuthenticationStatus(_options.Launch.Options);
-                if (current.State == previous.State && current.ActiveProvider == previous.ActiveProvider
-                    && current.CredentialedProviders.SequenceEqual(previous.CredentialedProviders))
+                lock (_authenticationGate)
                 {
-                    continue;
-                }
+                    var current = SessionLauncher.ReadAuthenticationStatus(_options.Launch.Options);
+                    if (_lastAuthentication is { } previous
+                        && current.State == previous.State
+                        && (current.State != LaunchAuthenticationState.Authenticated || current.ActiveProvider == previous.ActiveProvider)
+                        && current.CredentialedProviders.SequenceEqual(previous.CredentialedProviders))
+                    {
+                        continue;
+                    }
 
-                _connection.Notify("auth/status_update", writer => AuthenticationWire.Write(writer, current));
-                previous = current;
+                    _connection.Notify("auth/status_update", writer => AuthenticationWire.Write(writer, current));
+                    _lastAuthentication = current;
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -121,11 +128,12 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
     }
 
-    private JsonRpcReply AuthenticationStatus()
+    private JsonRpcReply AuthenticationStatus() => new(writer =>
     {
         var current = SessionLauncher.ReadAuthenticationStatus(_options.Launch.Options);
-        return new JsonRpcReply(writer => AuthenticationWire.Write(writer, current));
-    }
+        AuthenticationWire.Write(writer, current);
+        _lastAuthentication = current;
+    }, QueueGate: _authenticationGate);
 
     private JsonRpcReply Initialize(JsonElement parameters)
     {
@@ -197,7 +205,11 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndObject();
-        }, () => _initialized.TrySetResult(authentication));
+        }, () =>
+        {
+            _lastAuthentication ??= authentication;
+            _initialized.TrySetResult();
+        }, QueueGate: _authenticationGate);
     }
 
     private SessionSetup Setup(JsonElement parameters, bool resume)

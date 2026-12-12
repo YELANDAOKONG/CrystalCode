@@ -2590,6 +2590,12 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
+        if (!HasConversation())
+        {
+            error = "The session cannot be renamed before it has a conversation to save.";
+            return false;
+        }
+
         _topic.SetTitle(normalized);
         error = string.Empty;
         return true;

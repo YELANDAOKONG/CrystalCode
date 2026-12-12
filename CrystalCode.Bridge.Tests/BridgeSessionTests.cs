@@ -68,6 +68,18 @@ public sealed class BridgeSessionTests
         Assert.Equal("plan", update.GetProperty("params").GetProperty("update").GetProperty("currentModeId").GetString());
     }
 
+    [Fact]
+    public async Task SetTitle_RefusesNewSessionWithoutConversation()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var id = await fixture.OpenAsync();
+
+        var response = await fixture.RequestAsync("session/set_title", new { sessionId = id, title = "New title" });
+
+        var error = response.GetProperty("error");
+        Assert.Contains("before it has a conversation", error.GetProperty("message").GetString());
+    }
+
     [Theory]
     [InlineData("sqlite", SessionStorageKind.Sqlite)]
     [InlineData("json", SessionStorageKind.Json)]

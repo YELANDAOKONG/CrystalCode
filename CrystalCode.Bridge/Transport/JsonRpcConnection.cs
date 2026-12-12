@@ -331,17 +331,17 @@ internal sealed class JsonRpcConnection : IAsyncDisposable
         try
         {
             var reply = await _handler!.HandleRequestAsync(id, method, parameters, source.Token);
-            Send(writer =>
+            if (reply.QueueGate is { } gate)
             {
-                writer.WriteStartObject();
-                writer.WriteString("jsonrpc", "2.0");
-                writer.WritePropertyName("id");
-                id.WriteTo(writer);
-                writer.WritePropertyName("result");
-                reply.Write(writer);
-                writer.WriteEndObject();
-            });
-            reply.AfterSend?.Invoke();
+                lock (gate)
+                {
+                    SendReply(id, reply);
+                }
+            }
+            else
+            {
+                SendReply(id, reply);
+            }
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
         {
@@ -366,6 +366,21 @@ internal sealed class JsonRpcConnection : IAsyncDisposable
             _incoming.TryRemove(key, out _);
             source.Dispose();
         }
+    }
+
+    private void SendReply(JsonElement id, JsonRpcReply reply)
+    {
+        Send(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WritePropertyName("id");
+            id.WriteTo(writer);
+            writer.WritePropertyName("result");
+            reply.Write(writer);
+            writer.WriteEndObject();
+        });
+        reply.AfterSend?.Invoke();
     }
 
     private void Resolve(JsonElement id, JsonElement response)

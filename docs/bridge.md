@@ -202,7 +202,8 @@ always 1, whatever the client sent.
   labels and the active selection. Bridge reads local configuration,
   environment variables, and credential stores without creating files or
   contacting a provider. It sends `auth/status_update` when a local check
-  detects a change. Sign-in uses the existing terminal or slash command flow.
+  detects a change from the last status returned or sent to the client.
+  Sign-in uses the existing terminal or slash command flow.
 - `session/load`, `session/resume`, and `session/fork` of a saved session that
   another process has open fail with `-32603`, `kind` `launch_refused`, and
   the text `Session is already open  <id>`. `/resume` inside a session reports
@@ -232,7 +233,7 @@ Client capabilities Bridge reads:
 | `_crystal/session/fork {sessionId, cwd, ...}`, and RFD `session/fork` (not ACP) | `/fork <id>` semantics: a new id from that saved session, in `cwd`. The source file is not changed. |
 | `session/list {cwd, cursor}` | `SessionStore.List(workspaceRoot)`, newest first. `title` is the session topic, or the first user message without one, `updatedAt` the update time, `additionalDirectories` the saved outside-workspace roots, `_meta.crystal` carries `mode`, `planMode`, `userTurns`, and `createdAt`. Pages of 50 with an opaque cursor; an invalid cursor is `-32602`. Omitting `cwd` lists every workspace. |
 | `session/close {sessionId}` | Interrupt, collect, `CloseAsync`. The process stays up for another `session/new`. |
-| `session/set_title {sessionId, title}` | Names an idle active session through the shared topic setter and sends `session_info_update`. For an inactive session, locks the saved record and updates its operator title in the backend it was read from. Returns the normalized title. The saved title appears in `session/list`. Titles that normalize to empty return `-32602`. |
+| `session/set_title {sessionId, title}` | Saves the title of an idle active session with a conversation through the shared topic setter and sends `session_info_update`. A new session without a conversation is refused. For an inactive session, locks the saved record and updates its operator title in the backend it was read from. Returns the normalized title. The saved title appears in `session/list`. Titles that normalize to empty return `-32602`. |
 | `session/set_mode` | The `mode` option's `/mode <id>` command. A mode not offered is `-32602`. |
 | `session/set_config_option` | See Configuration. |
 | `session/cancel` | `TryInterrupt`; pending permission and elicitation requests for that turn are cancelled and treated as deny. |
