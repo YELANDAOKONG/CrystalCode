@@ -1,0 +1,262 @@
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+
+using Crystal;
+using Crystal.Media;
+using Crystal.Multimodal;
+using Crystal.Multimodal.Chat;
+using Crystal.Multimodal.Tools;
+
+using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Files.Interfaces;
+using CrystalCode.Plugins.Clients;
+using CrystalCode.Providers.Protocol;
+
+namespace CrystalCode.Connections.Files;
+
+/// <summary>Prepares request-owned document IDs for Messages and Responses.</summary>
+internal sealed class DocumentFilesClient(
+    IStreamingMultimodalChatClient model, MultipartFilesClient files, MultimodalFileRequests requests,
+    Func<ProviderRequestContext> context, long maximumDocumentBytes, long? combinedDocumentBytes,
+    Func<MultimodalChatRequest, bool, int>? measure = null, int? maximumRequestBytes = null)
+    : IMultimodalFileUploadClient, IDisposable
+{
+    public MultimodalChatCapabilities Capabilities => model.Capabilities;
+
+    public long? GetMaximumUploadBytes(ContentModality modality) =>
+        modality == ContentModality.File ? maximumDocumentBytes : null;
+
+    public long? GetMaximumSessionUploadBytes(ContentModality modality) => GetMaximumUploadBytes(modality);
+
+    public Task<MultimodalChatResponse> CompleteAsync(MultimodalChatRequest request, CancellationToken cancellationToken = default) =>
+        CompletePreparedAsync(request, null, cancellationToken);
+
+    public Task<MultimodalChatResponse> CompleteWithUploadAsync(
+        MultimodalChatRequest request, IAttachmentContent content, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return CompletePreparedAsync(request, content, cancellationToken);
+    }
+
+    private async Task<MultimodalChatResponse> CompletePreparedAsync(
+        MultimodalChatRequest request, IAttachmentContent? description, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var slots = SelectUploads(request, stream: false, description);
+        if (slots.Length == 0)
+        {
+            return await model.CompleteAsync(request, token);
+        }
+
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            return await requests.CompleteAsync(Prepare(slots, description, owned), async (references, cancellationToken) =>
+            {
+                try
+                {
+                    return await model.CompleteAsync(WithReferences(request, slots, index => references[index].Id), cancellationToken);
+                }
+                catch (ChatProviderException failure)
+                {
+                    throw await ClassifyAsync(failure, references, owned, cancellationToken);
+                }
+            }, token);
+        }
+        finally
+        {
+            await DeleteAsync(owned);
+        }
+    }
+
+    public async IAsyncEnumerable<MultimodalChatStreamEvent> StreamAsync(
+        MultimodalChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var slots = SelectUploads(request, stream: true, description: null);
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            var stream = slots.Length == 0 ? model.StreamAsync(request, cancellationToken)
+                : requests.StreamAsync(Prepare(slots, null, owned), SendAsync, cancellationToken);
+            await foreach (var item in stream)
+            {
+                yield return item;
+            }
+        }
+        finally
+        {
+            await DeleteAsync(owned);
+        }
+
+        async IAsyncEnumerable<MultimodalChatStreamEvent> SendAsync(
+            ImmutableArray<UploadedFile> references, [EnumeratorCancellation] CancellationToken token)
+        {
+            var prepared = WithReferences(request, slots, index => references[index].Id);
+            await using var enumerator = model.StreamAsync(prepared, token).GetAsyncEnumerator(token);
+            while (await MoveNextAsync())
+            {
+                yield return enumerator.Current;
+            }
+
+            async ValueTask<bool> MoveNextAsync()
+            {
+                try
+                {
+                    return await enumerator.MoveNextAsync();
+                }
+                catch (ChatProviderException failure)
+                {
+                    throw await ClassifyAsync(failure, references, owned, token);
+                }
+            }
+        }
+    }
+
+    private FileContent[] SelectUploads(MultimodalChatRequest request, bool stream, IAttachmentContent? description)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var documents = request.Items.SelectMany(Parts).OfType<FileContent>()
+            .Where(file => file.File.Source is InlineMediaSource or ReplayableStreamMediaSource)
+            .ToArray();
+        if (description is not null && (documents.Length != 1
+            || documents[0].File.Source is not ReplayableStreamMediaSource || documents[0].File.Source.Length != description.Length))
+        {
+            throw new ArgumentException("A description upload requires one validated document.", nameof(request));
+        }
+
+        if (documents.Any(file => file.File.Source.Length > maximumDocumentBytes)
+            || (combinedDocumentBytes is { } combined && documents.Sum(file => file.File.Source.Length ?? 0) > combined))
+        {
+            throw new FilesApiException("The documents exceed the provider's request size limit.", 413);
+        }
+
+        var required = documents.Where(file => file.File.Source is ReplayableStreamMediaSource
+            || file.File.Source.Length > ResourceKinds.MaximumAttachmentBytes)
+            .Distinct<FileContent>(ReferenceEqualityComparer.Instance).ToArray();
+        if (measure is null || maximumRequestBytes is not { } budget || documents.Length == 0)
+        {
+            return required;
+        }
+
+        // Avoid encoding an already-known oversized payload before testing the reference form.
+        var inlineBytes = documents.Where(file => file.File.Source is InlineMediaSource
+            && file.File.Source.Length <= ResourceKinds.MaximumAttachmentBytes).Sum(file =>
+        {
+            var length = file.File.Source.Length!.Value;
+            return file.File.MimeType.Value == "application/pdf" ? (length + 2) / 3 * 4 : length;
+        });
+        var placeholder = new string('a', 256);
+        if (inlineBytes <= budget && measure(WithReferences(request, required, _ => placeholder), stream) <= budget)
+        {
+            return required;
+        }
+
+        var all = documents.Distinct<FileContent>(ReferenceEqualityComparer.Instance).ToArray();
+        if (measure(WithReferences(request, all, _ => placeholder), stream) > budget)
+        {
+            throw new FilesApiException("The model request is too large. Trim older attachments or reduce the input.", 413);
+        }
+
+        return all;
+    }
+
+    private FileRequestAttachment<UploadedFile>[] Prepare(
+        FileContent[] slots, IAttachmentContent? description, HashSet<string> owned) =>
+        slots.Select(slot => description is null
+            ? FileRequestAttachment<UploadedFile>.Upload(() => ((InlineMediaSource)slot.File.Source).Data,
+                (stream, token) => UploadAsync(slot, stream, owned, token))
+            : FileRequestAttachment<UploadedFile>.Upload(description, null, static (_, _) => ValueTask.FromResult<UploadedFile?>(null),
+                (stream, token) => UploadAsync(slot, stream, owned, token))).ToArray();
+
+    private async Task<FileUploadResult<UploadedFile>> UploadAsync(
+        FileContent slot, Stream stream, HashSet<string> owned, CancellationToken token)
+    {
+        var report = context().ReportAttachmentUpload;
+        report?.Invoke(true);
+        try
+        {
+            var uploaded = await files.UploadAsync(stream, slot.File.Source.Length!.Value,
+                slot.File.MimeType.Value, id => owned.Add(id), token);
+            return new FileUploadResult<UploadedFile>(uploaded, RemoteExpiresUtc: uploaded.ExpiresAt);
+        }
+        finally
+        {
+            report?.Invoke(false);
+        }
+    }
+
+    private async Task<Exception> ClassifyAsync(ChatProviderException failure, ImmutableArray<UploadedFile> references,
+        HashSet<string> owned, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (failure.StatusCode is 400 or 403 or 404)
+        {
+            for (var index = 0; index < references.Length; index++)
+            {
+                if (await files.IsMissingAsync(references[index].Id, token))
+                {
+                    await DeleteAsync(owned);
+                    return new RemoteFileReferenceMissingException(index);
+                }
+            }
+        }
+
+        var message = failure.StatusCode is { } status
+            ? FormattableString.Invariant($"The model request with uploaded documents failed (HTTP {status}).")
+            : "The model request with uploaded documents failed.";
+        return new FilesApiException(message, failure.StatusCode, failure.RetryAfter);
+    }
+
+    private async Task DeleteAsync(HashSet<string> owned)
+    {
+        var deletions = owned.Select(files.DeleteAsync).ToArray();
+        owned.Clear();
+        await Task.WhenAll(deletions);
+    }
+
+    private static MultimodalChatRequest WithReferences(
+        MultimodalChatRequest request, FileContent[] slots, Func<int, string> fileId)
+    {
+        if (slots.Length == 0)
+        {
+            return request;
+        }
+
+        var references = new Dictionary<FileContent, FileContent>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < slots.Length; index++)
+        {
+            var part = slots[index];
+            var file = part.File;
+            references.Add(part, new FileContent(new FileMedia(
+                ProviderFileSource.Create(fileId(index), file.Source.Length), file.MimeType, file.FileName)));
+        }
+
+        MultimodalContent Replace(MultimodalContent part) =>
+            part is FileContent file && references.TryGetValue(file, out var replacement) ? replacement : part;
+
+        var items = request.Items.Select(item => item switch
+        {
+            MultimodalMessage message when message.Contents.Any(part => part is FileContent file && references.ContainsKey(file)) =>
+                new MultimodalMessage(message.Role, message.Contents.Select(Replace)),
+            MultimodalToolResult result when result.Contents.Any(part => part is FileContent file && references.ContainsKey(file)) =>
+                new MultimodalToolResult(result.CallId, result.Contents.Select(Replace), result.Status),
+            _ => item
+        });
+        return new MultimodalChatRequest(items, request.Tools, request.Reasoning, request.JsonOutput);
+    }
+
+    private static IReadOnlyList<MultimodalContent> Parts(MultimodalChatItem item) => item switch
+    {
+        MultimodalMessage message => message.Contents,
+        MultimodalToolResult result => result.Contents,
+        _ => []
+    };
+
+    public void Dispose()
+    {
+        (model as IDisposable)?.Dispose();
+        files.Dispose();
+    }
+}

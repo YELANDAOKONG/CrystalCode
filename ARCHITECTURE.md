@@ -336,8 +336,8 @@ retry treats those failures and unresolved missing references as final for
 the attempt. Its surfaced details omit raw upload errors. A stream may replay
 only before it exposes its first event, including usage or metadata. The
 failed enumerator is disposed before replay. The final expiration pass starts
-again when any slot is replaced. The official Gemini Files API client uses
-this service with an unknown persistence scope for descriptions and session
+again when any slot is replaced. Official Gemini, Anthropic, and OpenAI
+Responses Files API clients use this service with an unknown persistence scope for descriptions and session
 requests, so its uploaded references are valid for the current request only.
 
 ### CrystalCode.Server
@@ -522,6 +522,16 @@ for one request only and would otherwise hold project quota for 48 hours. Descri
 credential or permission rejection, quota or rate limiting, and upload or
 processing timeouts. The provider response body and raw exception details
 are kept out of those tool results.
+
+The Anthropic Messages and OpenAI Responses transports submit multipart PDF
+and plain-text files to the official `/v1/files` endpoint with a one-hour
+expiry. The request owns the IDs, deletes them on exit, and replays only
+after metadata confirms a missing ID before the first stream event.
+Anthropic encodes `document.source.file_id`; Responses encodes
+`input_file.file_id` and checks the combined known document size before
+upload. The codecs recognize a request-owned source by object identity.
+The transport carries only provider authentication and the OpenAI project
+and organization routing headers used by inference.
 
 For the official OpenAI Responses endpoint, `systemAsDeveloper` defaults to
 true for account and API-key providers when neither system format switch is
@@ -3070,9 +3080,10 @@ fields the codec owns. Disk plugins receive the same object as
 `PluginClientRequest.RequestBody` and apply it themselves.
 An endpoint's own `options` holds protocol settings shared by its models.
 Anthropic recognizes `thinkingDisplay` with values `summarized` (default)
-and `omitted`. Gemini recognizes the boolean `filesApi` option (default
-off). Enabling it requires an API-key provider using the official HTTPS
-Gemini Developer API `/v1` or `/v1beta` endpoint. Endpoint replacements opt
+and `omitted`. Gemini, Anthropic, and OpenAI Responses recognize the boolean
+`filesApi` option (default off). Enabling it requires an API-key provider
+using the official HTTPS `/v1` endpoint or Gemini's `/v1beta` endpoint.
+Endpoint replacements opt
 in separately. Unknown endpoint keys fail catalog loading. The API key for `openrouter` belongs in
 `credentials.json` under that provider name.
 

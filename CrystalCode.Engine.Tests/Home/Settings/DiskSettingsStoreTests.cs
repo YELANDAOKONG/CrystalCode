@@ -425,6 +425,37 @@ public sealed class DiskSettingsStoreTests
     }
 
     [Theory]
+    [InlineData("anthropic", "https://api.anthropic.com/v1/")]
+    [InlineData("responses", "https://api.openai.com/v1/")]
+    public void Load_RoundTripsFilesOptInWithOtherEndpointOptions(string protocol, string endpoint)
+    {
+        using var root = new TemporaryHome();
+        Directory.CreateDirectory(root.Root);
+        var extraOption = protocol == "anthropic" ? ", \"thinkingDisplay\": \"omitted\"" : string.Empty;
+        File.WriteAllText(Path.Combine(root.Root, "providers.json"),
+            $$"""
+            {
+              "test": {
+                "protocol": "{{protocol}}",
+                "baseUri": "{{endpoint}}",
+                "options": { "filesApi": true{{extraOption}} },
+                "models": { "model": { "contextWindow": 1024 } }
+              }
+            }
+            """);
+        var catalog = new DiskSettingsStore(root.Home).LoadExistingOrDefaults().Catalog;
+        var provider = catalog.GetModelProvider(new ProviderName("test"), "model");
+        var options = SettingsMapper.WriteProviders(new ProviderCatalog([provider])).GetProperty("test").GetProperty("options");
+
+        Assert.True(provider.FilesApi);
+        Assert.True(options.GetProperty("filesApi").GetBoolean());
+        if (protocol == "anthropic")
+        {
+            Assert.Equal("omitted", options.GetProperty("thinkingDisplay").GetString());
+        }
+    }
+
+    [Theory]
     [InlineData("https://example.test/v1beta/")]
     [InlineData("http://generativelanguage.googleapis.com/v1beta/")]
     [InlineData("https://generativelanguage.googleapis.com:8443/v1beta/")]

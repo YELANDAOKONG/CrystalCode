@@ -58,7 +58,8 @@ internal static class EndpointOptionsReader
                 continue;
             }
 
-            if (property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase) && protocol == ProviderProtocol.Gemini)
+            if (property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase)
+                && (protocol == ProviderProtocol.Gemini || protocol == ProviderProtocol.Anthropic || protocol == ProviderProtocol.Responses))
             {
                 if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 {
@@ -81,7 +82,9 @@ internal static class EndpointOptionsReader
     {
         if (endpoint.FilesApi)
         {
-            return JsonSerializer.SerializeToElement(new { filesApi = true }, HomeJson.Options);
+            return endpoint.ThinkingDisplay == ThinkingDisplay.Omitted
+                ? JsonSerializer.SerializeToElement(new { filesApi = true, thinkingDisplay = ThinkingDisplay.Omitted.Value }, HomeJson.Options)
+                : JsonSerializer.SerializeToElement(new { filesApi = true }, HomeJson.Options);
         }
 
         return endpoint.ThinkingDisplay == ThinkingDisplay.Omitted

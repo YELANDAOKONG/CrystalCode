@@ -353,7 +353,7 @@ form. Send exactly one of `content` and `text`.
 | `POST /mode` | operate | `cycle` moves forward through Work, Plan, and enabled custom modes in name order. Also accepts `toggle-plan` or `set` with a name. Returns `mode`, `planMode`, and `pending`. During a turn the change applies on the next turn |
 | `POST /verbose` | operate | `{"target","enabled"}`: `SetVerbose` (Ctrl+O and Ctrl+G) |
 | `PUT /draft` | operate | `{"content":[...]}`: releases unreferenced attachments in this client's draft. An empty array clears the draft |
-| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, and `mimeType`. Submit the reference in the same client's `content`. The default limit is 20 MiB. Gemini with Files API enabled accepts audio and video up to 100 MB and documents up to 50 MB. Oversize bodies return 413. |
+| `POST /resources/{kind}` | operate | Upload raw `image`, `audio`, `video`, or `document` bytes. Optional `name` and `clientRequestId` query fields. Returns `kind`, `number`, and `mimeType`. Submit the reference in the same client's `content`. The default limit is 20 MiB. With Files API enabled, Gemini accepts audio and video up to 100 MB and documents up to 50 MB, Anthropic accepts documents up to 100 MB, and OpenAI Responses accepts documents under 50 MB. Oversize bodies return 413. |
 | `GET /resources/{kind}/{number}` | observe | Reads a committed attachment, or an owning operator’s draft attachment. Returns the original MIME type and bytes, with a filename for documents when available. Remote images return `{ mimeType, uri }`. Missing content returns 404. Audio and video support byte ranges. |
 | `GET /quick-prompts` | observe | The F6 catalog |
 | `POST /quick-prompts/{name}/send` | operate | `SubmitQuickPromptAsync`; Fill stays in the client |
@@ -392,6 +392,8 @@ During provider file transfer and processing, `activity.changed` and the
 snapshot report `uploading`. The activity returns to `waiting_for_model`
 when preparation finishes. A failed provider upload ends the turn with a
 sanitized error and leaves the submitted attachment available in history.
+OpenAI Responses caps the known combined document bytes at 50 MB per model
+request, including replayed history.
 
 `POST /input` accepts `/quick` or `/quick list` (alias `/shortcuts`) to list
 the Home catalog through `report.document`, including disabled reasons.

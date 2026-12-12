@@ -808,8 +808,11 @@ A label such as `[Image #2]` is ordinary text.
 
 On an opted-in Gemini endpoint, ACP audio and embedded resources, local
 media links, and staged drafts can carry audio or video up to 100 MB and
-documents up to 50 MB. Larger-than-20-MiB files use the Files API during the
-turn. Extension clients receive `_crystal/activity` with `uploading` and
+documents up to 50 MB. With Files API enabled, Anthropic accepts PDF and
+UTF-8 documents up to 100 MB and OpenAI Responses accepts them under 50 MB.
+OpenAI's 50 MB combined request limit includes replayed documents.
+Supported files above 20 MiB use the Files API during the turn.
+Extension clients receive `_crystal/activity` with `uploading` and
 then `waiting_for_model`. They receive large committed media as ACP resource
 links and can fetch the bytes with `_crystal/attachment/get`, using the kind
 and number in the link. If provider preparation fails, the prompt returns

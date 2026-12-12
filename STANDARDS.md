@@ -106,6 +106,10 @@
   HTTP status and allowlisted structured error codes for upload failure text.
   Check the encoded Gemini request budget before choosing inline delivery
   for session or description media. Validate large media limits before staging.
+- Restrict Anthropic and OpenAI Files API uploads to their official API-key
+  endpoints. Disable redirects, bound response metadata, and give each
+  request-owned file an expiry. Preserve the inference request's OpenAI
+  project and organization scope and omit other chat header overrides.
 - Events carry plain data that a front end may serialize. Do not put
   settings, provider definitions, live catalogs, or plugin objects on an
   event; `SessionEventDataTests` enforces this.

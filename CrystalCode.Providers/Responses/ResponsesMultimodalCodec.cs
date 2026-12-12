@@ -359,6 +359,9 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         writer.WriteString("type", "input_file");
         switch (file.Source)
         {
+            case var source when ProviderFileSource.TryGetId(source, out var id):
+                writer.WriteString("file_id", id);
+                break;
             case InlineMediaSource inline:
                 // OpenAI's own examples always send a filename with file_data, and
                 // it uses the extension to pick a parser, so give an unnamed file one.

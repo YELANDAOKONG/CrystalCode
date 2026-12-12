@@ -334,6 +334,11 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
             _officialEndpoint, _vendorName, "document", file.MimeType.Value, MediaTypes.AnthropicDocuments);
         JsonObject source = (file.Source, type) switch
         {
+            (var media, _) when ProviderFileSource.TryGetId(media, out var id) => new JsonObject
+            {
+                ["type"] = "file",
+                ["file_id"] = id
+            },
             (InlineMediaSource inline, "application/pdf") => new JsonObject
             {
                 ["type"] = "base64",

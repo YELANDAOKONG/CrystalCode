@@ -54,11 +54,12 @@ public sealed record ProviderDefinition
                 nameof(thinkingDisplay));
         }
 
-        if (filesApi && (protocol != ProviderProtocol.Gemini || type != ProviderType.Key
-            || requiresApiKey == false || !IsOfficialGeminiEndpoint(baseUri)))
+        if (filesApi && (type != ProviderType.Key || requiresApiKey == false || !IsOfficialFilesEndpoint(protocol, baseUri)))
         {
+            var endpoint = protocol == ProviderProtocol.Gemini ? "an official Gemini Developer API endpoint"
+                : "an official Anthropic or OpenAI Responses endpoint";
             throw new ArgumentException(
-                $"Provider '{name.Value}' can enable the Files API only on an official Gemini Developer API endpoint using an API key.",
+                $"Provider '{name.Value}' can enable the Files API only on {endpoint} using an API key.",
                 nameof(filesApi));
         }
 
@@ -208,14 +209,17 @@ public sealed record ProviderDefinition
         return Models.TryGetValue(model, out settings!);
     }
 
-    private static bool IsOfficialGeminiEndpoint(Uri uri) =>
+    private static bool IsOfficialFilesEndpoint(ProviderProtocol protocol, Uri uri) =>
         uri.Scheme == Uri.UriSchemeHttps
-        && uri.IdnHost == "generativelanguage.googleapis.com"
         && uri.IsDefaultPort
         && uri.UserInfo.Length == 0
         && uri.Query.Length == 0
         && uri.Fragment.Length == 0
-        && uri.AbsolutePath is "/v1" or "/v1/" or "/v1beta" or "/v1beta/";
+        && ((protocol == ProviderProtocol.Gemini && uri.IdnHost == "generativelanguage.googleapis.com"
+                && uri.AbsolutePath is "/v1" or "/v1/" or "/v1beta" or "/v1beta/")
+            || (uri.AbsolutePath is "/v1" or "/v1/"
+                && ((protocol == ProviderProtocol.Anthropic && uri.IdnHost == "api.anthropic.com")
+                    || (protocol == ProviderProtocol.Responses && uri.IdnHost == "api.openai.com"))));
 
     public override string ToString() => Name.Value;
 }

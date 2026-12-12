@@ -1,0 +1,269 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+using Crystal.Media;
+using Crystal.Multimodal;
+using Crystal.Multimodal.Chat;
+
+using CrystalCode.Connections.Anthropic;
+using CrystalCode.Connections.Files;
+using CrystalCode.Connections.Responses;
+using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Authentication;
+using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Files.Interfaces;
+using CrystalCode.Engine.Plugins.Interfaces;
+using CrystalCode.Plugins.Clients;
+using CrystalCode.Providers.Anthropic;
+using CrystalCode.Providers.Responses;
+
+using Xunit;
+
+namespace CrystalCode.Connections.Tests.Files;
+
+public sealed class DocumentFilesTests
+{
+    private const string Key = "test-key";
+    private const string Messages = """{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}""";
+    private const string Responses = """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}]}""";
+
+    [Theory]
+    [InlineData(true, "application/pdf")]
+    [InlineData(false, "text/plain")]
+    public async Task Complete_LargeDocumentUsesTheProviderFileIdAndCleansUp(bool anthropic, string mime)
+    {
+        var id = anthropic ? "file_document" : "file-document";
+        var observed = new List<string>();
+        var activity = new List<bool>();
+        using var transport = new HttpClient(new TestTransport(async (request, token) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            observed.Add(request.Method + " " + path);
+            if (path == "/v1/files")
+            {
+                Assert.Equal(anthropic ? "api.anthropic.com" : "api.openai.com", request.RequestUri.Host);
+                if (anthropic)
+                {
+                    Assert.Equal(Key, request.Headers.GetValues("x-api-key").Single());
+                    Assert.Equal("2023-06-01", request.Headers.GetValues("anthropic-version").Single());
+                }
+                else
+                {
+                    Assert.Equal(Key, request.Headers.Authorization?.Parameter);
+                    Assert.Equal("project", request.Headers.GetValues("OpenAI-Project").Single());
+                }
+
+                Assert.False(request.Headers.Contains("x-chat-only"));
+                var form = Assert.IsType<MultipartFormDataContent>(request.Content);
+                var metadata = form.ToDictionary(part => part.Headers.ContentDisposition!.Name!.Trim('"'));
+                Assert.Equal(mime, metadata["file"].Headers.ContentType!.MediaType);
+                Assert.Equal(21 * 1024 * 1024, metadata["file"].Headers.ContentLength);
+                Assert.Equal("3600", await metadata[anthropic ? "expires_in_seconds" : "expires_after[seconds]"].ReadAsStringAsync(token));
+                if (!anthropic)
+                {
+                    Assert.Equal("user_data", await metadata["purpose"].ReadAsStringAsync(token));
+                }
+
+                Assert.Equal(new[] { true }, activity);
+                return Json($$"""{"id":"{{id}}"}""");
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                return Json("{}");
+            }
+
+            Assert.Equal(new[] { true, false }, activity);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStreamAsync(token));
+            var blocks = body.RootElement.GetProperty(anthropic ? "messages" : "input")[0].GetProperty("content");
+            Assert.Equal("before", blocks[0].GetProperty("text").GetString());
+            Assert.Equal(id, (anthropic ? blocks[1].GetProperty("source") : blocks[1]).GetProperty("file_id").GetString());
+            Assert.Equal("after", blocks[2].GetProperty("text").GetString());
+            return Json(anthropic ? Messages : Responses);
+        }));
+        using var client = CreateClient(anthropic, transport, activity.Add);
+
+        var result = await client.CompleteAsync(Request(Document(21 * 1024 * 1024, mime)));
+
+        Assert.NotEmpty(result.Candidates);
+        Assert.Equal(new[] { "POST /v1/files", anthropic ? "POST /v1/messages" : "POST /v1/responses", $"DELETE /v1/files/{id}" }, observed);
+    }
+
+    [Fact]
+    public async Task Stream_UsesHostedDocumentWhenInlineBudgetIsExceeded()
+    {
+        var requests = new List<string>();
+        using var transport = new HttpClient(new TestTransport(async (request, token) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            requests.Add(request.Method + " " + path);
+            if (path == "/v1/files")
+            {
+                return Json("""{"id":"file_document"}""");
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                return Json("{}");
+            }
+
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStreamAsync(token));
+            var block = body.RootElement.GetProperty("messages")[0].GetProperty("content")[1];
+            Assert.Equal("file_document", block.GetProperty("source").GetProperty("file_id").GetString());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """
+                    data: {"type":"message_start","message":{"content":[],"usage":{"input_tokens":8,"output_tokens":1}}}
+
+                    data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+                    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}
+
+                    data: {"type":"content_block_stop","index":0}
+
+                    data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+
+                    data: {"type":"message_stop"}
+
+
+                    """, Encoding.UTF8, "text/event-stream")
+            };
+        }));
+        using var client = CreateClient(true, transport, measure: (request, _) => request.Items.OfType<MultimodalMessage>()
+            .SelectMany(message => message.Contents).OfType<FileContent>().Any(file => file.File.Source is InlineMediaSource)
+                ? 2 : 1);
+        var events = new List<MultimodalChatStreamEvent>();
+        await foreach (var item in client.StreamAsync(Request(Document(64, "application/pdf"))))
+        {
+            events.Add(item);
+        }
+
+        Assert.Contains(events, item => item is MultimodalMessageTextDelta { Text: "done" });
+        Assert.Equal(new[] { "POST /v1/files", "POST /v1/messages", "DELETE /v1/files/file_document" }, requests);
+    }
+
+    [Fact]
+    public async Task Stream_UploadFailureStopsInferenceAndOmitsResponseBody()
+    {
+        var calls = 0;
+        using var transport = new HttpClient(new TestTransport((request, _) =>
+        {
+            calls++;
+            Assert.Equal("/v1/files", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(Json("""{"error":{"message":"untrusted upload details"}}""", HttpStatusCode.TooManyRequests));
+        }));
+        using var client = CreateClient(false, transport);
+        await using var stream = client.StreamAsync(Request(Document(21 * 1024 * 1024, "text/plain"))).GetAsyncEnumerator();
+
+        var error = await Assert.ThrowsAsync<FileAttachmentPreparationException>(() => stream.MoveNextAsync().AsTask());
+        Assert.Contains("quota or rate limit", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("untrusted", error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task Stream_RejectsResponsesCombinedLimitBeforeContactingTheProvider()
+    {
+        using var transport = new HttpClient(new TestTransport((_, _) => throw new InvalidOperationException("Unexpected HTTP request.")));
+        using var client = CreateClient(false, transport);
+        var document = Document(26_000_000, "application/pdf");
+        var request = new MultimodalChatRequest([new MultimodalMessage(MultimodalChatRole.User, [document, document])]);
+        await using var stream = client.StreamAsync(request).GetAsyncEnumerator();
+
+        var error = await Assert.ThrowsAsync<FilesApiException>(() => stream.MoveNextAsync().AsTask());
+        Assert.Equal(413, error.StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_ConfirmsMissingFileBeforeReplayAndDeletesBothAttempts()
+    {
+        var uploads = 0;
+        var sends = 0;
+        var deleted = new List<string>();
+        using var transport = new HttpClient(new TestTransport((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/files")
+            {
+                return Task.FromResult(Json($$"""{"id":"file_document{{++uploads}}"}"""));
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                Assert.EndsWith("file_document1", path, StringComparison.Ordinal);
+                return Task.FromResult(Json("{}", HttpStatusCode.NotFound));
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                deleted.Add(path);
+                return Task.FromResult(Json("{}"));
+            }
+
+            return Task.FromResult(++sends == 1 ? Json("{}", HttpStatusCode.BadRequest) : Json(Messages));
+        }));
+        using var client = CreateClient(true, transport);
+
+        var result = await client.CompleteAsync(Request(Document(21 * 1024 * 1024, "application/pdf")));
+
+        Assert.NotEmpty(result.Candidates);
+        Assert.Equal(2, uploads);
+        Assert.Equal(2, sends);
+        Assert.Equal(new[] { "/v1/files/file_document1", "/v1/files/file_document2" }, deleted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Factory_AdvertisesDocumentUploadOnlyWhenOptedIn(bool anthropic)
+    {
+        IChatClientFactory factory = anthropic ? new AnthropicClientFactory() : new ResponsesClientFactory();
+        var protocol = anthropic ? ProviderProtocol.Anthropic : ProviderProtocol.Responses;
+        var endpoint = new Uri(anthropic ? "https://api.anthropic.com/v1/" : "https://api.openai.com/v1/");
+        var name = new ProviderName(anthropic ? "anthropic" : "openai");
+        foreach (var enabled in new[] { false, true })
+        {
+            var provider = new ProviderDefinition(name, protocol, endpoint,
+                new Dictionary<string, ModelSettings> { ["model"] = new(8192, fileInput: true) }, filesApi: enabled);
+            var settings = new HarnessSettings(name, "model", ApprovalMode.Default, 0.8, new ProviderCatalog([provider]));
+            var client = factory.CreateMultimodal(settings, new ProviderCredential(Key),
+                () => new ProviderRequestContext("test", null, _ => { }), new MultimodalFileRequests(Path.GetTempPath()));
+            using var lifetime = Assert.IsAssignableFrom<IDisposable>(client);
+            Assert.Equal(enabled, client is IMultimodalFileUploadClient);
+        }
+    }
+
+    private static DocumentFilesClient CreateClient(bool anthropic, HttpClient transport, Action<bool>? report = null,
+        Func<MultimodalChatRequest, bool, int>? measure = null)
+    {
+        var endpoint = new Uri(anthropic ? "https://api.anthropic.com/v1/" : "https://api.openai.com/v1/");
+        IStreamingMultimodalChatClient model = anthropic
+            ? new AnthropicMultimodalProvider(new AnthropicOptions(Key, "model", endpoint), transport)
+            : new ResponsesMultimodalProvider(new ResponsesOptions(Key, "model", endpoint), transport);
+        return new DocumentFilesClient(model,
+            new MultipartFilesClient(transport, anthropic ? ProviderProtocol.Anthropic : ProviderProtocol.Responses,
+                Key, TimeSpan.FromSeconds(10), new Dictionary<string, string> { ["OpenAI-Project"] = "project", ["x-chat-only"] = "test" }),
+            new MultimodalFileRequests(Path.GetTempPath()),
+            () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
+            anthropic ? 100_000_000 : 49_999_999, anthropic ? null : 50_000_000, measure, measure is null ? null : 1);
+    }
+
+    private static FileContent Document(int size, string mime) =>
+        new(new FileMedia(new InlineMediaSource(new byte[size]), new MediaMimeType(mime)));
+
+    private static MultimodalChatRequest Request(FileContent file) =>
+        new([new MultimodalMessage(MultimodalChatRole.User, [new TextContent("before"), file, new TextContent("after")])]);
+
+    private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class TestTransport(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            send(request, cancellationToken);
+    }
+}

@@ -31,6 +31,8 @@ public sealed class AnthropicMultimodalProvider
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;
 
+    internal int MeasureRequest(MultimodalChatRequest request, bool stream) => _client.MeasureRequest(request, stream);
+
     public Task<MultimodalChatResponse> CompleteAsync(
         MultimodalChatRequest request,
         CancellationToken cancellationToken = default) =>

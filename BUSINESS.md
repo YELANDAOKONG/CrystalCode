@@ -1348,7 +1348,13 @@ Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
 MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8
 plain text. Only an adapter that accepts that input can serve it: Gemini
 serves audio, video, and documents, and Anthropic and OpenAI Responses serve
-documents. Each side model, and each child Agent with
+documents. The official API-key Anthropic and OpenAI Responses endpoints also
+accept `options.filesApi` for PDF and UTF-8 text. They upload documents above
+20 MiB for descriptions and ordinary sessions. Anthropic also uploads documents
+when the encoded request would exceed its 128 MB budget. Anthropic accepts
+documents up to the host's 100 MB limit. OpenAI requires each file to be
+under 50 MB and caps combined document bytes per request at 50 MB, including
+replayed history. Each side model, and each child Agent with
 its own model, is configured on its own: an unset tier or speed is not sent,
 an unset context is that model's first declared budget, and the session
 `/tier`, `/speed`, and `/context` choice never applies to it. Optional `compactionModel` writes

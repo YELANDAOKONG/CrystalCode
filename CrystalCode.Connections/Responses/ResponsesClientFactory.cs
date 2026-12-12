@@ -1,7 +1,10 @@
 using Crystal.Chat;
 using Crystal.Multimodal.Chat;
+
+using CrystalCode.Connections.Files;
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Plugins.Clients;
@@ -15,6 +18,8 @@ namespace CrystalCode.Connections.Responses;
 /// </summary>
 public sealed class ResponsesClientFactory : IChatClientFactory
 {
+    private const int CombinedDocumentBytes = 50_000_000;
+
     public bool CanCreate(ProviderProtocol protocol)
     {
         ArgumentNullException.ThrowIfNull(protocol);
@@ -63,6 +68,33 @@ public sealed class ResponsesClientFactory : IChatClientFactory
     public IStreamingMultimodalChatClient CreateMultimodal(
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext> requestContext) =>
         OpenMultimodal(settings, credential, requestContext);
+
+    public IStreamingMultimodalChatClient CreateMultimodal(
+        HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext> requestContext,
+        MultimodalFileRequests fileRequests)
+    {
+        if (!settings.ActiveProvider.FilesApi)
+        {
+            return OpenMultimodal(settings, credential, requestContext);
+        }
+
+        if (credential.Handler is not null)
+        {
+            throw new InvalidOperationException("OpenAI Files API requires an API key.");
+        }
+
+        var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
+        var model = new ResponsesMultimodalProvider(options, null, httpHeaders: settings.EffectiveHttpHeaders);
+        if (options.RequestBody is { } body && body.TryGetProperty("input", out _))
+        {
+            return model;
+        }
+
+        var files = new MultipartFilesClient(MultipartFilesClient.CreateTransport(), ProviderProtocol.Responses,
+            credential.ApiKey, options.RequestTimeout, settings.EffectiveHttpHeaders);
+        return new DocumentFilesClient(model, files, fileRequests, requestContext,
+            CombinedDocumentBytes - 1, CombinedDocumentBytes);
+    }
 
     private static IStreamingMultimodalChatClient OpenMultimodal(
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)

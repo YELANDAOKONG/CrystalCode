@@ -87,8 +87,8 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   audio and video encoders. Official Gemini supports opt-in Files API uploads
   for `describe_audio` and `describe_video`; see BUSINESS.md.
 - Document description beyond PDF and UTF-8 text, and Files API support
-  for other providers. Gemini has opt-in uploads for
-  `describe_document`; see BUSINESS.md.
+  for providers beyond official Gemini, Anthropic Messages, and OpenAI
+  Responses. See BUSINESS.md for the existing opt-ins.
 - Editing provider definitions in the TUI.
 - Workspace-level configuration at `<workspace>/.crystal/config.json`. Field
   scope, precedence, write policy, and trust semantics are not defined. A

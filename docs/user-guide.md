@@ -1238,7 +1238,7 @@ CLI `--provider` and `--model` override that selection for one run;
 
 <a id="gemini-files-api-for-description-tools"></a>
 
-### Gemini Files API for descriptions and session attachments
+### Files API for descriptions and session attachments
 
 For an official Gemini Developer API provider using an API key, set
 `"filesApi": true` in the endpoint's `options` object. Edit the file that
@@ -1266,6 +1266,17 @@ up to 50 MB. Files above 20 MiB share a 100 MB budget per prompt or queued
 batch. The session uploads those files before inference and can upload
 smaller attachments when replaying them would exceed the inline request
 budget. The terminal shows **Uploading** during transfer and processing.
+
+Set `"filesApi": true` on an official Anthropic Messages provider
+(`https://api.anthropic.com/v1/`) or an official OpenAI Responses provider
+(`https://api.openai.com/v1/`) to enable uploads for PDF and UTF-8
+documents in conversations and `describe_document`. Both use API-key
+credentials. Files above 20 MiB are uploaded. Anthropic also uploads
+documents when the encoded request would exceed 128 MB and allows up to
+100 MB per file. OpenAI Responses requires files under 50 MB and permits
+50 MB total per model request, counting documents replayed from history.
+Both set a one-hour remote expiry and attempt to remove their temporary
+files on completion, failure, or cancellation.
 
 The Gemini Files API has a shared **20 GB storage quota per project**.
 Gemini automatically deletes uploaded files after **48 hours**. Each request
@@ -1409,7 +1420,7 @@ Use `/attach <workspace-file-path>` or paste a supported audio, video, PDF,
 or UTF-8 text file into the terminal composer with Ctrl+V. Linux also accepts audio, video, and PDF bytes
 when the clipboard advertises that media type. The current model and its
 adapter must accept the corresponding inline input. Non-image attachments
-are limited to 20 MiB combined per prompt. [Opt-in Gemini Files API](#gemini-files-api-for-descriptions-and-session-attachments)
+are limited to 20 MiB combined per prompt. [Opt-in Gemini Files API](#files-api-for-descriptions-and-session-attachments)
 adds a separate budget for larger files. Submitted attachments are stored
 with the session. Resume and fork restore them, and later model requests
 send them when the current model and adapter support the corresponding
@@ -2298,7 +2309,7 @@ is the workspace root.
 | `multi_read` | Plan, Work | Read 1 to 20 text ranges in one call (`files`, an array of entries with `path`, optional 1-based `offset` and `limit`). Repeat a path to read disjoint ranges. Results or errors are returned in request order within the output budget |
 | `describe_image` | Plan, Work | Describe an image through `imageModel` (`path`, optional `question`). Omitted while `imageModel` is off |
 | `describe_audio` | Plan, Work | Describe an audio file through `audioModel` (`path`, optional `question`). WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `audioModel` is off. The audio model's provider must accept audio input; Gemini does |
-| `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text. 20 MiB inline, with larger inputs through [opt-in Gemini Files API](#gemini-files-api-for-descriptions-and-session-attachments). Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
+| `describe_document` | Plan, Work | Describe a document through `documentModel` (`path`, optional `question`). PDF and UTF-8 plain text. 20 MiB inline, with larger inputs through [opt-in Gemini Files API](#files-api-for-descriptions-and-session-attachments). Omitted while `documentModel` is off. The document model's provider must accept file input; Gemini, Anthropic, and OpenAI Responses do |
 | `describe_video` | Plan, Work | Describe a video through `videoModel` (`path`, optional `question`). MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. Inline limits and larger inputs are covered under [opt-in Gemini Files API](#gemini-files-api-for-description-tools). Omitted while `videoModel` is off. The video model's provider must accept video input; Gemini does |
 | `view_image` | Plan, Work | Show an image to the current model (`path`). Present only while that model accepts images |
 | `view_audio` | Plan, Work | Send WAV, MP3, AIFF, AAC, OGG, FLAC, or M4A audio to the current model (`path`) when it and its adapter support audio input |
