@@ -18,12 +18,21 @@ public sealed class OpenAIMultimodalProvider
         OpenAIOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal OpenAIMultimodalProvider(
+        OpenAIOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new CompatibleMultimodalChatClient(
             OpenAIProvider.CreateProfile(options),
             options.ToCompatibleOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;

@@ -12,6 +12,19 @@ namespace CrystalCode.Plugins.Hooks.Interfaces;
 public interface IPluginRawHook
 {
     /// <summary>
+    /// Returns a replacement for one model inference HTTP send, or null to
+    /// keep the current request. Runs after authentication, including on a
+    /// resend. A replacement URI receives the headers and body it returns,
+    /// which may include credentials. Keep request data out of diagnostics.
+    /// </summary>
+    ValueTask<PluginHttpRequest?> RewriteHttpRequestAsync(
+        PluginHttpRequest request,
+        string provider,
+        string model,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<PluginHttpRequest?>(null);
+
+    /// <summary>
     /// Returns the item list for this model call, or null to keep the current
     /// list. The list may drop, reorder, add, or rewrite items of any kind,
     /// including the live system prompt, and may split a tool call from its

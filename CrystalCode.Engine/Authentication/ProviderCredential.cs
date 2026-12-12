@@ -20,6 +20,8 @@ public sealed record ProviderCredential
     /// </summary>
     public DelegatingHandler? Handler { get; }
 
+    internal Func<HttpMessageHandler, HttpMessageHandler>? WrapInferenceTransport { get; init; }
+
     /// <summary>
     /// Builds an HTTP client around the handler. The client owns the handler.
     /// </summary>
@@ -32,6 +34,25 @@ public sealed record ProviderCredential
 
         Handler.InnerHandler ??= new SocketsHttpHandler();
         return new HttpClient(Handler, disposeHandler: true) { Timeout = timeout };
+    }
+
+    /// <summary>Builds a caller-owned client for model inference, with session raw hooks after authentication.</summary>
+    public HttpClient CreateInferenceHttpClient(TimeSpan timeout, HttpMessageHandler? transport = null)
+    {
+        var last = Handler;
+        while (last?.InnerHandler is DelegatingHandler next)
+        {
+            last = next;
+        }
+
+        var terminal = last?.InnerHandler ?? transport ?? new SocketsHttpHandler();
+        var sender = WrapInferenceTransport?.Invoke(terminal) ?? terminal;
+        if (last is not null && !ReferenceEquals(last.InnerHandler, sender))
+        {
+            last.InnerHandler = sender;
+        }
+
+        return new HttpClient(Handler ?? sender, disposeHandler: true) { Timeout = timeout };
     }
 
     // The key is a secret.

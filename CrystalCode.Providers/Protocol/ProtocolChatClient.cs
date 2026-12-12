@@ -22,7 +22,8 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
         IProtocolCodec codec,
         ProtocolOptions options,
         HttpClient? httpClient,
-        IReadOnlyDictionary<string, string>? httpHeaders = null)
+        IReadOnlyDictionary<string, string>? httpHeaders = null,
+        Func<TimeSpan, HttpClient>? createHttpClient = null)
     {
         ArgumentNullException.ThrowIfNull(codec);
         ArgumentNullException.ThrowIfNull(options);
@@ -31,7 +32,7 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
         _httpHeaders = RequestHeaders.Validate(httpHeaders, codec.ReservedHeaders);
         if (httpClient is null)
         {
-            _httpClient = new HttpClient { Timeout = options.RequestTimeout };
+            _httpClient = createHttpClient?.Invoke(options.RequestTimeout) ?? new HttpClient { Timeout = options.RequestTimeout };
             _ownsHttpClient = true;
         }
         else

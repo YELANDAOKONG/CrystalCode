@@ -18,12 +18,21 @@ public sealed class DeepSeekMultimodalProvider
         DeepSeekOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal DeepSeekMultimodalProvider(
+        DeepSeekOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new CompatibleMultimodalChatClient(
             DeepSeekProvider.CreateProfile(),
             options.ToCompatibleOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;

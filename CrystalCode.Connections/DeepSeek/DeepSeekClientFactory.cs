@@ -38,7 +38,7 @@ public sealed class DeepSeekClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new DeepSeekProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new DeepSeekProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     public IStreamingMultimodalChatClient CreateMultimodal(HarnessSettings settings, ProviderCredential credential) =>
@@ -52,7 +52,7 @@ public sealed class DeepSeekClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new DeepSeekMultimodalProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new DeepSeekMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     private static DeepSeekOptions CreateOptions(HarnessSettings settings, ProviderCredential credential)

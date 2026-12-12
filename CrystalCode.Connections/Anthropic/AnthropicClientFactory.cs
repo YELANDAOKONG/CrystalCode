@@ -40,7 +40,7 @@ public sealed class AnthropicClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new AnthropicProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new AnthropicProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     public IStreamingMultimodalChatClient CreateMultimodal(HarnessSettings settings, ProviderCredential credential) =>
@@ -65,7 +65,7 @@ public sealed class AnthropicClientFactory : IChatClientFactory
         }
 
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        var model = new AnthropicMultimodalProvider(options, null, settings.EffectiveHttpHeaders);
+        var model = new AnthropicMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
         if (options.RequestBody is { } body && body.TryGetProperty("messages", out _))
         {
             return model;
@@ -81,7 +81,7 @@ public sealed class AnthropicClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new AnthropicMultimodalProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new AnthropicMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     private static AnthropicOptions CreateOptions(HarnessSettings settings, ProviderCredential credential)

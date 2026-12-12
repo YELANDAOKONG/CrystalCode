@@ -21,7 +21,8 @@ internal sealed class CompatibleChatClient : IStreamingChatClient, IDisposable
         CompatibleProfile profile,
         CompatibleOptions options,
         HttpClient? httpClient,
-        IReadOnlyDictionary<string, string>? httpHeaders = null)
+        IReadOnlyDictionary<string, string>? httpHeaders = null,
+        Func<TimeSpan, HttpClient>? createHttpClient = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(options);
@@ -31,7 +32,7 @@ internal sealed class CompatibleChatClient : IStreamingChatClient, IDisposable
         _httpHeaders = RequestHeaders.Validate(httpHeaders, profile.ReservedHeaders);
         if (httpClient is null)
         {
-            _httpClient = new HttpClient
+            _httpClient = createHttpClient?.Invoke(options.RequestTimeout) ?? new HttpClient
             {
                 Timeout = options.RequestTimeout
             };

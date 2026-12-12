@@ -16,12 +16,21 @@ public sealed class AnthropicProvider : IStreamingChatClient, IDisposable
         AnthropicOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal AnthropicProvider(
+        AnthropicOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolChatClient(
             new AnthropicCodec(options.VendorName, options.SummarizeThinking),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken cancellationToken = default) =>

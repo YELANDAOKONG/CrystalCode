@@ -25,7 +25,8 @@ internal sealed class ProtocolMultimodalChatClient
         ProtocolOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders = null,
-        int? maximumRequestBytes = null)
+        int? maximumRequestBytes = null,
+        Func<TimeSpan, HttpClient>? createHttpClient = null)
     {
         ArgumentNullException.ThrowIfNull(codec);
         ArgumentNullException.ThrowIfNull(options);
@@ -35,7 +36,7 @@ internal sealed class ProtocolMultimodalChatClient
         _httpHeaders = RequestHeaders.Validate(httpHeaders, codec.ReservedHeaders);
         if (httpClient is null)
         {
-            _httpClient = new HttpClient { Timeout = options.RequestTimeout };
+            _httpClient = createHttpClient?.Invoke(options.RequestTimeout) ?? new HttpClient { Timeout = options.RequestTimeout };
             _ownsHttpClient = true;
         }
         else

@@ -16,12 +16,21 @@ public sealed class OllamaMultimodalProvider : IStreamingMultimodalChatClient, I
         OllamaOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal OllamaMultimodalProvider(
+        OllamaOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolMultimodalChatClient(
             new OllamaMultimodalCodec(),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;

@@ -18,6 +18,15 @@ public sealed class AnthropicMultimodalProvider
         AnthropicOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal AnthropicMultimodalProvider(
+        AnthropicOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolMultimodalChatClient(
@@ -26,7 +35,7 @@ public sealed class AnthropicMultimodalProvider
                 options.SummarizeThinking,
                 options.BaseUri.Host.Equals("api.anthropic.com", StringComparison.OrdinalIgnoreCase)),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;

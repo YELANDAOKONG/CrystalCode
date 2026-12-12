@@ -17,6 +17,15 @@ public sealed class ResponsesMultimodalProvider
         ResponsesOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal ResponsesMultimodalProvider(
+        ResponsesOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolMultimodalChatClient(
@@ -26,7 +35,7 @@ public sealed class ResponsesMultimodalProvider
                 options.RequestShape,
                 MediaTypes.IsOpenAIEndpoint(options.BaseUri)),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;

@@ -17,12 +17,23 @@ public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, I
         GeminiOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal GeminiMultimodalProvider(
+        GeminiOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolMultimodalChatClient(
             new GeminiMultimodalCodec(options.Model),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders, options.BaseUri.IdnHost == "generativelanguage.googleapis.com" ? InlineRequestLimit : null);
+            httpClient, httpHeaders,
+            options.BaseUri.IdnHost == "generativelanguage.googleapis.com" ? InlineRequestLimit : null,
+            createHttpClient: createHttpClient);
     }
 
     public MultimodalChatCapabilities Capabilities => _client.Capabilities;

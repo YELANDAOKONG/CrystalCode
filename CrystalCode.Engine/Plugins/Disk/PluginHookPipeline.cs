@@ -18,6 +18,7 @@ internal sealed class PluginHookPipeline
 {
     private readonly IReadOnlyList<IPluginHook> _hooks;
     private readonly IReadOnlyList<IPluginRawHook> _rawHooks;
+    private readonly IReadOnlyDictionary<IPluginRawHook, string>? _rawHookOwners;
     private readonly Action<string>? _report;
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly object _rawGate = new();
@@ -26,15 +27,23 @@ internal sealed class PluginHookPipeline
     public PluginHookPipeline(
         IReadOnlyList<IPluginHook> hooks,
         Action<string>? report = null,
-        IReadOnlyList<IPluginRawHook>? rawHooks = null)
+        IReadOnlyList<IPluginRawHook>? rawHooks = null,
+        IReadOnlyDictionary<IPluginRawHook, string>? rawHookOwners = null)
     {
         ArgumentNullException.ThrowIfNull(hooks);
         _hooks = hooks;
         _rawHooks = rawHooks ?? [];
+        _rawHookOwners = rawHookOwners;
         _report = report;
     }
 
     public static PluginHookPipeline Empty { get; } = new([]);
+
+    public IReadOnlyList<IPluginRawHook> RawHooks => _rawHooks;
+
+    public void ReportHttpHookFailure(IPluginRawHook hook, Exception exception) =>
+        Write("Raw hook", _rawHookOwners?.GetValueOrDefault(hook) ?? hook.GetType().Name,
+            "http-request", exception.GetType().Name);
 
     public async ValueTask StartAsync(PluginSession session, CancellationToken cancellationToken)
     {
@@ -637,18 +646,20 @@ internal sealed class PluginHookPipeline
     }
 
     private void Report(IPluginHook hook, string stage, string detail) =>
-        Write("Plugin hook", hook, stage, detail);
+        Write("Plugin hook", hook.GetType().Name, stage, detail);
 
     private void ReportRaw(IPluginRawHook hook, string stage, string detail) =>
-        Write("Raw hook", hook, stage, detail);
+        Write("Raw hook", hook.GetType().Name, stage, detail);
 
-    private void Write(string label, object hook, string stage, string detail)
+    private void Write(string label, string name, string stage, string detail)
     {
-        var name = hook.GetType().Name;
         var message = string.IsNullOrWhiteSpace(detail) ? "it failed." : detail.Trim();
-        if (!_seen.Add(label + "|" + name + "|" + stage + "|" + message))
+        lock (_seen)
         {
-            return;
+            if (!_seen.Add(label + "|" + name + "|" + stage + "|" + message))
+            {
+                return;
+            }
         }
 
         _report?.Invoke($"{label} '{name}' {stage} was skipped: {message}");

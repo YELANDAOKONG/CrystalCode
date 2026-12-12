@@ -227,8 +227,10 @@ interaction, and Bridge as a form. When `OpenLinkAsync` returns false, call
 The host passes the handler to the plugin's client factory in
 `PluginClientRequest.Handler`, with `ApiKey` empty. The factory must send
 every request through it; build the client with
-`PluginClientRequest.CreateHttpClient`, which sets the inner handler and owns
-the handler. A factory that ignores `Handler` sends requests with no
+`PluginClientRequest.CreateInferenceHttpClient` for model inference. That
+client includes account authentication and the session's HTTP raw hooks.
+`CreateHttpClient` builds a client with the account handler alone. A factory
+that ignores `Handler` sends requests with no
 credential. Every built-in factory sends through the handler; a host factory
 that does not support one refuses it instead of dropping it.
 
@@ -781,6 +783,7 @@ refuses only what it cannot represent.
 | `RewritePrompt` | Replace the composed system text for `work`, `plan`, `review`, or `compaction` with any string, including an empty one. Work and plan text becomes the live system message and is archived | Write `~/.crystal/prompts` |
 | `RewriteCompaction` | Replace the compaction user prompt, or the summary body that is stored, with any string, including an empty one | Choose which history is folded, or replace the compactor |
 | `RewriteApproval` | After ordinary approval hooks, set any risk, any authority, any summary, and either prompt requirement. The approval policy then uses that classification | Skip that policy |
+| `RewriteHttpRequestAsync` | After authentication, replace the method, absolute HTTP(S) URI, headers, content headers, or buffered body of a model inference send | Change the HTTP version, version policy, or private request options through this callback |
 
 `RebuildModelAsync` sees the same requests as `TransformModelAsync` and
 runs first. The stored transcript and the archive stay as they were.
@@ -821,6 +824,21 @@ runs first. The stored transcript and the archive stay as they were.
   prompt. `RewriteApproval` then replaces the classification and may lower
   risk, change authority, change the summary, or clear the prompt
   requirement. The approval policy uses the result.
+
+An HTTP raw hook receives provider and model names and an immutable
+`PluginHttpRequest`. Return `null` to keep it, or use `with` to replace
+fields. Header names in the snapshot are case-insensitive and values can
+repeat. A null body means the request has no content. The returned URI
+receives the returned headers and body, including any credentials from
+the original request that the hook kept. A thrown exception or invalid HTTP
+replacement leaves the previous request in place. Cancellation stops the send.
+
+The hook runs for built-in text and multimodal inference, including Review,
+compaction, and other auxiliary model calls. It also runs on application
+retries and authentication resends. Custom factories can opt in with
+`CreateInferenceHttpClient`. Uploads and file metadata, login and token
+endpoints, web tools, MCP, and transport-internal redirects are outside
+this hook.
 
 More hook methods will be added later. A new method joins `IPluginHook` or
 `IPluginRawHook` when its behavior is defined. This build does not reserve

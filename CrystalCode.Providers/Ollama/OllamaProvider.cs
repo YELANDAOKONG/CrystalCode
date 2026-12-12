@@ -16,9 +16,18 @@ public sealed class OllamaProvider : IStreamingChatClient, IDisposable
         OllamaOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal OllamaProvider(
+        OllamaOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
-        _client = new ProtocolChatClient(new OllamaCodec(), options.ToProtocolOptions(), httpClient, httpHeaders);
+        _client = new ProtocolChatClient(new OllamaCodec(), options.ToProtocolOptions(), httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public Task<ChatResponse> CompleteAsync(

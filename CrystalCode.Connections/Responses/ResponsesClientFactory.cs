@@ -56,8 +56,7 @@ public sealed class ResponsesClientFactory : IChatClientFactory
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
         return new ResponsesProvider(
             options,
-            credential.Handler is null ? null : credential.CreateHttpClient(options.RequestTimeout),
-            httpHeaders: settings.EffectiveHttpHeaders);
+            null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     public IStreamingMultimodalChatClient CreateMultimodal(
@@ -84,7 +83,7 @@ public sealed class ResponsesClientFactory : IChatClientFactory
         }
 
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        var model = new ResponsesMultimodalProvider(options, null, httpHeaders: settings.EffectiveHttpHeaders);
+        var model = new ResponsesMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
         if (options.RequestBody is { } body && body.TryGetProperty("input", out _))
         {
             return model;
@@ -102,8 +101,7 @@ public sealed class ResponsesClientFactory : IChatClientFactory
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
         return new ResponsesMultimodalProvider(
             options,
-            credential.Handler is null ? null : credential.CreateHttpClient(options.RequestTimeout),
-            httpHeaders: settings.EffectiveHttpHeaders);
+            null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     internal static ResponsesOptions CreateOptions(

@@ -16,12 +16,21 @@ public sealed class GeminiProvider : IStreamingChatClient, IDisposable
         GeminiOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal GeminiProvider(
+        GeminiOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
         _client = new ProtocolChatClient(
             new GeminiCodec(options.Model),
             options.ToProtocolOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     public Task<ChatResponse> CompleteAsync(

@@ -167,6 +167,8 @@ public sealed class PluginCatalog
 
     public IReadOnlyList<IPluginRawHook> RawHooks { get; }
 
+    internal IReadOnlyDictionary<IPluginRawHook, string>? RawHookOwners { get; private init; }
+
     public IReadOnlyList<PluginInfo> Plugins { get; }
 
     public IReadOnlyList<string> Notes { get; }
@@ -234,6 +236,7 @@ public sealed class PluginCatalog
         var commands = new List<ISlashCommand>();
         var hooks = new List<IPluginHook>();
         var rawHooks = new List<IPluginRawHook>();
+        var rawHookOwners = new Dictionary<IPluginRawHook, string>(ReferenceEqualityComparer.Instance);
         var clients = new List<IPluginClientFactory>();
         var plugins = new List<PluginInfo>();
         var instances = new List<LoadedPlugin>();
@@ -296,7 +299,7 @@ public sealed class PluginCatalog
             var clientCount = AddClients(item.DirectoryName, contribution, notes, clients);
             var classifierCount = AddClassifiers(item.DirectoryName, contribution, notes, classifiers);
             var hookCount = AddHooks(item.DirectoryName, contribution, notes, hooks);
-            var rawHookCount = AddRawHooks(item.DirectoryName, contribution, notes, rawHooks);
+            var rawHookCount = AddRawHooks(item.DirectoryName, contribution, notes, rawHooks, rawHookOwners);
             AddCliCommands(item.DirectoryName, contribution, notes, cliCommands);
             AddAuthentications(item.DirectoryName, contribution, integrationIds, notes, integrations);
             AddSearchBackends(item.DirectoryName, contribution, notes, searchBackends);
@@ -359,7 +362,8 @@ public sealed class PluginCatalog
             Formatters = formatters.ToArray(),
             Notifiers = notifiers.ToArray(),
             Integrations = integrations,
-            SearchBackends = searchBackends
+            SearchBackends = searchBackends,
+            RawHookOwners = rawHookOwners
         };
 
         void Skip(DiscoveredPlugin item, string reason)
@@ -1122,7 +1126,8 @@ public sealed class PluginCatalog
         string directoryName,
         DiskContribution contribution,
         IList<string> notes,
-        List<IPluginRawHook> rawHooks)
+        List<IPluginRawHook> rawHooks,
+        IDictionary<IPluginRawHook, string> owners)
     {
         var added = 0;
         foreach (var hook in contribution.RawHooks)
@@ -1134,6 +1139,7 @@ public sealed class PluginCatalog
             }
 
             rawHooks.Add(hook);
+            owners.TryAdd(hook, directoryName);
             added++;
         }
 

@@ -104,6 +104,15 @@ public sealed record PluginClientRequest
     /// <summary>Captures the active conversation and usage sink when a provider request starts.</summary>
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
+    internal Func<TimeSpan, HttpClient>? InferenceHttpClientFactory { get; init; }
+
+    /// <summary>
+    /// Builds a caller-owned HTTP client for model inference. It includes
+    /// account authentication and the session's outbound raw hooks.
+    /// </summary>
+    public HttpClient CreateInferenceHttpClient(TimeSpan timeout) =>
+        InferenceHttpClientFactory?.Invoke(timeout) ?? CreateHttpClient(timeout);
+
     /// <summary>
     /// Builds an HTTP client that sends through <see cref="Handler"/>. The
     /// client owns the handler and disposes it. Without a handler this is a

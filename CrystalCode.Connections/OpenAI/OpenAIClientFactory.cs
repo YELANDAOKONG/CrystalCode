@@ -38,7 +38,7 @@ public sealed class OpenAIClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new OpenAIProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new OpenAIProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     public IStreamingMultimodalChatClient CreateMultimodal(HarnessSettings settings, ProviderCredential credential) =>
@@ -52,7 +52,7 @@ public sealed class OpenAIClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new OpenAIMultimodalProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new OpenAIMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     private static OpenAIOptions CreateOptions(HarnessSettings settings, ProviderCredential credential)

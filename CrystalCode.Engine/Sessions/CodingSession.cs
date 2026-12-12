@@ -5834,6 +5834,7 @@ public sealed class CodingSession : ITurnObserver
             throw new InvalidOperationException(error);
         }
 
+        credential = WithInferenceHooks(credential, settings);
         ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, auxiliary);
         if (_loadedPlugins.TryCreateOverrideClient(settings, credential, RequestContext, out var overridden)
             && overridden is not null)
@@ -5870,6 +5871,7 @@ public sealed class CodingSession : ITurnObserver
             return null;
         }
 
+        credential = WithInferenceHooks(credential, settings);
         var protocol = settings.ActiveProvider.Protocol;
         IStreamingMultimodalChatClient? client;
         if (!_loadedPlugins.OverridesProtocol(settings)
@@ -5899,6 +5901,13 @@ public sealed class CodingSession : ITurnObserver
         DisposeClient(client);
         return null;
     }
+
+    private ProviderCredential WithInferenceHooks(ProviderCredential credential, HarnessSettings settings) =>
+        credential with
+        {
+            WrapInferenceTransport = transport => new PluginHttpRequestHandler(
+                transport, () => Volatile.Read(ref _hooks), settings.Provider.Value, settings.Model)
+        };
 
     private bool AcceptsSessionImages => SupportsImageInput(_settings, _multimodalClient);
 
@@ -7922,7 +7931,7 @@ public sealed class CodingSession : ITurnObserver
             Note($"The search provider '{backend.Name}' from a plugin is ignored: a provider with that name is already registered.");
         }
 
-        _hooks = new PluginHookPipeline(_loadedPlugins.Hooks, Note, _loadedPlugins.RawHooks);
+        Volatile.Write(ref _hooks, new PluginHookPipeline(loaded.Hooks, Note, loaded.RawHooks, loaded.RawHookOwners));
         _placeholders = new PluginPlaceholderTable(_loadedPlugins.Placeholders, Note);
         _placeholders.SetModels(_modelView);
         _statusBoard = new PluginStatusBoard(PublishStatusFields, Note);

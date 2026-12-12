@@ -7,6 +7,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="CrystalCode.Engine" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="../../Crystal/Crystal/Crystal.csproj" />
         <ProjectReference Include="../../Crystal/Crystal.Tools/Crystal.Tools.csproj" />
     </ItemGroup>

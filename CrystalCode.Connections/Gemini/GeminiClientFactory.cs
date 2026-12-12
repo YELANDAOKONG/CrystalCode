@@ -12,19 +12,19 @@ namespace CrystalCode.Connections.Gemini;
 
 public sealed class GeminiClientFactory : IChatClientFactory
 {
-    private readonly Func<TimeSpan, HttpClient> _createFilesTransport;
+    private readonly Func<TimeSpan, HttpMessageHandler> _createFilesHandler;
     private readonly int _inlineRequestLimit;
 
     public GeminiClientFactory()
-        : this(timeout => new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = timeout })
+        : this(_ => new SocketsHttpHandler { AllowAutoRedirect = false })
     {
     }
 
     internal GeminiClientFactory(
-        Func<TimeSpan, HttpClient> createFilesTransport,
+        Func<TimeSpan, HttpMessageHandler> createFilesHandler,
         int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit)
     {
-        _createFilesTransport = createFilesTransport;
+        _createFilesHandler = createFilesHandler;
         _inlineRequestLimit = inlineRequestLimit;
     }
 
@@ -53,7 +53,7 @@ public sealed class GeminiClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new GeminiProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new GeminiProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     public IStreamingMultimodalChatClient CreateMultimodal(HarnessSettings settings, ProviderCredential credential) =>
@@ -80,12 +80,15 @@ public sealed class GeminiClientFactory : IChatClientFactory
             throw new InvalidOperationException("Gemini Files API requires an API key.");
         }
 
-        var transport = _createFilesTransport(options.RequestTimeout);
-        // Upload and processing deadlines belong to GeminiFilesClient. A client-wide timeout
-        // would cap a large upload at the chat request budget.
-        var filesTransport = _createFilesTransport(Timeout.InfiniteTimeSpan);
+        var transport = credential.CreateInferenceHttpClient(options.RequestTimeout, _createFilesHandler(options.RequestTimeout));
+        HttpClient? filesTransport = null;
         try
         {
+            // Upload and processing deadlines belong to GeminiFilesClient.
+            filesTransport = new HttpClient(_createFilesHandler(Timeout.InfiniteTimeSpan))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
             var provider = new GeminiMultimodalProvider(options, transport, settings.EffectiveHttpHeaders);
             var files = new GeminiFilesClient(filesTransport, credential.ApiKey, options.RequestTimeout);
             return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport, filesTransport, _inlineRequestLimit,
@@ -94,7 +97,7 @@ public sealed class GeminiClientFactory : IChatClientFactory
         catch
         {
             transport.Dispose();
-            filesTransport.Dispose();
+            filesTransport?.Dispose();
             throw;
         }
     }
@@ -103,7 +106,7 @@ public sealed class GeminiClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new GeminiMultimodalProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new GeminiMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     private static GeminiOptions CreateOptions(HarnessSettings settings, ProviderCredential credential)

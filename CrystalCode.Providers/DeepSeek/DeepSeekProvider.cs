@@ -29,13 +29,22 @@ public sealed class DeepSeekProvider : IStreamingChatClient, IDisposable
         DeepSeekOptions options,
         HttpClient? httpClient,
         IReadOnlyDictionary<string, string>? httpHeaders)
+        : this(options, httpClient, httpHeaders, null)
+    {
+    }
+
+    internal DeepSeekProvider(
+        DeepSeekOptions options,
+        HttpClient? httpClient,
+        IReadOnlyDictionary<string, string>? httpHeaders,
+        Func<TimeSpan, HttpClient>? createHttpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
 
         _client = new CompatibleChatClient(
             CreateProfile(),
             options.ToCompatibleOptions(),
-            httpClient, httpHeaders);
+            httpClient, httpHeaders, createHttpClient: createHttpClient);
     }
 
     internal static CompatibleProfile CreateProfile() => new(

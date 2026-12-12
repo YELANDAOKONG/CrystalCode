@@ -18,10 +18,13 @@ using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
+using CrystalCode.Engine.Plugins.Disk;
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Resources;
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Plugins.Hooks;
+using CrystalCode.Plugins.Hooks.Interfaces;
 using CrystalCode.Providers.Gemini;
 
 namespace CrystalCode.Connections.Tests;
@@ -48,6 +51,7 @@ public sealed class GeminiFilesTests
         var bytes = new byte[length];
         "%PDF-1.7"u8.CopyTo(bytes);
         var activity = new List<bool>();
+        var inference = new List<Uri>();
         var transport = new ScriptedTransport(
             (request, _) =>
             {
@@ -79,7 +83,7 @@ public sealed class GeminiFilesTests
                 };
             },
             ExpectDelete());
-        var client = CreateClient(home.Root, transport, limit, activity.Add);
+        var client = CreateClient(home.Root, transport, limit, activity.Add, new InferenceProbe(inference));
         using var lifetime = (IDisposable)client;
         var file = new FileContent(new FileMedia(new InlineMediaSource(bytes), new MediaMimeType("application/pdf")));
         var request = new MultimodalChatRequest(
@@ -95,6 +99,7 @@ public sealed class GeminiFilesTests
         }
 
         Assert.Contains(events, item => item is MultimodalMessageTextDelta { Text: "done" });
+        Assert.EndsWith(":streamGenerateContent", Assert.Single(inference).AbsolutePath, StringComparison.Ordinal);
         Assert.Equal(0, transport.Pending);
     }
 
@@ -836,7 +841,7 @@ public sealed class GeminiFilesTests
         var factory = new GeminiClientFactory(timeout =>
         {
             timeouts.Add(timeout);
-            return new HttpClient(new ScriptedTransport()) { Timeout = timeout };
+            return new ScriptedTransport();
         });
 
         using var client = (IDisposable)factory.CreateMultimodal(Settings(filesApi: true), new ProviderCredential(Key),
@@ -859,12 +864,33 @@ public sealed class GeminiFilesTests
     }
 
     private static IStreamingMultimodalChatClient CreateClient(
-        string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000, Action<bool>? report = null)
+        string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000,
+        Action<bool>? report = null, IPluginRawHook? hook = null)
     {
-        var factory = new GeminiClientFactory(timeout => new HttpClient(transport) { Timeout = timeout }, inlineRequestLimit);
-        return factory.CreateMultimodal(Settings(filesApi: true), new ProviderCredential(Key),
+        var factory = new GeminiClientFactory(_ => transport, inlineRequestLimit);
+        var credential = new ProviderCredential(Key);
+        if (hook is not null)
+        {
+            var pipeline = new PluginHookPipeline([], rawHooks: [hook]);
+            credential = credential with
+            {
+                WrapInferenceTransport = inner => new PluginHttpRequestHandler(inner, () => pipeline, "gemini", "model")
+            };
+        }
+
+        return factory.CreateMultimodal(Settings(filesApi: true), credential,
             () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
             new MultimodalFileRequests(root));
+    }
+
+    private sealed class InferenceProbe(List<Uri> requests) : IPluginRawHook
+    {
+        public ValueTask<PluginHttpRequest?> RewriteHttpRequestAsync(
+            PluginHttpRequest request, string provider, string model, CancellationToken cancellationToken)
+        {
+            requests.Add(request.Uri);
+            return ValueTask.FromResult<PluginHttpRequest?>(null);
+        }
     }
 
     private static HarnessSettings Settings(bool filesApi)

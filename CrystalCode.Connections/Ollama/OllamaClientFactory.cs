@@ -35,7 +35,7 @@ public sealed class OllamaClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new OllamaProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new OllamaProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     public IStreamingMultimodalChatClient CreateMultimodal(HarnessSettings settings, ProviderCredential credential) =>
@@ -49,7 +49,7 @@ public sealed class OllamaClientFactory : IChatClientFactory
         HarnessSettings settings, ProviderCredential credential, Func<ProviderRequestContext>? requestContext)
     {
         var options = CreateOptions(settings, credential) with { RequestContext = requestContext };
-        return new OllamaMultimodalProvider(options, CredentialHttp.Client(credential, options.RequestTimeout), settings.EffectiveHttpHeaders);
+        return new OllamaMultimodalProvider(options, null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
     private static OllamaOptions CreateOptions(HarnessSettings settings, ProviderCredential credential)

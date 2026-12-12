@@ -483,9 +483,10 @@ layout.
 Binds engine settings to the Providers adapters. Owns the built-in provider
 catalog and vendor default values, and one client factory and plugin per
 built-in protocol (`ConnectionsHost` registers them). Every built-in
-factory sends requests through an integration handler when it receives one:
-it builds its `HttpClient` around the handler (`CredentialHttp`) and the
-adapter skips its own key header because the key is empty. A factory that
+factory builds its inference `HttpClient` through `ProviderCredential`
+(`CredentialHttp`). It composes the integration handler, when present,
+before the session's outbound raw hooks. The adapter skips its key header
+for account logins because the key is empty. A factory that
 does not override the credential overloads refuses a handler instead of
 dropping it. A model's optional `responses` object (`ResponsesRequestSettings`)
 sets `systemAsInstructions`, `includeEncryptedReasoning`, and `omitMaxOutputTokens`
@@ -627,8 +628,9 @@ name, as opaque JSON owned by the integration, written atomically with
 owner-only access and listed as a credential path for the file tools.
 Refresh is serialized across processes with a lock file beside it, because
 refresh tokens may rotate. Tokens never appear in logs, diagnostics, events,
-or command lines. An integration refuses to send a token to a `baseUri` it
-does not recognize as the authorized resource. `crystal login` and `/login`
+or command lines. An integration validates its configured `baseUri`
+against the authorized resource. A loaded raw hook can replace the final
+inference URI and credentials after authentication. `crystal login` and `/login`
 exist in the terminal only. `/login` and `/logout` are engine verbs that run
 `AccountSignIn`; `/login` needs `SessionFrontEnd.OpenLinkAsync`, which only
 the terminal, Server, and Bridge supply (each through its own
@@ -1296,7 +1298,8 @@ One user message is one turn:
    discarded. HTTP 401, 403, quota, `invalid_prompt`, and context
    overflow are not retried. After a failed streaming request exhausts this
    automatic policy, `/retry` in the live session resends that exact
-   `ChatRequest` with its saved pre-request transcript and client. It is
+   `ChatRequest` with its saved pre-request transcript and client. Outbound
+   HTTP raw hooks run again for each send. It is
    offered only when the last turn failed in the model stream; it is not
    available for a tool failure, a returned finish reason, after another turn,
    or after the session context is replaced. It is transient and not persisted.
@@ -4516,6 +4519,22 @@ that cannot carry images (`PluginModelRequest.AcceptsImages`). It does not
 check provider validity. When a work or plan call fails after a raw hook
 changed its request, the engine writes a hedged note naming the hook. That
 rebuild does not write the archive.
+
+`RewriteHttpRequestAsync` receives immutable snapshots of the method, URI,
+request headers, content headers, and buffered body, plus provider and
+model names. For built-in inference the Engine supplies a session-owned
+handler, and Connections installs it after any authentication handler and
+before the terminal HTTP handler. Both text and multimodal adapters use
+that path, including inference after file preparation. The hook runs in
+load order on every application-level send, including an authentication
+resend after a 401. It uses the current loaded plugin pipeline at the
+start of each send. Replacements preserve the transport's HTTP version,
+version policy, and request options. The host skips hook exceptions and
+invalid HTTP representations and reports the plugin directory and
+exception type. Cancellation propagates. The hook covers custom provider
+inference when the factory uses `PluginClientRequest.CreateInferenceHttpClient`.
+File transfers, OAuth, web tools, MCP, and transport-internal redirects use
+their own paths.
 
 `RewritePrompt` and `RewriteCompaction` run after the ordinary append for
 that text. Each may replace the full string with any text, including an

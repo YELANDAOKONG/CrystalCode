@@ -40,7 +40,8 @@ internal static class PluginClientRequests
         {
             RequestBody = settings.EffectiveRequestBody,
             Handler = credential.Handler,
-            RequestContext = requestContext
+            RequestContext = requestContext,
+            InferenceHttpClientFactory = timeout => credential.CreateInferenceHttpClient(timeout)
         };
     }
 }

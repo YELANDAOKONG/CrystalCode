@@ -25,7 +25,8 @@ internal sealed class CompatibleMultimodalChatClient
         CompatibleProfile profile,
         CompatibleOptions options,
         HttpClient? httpClient,
-        IReadOnlyDictionary<string, string>? httpHeaders = null)
+        IReadOnlyDictionary<string, string>? httpHeaders = null,
+        Func<TimeSpan, HttpClient>? createHttpClient = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(options);
@@ -34,7 +35,7 @@ internal sealed class CompatibleMultimodalChatClient
         _httpHeaders = RequestHeaders.Validate(httpHeaders, profile.ReservedHeaders);
         if (httpClient is null)
         {
-            _httpClient = new HttpClient { Timeout = options.RequestTimeout };
+            _httpClient = createHttpClient?.Invoke(options.RequestTimeout) ?? new HttpClient { Timeout = options.RequestTimeout };
             _ownsHttpClient = true;
         }
         else

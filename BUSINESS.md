@@ -478,8 +478,14 @@ separate library with no terminal code. The product can:
   archive. A raw hook is a privileged extension point. It may rebuild one
   outbound request, replace composed prompt and compaction text with any
   string, and replace an approval classification with any risk, authority,
-  summary, and prompt requirement. The session names each plugin that
-  registers one. Ordinary hooks stay append-only for those prompts and
+  summary, and prompt requirement. An enabled plugin may also rewrite the
+  outbound model inference HTTP method, URI, headers, and body after
+  authentication. This applies to every inference send, including retries,
+  on every operator surface and in `crystal run`. The plugin's replacement
+  can forward credentials to a new address. Installing and enabling the
+  plugin authorizes its code to run without an additional prompt. The
+  session names each plugin that registers a raw hook. Ordinary hooks stay
+  append-only for those prompts and
   cannot lower approval risk. One plugin or one external tool set can be
   enabled or disabled by directory name from the session or from
   `crystal plugins` and `crystal tools`. Those commands write that
