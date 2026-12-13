@@ -13,16 +13,31 @@ internal static class RequestBodyOverlay
     /// Objects merge by key, any other value replaces the codec's value, and
     /// a null removes the key.
     /// </summary>
-    public static byte[] Apply(byte[] body, JsonElement? overlay)
+    public static byte[] Apply(byte[] body, JsonElement? overlay, JsonElement? nativeTools = null)
     {
-        if (overlay is not { ValueKind: JsonValueKind.Object } fields)
+        var tools = nativeTools.GetValueOrDefault();
+        var append = tools.ValueKind == JsonValueKind.Array && tools.GetArrayLength() > 0;
+        if (!append && overlay is not { ValueKind: JsonValueKind.Object })
         {
             return body;
         }
 
         var root = JsonNode.Parse(body) as JsonObject
             ?? throw new InvalidOperationException("The request body is not a JSON object.");
-        Merge(root, fields);
+        if (append)
+        {
+            var declarations = (JsonArray)(root["tools"] ??= new JsonArray());
+            foreach (var declaration in tools.EnumerateArray())
+            {
+                declarations.Add(declaration);
+            }
+        }
+
+        if (overlay is { ValueKind: JsonValueKind.Object } fields)
+        {
+            Merge(root, fields);
+        }
+
         return JsonSerializer.SerializeToUtf8Bytes(root);
     }
 

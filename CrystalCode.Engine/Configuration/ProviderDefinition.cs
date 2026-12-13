@@ -26,7 +26,8 @@ public sealed record ProviderDefinition
         ProviderType type = ProviderType.Key,
         string? integration = null,
         System.Text.Json.JsonElement? body = null,
-        bool filesApi = false)
+        bool filesApi = false,
+        System.Text.Json.JsonElement? nativeTools = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(protocol);
@@ -110,6 +111,7 @@ public sealed record ProviderDefinition
             && (requiresApiKey ?? protocol != ProviderProtocol.Ollama);
         ResourceTrim = resourceTrim;
         HttpHeaders = HeaderSettings.Copy(httpHeaders);
+        NativeTools = NativeToolSettings.Read(nativeTools);
         Body = body is { ValueKind: System.Text.Json.JsonValueKind.Object } ? body.Value.Clone() : null;
         FilesApi = filesApi;
         ThinkingDisplay = thinkingDisplay == ThinkingDisplay.Omitted
@@ -178,6 +180,9 @@ public sealed record ProviderDefinition
     /// </summary>
     public System.Text.Json.JsonElement? Body { get; }
 
+    /// <summary>Provider-native declarations. An empty array explicitly disables inheritance.</summary>
+    public System.Text.Json.JsonElement? NativeTools { get; }
+
     /// <summary>
     /// Returns this endpoint with a different model table and every other
     /// setting unchanged.
@@ -201,7 +206,8 @@ public sealed record ProviderDefinition
         Type,
         Integration,
         Body,
-        FilesApi);
+        FilesApi,
+        NativeTools);
 
     public bool TryGetModel(string model, out ModelSettings settings)
     {

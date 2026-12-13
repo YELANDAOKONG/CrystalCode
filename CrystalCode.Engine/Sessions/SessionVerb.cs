@@ -57,5 +57,6 @@ public enum SessionVerb
     Logout,
     Quit,
     Unknown,
-    Retry
+    Retry,
+    NativeTools
 }

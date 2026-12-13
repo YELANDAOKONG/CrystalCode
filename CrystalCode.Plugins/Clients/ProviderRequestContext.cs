@@ -7,5 +7,8 @@ public sealed record ProviderRequestContext(
     Action<ProviderRequestUsage> ReportUsage,
     bool IsAuxiliary = false)
 {
+    /// <summary>Native tool declarations authorized for this request, if any.</summary>
+    public System.Text.Json.JsonElement? NativeTools { get; init; }
+
     public Action<bool>? ReportAttachmentUpload { get; init; }
 }

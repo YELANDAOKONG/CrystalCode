@@ -307,7 +307,8 @@ internal static class SettingsMapper
                             shape.SessionAffinity,
                             shape.PromptCacheKey)
                         : null,
-                    body: BodySettings.Read(modelEntry.Body, $"Model '{model}' on provider '{name}'"));
+                    body: BodySettings.Read(modelEntry.Body, $"Model '{model}' on provider '{name}'"),
+                    nativeTools: modelEntry.NativeTools);
             }
         }
 
@@ -335,7 +336,8 @@ internal static class SettingsMapper
             type,
             entry.Integration,
             BodySettings.Read(entry.Body, $"Provider '{name}'"),
-            options.FilesApi);
+            options.FilesApi,
+            entry.NativeTools);
     }
 
     private static ResourceTrimOverride? ReadResourceTrim(ProviderResourceTrimDocument? document) =>
@@ -371,6 +373,7 @@ internal static class SettingsMapper
                     : [.. settings.ContextWindows],
                 Options = settings.Options,
                 Body = settings.Body,
+                NativeTools = settings.NativeTools,
                 MaxTokens = settings.MaxTokens,
                 Thinking = settings.Thinking ? true : null,
                 ThinkingEfforts = settings.ThinkingEfforts.Count == 0
@@ -423,6 +426,7 @@ internal static class SettingsMapper
             ResourceTrim = WriteResourceTrim(provider.ResourceTrim),
             HttpHeaders = HeaderSettings.Write(provider.HttpHeaders),
             Body = provider.Body,
+            NativeTools = provider.NativeTools,
             Models = models
         };
     }

@@ -73,6 +73,8 @@ public sealed class CodingSession : ITurnObserver
     private readonly SemaphoreSlim _approvalQueue = new(1, 1);
     private readonly SemaphoreSlim _operatorGate = new(1, 1);
     private readonly AsyncLocal<string?> _childOrigin = new();
+    private ImmutableHashSet<ProviderName> _disabledNativeTools = [];
+    private readonly AsyncLocal<bool> _childNativeToolsDisabled = new();
     private readonly AsyncLocal<string?> _childRequestId = new();
     private readonly AsyncLocal<bool> _insideApprovalPolicy = new();
     private readonly AsyncLocal<string?> _requestOrigin = new();
@@ -424,6 +426,7 @@ public sealed class CodingSession : ITurnObserver
             entered = true;
             _childOrigin.Value = $"{agent} / {child.Label} / {child.Id}";
             _childRequestId.Value = child.Id;
+            _childNativeToolsDisabled.Value = !definition.NativeTools;
             _childPublish.Value = Emit;
             child = child with { Status = "running", PromptClock = child.PromptClock ?? DateTimeOffset.Now };
             _children.Set(child);
@@ -3243,6 +3246,9 @@ public sealed class CodingSession : ITurnObserver
             case SessionVerb.Trim:
                 _operator.ChangeResourceTrim(command.Argument);
                 return (true, false);
+            case SessionVerb.NativeTools:
+                ChangeNativeTools(command.Argument);
+                return (true, false);
             case SessionVerb.Speed:
                 ChangeCatalogSlot(command.Argument, serviceTier: false);
                 return (true, false);
@@ -5808,9 +5814,51 @@ public sealed class CodingSession : ITurnObserver
     private IAuthenticationIntegration? FindIntegration(string id) =>
         _plugins.FindIntegration(id) ?? _loadedPlugins.FindIntegration(id);
 
-    private ProviderRequestContext CaptureProviderRequest(HarnessSettings settings, bool auxiliary)
+    private void ChangeNativeTools(string argument)
     {
-        auxiliary |= _insideApprovalPolicy.Value;
+        var provider = _settings.Provider;
+        switch (argument.Trim().ToLowerInvariant())
+        {
+            case "on":
+                ImmutableInterlocked.Update(ref _disabledNativeTools, set => set.Remove(provider));
+                break;
+            case "off":
+                ImmutableInterlocked.Update(ref _disabledNativeTools, set => set.Add(provider));
+                break;
+            case "":
+                break;
+            default:
+                Error("Usage: /native [on|off]");
+                return;
+        }
+
+        var enabled = !Volatile.Read(ref _disabledNativeTools).Contains(provider);
+        var count = _settings.EffectiveNativeTools?.GetArrayLength() ?? 0;
+        var active = SelectNativeTools(_settings, PluginHttpPurpose.Turn, false)?.GetArrayLength() ?? 0;
+        Note($"Native tools for {provider.Value}: {(enabled ? "on" : "off")} (session). " +
+            $"{count} configured for {_settings.Model}, {active} active for main turns.");
+    }
+
+    private JsonElement? SelectNativeTools(HarnessSettings settings, PluginHttpPurpose purpose, bool child)
+    {
+        if (settings.EffectiveNativeTools is not { } tools || tools.GetArrayLength() == 0 ||
+            Volatile.Read(ref _disabledNativeTools).Contains(settings.Provider) ||
+            _childNativeToolsDisabled.Value)
+        {
+            return null;
+        }
+
+        return NativeToolSettings.Allows(settings, purpose, child) ? tools : null;
+    }
+
+    private ProviderRequestContext CaptureProviderRequest(HarnessSettings settings, PluginHttpPurpose purpose)
+    {
+        if (purpose == PluginHttpPurpose.Turn && _insideApprovalPolicy.Value)
+        {
+            purpose = PluginHttpPurpose.Review;
+        }
+
+        var auxiliary = purpose != PluginHttpPurpose.Turn;
         var ledger = Volatile.Read(ref _providerUsage);
         var parent = ledger.SessionId;
         var child = _childRequestId.Value;
@@ -5826,6 +5874,7 @@ public sealed class CodingSession : ITurnObserver
             },
             IsAuxiliary: auxiliary)
         {
+            NativeTools = SelectNativeTools(settings, purpose, child is not null),
             ReportAttachmentUpload = auxiliary ? null : uploading =>
                 PublishToolEvent(new ActivityChanged(uploading ? SessionActivity.Uploading : SessionActivity.WaitingForModel))
         };
@@ -5839,7 +5888,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         credential = WithInferenceHooks(credential, settings, purpose);
-        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose != PluginHttpPurpose.Turn);
+        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose);
         if (_loadedPlugins.TryCreateOverrideClient(settings, credential, RequestContext, out var overridden)
             && overridden is not null)
         {
@@ -5876,7 +5925,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         credential = WithInferenceHooks(credential, settings, purpose, kind);
-        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose != PluginHttpPurpose.Turn);
+        ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose);
         var protocol = settings.ActiveProvider.Protocol;
         IStreamingMultimodalChatClient? client;
         if (!_loadedPlugins.OverridesProtocol(settings)
@@ -9387,7 +9436,7 @@ public sealed class CodingSession : ITurnObserver
         RunsWhileBusy(command.Verb) || (command.Verb switch
         {
             SessionVerb.Cd or SessionVerb.Trust or SessionVerb.Notify or SessionVerb.Formatters or SessionVerb.Topic
-                or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
+                or SessionVerb.NativeTools or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
                 or SessionVerb.PromptSet or SessionVerb.PromptAttachment => string.IsNullOrWhiteSpace(command.Argument),
             SessionVerb.Web => WebToolArguments.IsReport(command.Argument),
             SessionVerb.Access => string.IsNullOrWhiteSpace(command.Argument) || command.Argument.Trim() == "default",
@@ -9467,6 +9516,9 @@ public sealed class CodingSession : ITurnObserver
                 return true;
             case SessionVerb.Topic:
                 _topic.Handle(command.Argument);
+                return true;
+            case SessionVerb.NativeTools:
+                ChangeNativeTools(command.Argument);
                 return true;
             case SessionVerb.Tools:
                 ShowTools();

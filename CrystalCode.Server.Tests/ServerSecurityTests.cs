@@ -322,6 +322,8 @@ public sealed class ServerSecurityTests
 
         Assert.Equal(ServerScope.Operate, ServerScopes.ForInput("plain text"));
         Assert.Equal(ServerScope.Operate, ServerScopes.ForInput("/status full"));
+        Assert.Equal(ServerScope.Operate, ServerScopes.ForInput("/native"));
+        Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/native off"));
         Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/approval full"));
         Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/cd .."));
         Assert.Equal(ServerScope.Operate, ServerScopes.ForInput("/cd"));

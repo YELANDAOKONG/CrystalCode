@@ -5,6 +5,8 @@ namespace CrystalCode.Engine.Home;
 internal sealed record AgentManifest
 {
     public string? Description { get; init; }
+    public bool NativeTools { get; init; } = true;
+
     public bool Enabled { get; init; }
     public string[]? Tools { get; init; }
     public string? Provider { get; init; }

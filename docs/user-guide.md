@@ -713,6 +713,59 @@ Changes take effect after restart. Disk plugins receive effective headers and
 are responsible for applying them and validating their protocol rules. MCP
 connections use their own header configuration.
 
+### Provider-native tools
+
+Set `nativeTools` on an endpoint or model in `providers.json` and restart.
+Each entry is a JSON object in the endpoint's own wire format. For example,
+if the endpoint accepts a tool named `lookup` by type, use this fragment.
+
+```json
+{
+  "nativeTools": [{ "type": "lookup" }]
+}
+```
+
+A model inherits the endpoint list by default. A model list replaces it
+entirely. Use `[]` to disable it. Built-in protocols append the entries to
+local tools. Work, Plan, custom modes and child Agents use them by default,
+including headless turns. A child uses its selected provider and model.
+
+Use `/native` to see the current provider switch and the configured and
+active counts. `/native off` disables declarations for every request to
+that provider. `/native on` restores the configured rules. The switch
+survives model and provider changes in the running session and is never
+written to disk.
+
+To disable native tools for a custom Agent, set `"nativeTools": false`
+in `agent.json`. Omit the field or set it to true to inherit. An Agent
+cannot override a disabled provider or enable tools outside the global
+scopes. Switching modes never changes the native tool policy.
+
+Set `nativeToolScopes` at the top level of `~/.crystal/config.json`.
+This list applies across all providers and models. For example, the
+following allows main turns in every mode, child turns and side questions.
+
+```json
+{
+  "nativeToolScopes": ["turn", "child", "sideQuestion"]
+}
+```
+
+- `turn` covers main turns in every mode. `child` covers child Agent turns.
+- Auxiliary scopes are `review`, `extendedReview`, `compaction`, `topicNaming`,
+  `sideQuestion`, `resourceDescription`, `pursue`, `pursueCompaction` and
+  `pluginClient`. These are off by default.
+- Use `["all"]` for every purpose or `[]` for none.
+
+Avoid setting `body.tools` alongside this option. That raw override replaces
+or removes the whole array independently of the switch and scope rules.
+
+Only configure tools you trust the provider to execute without asking.
+Remote calls may disclose data, incur charges or have side effects. Local
+approval and tool restrictions cannot prevent them. Keep secrets out of
+these declarations. Check that the endpoint supports mixing local functions
+with the declarations and can handle execution without extra client logic.
+
 ### Provider request body
 
 Set `body` inside a provider endpoint, or inside one model of an endpoint, to
@@ -818,6 +871,7 @@ Top-level fields:
 | `plugins` | Enable operator plugin discovery (default `true`) |
 | `mcp` | Connect configured MCP servers (default `true`; omitted when on) |
 | `mcpToolApproval` | Per-source trust for an MCP server's read-only declarations: `home` and `project`, each `author` or `host` (both default `host`) |
+| `nativeToolScopes` | Global request scopes for [provider-native tools](#provider-native-tools). Omit for all turns without auxiliary calls. |
 | `agents` | Child Agents. Omitted means off, concurrency 4, and the built-in Agents inherit the parent model. `enabled`, `maxConcurrent` (1–8), `limits` (`maximumModelCalls`, `maximumToolCalls`, `maximumDurationSeconds`; each child run, unlimited when omitted), and `general`, `explore`, and `work` model choices (`provider`, `model`, `thinking`, `context`, `tier`, `speed`). An Agent with its own `provider` and `model` is configured on its own: an unset `tier` or `speed` is not sent and an unset `context` is that model's first declared budget, whatever the session chose for the same model. `/agents` writes built-in choices here. Custom Agents are stored in their own `agent.json`, not in this object |
 | `workspaceTrust` | Ask before the first interactive session in a directory (default `true`; omitted when on). Does not apply to `crystal run` |
 | `externalToolApproval` | Per-source trust for tool-set author declarations: `home` and `project`, each `author` or `host` (defaults Home `author`, Project `host`) |
@@ -2153,6 +2207,7 @@ Submitting returns the transcript viewport to the latest output.
 | `/retry` | | Replay the exact most recent model request after a failed stream. Available only for an eligible failure in the live session; does not add a duplicate user message or repeat completed tool calls. Refuses when there is no eligible failed request |
 | `/resume` | `/continue` | Choose a session in this workspace. `/resume <path>` lists that directory and enters it. `/resume all` lists every workspace and enters the chosen session's directory. `/resume <id>` loads that file and stays here |
 | `/fork` | | Branch the current conversation, or `/fork <id>` to branch a saved session |
+| `/native` | `/nativetools` | Show the provider switch or use `on` or `off` for this session |
 | `/agents` | | List child Agents and settings. While idle: `on`, `off`, `concurrency <1-8>`, `limit <model-calls\|tool-calls\|duration> [value]`, `model <name> [provider model]`, and `thinking`, `context`, `tier`, or `speed` with `<name> [value]`. Omitting the value clears that choice. `compaction <name> model <provider> <model>`, then `thinking`, `context`, `tier`, `speed` with `[value]`, gives that Agent its own summary model (own-model rules as for the Agent model); `compaction <name> clear` returns it to the session compaction setting. Stored as `compaction` inside the Agent's model settings. Built-in choices go to `config.json`; custom choices go to that Agent's `agent.json`. Changes are refused during a turn or compaction |
 | `/child` | | Open a filterable child picker, inspect `/child <unique-id-prefix>`, or `/child parent` to return. Read-only. Unavailable after Agents are disabled. `crystal run` has no `/child` |
 | `/sessions` | | List sessions for this workspace; `/sessions all` lists every workspace |

@@ -143,6 +143,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             ruleFiles: ReadRuleFiles(document.RuleFiles),
             reservedOutputTokens: document.ReservedOutputTokens,
             agents: document.Agents,
+            nativeToolScopes: document.NativeToolScopes,
             persistentDisabledBuiltInTools: ReadDisabledBuiltInTools(document.DisabledBuiltInTools),
             mcp: document.Mcp ?? defaults.Mcp,
             mcpToolApproval: mcpToolApproval,
@@ -260,6 +261,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             PursueLimits = PursueLimitsMapper.Write(settings.PursueLimits),
             Retry = WriteRetry(settings.Retry),
             ApprovalRetry = WriteRetry(settings.ApprovalRetry),
+            NativeToolScopes = settings.NativeToolScopes?.ToList(),
             DisabledBuiltInTools = settings.PersistentDisabledBuiltInTools.Plan.Count == 0
                 && settings.PersistentDisabledBuiltInTools.Work.Count == 0
                 ? null

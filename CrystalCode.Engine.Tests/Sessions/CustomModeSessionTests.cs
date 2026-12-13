@@ -39,6 +39,27 @@ public sealed class CustomModeSessionTests
     }
 
     [Fact]
+    public async Task NativeTools_ProviderSwitchSurvivesModeChanges()
+    {
+        var tools = System.Text.Json.JsonSerializer.SerializeToElement(new[] { new { type = "remote" } });
+        var observed = new List<bool>();
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            TextRound("first"), TextRound("second"), TextRound("third")),
+            settings: HeadlessSession.ScriptedSettings(nativeTools: tools),
+            observeRequest: context => observed.Add(context.NativeTools.HasValue),
+            prepare: (home, workspace) => Prepare(home, workspace, "audit", """["read"]"""));
+        await session.Session.StartAsync(CancellationToken.None);
+        Assert.True(session.Session.TrySetMode("audit", out _));
+        await session.RunTurnAsync("look");
+        await session.Session.SubmitAsync("/native off", CancellationToken.None);
+        Assert.True(session.Session.TrySetMode("plan", out _));
+        await session.RunTurnAsync("again");
+        Assert.True(session.Session.TrySetMode("work", out _));
+        await session.RunTurnAsync("finish");
+        Assert.Equal([true, false, false], observed);
+    }
+
+    [Fact]
     public async Task CustomMode_ExposesOnlyListedToolsAndItsOwnPrompt()
     {
         var client = new ScriptedStreamingClient(TextRound("ok"));

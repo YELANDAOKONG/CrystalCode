@@ -178,7 +178,7 @@ internal sealed class ProtocolMultimodalChatClient
     }
 
     private byte[] EncodeRequest(ProtocolRequestTracking tracking, MultimodalChatRequest request, bool stream) =>
-        RequestBodyOverlay.Apply(_codec.WriteRequest(tracking.Bind(_options), request, stream), _options.RequestBody);
+        RequestBodyOverlay.Apply(_codec.WriteRequest(tracking.Bind(_options), request, stream), _options.RequestBody, tracking.NativeTools);
 
     private async Task<HttpResponseMessage> SendAsync(
         ProtocolRequestTracking tracking,

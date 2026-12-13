@@ -25,7 +25,8 @@ public sealed record ModelSettings
         IReadOnlyList<string>? speeds = null,
         JsonElement? options = null,
         ResponsesRequestSettings? responses = null,
-        JsonElement? body = null)
+        JsonElement? body = null,
+        System.Text.Json.JsonElement? nativeTools = null)
     {
         if (contextWindow <= 0)
         {
@@ -66,6 +67,7 @@ public sealed record ModelSettings
         Array.Sort(windows);
         ContextWindows = Array.AsReadOnly(windows);
         Options = options?.Clone();
+        NativeTools = NativeToolSettings.Read(nativeTools);
         Body = body is { ValueKind: JsonValueKind.Object } ? body.Value.Clone() : null;
         MaxTokens = maxTokens;
         Thinking = thinking;
@@ -99,6 +101,9 @@ public sealed record ModelSettings
     /// the endpoint's body. A null value removes a field the adapter writes.
     /// </summary>
     public JsonElement? Body { get; }
+
+    /// <summary>Provider-native declarations. An empty array explicitly disables inheritance.</summary>
+    public System.Text.Json.JsonElement? NativeTools { get; }
 
     public int? MaxTokens { get; }
 

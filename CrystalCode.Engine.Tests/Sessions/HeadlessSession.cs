@@ -96,7 +96,7 @@ internal sealed class HeadlessSession : IDisposable
             builtInSearchBackends: builtInSearchBackends);
     }
 
-    public static HarnessSettings ScriptedSettings(bool thinking = false)
+    public static HarnessSettings ScriptedSettings(bool thinking = false, System.Text.Json.JsonElement? nativeTools = null)
     {
         var model = thinking
             ? new ModelSettings(200_000, thinking: true, thinkingEfforts: ["low", "high"])
@@ -105,7 +105,7 @@ internal sealed class HeadlessSession : IDisposable
             new ProviderName("scripted"),
             ScriptedChatPlugin.Protocol,
             new Uri("http://localhost:11434/"),
-            new Dictionary<string, ModelSettings> { ["model"] = model });
+            new Dictionary<string, ModelSettings> { ["model"] = model }, nativeTools: nativeTools);
         return new HarnessSettings(
             provider.Name,
             "model",

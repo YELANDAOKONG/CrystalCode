@@ -181,7 +181,10 @@ counts. Cache write breakdown keys are lifetimes in seconds. Both ordinary and
 built-in override factories receive this accessor for text and multimodal clients.
 `ModelOptions` carries the model's JSON `options` object, or null
 when omitted. The factory interprets and validates the object. The host no longer
-has sampling settings. `RequestBody` carries the merged endpoint and model `body`
+has sampling settings. The per-request `RequestContext` callback exposes `NativeTools` when
+authorized. Append these objects to local declarations before applying
+the body overlay if your protocol supports provider-executed tools.
+`RequestBody` carries the merged endpoint and model `body`
 object, or null. Merge it into each request body after the factory writes it:
 objects merge by key, other values replace, and null removes a field.
 The request also carries the model's input

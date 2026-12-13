@@ -9,6 +9,7 @@ using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Exports;
+using CrystalCode.Plugins.Hooks;
 
 using Xunit;
 
@@ -2490,5 +2491,34 @@ public sealed class DiskSettingsStoreTests
             """);
         var video = Assert.Throws<InvalidOperationException>(() => store.Load());
         Assert.Equal("videoModel.enabled requires provider and model.", video.Message);
+    }
+
+    [Theory]
+    [InlineData("null", true, true, false)]
+    [InlineData("[]", false, false, false)]
+    [InlineData("""["child","review"]""", false, true, true)]
+    [InlineData("""["all"]""", true, true, true)]
+    public void NativeToolScopes_RoundTripAsGlobalSettings(string scopes, bool turn, bool child, bool review)
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        store.LoadOrCreate();
+        File.WriteAllText(root.Home.ConfigPath, $$"""{"nativeToolScopes":{{scopes}}}""");
+        var settings = store.Load();
+        store.Save(settings.WithSelection(settings.Provider, settings.Model));
+        var loaded = store.Load();
+        Assert.Equal(turn, NativeToolSettings.Allows(loaded, PluginHttpPurpose.Turn, child: false));
+        Assert.Equal(child, NativeToolSettings.Allows(loaded, PluginHttpPurpose.Turn, child: true));
+        Assert.Equal(review, NativeToolSettings.Allows(loaded, PluginHttpPurpose.Review, child: false));
+    }
+
+    [Fact]
+    public void NativeToolScopes_RejectUnknownGlobalScope()
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        store.LoadOrCreate();
+        File.WriteAllText(root.Home.ConfigPath, """{"nativeToolScopes":["unknown"]}""");
+        Assert.Throws<InvalidOperationException>(() => store.Load());
     }
 }

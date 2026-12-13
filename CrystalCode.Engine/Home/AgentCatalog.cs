@@ -79,7 +79,7 @@ internal sealed class AgentCatalog
                             throw new InvalidDataException("Agent prompt is required.");
                         }
                         var tools = manifest.Tools?.Distinct(StringComparer.Ordinal).ToArray();
-                        merged[name] = new(name, manifest.Description.Trim(), prompt, manifest.ModelSettings(), tools, manifestPath);
+                        merged[name] = new(name, manifest.Description.Trim(), prompt, manifest.ModelSettings(), tools, manifestPath, manifest.NativeTools);
                     }
                     catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or ArgumentException)
                     {

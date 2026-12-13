@@ -105,6 +105,7 @@ public static class ServerScopes
             SessionVerb.Access => ServerScope.Admin,
             SessionVerb.Resume => ServerScope.Admin,
             SessionVerb.Agents => ServerScope.Admin,
+            SessionVerb.NativeTools => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Tools => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Plugins => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,
             SessionVerb.Skills => argument.Trim().Length == 0 ? ServerScope.Operate : ServerScope.Admin,

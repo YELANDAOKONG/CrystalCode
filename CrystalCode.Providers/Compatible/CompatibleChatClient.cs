@@ -137,7 +137,7 @@ internal sealed class CompatibleChatClient : IStreamingChatClient, IDisposable
         var uri = new Uri(_options.BaseUri, _profile.ChatCompletionsPath);
         using var request = new HttpRequestMessage(HttpMethod.Post, uri)
         {
-            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody))
+            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody, tracking.NativeTools))
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
         {

@@ -25,6 +25,8 @@ internal sealed class ProtocolRequestTracking : IDisposable
         _readUsage = readUsage;
     }
 
+    public JsonElement? NativeTools => _context?.NativeTools;
+
     public ProtocolOptions Bind(ProtocolOptions options) =>
         _context is null ? options : options with { ActiveRequest = _context };
 

@@ -146,7 +146,7 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
             HttpMethod.Post,
             new Uri(_options.BaseUri, _codec.GetPath(stream)))
         {
-            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody))
+            Content = new ByteArrayContent(RequestBodyOverlay.Apply(body, _options.RequestBody, tracking.NativeTools))
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
         {

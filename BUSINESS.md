@@ -1193,6 +1193,17 @@ defined. Only `apply_patch` on the Responses protocol, behind a model's
 or tool-set format. This does not authorize changes under `../Crystal`, and
 provider adapters still own no tools.
 
+Provider-native tools. An operator can configure an endpoint or model with
+a list of provider-executed declarations in `nativeTools`. The default includes
+Work, Plan, custom modes and child turns. Auxiliary requests require an
+explicit scope. The operator may restrict or expand these defaults with
+a global `nativeToolScopes` list in `config.json`, disable native tools for
+a custom Agent, and switch each provider independently during a session
+with `/native`. All modes share the same policy.
+Configuration authorizes remote execution in advance. Local tool approval,
+directory limits and disabled tool lists cannot constrain a provider's
+execution.
+
 Web tools. Plan and Work offer two built-in tools that reach the network:
 `websearch` and `webfetch`. They are executed by the host. They are not a
 provider's server-side web search, not an MCP server, and not a plugin or tool

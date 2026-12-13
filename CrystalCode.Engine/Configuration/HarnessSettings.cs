@@ -130,7 +130,8 @@ public sealed record HarnessSettings
         PursueLimits? pursueLimits = null,
         IReadOnlyDictionary<string, string?>? httpHeaders = null,
         FormatterSettings? formatter = null,
-        SessionStorageOptions? sessionStorage = null)
+        SessionStorageOptions? sessionStorage = null,
+        IEnumerable<string>? nativeToolScopes = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -234,6 +235,7 @@ public sealed record HarnessSettings
         ExtendedApproval = extendedApproval ?? ExtendedApprovalSettings.Off;
         OperatorNotify = operatorNotify ?? OperatorNotifySettings.Off;
         Formatter = formatter ?? FormatterSettings.Off;
+        NativeToolScopes = NativeToolSettings.ReadScopes(nativeToolScopes);
         SessionStorage = sessionStorage ?? DefaultSessionStorage;
         Server = server ?? ServerHostSettings.Default;
         Bridge = bridge ?? BridgeHostSettings.Default;
@@ -580,6 +582,12 @@ public sealed record HarnessSettings
     /// </summary>
     public System.Text.Json.JsonElement? EffectiveRequestBody =>
         BodySettings.Merge(ActiveProvider.Body, ActiveModel.Body);
+
+    /// <summary>Global native tool request scopes. Null selects the default turn scopes.</summary>
+    public IReadOnlyList<string>? NativeToolScopes { get; }
+
+    /// <summary>Model declarations replace the entire endpoint list.</summary>
+    public System.Text.Json.JsonElement? EffectiveNativeTools => ActiveModel.NativeTools ?? ActiveProvider.NativeTools;
 
     /// <summary>The image, audio, video, and document resource description models.</summary>
     public ResourceModels ResourceModels { get; }
@@ -1144,7 +1152,8 @@ public sealed record HarnessSettings
             pursueLimits ?? PursueLimits,
             HttpHeaders,
             formatter ?? Formatter,
-            sessionStorage ?? SessionStorage);
+            sessionStorage ?? SessionStorage,
+            NativeToolScopes);
 
     public override string ToString() => nameof(HarnessSettings);
 

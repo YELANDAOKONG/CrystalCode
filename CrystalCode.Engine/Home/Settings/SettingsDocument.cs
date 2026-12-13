@@ -135,5 +135,7 @@ internal sealed class SettingsDocument
 
     public RetryDocument? ApprovalRetry { get; set; }
 
+    public List<string>? NativeToolScopes { get; set; }
+
     public System.Text.Json.JsonElement? DisabledBuiltInTools { get; set; }
 }

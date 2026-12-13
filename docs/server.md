@@ -241,7 +241,7 @@ and the `server.state` event.
     slash commands that only report or act inside the session: `/help`,
     `/status`, `/stats`, `/btw`, `/clear`, `/fork`, `/child`, `/sessions`,
     `/compact` and `/compact full`, `/todos`, `/pursue` with no argument or `status`, `start`, `pause`, `resume`, or `clear`, `/quick` (alias
-    `/shortcuts`, including `list` and `send <name>`), `/export`, `/tools`,
+    `/shortcuts`, including `list` and `send <name>`), `/export`, `/tools`, `/native`,
     `/plugins`, `/skills`, `/notify`, `/formatters`, and `/mcp` without arguments, `/mcp list|show`,
     `/cd` without a path, `/web` without an argument, `/plan`, `/mode`, and plugin or MCP prompt commands.
   - `admin`: shutdown, token management, answering a `trust` or `login` interaction,
@@ -252,6 +252,7 @@ and the `server.state` event.
     `/statusline`, `/title <text>`, `/cd <path>`, `/space`, `/trust`, `/rules`, `/access`,
     `/resume`, `/agents`, `/verbose`, `/login`, `/logout`, `/quit`, and the argument forms of
     `/compact`, `/todos`, `/tools`, `/skills`, `/plugins`, `/notify`, `/formatters`, `/web`, and `/mcp`, and `/pursue model|thinking|tier|speed|context|limit`, which write `config.json`).
+    `/native on` and `/native off` require `admin` and affect the running session only.
     `/notify test` runs the operator's `operatorNotify` command on the server
     host, so it needs `admin`.
     `ServerScopes.ForVerb` throws for a verb it does not classify, and a test

@@ -61,6 +61,8 @@ public static class SlashCatalog
             ["all", "on", "off"]),
         new(SessionVerb.Todos, "todos", ["todo"], "Show the full session todo list, toggle the todo bar, or set its rows",
             ["bar", "rows"]),
+        new(SessionVerb.NativeTools, "native", ["nativetools"], "Show or switch native tools for this provider",
+            ["on", "off"]),
         new(SessionVerb.Tools, "tools", [], "List tools or configure external tool sets",
             ["on", "off", "reload", "builtin", "enable", "disable", "show", "home", "project"]),
         new(SessionVerb.Plugins, "plugins", [], "List plugins or turn one directory on or off",

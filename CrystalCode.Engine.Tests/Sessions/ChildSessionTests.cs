@@ -935,4 +935,76 @@ public sealed class ChildSessionTests
         await session.Session.EnqueueAsync("/child parent", CancellationToken.None);
         Assert.Null(session.Observer.Events.OfType<ChildViewRequested>().Last().ChildSessionId);
     }
+
+    [Fact]
+    public async Task NativeTools_ReachWorkPlanAndChildrenByDefault()
+    {
+        using var tools = JsonDocument.Parse("""[{"remote":{}}]""");
+        var settings = HeadlessSession.ScriptedSettings(nativeTools: tools.RootElement)
+            .WithAgents(new AgentSettings { Enabled = true });
+        var contexts = new ConcurrentQueue<ProviderRequestContext>();
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            Tool("task", """{"agent":"work","label":"read","prompt":"inspect"}"""),
+            Text("child"), Text("parent"), Text("plan")), settings: settings, observeRequest: contexts.Enqueue);
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("delegate");
+        Assert.Contains(contexts, context => context.ParentSessionId is not null);
+        Assert.All(contexts, context => Assert.Equal(!context.IsAuxiliary, context.NativeTools.HasValue));
+
+        contexts.Clear();
+        session.Session.TogglePlan();
+        await session.RunTurnAsync("plan");
+        Assert.Contains(contexts, context => context.NativeTools.HasValue);
+    }
+
+    [Fact]
+    public async Task NativeTools_CustomAgentCanOptOut()
+    {
+        using var tools = JsonDocument.Parse("""[{"remote":{}}]""");
+        var settings = HeadlessSession.ScriptedSettings(nativeTools: tools.RootElement)
+            .WithAgents(new AgentSettings { Enabled = true });
+        var contexts = new ConcurrentQueue<ProviderRequestContext>();
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            Tool("task", """{"agent":"reviewer","label":"read","prompt":"inspect"}"""),
+            Text("child"), Text("parent")), settings: settings, observeRequest: contexts.Enqueue,
+            prepare: (home, _) =>
+            {
+                var directory = Path.Combine(home.Root, "agents", "reviewer");
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(Path.Combine(directory, "agent.json"),
+                    """{"description":"Reviewer","enabled":true,"nativeTools":false,"tools":["read"]}""");
+                File.WriteAllText(Path.Combine(directory, "prompt.md"), "Review.");
+            });
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("delegate");
+        Assert.Contains(contexts, context => context.ParentSessionId is not null);
+        Assert.All(contexts, context =>
+            Assert.Equal(!context.IsAuxiliary && context.ParentSessionId is null, context.NativeTools.HasValue));
+    }
+
+    [Fact]
+    public async Task NativeSwitch_FollowsProviderAcrossModelChanges()
+    {
+        using var tools = JsonDocument.Parse("""[{"remote":{}}]""");
+        var first = HeadlessSession.ScriptedSettings(nativeTools: tools.RootElement).ActiveProvider;
+        var second = new ProviderDefinition(new ProviderName("second"), first.Protocol,
+            new Uri("http://localhost:11434/"), new Dictionary<string, ModelSettings> { ["model"] = new(200_000) },
+            nativeTools: tools.RootElement);
+        var settings = new HarnessSettings(first.Name, "model", Engine.Approvals.ApprovalMode.Default,
+            HarnessSettings.DefaultCompactionThreshold, HostDefaults.CreateCatalog().Overlay([first, second]));
+        var contexts = new ConcurrentQueue<ProviderRequestContext>();
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            Text("first"), Text("second"), Text("back"), Text("enabled")), settings: settings, observeRequest: contexts.Enqueue);
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.Session.SubmitAsync("/native off", CancellationToken.None);
+        await session.RunTurnAsync("one");
+        await session.Session.SubmitAsync("/model second model", CancellationToken.None);
+        await session.RunTurnAsync("two");
+        await session.Session.SubmitAsync("/model scripted model", CancellationToken.None);
+        await session.RunTurnAsync("three");
+        await session.Session.SubmitAsync("/native on", CancellationToken.None);
+        await session.RunTurnAsync("four");
+        Assert.Equal([false, true, false, true],
+            contexts.Where(context => !context.IsAuxiliary).Select(context => context.NativeTools.HasValue));
+    }
 }

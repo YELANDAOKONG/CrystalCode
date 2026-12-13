@@ -127,4 +127,32 @@ public sealed class RequestBodyConfigTests
 
         Assert.Contains("omitMaxOutputTokens", error.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("a", 1)]
+    [InlineData("b", 0)]
+    [InlineData("c", 2)]
+    public void NativeTools_RoundTripAndReplaceEndpointList(string model, int count)
+    {
+        var provider = Read("""
+            {"gateway":{"protocol":"openai","baseUri":"https://example.test/v1/",
+              "nativeTools":[{"type":"remote"}],"models":{
+                "a":{"contextWindow":1024},
+                "b":{"contextWindow":1024,"nativeTools":[]},
+                "c":{"contextWindow":1024,"nativeTools":[{"lookup":{}},{"type":"other"}]}}}}
+            """);
+        var saved = Read(SettingsMapper.WriteProviders(new ProviderCatalog([provider])).GetRawText());
+        var settings = new HarnessSettings(saved.Name, model, CrystalCode.Engine.Approvals.ApprovalMode.Default,
+            HarnessSettings.DefaultCompactionThreshold, new ProviderCatalog([saved]));
+        Assert.Equal(count, settings.EffectiveNativeTools!.Value.GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[1]")]
+    public void NativeTools_RejectInvalidShapes(string json)
+    {
+        using var value = JsonDocument.Parse(json);
+        Assert.Throws<InvalidOperationException>(() => new ModelSettings(1024, nativeTools: value.RootElement));
+    }
 }

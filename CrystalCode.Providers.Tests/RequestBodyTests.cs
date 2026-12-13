@@ -4,6 +4,8 @@ using Crystal;
 using Crystal.Chat;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
+using Crystal.Tools;
+using CrystalCode.Plugins.Clients;
 using CrystalCode.Providers.Anthropic;
 using CrystalCode.Providers.DeepSeek;
 using CrystalCode.Providers.Gemini;
@@ -57,30 +59,70 @@ public sealed class RequestBodyTests
         Assert.Same(body, RequestBodyOverlay.Apply(body, null));
     }
 
+    private static ProviderRequestContext NativeContext() =>
+        new("session", null, _ => { })
+        {
+            NativeTools = JsonSerializer.SerializeToElement(new[] { new { lookup = new { limit = 3 } } })
+        };
+
+    [Fact]
+    public async Task StreamingRequest_AppendsNativeToolsWithoutLocalFunctions()
+    {
+        var handler = new RecordingHandler(JsonResponse.CreateStream(
+            """
+            data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}
+
+            data: [DONE]
+
+            """));
+        using var http = new HttpClient(handler);
+        using var provider = new OpenAIProvider(new OpenAIOptions("k", "m") { RequestContext = NativeContext }, http);
+        var events = new List<ChatStreamEvent>();
+        await foreach (var item in provider.StreamAsync(new ChatRequest([new ChatMessage(ChatRole.User, "Hi")])))
+        {
+            events.Add(item);
+        }
+
+        Assert.NotEmpty(events);
+        using var sent = JsonDocument.Parse(handler.Body!);
+        Assert.Single(sent.RootElement.GetProperty("tools").EnumerateArray());
+    }
+
+    [Fact]
+    public void ExplicitBodyCanRemoveNativeAndLocalTools()
+    {
+        using var overlay = JsonDocument.Parse("""{"tools":null}""");
+        var body = """{"tools":[{"type":"function"}]}"""u8.ToArray();
+        using var sent = JsonDocument.Parse(RequestBodyOverlay.Apply(body, overlay.RootElement, NativeContext().NativeTools));
+        Assert.False(sent.RootElement.TryGetProperty("tools", out _));
+    }
+
     [Fact]
     public async Task TextClients_SendTheBodyOverlay()
     {
         using var body = JsonDocument.Parse("""{"x_extra":"yes","stream":null}""");
         var element = body.RootElement;
-        var user = new ChatRequest([new ChatMessage(ChatRole.User, "hello")]);
+        using var schema = JsonDocument.Parse("""{"type":"object","properties":{}}""");
+        var user = new ChatRequest([new ChatMessage(ChatRole.User, "hello")],
+            [ToolDefinition.Json("read", schema.RootElement, "Read a file.")]);
         var uri = new Uri("https://example.test/v1/");
         const string compatible = """{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""";
         const string gemini = """{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}""";
 
         var cases = new (string Response, Func<HttpClient, IStreamingChatClient> Create)[]
         {
-            (compatible, http => new OpenAIProvider(new OpenAIOptions("k", "m") { RequestBody = element }, http)),
-            (compatible, http => new DeepSeekProvider(new DeepSeekOptions("k", "m") { RequestBody = element }, http)),
-            (gemini, http => new GeminiProvider(new GeminiOptions("k", "m") { RequestBody = element }, http)),
+            (compatible, http => new OpenAIProvider(new OpenAIOptions("k", "m") { RequestBody = element, RequestContext = NativeContext }, http)),
+            (compatible, http => new DeepSeekProvider(new DeepSeekOptions("k", "m") { RequestBody = element, RequestContext = NativeContext }, http)),
+            (gemini, http => new GeminiProvider(new GeminiOptions("k", "m") { RequestBody = element, RequestContext = NativeContext }, http)),
             (
                 """{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""",
-                http => new AnthropicProvider(new AnthropicOptions("k", "m", uri) { RequestBody = element }, http)),
+                http => new AnthropicProvider(new AnthropicOptions("k", "m", uri) { RequestBody = element, RequestContext = NativeContext }, http)),
             (
                 """{"message":{"role":"assistant","content":"ok"},"done":true,"done_reason":"stop"}""",
-                http => new OllamaProvider(new OllamaOptions("m") { RequestBody = element }, http)),
+                http => new OllamaProvider(new OllamaOptions("m") { RequestBody = element, RequestContext = NativeContext }, http)),
             (
                 """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}""",
-                http => new ResponsesProvider(new ResponsesOptions("k", "m", uri) { RequestBody = element }, http))
+                http => new ResponsesProvider(new ResponsesOptions("k", "m", uri) { RequestBody = element, RequestContext = NativeContext }, http))
         };
 
         foreach (var (response, create) in cases)
@@ -98,6 +140,10 @@ public sealed class RequestBodyTests
             }
 
             using var sent = JsonDocument.Parse(handler.Body!);
+            var tools = sent.RootElement.GetProperty("tools");
+            Assert.Equal(2, tools.GetArrayLength());
+            Assert.Contains("read", tools[0].GetRawText());
+            Assert.Equal(3, tools[1].GetProperty("lookup").GetProperty("limit").GetInt32());
             Assert.Equal("yes", sent.RootElement.GetProperty("x_extra").GetString());
         }
     }
@@ -112,22 +158,24 @@ public sealed class RequestBodyTests
             """{"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"""));
         using var http = new HttpClient(handler);
         using var openAi = new OpenAIMultimodalProvider(
-            new OpenAIOptions("k", "m") { RequestBody = body.RootElement }, http);
+            new OpenAIOptions("k", "m") { RequestBody = body.RootElement, RequestContext = NativeContext }, http);
 
         await openAi.CompleteAsync(request);
 
         using var sent = JsonDocument.Parse(handler.Body!);
+        Assert.Single(sent.RootElement.GetProperty("tools").EnumerateArray());
         Assert.Equal("yes", sent.RootElement.GetProperty("x_extra").GetString());
 
         var geminiHandler = new RecordingHandler(JsonResponse.Create(
             """{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}"""));
         using var geminiHttp = new HttpClient(geminiHandler);
         using var gemini = new GeminiMultimodalProvider(
-            new GeminiOptions("k", "m") { RequestBody = body.RootElement }, geminiHttp, null);
+            new GeminiOptions("k", "m") { RequestBody = body.RootElement, RequestContext = NativeContext }, geminiHttp, null);
 
         await gemini.CompleteAsync(request);
 
         using var geminiSent = JsonDocument.Parse(geminiHandler.Body!);
+        Assert.Single(geminiSent.RootElement.GetProperty("tools").EnumerateArray());
         Assert.Equal("yes", geminiSent.RootElement.GetProperty("x_extra").GetString());
     }
 

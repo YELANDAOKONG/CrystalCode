@@ -3130,6 +3130,23 @@ adapter or plugin client factory, which owns key validation and wire encoding.
 Built-in adapters read no model `options` keys and reject any they find.
 The host sets no sampling parameter: `temperature`, `topP`, and `topK` are not
 settings, and a model `options` object that names one fails catalog loading.
+An endpoint or model may declare `nativeTools`, an array of JSON objects.
+The model list replaces the endpoint list, including when empty. A missing
+or null list inherits. Home `config.json` owns `nativeToolScopes` globally
+across all providers and models. A missing scope list allows all
+turns. Explicit lists select main turns (`turn`), child turns (`child`) and individual
+auxiliary HTTP purposes by camel-case name. The all scope includes every
+purpose. CodingSession evaluates the actual request provider and model
+at capture time, including for shared child clients. A per-provider
+`/native off` in the live CodingSession or an
+async-local child Agent opt-out takes precedence over scope selection.
+The host passes the selected declarations through
+`ProviderRequestContext.NativeTools`. Built-in text and multimodal clients
+append those objects in order to the codec's top-level `tools` array,
+creating it when needed, before applying the explicit body overlay.
+Disk clients can consume the same context. No local tool is registered
+and the host does not infer execution or replay rules from a declaration.
+
 An endpoint or a model may carry a `body` object. `HarnessSettings.EffectiveRequestBody`
 merges the endpoint's body and then the model's, with objects merging by key,
 other values replacing, and null removing. Each built-in factory hands the result

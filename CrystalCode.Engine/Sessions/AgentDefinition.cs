@@ -8,4 +8,5 @@ internal sealed record AgentDefinition(
     string Prompt,
     AgentModelSettings Model,
     IReadOnlyList<string>? Tools = null,
-    string? ManifestPath = null);
+    string? ManifestPath = null,
+    bool NativeTools = true);
