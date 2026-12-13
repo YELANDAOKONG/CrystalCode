@@ -8,6 +8,15 @@ namespace CrystalCode.Display.Tests.Input;
 
 public sealed class InputDecoderTests
 {
+    [Fact]
+    public void Push_ShiftF12SelectsNextSessionPage()
+    {
+        var input = new InputDecoder().Push(WindowsVt("\u001b[24;2~"));
+        var key = Assert.IsType<InputKey>(Assert.Single(input));
+        Assert.Equal(ConsoleKey.F12, key.Key);
+        Assert.Equal(ConsoleModifiers.Shift, key.Modifiers);
+    }
+
     [Theory]
     [InlineData(ConsoleKey.F9, 20)]
     [InlineData(ConsoleKey.F10, 21)]

@@ -412,9 +412,14 @@ separate library with no terminal code. The product can:
   An expanded call distinguishes a hidden result, empty output and
   missing result history. F4 and F5 are listed in help only.
   Pending decisions stay visible. F10 toggles the optional right sidebar.
-  F12 switches Todos and Session. Click a tab to select it or × to close.
+  F12 switches Todos and Session. Click a tab to select it. Shift+F12
+  or clicking the active Session tab cycles through additional pages.
+  Session shows model settings, context, token usage, cache, workspace,
+  session identity and activity as available. Standard Unicode terminal
+  fonts are sufficient. The TUI requires no Nerd Font or icon font.
   F4 cycles Off (default), Todos and Session. The terminal remembers the
-  last tab and visibility. Todos move from the bottom into the Todos tab.
+  last tab and visibility. While the sidebar is open, pinned todos appear
+  only on the Todos tab, including after resume.
   The composer and status line keep the full terminal width.
   Message spacing adds zero (default), one or two blank lines between
   visible blocks. Consecutive thinking and tool steps stay together.

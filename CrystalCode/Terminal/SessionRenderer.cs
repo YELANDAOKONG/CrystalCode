@@ -1206,6 +1206,7 @@ public sealed partial class SessionRenderer : IDisposable
             _turnClock = null;
             _toolNames.Clear();
             _toolCallNames.Clear();
+            _sessionPage = 0;
             _todoItems.Clear();
             _streamedCharacters = 0;
             _chrome.Activity = string.Empty;
@@ -2687,6 +2688,7 @@ public sealed partial class SessionRenderer : IDisposable
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
             "f10          Toggle sidebar; F12 switches Todos and Session",
+            "shift+f12    Next Session sidebar page",
             "f9           Pursue checks and evidence; /pursue view also opens",
             "empty enter  Send the queue now",
             "queue        Stays above the composer; sends after this tool or turn",
@@ -2926,7 +2928,7 @@ public sealed partial class SessionRenderer : IDisposable
         if (sidebarWidth > 0)
         {
             transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth, _todoBarRows,
-                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar);
+                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sessionPage);
         }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(
@@ -3379,9 +3381,9 @@ public sealed partial class SessionRenderer : IDisposable
         return card is null ? [] : WidgetPaint.Lines(card, width);
     }
 
-    private IReadOnlyList<PaintLine> TodoLines(int width) =>
+    internal IReadOnlyList<PaintLine> TodoLines(int width) =>
         _childRows.Select(row => PaintLine.Colored(Theme.Chrome, row).Fit(width))
-            .Concat(_showTodoBar && _log.Layout is not { TodoSidebar: true, SidebarSession: false }
+            .Concat(_showTodoBar && _log.Layout is not { TodoSidebar: true }
                 ? TodoBar.Lines(_todoItems, width, _todoBarRows) : []).ToArray();
 
     internal ComposerView ProjectComposer(int width, int maximumRows)

@@ -30,6 +30,17 @@ public sealed class TranscriptInteractionTests
             using var open = JsonDocument.Parse(File.ReadAllText(path));
             Assert.True(open.RootElement.GetProperty("todoSidebar").GetBoolean());
             Assert.True(open.RootElement.GetProperty("sidebarSession").GetBoolean());
+
+            using var resumed = new SessionRenderer();
+            resumed.LoadLayout(root.FullName);
+            resumed.SetTodos([new(" ", "restored task")]);
+            Assert.Empty(resumed.TodoLines(120));
+            await Press(resumed, ConsoleKey.F12);
+            Assert.Empty(resumed.TodoLines(120));
+            await Press(resumed, ConsoleKey.F10);
+            Assert.Contains(resumed.TodoLines(120), line => line.Plain.Contains("restored task"));
+            resumed.SetTodoBar(false, 4);
+            Assert.Empty(resumed.TodoLines(120));
         }
         finally
         {

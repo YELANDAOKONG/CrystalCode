@@ -18,6 +18,29 @@ public sealed class SessionSidebarTests
     }
 
     [Fact]
+    public void Session_NarrowPagesExposeUsageAndFullIdentity()
+    {
+        var chrome = new ShellChrome
+        {
+            SessionId = "0123456789abcdef0123456789abcdef", ServiceTier = "Tier Priority",
+            SessionInput = "47.8k Session In", RequestOutput = "711 Request Out",
+            SessionCacheHitRate = 72.5m, SessionCacheRead = "10k Cache Read"
+        };
+        var left = Enumerable.Repeat(PaintLine.Blank, 16).ToArray();
+        var pages = Enumerable.Range(0, 4).SelectMany(page =>
+            SessionSidebar.Attach(left, [], 28, 4, chrome, true, true, page)).ToArray();
+        var text = string.Join("\n", pages.Select(row => row.Plain));
+        Assert.Contains("Shift+F12 next", text);
+        Assert.Contains("Tier:     Priority", text);
+        Assert.Contains("Input:    47.8k", text);
+        Assert.Contains("Output:   711", text);
+        Assert.Contains("Hit rate: 72.5%", text);
+        Assert.Contains("Read:     10k", text);
+        Assert.Contains("abcdef", text);
+        Assert.All(pages, row => Assert.True(TextWidth.Measure(row.Plain) <= 28));
+    }
+
+    [Fact]
     public void Session_LabelsValuesAndShowsCapacityOnlyOnce()
     {
         var chrome = new ShellChrome
@@ -26,7 +49,7 @@ public sealed class SessionSidebarTests
             ContextUsed = "CTX ~1.9%", ContextTokens = "~16.4k / 872k CTX", ContextWindow = "Context 872k",
             WorkspaceRoot = "/projects/CrystalCode"
         };
-        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 22).ToArray(), [], 44, 4, chrome, true, true);
+        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 30).ToArray(), [], 44, 4, chrome, true, true);
         var text = string.Join("\n", rows.Select(row => row.Plain));
         Assert.Contains("Model:    gpt-6-luna", text);
         Assert.Contains("Provider: Local", text);
@@ -46,9 +69,9 @@ public sealed class SessionSidebarTests
         var rows = SessionSidebar.Attach(left,
             [new("~", new string('界', 20)), new("x", "[test]"), new(" ", "later")], 32, 2, new(), false, true);
         Assert.Contains("1/3", rows[2].Plain);
-        Assert.Contains("●", rows[4].Plain);
+        Assert.Contains("[~]", rows[4].Plain);
         Assert.Contains("界", rows[5].Plain);
-        Assert.Contains("✓  [test]", rows[7].Plain);
+        Assert.Contains("[x] [test]", rows[7].Plain);
         Assert.Contains("+1 more", rows[8].Plain);
         for (var i = 0; i < rows.Count; i++)
         {
@@ -60,12 +83,15 @@ public sealed class SessionSidebarTests
     [Theory]
     [InlineData(true, "Current session")]
     [InlineData(false, "No tasks yet")]
-    public void Attach_MinimumWidthKeepsTabsAndCloseButton(bool session, string expected)
+    public void Attach_MinimumWidthSeparatesFooterFromStatusLine(bool session, string expected)
     {
-        var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, 20).ToArray(), 52, 0, 0);
+        var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, 26).ToArray(), 52, 0, 0);
         var rows = SessionSidebar.Attach(left, [], 28, 4, new() { Model = "[test]" }, session, true);
         Assert.Contains("Todos   Session", rows[0].Plain);
-        Assert.EndsWith("×", rows[0].Plain);
+        Assert.DoesNotContain("×", rows[0].Plain);
+        Assert.Equal(rows[1].Plain, rows[^3].Plain);
+        Assert.Contains("F12 switch · F10 close", rows[^2].Plain);
+        Assert.EndsWith("│", rows[^1].Plain.TrimEnd());
         Assert.Contains(expected, rows[2].Plain);
         Assert.All(rows, row =>
         {
@@ -79,7 +105,7 @@ public sealed class SessionSidebarTests
     {
         var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 5).ToArray(),
             [new("~", new string('a', 100)), new(" ", "second"), new(" ", "third")], 32, 4, new(), false, true);
-        Assert.Contains("●", rows[3].Plain);
+        Assert.Contains("[~]", rows[3].Plain);
         Assert.Contains("+2 more", rows[4].Plain);
     }
 }

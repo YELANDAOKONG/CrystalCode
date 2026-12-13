@@ -3848,11 +3848,17 @@ above the progress row and status bar by default. The terminal stores sidebar vi
 (`todoSidebar`) and the selected tab (`sidebarSession`) in transcript.json.
 F10 toggles visibility, F12 switches tabs and opens the sidebar, and F4
 cycles Off, Todos and Session. The sidebar takes a third of the width
-clamped to 28–44 columns after the transcript scrollbar. Only the visible
-Todos tab replaces the pinned bar. It respects its visibility and item
+clamped to 28–44 columns after the transcript scrollbar. Both tabs suppress the
+bottom todo bar, including on resume. When space permits, a rule separates
+the shortcut footer from the content and a blank row separates it from
+the status area. The Todos tab respects the bar visibility and item
 limit, counts completed items and wraps tasks when space permits. Session
-labels topic, model, provider, mode, approval, thinking, context usage and
-workspace root from ShellChrome. Token counts include capacity when known.
+uses ShellChrome for labeled model and prompt settings, context capacity,
+session and request token counts, cache usage, workspace root, session ID
+and activity. Long values wrap. Shift+F12 or clicking the active Session
+tab cycles overflow pages independently of transcript scroll. Built-in
+chrome uses standard Unicode without private-use icons. Sidebar task
+marks use the same ASCII checkboxes as the pinned bar.
 Child activity stays below the transcript.
 The existing adaptive status bar is the
 default. Operators may independently enable an ordered custom status line

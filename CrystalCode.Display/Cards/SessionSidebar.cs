@@ -9,14 +9,16 @@ internal static class SessionSidebar
 
     internal static IReadOnlyList<PaintLine> Attach(
         IReadOnlyList<PaintLine> transcript, IReadOnlyList<TodoBarItem> items, int width, int limit,
-        ShellChrome chrome, bool session, bool showTodos)
+        ShellChrome chrome, bool session, bool showTodos, int page = 0)
     {
         var content = width - 5;
         var rows = new List<PaintLine>();
         var tabs = Join(PaintLine.Colored(session ? Theme.Muted : $"bold {Theme.Accent}", "Todos"),
             PaintLine.Colored(session ? $"bold {Theme.Accent}" : Theme.Muted, "   Session"));
-        rows.Add(Join(tabs, PaintLine.Colored(Theme.Muted, new string(' ', content - 16) + "×")));
-        rows.Add(PaintLine.Colored(Theme.Rule, new string('─', content)));
+        var rule = PaintLine.Colored(Theme.Rule, new string('─', content));
+        rows.Add(tabs);
+        rows.Add(rule);
+        var footer = "F12 switch · F10 close";
         if (session)
         {
             Section("Current session",
@@ -25,14 +27,45 @@ internal static class SessionSidebar
                 ("Provider", chrome.Provider),
                 ("Mode", string.IsNullOrEmpty(chrome.CustomMode) ? chrome.PlanMode ? "Plan" : "Work" : chrome.CustomMode),
                 ("Approval", chrome.Approval),
-                ("Thinking", chrome.Thinking.StartsWith("Think ", StringComparison.Ordinal) ? chrome.Thinking[6..] : chrome.Thinking));
+                ("Thinking", WithoutPrefix(chrome.Thinking, "Think ")),
+                ("Tier", WithoutPrefix(chrome.ServiceTier, "Tier ")),
+                ("Speed", WithoutPrefix(chrome.Speed, "Speed ")),
+                ("Prompts", chrome.PromptSet),
+                ("Next", WithoutPrefix(chrome.Pending, "Next: ")));
             var used = chrome.ContextUsed;
             var tokens = chrome.ContextTokens;
             Section("Context",
                 ("Used", used.StartsWith("CTX ", StringComparison.Ordinal) ? used[4..] : used),
                 ("Tokens", tokens.EndsWith(" CTX", StringComparison.Ordinal) ? tokens[..^4] : tokens),
                 ("Capacity", tokens.Contains('/') ? "" : chrome.ContextWindow.Replace("Context ", "", StringComparison.Ordinal)));
-            Section("Workspace", ("Root", chrome.WorkspaceRoot));
+            Section("Session tokens",
+                ("Input", Amount(chrome.SessionInput)),
+                ("Output", Amount(chrome.SessionOutput)),
+                ("Total", Amount(chrome.SessionTotal)));
+            Section("Last request tokens",
+                ("Input", Amount(chrome.RequestInput)),
+                ("Output", Amount(chrome.RequestOutput)),
+                ("Total", Amount(chrome.RequestTotal)));
+            Section("Session cache",
+                ("Hit rate", chrome.SessionCacheHitRate is { } rate ? FormattableString.Invariant($"{rate:0.##}%") : ""),
+                ("Read", Amount(chrome.SessionCacheRead)),
+                ("Write", Amount(chrome.SessionCacheWrite)),
+                ("Miss", Amount(chrome.SessionCacheMiss)));
+            Section("Workspace and session", ("Root", chrome.WorkspaceRoot), ("ID", chrome.SessionId));
+            Section("Activity",
+                ("Status", chrome.Activity),
+                ("Elapsed", chrome.Elapsed),
+                ("Tools", chrome.ToolCount.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ("Queued", chrome.Queued.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                ("Agents", chrome.AgentsEnabled ? $"{chrome.AgentsRunning} running, {chrome.AgentsQueued} queued" : "Off"));
+            var capacity = Math.Max(1, transcript.Count - 5);
+            if (rows.Count > transcript.Count)
+            {
+                var pages = SessionPages(rows, capacity);
+                var current = page % pages.Count;
+                rows = [tabs, rule, .. pages[current]];
+                footer = $"Shift+F12 next  {current + 1}/{pages.Count}";
+            }
         }
         else if (!showTodos || items.Count == 0)
         {
@@ -42,18 +75,33 @@ internal static class SessionSidebar
         {
             AddTodos(rows, items, content, limit, transcript.Count);
         }
+        if (transcript.Count - rows.Count >= 3)
+        {
+            while (rows.Count < transcript.Count - 3)
+            {
+                rows.Add(PaintLine.Blank);
+            }
+            rows.Add(rule);
+            rows.Add(PaintLine.Colored(Theme.Muted, footer));
+        }
         var border = PaintLine.Colored(Theme.Rule, " │  ");
         var result = transcript.ToArray();
         for (var i = 0; i < result.Length; i++)
         {
             var body = i < rows.Count ? rows[i] : PaintLine.Blank;
-            if (i == result.Length - 1 && i > rows.Count)
-            {
-                body = PaintLine.Colored(Theme.Muted, "F12 switch · F10 close");
-            }
             result[i] = Join(result[i], Join(border, body.Fit(content)));
         }
         return result;
+
+        static string WithoutPrefix(string value, string prefix) =>
+            value.StartsWith(prefix, StringComparison.Ordinal) ? value[prefix.Length..] : value;
+
+        // Scoped usage labels put the formatted count before the scope name.
+        static string Amount(string value)
+        {
+            var end = value.IndexOf(' ');
+            return end >= 0 ? value[..end] : value;
+        }
 
         void Section(string title, params (string Label, string Value)[] fields)
         {
@@ -75,14 +123,40 @@ internal static class SessionSidebar
                 var prefix = (label + ":").PadRight(10);
                 var text = TerminalText.SanitizeLine(value);
                 var budget = content - prefix.Length;
-                var end = TextWidth.FitEnd(text, 0, text.Length, budget);
-                rows.Add(Join(PaintLine.Colored(Theme.Muted, prefix), PaintLine.Colored(Theme.Chrome, text[..end])));
-                if (end < text.Length)
+                var lines = TextWidth.Wrap(text, budget);
+                rows.Add(Join(PaintLine.Colored(Theme.Muted, prefix), PaintLine.Colored(Theme.Chrome, lines[0])));
+                foreach (var line in lines.Skip(1))
                 {
-                    rows.Add(PaintLine.Colored(Theme.Chrome, TextWidth.Truncate(text[end..], budget)).Indent(prefix.Length));
+                    rows.Add(PaintLine.Colored(Theme.Chrome, line).Indent(prefix.Length));
                 }
             }
         }
+    }
+
+    // Keep usage labels with their section so request and session totals stay distinct.
+    private static List<List<PaintLine>> SessionPages(List<PaintLine> rows, int capacity)
+    {
+        var pages = new List<List<PaintLine>>();
+        var start = 2;
+        while (start < rows.Count)
+        {
+            var end = Math.Min(start + capacity, rows.Count);
+            if (end < rows.Count)
+            {
+                var gap = rows.LastIndexOf(PaintLine.Blank, end, end - start);
+                if (gap > start)
+                {
+                    end = gap;
+                }
+            }
+            pages.Add(rows.GetRange(start, end - start));
+            start = end;
+            if (start < rows.Count && rows[start] == PaintLine.Blank)
+            {
+                start++;
+            }
+        }
+        return pages;
     }
 
     private static void AddTodos(List<PaintLine> rows, IReadOnlyList<TodoBarItem> items, int width, int limit, int height)
@@ -110,7 +184,7 @@ internal static class SessionSidebar
         {
             spare -= visible - 1;
         }
-        var budget = width - 3;
+        var budget = width - 4;
         for (var i = 0; i < visible; i++)
         {
             if (gaps && i > 0)
@@ -120,10 +194,10 @@ internal static class SessionSidebar
             var item = items[i];
             var (symbol, color) = item.Mark switch
             {
-                "x" => ("✓", Theme.Ok),
-                "~" => ("●", Theme.Accent),
-                "-" => ("×", Theme.Muted),
-                _ => ("○", Theme.Muted)
+                "x" => ("[x]", Theme.Ok),
+                "~" => ("[~]", Theme.Accent),
+                "-" => ("[-]", Theme.Muted),
+                _ => ("[ ]", Theme.Muted)
             };
             var style = item.Mark switch
             {
@@ -143,10 +217,10 @@ internal static class SessionSidebar
                 }
             }
             var first = wrap ? text[..end] : TextWidth.Truncate(text, budget);
-            rows.Add(Join(PaintLine.Colored(color, symbol + "  "), PaintLine.Colored(style, first)));
+            rows.Add(Join(PaintLine.Colored(color, symbol + " "), PaintLine.Colored(style, first)));
             if (wrap)
             {
-                rows.Add(PaintLine.Colored(style, "   " + TextWidth.Truncate(text[end..].TrimStart(), budget)));
+                rows.Add(PaintLine.Colored(style, "    " + TextWidth.Truncate(text[end..].TrimStart(), budget)));
                 spare--;
             }
         }
