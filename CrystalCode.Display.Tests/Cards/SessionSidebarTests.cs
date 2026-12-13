@@ -28,7 +28,7 @@ public sealed class SessionSidebarTests
         };
         var left = Enumerable.Repeat(PaintLine.Blank, 16).ToArray();
         var pages = Enumerable.Range(0, 4).SelectMany(page =>
-            SessionSidebar.Attach(left, [], 28, 4, chrome, true, true, page)).ToArray();
+            SessionSidebar.Attach(left, [], 28, chrome, true, true, page)).ToArray();
         var text = string.Join("\n", pages.Select(row => row.Plain));
         Assert.Matches(@"Todos   Session +1/\d+$", pages[0].Plain);
         Assert.Matches(@"Todos   Session +2/\d+$", pages[16].Plain);
@@ -51,7 +51,7 @@ public sealed class SessionSidebarTests
             ContextUsed = "CTX ~1.9%", ContextTokens = "~16.4k / 872k CTX", ContextWindow = "Context 872k",
             WorkspaceRoot = "/projects/CrystalCode"
         };
-        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 30).ToArray(), [], 44, 4, chrome, true, true);
+        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 30).ToArray(), [], 44, chrome, true, true);
         var text = string.Join("\n", rows.Select(row => row.Plain));
         Assert.Contains("Model:    gpt-6-luna", text);
         Assert.Contains("Provider: Local", text);
@@ -69,12 +69,12 @@ public sealed class SessionSidebarTests
     {
         var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, 12).ToArray(), 80, 30, 0);
         var rows = SessionSidebar.Attach(left,
-            [new("~", new string('界', 20)), new("x", "[test]"), new(" ", "later")], 32, 2, new(), false, true);
+            [new("~", new string('界', 20)), new("x", "[test]"), new(" ", "later")], 32, new(), false, true);
         Assert.Contains("1/3", rows[2].Plain);
         Assert.Contains("[~]", rows[4].Plain);
         Assert.Contains("界", rows[5].Plain);
         Assert.Contains("[x] [test]", rows[7].Plain);
-        Assert.Contains("+1 more", rows[8].Plain);
+        Assert.Contains("[ ] later", rows[9].Plain);
         for (var i = 0; i < rows.Count; i++)
         {
             Assert.StartsWith(left[i].Plain, rows[i].Plain);
@@ -88,7 +88,7 @@ public sealed class SessionSidebarTests
     public void Attach_MinimumWidthOmitsFooterAndSinglePageCounter(bool session, string expected)
     {
         var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, 26).ToArray(), 52, 0, 0);
-        var rows = SessionSidebar.Attach(left, [], 28, 4, new() { Model = "[test]" }, session, true);
+        var rows = SessionSidebar.Attach(left, [], 28, new() { Model = "[test]" }, session, true);
         Assert.Contains("Todos   Session", rows[0].Plain);
         Assert.DoesNotContain("×", rows[0].Plain);
         Assert.EndsWith("Session", rows[0].Plain);
@@ -103,12 +103,30 @@ public sealed class SessionSidebarTests
         });
     }
 
-    [Fact]
-    public void Attach_ShortViewportReservesOverflowRow()
+    [Theory]
+    [InlineData(9)]
+    [InlineData(45)]
+    public void Todos_ShowAllSixTasksWhenTheyFit(int height)
     {
-        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 5).ToArray(),
-            [new("~", new string('a', 100)), new(" ", "second"), new(" ", "third")], 32, 4, new(), false, true);
-        Assert.Contains("[~]", rows[3].Plain);
-        Assert.Contains("+2 more", rows[4].Plain);
+        var items = Enumerable.Range(1, 6).Select(i => new TodoBarItem(" ", $"task {i}")).ToArray();
+        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, height).ToArray(), items, 32, new(), false, true);
+        Assert.EndsWith("Session", rows[0].Plain);
+        Assert.Equal(6, rows.Count(row => row.Plain.Contains("[ ] task ")));
+        Assert.Contains(rows, row => row.Plain.Contains("task 6"));
+    }
+
+    [Fact]
+    public void Todos_ShortViewportPagesWithoutLosingTasks()
+    {
+        var left = Enumerable.Repeat(PaintLine.Blank, 5).ToArray();
+        TodoBarItem[] items = [new("~", new string('a', 100)), new(" ", "second"), new("x", "third")];
+        var first = SessionSidebar.Attach(left, items, 32, new(), false, true);
+        var last = SessionSidebar.Attach(left, items, 32, new(), false, true, 1);
+        Assert.EndsWith("1/2", first[0].Plain);
+        Assert.Contains("[~]", first[3].Plain);
+        Assert.Contains("second", first[4].Plain);
+        Assert.EndsWith("2/2", last[0].Plain);
+        Assert.Contains("1/3", last[2].Plain);
+        Assert.Contains("third", last[4].Plain);
     }
 }

@@ -9,7 +9,7 @@ namespace CrystalCode.Terminal;
 public sealed partial class SessionRenderer
 {
     private TranscriptPreferences? _preferences;
-    private int _sessionPage;
+    private int _sidebarPage;
     private int _menuRow = -1;
     private bool _browsing;
     private (int Index, string Role)? _focus;
@@ -75,7 +75,7 @@ public sealed partial class SessionRenderer
 
     private void ApplyLayout(TranscriptLayout layout)
     {
-        _sessionPage = 0;
+        _sidebarPage = 0;
         _log.Configure(layout);
         _preferences?.Save(layout);
     }
@@ -105,10 +105,10 @@ public sealed partial class SessionRenderer
             HandleLayoutMenu(item, key, layout);
             return true;
         }
-        if (layout is { TodoSidebar: true, SidebarSession: true }
+        if (layout.TodoSidebar
             && item is InputKey { Key: ConsoleKey.F12, Modifiers: ConsoleModifiers.Shift })
         {
-            _sessionPage++;
+            _sidebarPage++;
             return true;
         }
         if (key is ConsoleKey.F10 or ConsoleKey.F12)
@@ -123,9 +123,9 @@ public sealed partial class SessionRenderer
             var column = tab.Column - _viewWidth - TranscriptScrollbar.Columns;
             if (column >= 0)
             {
-                if (layout.SidebarSession && column is >= 11 and <= 18)
+                if (column is >= 4 and <= 18 && layout.SidebarSession == (column >= 11))
                 {
-                    _sessionPage++;
+                    _sidebarPage++;
                 }
                 else if (column is >= 4 and <= 18)
                 {

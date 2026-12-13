@@ -1206,7 +1206,7 @@ public sealed partial class SessionRenderer : IDisposable
             _turnClock = null;
             _toolNames.Clear();
             _toolCallNames.Clear();
-            _sessionPage = 0;
+            _sidebarPage = 0;
             _todoItems.Clear();
             _streamedCharacters = 0;
             _chrome.Activity = string.Empty;
@@ -2688,7 +2688,7 @@ public sealed partial class SessionRenderer : IDisposable
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
             "f10          Toggle sidebar; F12 switches Todos and Session",
-            "shift+f12    Next Session sidebar page",
+            "shift+f12    Next sidebar page",
             "f9           Pursue checks and evidence; /pursue view also opens",
             "empty enter  Send the queue now",
             "queue        Stays above the composer; sends after this tool or turn",
@@ -2928,8 +2928,8 @@ public sealed partial class SessionRenderer : IDisposable
             _scrollBack);
         if (sidebarWidth > 0)
         {
-            transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth, _todoBarRows,
-                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sessionPage);
+            transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth,
+                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage);
         }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(

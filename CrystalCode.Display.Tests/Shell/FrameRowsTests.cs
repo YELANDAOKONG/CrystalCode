@@ -15,7 +15,7 @@ public sealed class FrameRowsTests
         var regions = ShellLayout.Measure(true, 80, 24, 2, 3, 1, 1);
         var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, regions.TranscriptRows).ToArray(),
             regions.Width - regions.SidebarWidth, 0, 0);
-        var transcript = SessionSidebar.Attach(left, [], regions.SidebarWidth, 4, new(), false, true);
+        var transcript = SessionSidebar.Attach(left, [], regions.SidebarWidth, new(), false, true);
         var line = PaintLine.Colored(Theme.Chrome, "overlay");
         var frame = FrameRows.Assemble(regions, transcript, [line], PaintLine.Colored(Theme.Chrome, "status"),
             [], new ComposerView([line], 0, 0), PaintLine.Colored(Theme.Chrome, "progress"));

@@ -413,8 +413,9 @@ separate library with no terminal code. The product can:
   missing result history. F4 and F5 are listed in help only.
   Pending decisions stay visible. F10 toggles the optional right sidebar.
   F12 switches Todos and Session. Click a tab to select it. Shift+F12
-  or clicking the active Session tab cycles through additional pages. The tab row shows the current
-  page and page count when the session spans multiple pages.
+  or clicking the active tab cycles through additional pages. The tab
+  row shows the page number and count when needed. Todos use the full
+  sidebar height. `/todos rows` limits only the bottom bar.
   Session shows model settings, context, token usage, cache, workspace,
   session identity and activity as available. Standard Unicode terminal
   fonts are sufficient. The TUI requires no Nerd Font or icon font.

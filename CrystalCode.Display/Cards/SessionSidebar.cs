@@ -8,7 +8,7 @@ internal static class SessionSidebar
     internal static int Width(int columns) => Math.Clamp(columns / 3, 28, 44);
 
     internal static IReadOnlyList<PaintLine> Attach(
-        IReadOnlyList<PaintLine> transcript, IReadOnlyList<TodoBarItem> items, int width, int limit,
+        IReadOnlyList<PaintLine> transcript, IReadOnlyList<TodoBarItem> items, int width,
         ShellChrome chrome, bool session, bool showTodos, int page = 0)
     {
         var content = width - 5;
@@ -62,9 +62,7 @@ internal static class SessionSidebar
             {
                 var pages = SessionPages(rows, capacity);
                 var current = page % pages.Count;
-                var number = $"{current + 1}/{pages.Count}";
-                var counter = PaintLine.Colored(Theme.Muted, number.PadLeft(content - TextWidth.Measure(tabs.Plain)));
-                rows = [Join(tabs, counter), rule, .. pages[current]];
+                rows = [PageHeader(current, pages.Count), rule, .. pages[current]];
             }
         }
         else if (!showTodos || items.Count == 0)
@@ -73,7 +71,14 @@ internal static class SessionSidebar
         }
         else
         {
-            AddTodos(rows, items, content, limit, transcript.Count);
+            var capacity = Math.Max(1, transcript.Count - 3);
+            var pages = (items.Count - 1) / capacity + 1;
+            var current = page % pages;
+            if (pages > 1)
+            {
+                rows[0] = PageHeader(current, pages);
+            }
+            AddTodos(rows, items, content, current * capacity, transcript.Count);
         }
         var border = PaintLine.Colored(Theme.Rule, " │  ");
         var result = transcript.ToArray();
@@ -83,6 +88,13 @@ internal static class SessionSidebar
             result[i] = Join(result[i], Join(border, body.Fit(content)));
         }
         return result;
+
+        PaintLine PageHeader(int current, int count)
+        {
+            var number = $"{current + 1}/{count}";
+            var counter = PaintLine.Colored(Theme.Muted, number.PadLeft(content - TextWidth.Measure(tabs.Plain)));
+            return Join(tabs, counter);
+        }
 
         static string WithoutPrefix(string value, string prefix) =>
             value.StartsWith(prefix, StringComparison.Ordinal) ? value[prefix.Length..] : value;
@@ -150,21 +162,21 @@ internal static class SessionSidebar
         return pages;
     }
 
-    private static void AddTodos(List<PaintLine> rows, IReadOnlyList<TodoBarItem> items, int width, int limit, int height)
+    private static void AddTodos(List<PaintLine> rows, IReadOnlyList<TodoBarItem> items, int width, int start, int height)
     {
-        var done = items.Count(item => item.Mark == "x");
-        var count = $"  {done}/{items.Count}";
-        var track = Math.Max(1, width - count.Length);
-        var filled = track * done / items.Count;
-        rows.Add(Join(PaintLine.Colored(Theme.Ok, new string('━', filled)),
-            PaintLine.Colored(Theme.Muted, new string('─', track - filled) + count)));
-        var visible = Math.Min(limit, items.Count);
-        var available = height - rows.Count;
-        if (visible + (visible < items.Count ? 1 : 0) > available)
+        if (height > 3)
         {
-            visible = Math.Max(0, available - 1);
+            var done = items.Count(item => item.Mark == "x");
+            var count = $"  {done}/{items.Count}";
+            var track = Math.Max(1, width - count.Length);
+            var filled = track * done / items.Count;
+            rows.Add(Join(PaintLine.Colored(Theme.Ok, new string('━', filled)),
+                PaintLine.Colored(Theme.Muted, new string('─', track - filled) + count)));
         }
-        var spare = available - visible - (visible < items.Count ? 1 : 0);
+        // Give each task a row before spending spare height on gaps and wrapping.
+        var available = height - rows.Count;
+        var visible = Math.Min(available, items.Count - start);
+        var spare = available - visible;
         if (spare > 0)
         {
             rows.Add(PaintLine.Blank);
@@ -182,7 +194,7 @@ internal static class SessionSidebar
             {
                 rows.Add(PaintLine.Blank);
             }
-            var item = items[i];
+            var item = items[start + i];
             var (symbol, color) = item.Mark switch
             {
                 "x" => ("[x]", Theme.Ok),
@@ -214,10 +226,6 @@ internal static class SessionSidebar
                 rows.Add(PaintLine.Colored(style, "    " + TextWidth.Truncate(text[end..].TrimStart(), budget)));
                 spare--;
             }
-        }
-        if (items.Count > visible)
-        {
-            rows.Add(PaintLine.Colored(Theme.Muted, $"+{items.Count - visible} more · /todos"));
         }
     }
 
