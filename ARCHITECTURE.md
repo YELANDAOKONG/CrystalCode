@@ -439,7 +439,7 @@ that loop inside this project only.
 
 Committed transcript entries may carry a Spectre `IRenderable` alongside a
 plain-text fallback. The display engine measures the widget at the current
-terminal width when its cache is rebuilt, so tables, grids, panels, and other
+transcript width when its cache is rebuilt, so tables, grids, panels, and other
 high-level components participate in resize, scrollback, and repaint like
 text. Non-interactive output renders the same widget directly. The shell
 progress region owns transient indeterminate progress and elapsed time;
@@ -3818,7 +3818,7 @@ the bottom is measured from the latest row count. A width change keeps the
 distance and re-clamps it, then takes a new anchor. When a block above the
 anchor changes height, the same row is found again.
 `TranscriptScrollbar` reserves the last two columns of the transcript rows (a blank gap, then
-the bar), so the transcript wraps at two columns less than the terminal. It draws a track (`│`)
+the bar), so text wraps two columns inside the transcript viewport. It draws a track (`│`)
 and a thumb (`┃`) there only while the transcript is taller than its rows; the
 column is blank otherwise. The thumb length is the viewport share of all rows,
 at least one row, and its place follows the distance from the bottom. The theme
@@ -3844,7 +3844,17 @@ model round and each tool batch: provider usage as it arrives, then a local
 transcript estimate marked `~` after tools until the next round reports. It also
 shows tool count (`Tool` / `Tools`), and
 elapsed time. When the session has todos, a pinned `Todos` bar sits
-above the progress row and status bar. The existing adaptive status bar is the
+above the progress row and status bar by default. The terminal stores sidebar visibility
+(`todoSidebar`) and the selected tab (`sidebarSession`) in transcript.json.
+F10 toggles visibility, F12 switches tabs and opens the sidebar, and F4
+cycles Off, Todos and Session. The sidebar takes a third of the width
+clamped to 28–44 columns after the transcript scrollbar. Only the visible
+Todos tab replaces the pinned bar. It respects its visibility and item
+limit, counts completed items and wraps tasks when space permits. Session
+labels topic, model, provider, mode, approval, thinking, context usage and
+workspace root from ShellChrome. Token counts include capacity when known.
+Child activity stays below the transcript.
+The existing adaptive status bar is the
 default. Operators may independently enable an ordered custom status line
 through `customStatusLine`, `statusLine`, or `/statusline`. Custom token fields
 name their scope explicitly as context, request, or session usage. Disabling
@@ -4101,7 +4111,8 @@ PageUp/PageDown are the primary transcript scroll controls;
 Ctrl+Up/Down also scroll when the terminal passes those keys through.
 The terminal stores local display preferences in `transcript.json` under
 the selected Crystal Home. F4 changes them immediately. The terminal
-always uses the available width for the transcript, progress and composer.
+uses the full width for progress and composer, and shares the transcript
+width with the optional todo sidebar.
 The optional `messageSpacing` counts blank rows between visible blocks
 (0 by default, 1 or 2). A thinking and tool run is one block. Spacing
 counts for scrolling but stays outside message selection and fold targets.

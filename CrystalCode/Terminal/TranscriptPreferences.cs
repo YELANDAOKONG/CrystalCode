@@ -61,6 +61,9 @@ internal sealed class TranscriptPreferences(string root)
         5 => layout with { Preview = Next(_limits, layout.Preview, direction) },
         6 => layout with { FadeIn = !layout.FadeIn },
         7 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
+        8 when !layout.TodoSidebar => layout with { TodoSidebar = true, SidebarSession = direction < 0 },
+        8 when layout.SidebarSession == (direction > 0) => layout with { TodoSidebar = false },
+        8 => layout with { SidebarSession = !layout.SidebarSession },
         _ => layout
     };
 

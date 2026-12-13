@@ -11,6 +11,33 @@ namespace CrystalCode.Tests.Terminal;
 public sealed class TranscriptInteractionTests
 {
     [Fact]
+    public async Task Dispatch_SidebarRestoresLastTabAfterClosing()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var renderer = new SessionRenderer();
+            renderer.LoadLayout(root.FullName);
+            await Press(renderer, ConsoleKey.F10);
+            await Press(renderer, ConsoleKey.F12);
+            await Press(renderer, ConsoleKey.F10);
+            var path = Path.Combine(root.FullName, "transcript.json");
+            using var closed = JsonDocument.Parse(File.ReadAllText(path));
+            Assert.False(closed.RootElement.GetProperty("todoSidebar").GetBoolean());
+            using var restored = new SessionRenderer();
+            restored.LoadLayout(root.FullName);
+            await Press(restored, ConsoleKey.F10);
+            using var open = JsonDocument.Parse(File.ReadAllText(path));
+            Assert.True(open.RootElement.GetProperty("todoSidebar").GetBoolean());
+            Assert.True(open.RootElement.GetProperty("sidebarSession").GetBoolean());
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task Dispatch_KeyboardAndClick_ToggleSameCardWithoutSubmittingDraft()
     {
         using var renderer = new SessionRenderer();
@@ -82,8 +109,11 @@ public sealed class TranscriptInteractionTests
             await Press(renderer, ConsoleKey.F4);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.UpArrow);
+            await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.Escape);
             using var updated = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            Assert.True(updated.RootElement.GetProperty("todoSidebar").GetBoolean());
             Assert.Equal(1, updated.RootElement.GetProperty("messageSpacing").GetInt32());
         }
         finally

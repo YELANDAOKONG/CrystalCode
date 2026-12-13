@@ -2686,6 +2686,7 @@ public sealed partial class SessionRenderer : IDisposable
             "f6           Quick prompts; Tab: Fill / Send",
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
+            "f10          Toggle sidebar; F12 switches Todos and Session",
             "f9           Pursue checks and evidence; /pursue view also opens",
             "empty enter  Send the queue now",
             "queue        Stays above the composer; sends after this tool or turn",
@@ -2908,7 +2909,9 @@ public sealed partial class SessionRenderer : IDisposable
         }
 
         _paintedRegions = regions;
-        var transcriptWidth = Math.Max(1, regions.Width - TranscriptScrollbar.Columns);
+        var sidebarWidth = _log.Layout is { TodoSidebar: true } ? SessionSidebar.Width(width) : 0;
+        var viewportWidth = regions.Width - sidebarWidth;
+        var transcriptWidth = Math.Max(1, viewportWidth - TranscriptScrollbar.Columns);
         _scrollBack = _scrollAnchor.Resolve(
             transcriptWidth,
             _log,
@@ -2917,9 +2920,14 @@ public sealed partial class SessionRenderer : IDisposable
         _scrollBack = _log.ClampScroll(transcriptWidth, regions.TranscriptRows, _scrollBack);
         var transcript = TranscriptScrollbar.Apply(
             TranscriptRows(transcriptWidth, regions.TranscriptRows),
-            regions.Width,
+            viewportWidth,
             _log.RowCount(transcriptWidth),
             _scrollBack);
+        if (sidebarWidth > 0)
+        {
+            transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth, _todoBarRows,
+                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar);
+        }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(
             regions,
@@ -3373,7 +3381,8 @@ public sealed partial class SessionRenderer : IDisposable
 
     private IReadOnlyList<PaintLine> TodoLines(int width) =>
         _childRows.Select(row => PaintLine.Colored(Theme.Chrome, row).Fit(width))
-            .Concat(_showTodoBar ? TodoBar.Lines(_todoItems, width, _todoBarRows) : []).ToArray();
+            .Concat(_showTodoBar && _log.Layout is not { TodoSidebar: true, SidebarSession: false }
+                ? TodoBar.Lines(_todoItems, width, _todoBarRows) : []).ToArray();
 
     internal ComposerView ProjectComposer(int width, int maximumRows)
     {

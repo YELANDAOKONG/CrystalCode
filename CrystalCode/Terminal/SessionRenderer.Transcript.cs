@@ -68,9 +68,14 @@ public sealed partial class SessionRenderer
                 _menuRow = click.Row - 1;
             }
             var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1);
-            _log.Configure(updated);
-            _preferences?.Save(updated);
+            ApplyLayout(updated);
         }
+    }
+
+    private void ApplyLayout(TranscriptLayout layout)
+    {
+        _log.Configure(layout);
+        _preferences?.Save(layout);
     }
 
     private bool HandleTranscript(IInputEvent item)
@@ -97,6 +102,29 @@ public sealed partial class SessionRenderer
         {
             HandleLayoutMenu(item, key, layout);
             return true;
+        }
+        if (key is ConsoleKey.F10 or ConsoleKey.F12)
+        {
+            ApplyLayout(key == ConsoleKey.F10
+                ? layout with { TodoSidebar = !layout.TodoSidebar }
+                : layout with { TodoSidebar = true, SidebarSession = !layout.SidebarSession });
+            return true;
+        }
+        if (layout.TodoSidebar && item is InputClick { Row: 0 } tab && _viewWidth > 0)
+        {
+            var column = tab.Column - _viewWidth - TranscriptScrollbar.Columns;
+            if (column >= 0)
+            {
+                if (tab.Column >= _paintedWidth - 3)
+                {
+                    ApplyLayout(layout with { TodoSidebar = false });
+                }
+                else if (column is >= 4 and <= 18)
+                {
+                    ApplyLayout(layout with { SidebarSession = column >= 11 });
+                }
+                return true;
+            }
         }
         if (key == ConsoleKey.F5 || _browsing && key == ConsoleKey.Escape)
         {
@@ -139,7 +167,7 @@ public sealed partial class SessionRenderer
                 _focus = null;
                 return true;
             }
-            if (mouse.Column == _paintedWidth - 1)
+            if (mouse.Column == _viewWidth + TranscriptScrollbar.Columns - 1)
             {
                 _scrollAnchor.Reset();
                 var fraction = (double)(_viewRows - 1 - mouse.Row) / Math.Max(1, _viewRows - 1);

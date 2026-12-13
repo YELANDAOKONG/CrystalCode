@@ -8,4 +8,6 @@ internal sealed record TranscriptLayout(
     bool ReopenPrevious = false,
     int Preview = 16,
     bool FadeIn = true,
-    int MessageSpacing = 0);
+    int MessageSpacing = 0,
+    bool TodoSidebar = false,
+    bool SidebarSession = false);

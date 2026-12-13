@@ -411,7 +411,11 @@ separate library with no terminal code. The product can:
   entirely hidden step has no heading and does not affect the counts.
   An expanded call distinguishes a hidden result, empty output and
   missing result history. F4 and F5 are listed in help only.
-  Pending decisions stay visible. The terminal uses its full width.
+  Pending decisions stay visible. F10 toggles the optional right sidebar.
+  F12 switches Todos and Session. Click a tab to select it or × to close.
+  F4 cycles Off (default), Todos and Session. The terminal remembers the
+  last tab and visibility. Todos move from the bottom into the Todos tab.
+  The composer and status line keep the full terminal width.
   Message spacing adds zero (default), one or two blank lines between
   visible blocks. Consecutive thinking and tool steps stay together.
   Long messages have a preview toggle in the user card header.

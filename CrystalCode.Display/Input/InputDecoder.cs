@@ -545,6 +545,8 @@ public sealed class InputDecoder
             17 => ConsoleKey.F6,
             19 => ConsoleKey.F8,
             20 => ConsoleKey.F9,
+            21 => ConsoleKey.F10,
+            24 => ConsoleKey.F12,
             _ => default
         };
         if (key == default)
