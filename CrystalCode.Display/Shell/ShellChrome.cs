@@ -127,6 +127,8 @@ public sealed class ShellChrome
         set => _activity = TerminalText.SanitizeLine(value ?? string.Empty);
     }
 
+    internal DateTimeOffset? ReplayTime { get; set; }
+
     public string Progress
     {
         get => _progress;
@@ -139,7 +141,7 @@ public sealed class ShellChrome
             }
 
             _progress = next;
-            _progressStarted = default;
+            _progressStarted = ReplayTime ?? default;
             _elapsedLabel = string.IsNullOrWhiteSpace(next)
                 ? string.Empty
                 : ProgressElapsed.Format(TimeSpan.Zero);

@@ -590,11 +590,21 @@ with the same fields as `approval.passed`), the pending interactions this
 client may answer, and `lastSeq`. A compaction summary is a `system` message
 in `conversation` whether or not it was shown, and prompt history drops
 entries with attachment markers after `attachments.invalidated`. Display settings do
-not change what the snapshot holds. The
-snapshot and `lastSeq` are taken under one lock, so a client that follows
-with `GET /events?after=lastSeq` misses nothing and sees nothing twice. The
-snapshot is built by the engine's front-end-neutral session state, not by
-server code.
+not change what the snapshot holds.
+
+During parent activity the snapshot can include `progress`. Its
+`elapsedMilliseconds` measures time in the current phase on the server,
+independent of the connection and event buffer. `phase` is `waiting`,
+`thinking`, `writing`, `calling` (name in the live round), `running`
+(`detail` is the tool name), `reviewing` (`detail` is the review stage),
+`activity` (`detail` is the activity), `loading` (`detail` is the loading
+kind and `name` identifies the item), or `retrying` (with `attempt` and
+`delayMilliseconds`). Child events do not advance the parent phase.
+Pending interactions carry their own `elapsedMilliseconds` since opening.
+
+The snapshot and `lastSeq` are taken under one lock, so a client that follows
+with `GET /events?after=lastSeq` misses nothing and sees nothing twice. The engine supplies the session state. The server event hub adds the
+sequence number and progress timing under the same lock.
 
 ## Interactions
 

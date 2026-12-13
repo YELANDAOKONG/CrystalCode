@@ -23,6 +23,7 @@ public sealed class EventHub : ISessionObserver
     private readonly LinkedList<ServerEvent> _log = new();
     private readonly List<Subscriber> _subscribers = [];
     private readonly SessionState _state = new();
+    private readonly ProgressClock _progress;
     private readonly int _maximumCount;
     private readonly long _maximumBytes;
     private readonly TimeProvider _time;
@@ -37,6 +38,7 @@ public sealed class EventHub : ISessionObserver
         _maximumCount = maximumCount;
         _maximumBytes = maximumBytes;
         _time = time ?? TimeProvider.System;
+        _progress = new ProgressClock(_time);
     }
 
     /// <summary>
@@ -69,6 +71,7 @@ public sealed class EventHub : ISessionObserver
         lock (_gate)
         {
             _state.Apply(sessionEvent);
+            _progress.Apply(sessionEvent);
             var target = WireEvents.IsReply(sessionEvent) ? sessionEvent.Origin : null;
             AppendUnlocked(
                 WireEvents.Type(sessionEvent),
@@ -107,6 +110,7 @@ public sealed class EventHub : ISessionObserver
         lock (_gate)
         {
             writer.WriteNumber("lastSeq", _sequence);
+            _progress.Write(writer);
             WireWriter.Optional(writer, "sessionId", _sessionId());
             write(writer, _state.Snapshot());
         }

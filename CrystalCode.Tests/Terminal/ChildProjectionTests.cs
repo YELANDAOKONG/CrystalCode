@@ -29,6 +29,28 @@ namespace CrystalCode.Tests.Terminal;
 public sealed class ChildProjectionTests
 {
     [Fact]
+    public void ReturnToParent_ReplaysOriginalProgressTimeAcrossHiddenDeltas()
+    {
+        using var renderer = new SessionRenderer();
+        var projection = new SessionProjection(renderer);
+        projection.OnEvent(new SessionStarted(new SessionChrome("parent", "/workspace", false,
+            ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)));
+        projection.OnEvent(new TurnStarted());
+        projection.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "first")));
+        var cutoff = DateTimeOffset.UtcNow;
+        var child = new ChildSessionDocument { Id = "child", Agent = "explore", Status = "running" };
+        projection.OnEvent(new ChildSessionChanged(child, Guid.NewGuid()));
+        projection.OnEvent(new ChildViewRequested(child.Id));
+        projection.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "second")));
+        Assert.True(projection.ReturnToParent());
+
+        var chrome = (ShellChrome)typeof(SessionRenderer).GetField("_chrome",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
+        chrome.TickSpinner(cutoff.AddSeconds(30));
+        Assert.Contains("30s", chrome.ProgressLine(80).Plain, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SwitchView_ChildAndParentReplay_EachPaintOneFrame()
     {
         const string frameStart = "\u001b[?2026h";
@@ -119,6 +141,9 @@ public sealed class ChildProjectionTests
         Assert.Contains("second approval", TranscriptText(renderer), StringComparison.Ordinal);
         Assert.DoesNotContain("first approval", TranscriptText(renderer), StringComparison.Ordinal);
         Assert.Equal(ProgressText.Reviewing, renderer.ChromeProgress);
+        projection.OnEvent(new ChildViewRequested(first.Id));
+        Assert.Equal(firstProgress, renderer.ChromeProgress);
+        projection.OnEvent(new ChildViewRequested(second.Id));
         projection.OnEvent(new ChildSessionChanged(second with { Status = "completed" }, Guid.NewGuid()));
         Assert.Contains("second approval", TranscriptText(renderer), StringComparison.Ordinal);
         Assert.Empty(renderer.ChromeProgress);

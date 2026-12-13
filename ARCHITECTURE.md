@@ -3850,7 +3850,10 @@ Title Case total (`783k Total`). During a turn the status bar updates `CTX`, `IN
 model round and each tool batch: provider usage as it arrives, then a local
 transcript estimate marked `~` after tools until the next round reports. It also
 shows tool count (`Tool` / `Tools`), and
-elapsed time. When the session has todos, a pinned `Todos` bar sits
+elapsed time. The projection records when each parent and child event arrived
+and when each child entered its current status. Rebuilding a view uses those
+times for progress captions, retry deadlines and turn duration. Repeated
+deltas with the same caption keep the original start. When the session has todos, a pinned `Todos` bar sits
 above the progress row and status bar by default. The terminal stores sidebar visibility
 (`todoSidebar`) and the selected tab (`sidebarSession`) in transcript.json.
 F10 toggles visibility, F12 switches tabs and opens the sidebar, and F4

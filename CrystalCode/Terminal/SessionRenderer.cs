@@ -1,4 +1,3 @@
-using System.Diagnostics;
 
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -108,7 +107,14 @@ public sealed partial class SessionRenderer : IDisposable
     private readonly ReasoningStreamText _reasoningText = new();
     private readonly StreamToolNames _toolNames = new();
     private readonly Dictionary<string, string> _toolCallNames = new(StringComparer.Ordinal);
-    private Stopwatch? _turnClock;
+    private DateTimeOffset? _turnStarted;
+    internal DateTimeOffset? ReplayTime
+    {
+        get => _chrome.ReplayTime;
+        set => _chrome.ReplayTime = value;
+    }
+
+    private DateTimeOffset EventTime => ReplayTime ?? DateTimeOffset.UtcNow;
     private bool _rebuildingView;
     private DateTimeOffset _lastPaint;
     private int _scrollBack;
@@ -1163,9 +1169,9 @@ public sealed partial class SessionRenderer : IDisposable
                 contextWindow);
             ClearRetryUnlocked();
             _chrome.ToolCount = result.ToolCallCount;
-            _chrome.Elapsed = _turnClock is null
+            _chrome.Elapsed = _turnStarted is null
                 ? string.Empty
-                : UsageText.FormatElapsed(_turnClock.Elapsed);
+                : UsageText.FormatElapsed(EventTime - _turnStarted.Value);
             _chrome.Activity = string.Empty;
             _chrome.Progress = string.Empty;
             var suppressInterrupted = _suppressInterruptedNote
@@ -1211,6 +1217,7 @@ public sealed partial class SessionRenderer : IDisposable
             }
             finally
             {
+                ReplayTime = null;
                 _rebuildingView = false;
             }
             PaintUnlocked(force: true);
@@ -1223,7 +1230,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             ClearConversation();
             ClearRetryUnlocked();
-            _turnClock = null;
+            _turnStarted = null;
             _toolNames.Clear();
             _toolCallNames.Clear();
             _sidebarPage = 0;
@@ -1286,7 +1293,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.SetActive(true);
-            _turnClock = Stopwatch.StartNew();
+            _turnStarted = EventTime;
             _toolNames.Clear();
             _toolCallNames.Clear();
             _streamedCharacters = 0;
@@ -1352,7 +1359,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             DiscardLiveUnlocked();
             _streamedCharacters = 0;
-            _retryUntil = DateTimeOffset.UtcNow + attempt.Delay;
+            _retryUntil = EventTime + attempt.Delay;
             _retryAttempt = attempt.Attempt;
             SetTurnActivityUnlocked("Retrying", ProgressText.Retrying(attempt.Attempt, attempt.Delay));
             var note = "Retrying model request  " + attempt.Message;

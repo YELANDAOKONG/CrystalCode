@@ -27,10 +27,10 @@ internal sealed class SessionProjection : ISessionObserver
     private readonly CrystalHome? _home;
     private string? _theme;
     private readonly object _projectionGate = new();
-    private readonly List<SessionEvent> _parentEvents = [];
+    private readonly List<(SessionEvent Event, DateTimeOffset At)> _parentEvents = [];
     private readonly Dictionary<string, ChildSessionDocument> _children = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ChildSessionChanged> _childChanges = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<SessionEvent>> _childEvents = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ChildSessionChanged Change, DateTimeOffset Since)> _childChanges = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<(SessionEvent Event, DateTimeOffset At)>> _childEvents = new(StringComparer.Ordinal);
     private string? _childFocus;
     private SessionChrome? _parentChrome;
 
@@ -170,7 +170,8 @@ internal sealed class SessionProjection : ISessionObserver
 
                 break;
             case ApprovalPassed passed:
-                if (!replay)
+                // Completed children retain approval cards but have no active tool.
+                if (!replay || _childFocus is null || ChildSessionFold.IsActive(_children[_childFocus]))
                 {
                     _renderer.SetProgress(ProgressText.Running(passed.Call.Name));
                 }
@@ -358,12 +359,14 @@ internal sealed class SessionProjection : ISessionObserver
                     // Inspection publishes the stored snapshot before requesting focus.
                     if (changed.InvocationId == Guid.Empty
                         && _childChanges.TryGetValue(changed.Child.Id, out var stored)
-                        && stored.Child == changed.Child)
+                        && stored.Change.Child == changed.Child)
                     {
                         return;
                     }
                     // Todos also change between count notifications and are already folded from live events.
-                    var countsOnly = _childChanges.TryGetValue(changed.Child.Id, out var previous)
+                    _childChanges.TryGetValue(changed.Child.Id, out var prior);
+                    var previous = prior.Change;
+                    var countsOnly = previous is not null
                         && changed.InvocationId != Guid.Empty
                         && previous.InvocationId == changed.InvocationId
                         && previous.Child.Status == "running"
@@ -373,14 +376,17 @@ internal sealed class SessionProjection : ISessionObserver
                             ToolCalls = previous.Child.ToolCalls,
                             Todos = previous.Child.Todos
                         };
-                    _childChanges[changed.Child.Id] = changed;
+                    var since = previous?.Child.Status == changed.Child.Status && previous?.InvocationId == changed.InvocationId
+                        ? prior.Since
+                        : DateTimeOffset.UtcNow;
+                    _childChanges[changed.Child.Id] = (changed, since);
                     var updated = changed.Child;
                     if (ChildSessionFold.IsActive(updated)
                         && _childEvents.TryGetValue(updated.Id, out var liveEvents))
                     {
                         foreach (var value in liveEvents)
                         {
-                            updated = ChildSessionFold.Apply(updated, value);
+                            updated = ChildSessionFold.Apply(updated, value.Event);
                         }
                     }
                     _children[updated.Id] = updated;
@@ -388,7 +394,7 @@ internal sealed class SessionProjection : ISessionObserver
                     {
                         if (_childEvents.TryGetValue(changed.Child.Id, out var completedEvents))
                         {
-                            completedEvents.RemoveAll(item => item is not ApprovalPassed);
+                            completedEvents.RemoveAll(item => item.Event is not ApprovalPassed);
                         }
                     }
                     if (_childFocus == changed.Child.Id && !countsOnly)
@@ -412,7 +418,7 @@ internal sealed class SessionProjection : ISessionObserver
                         events = [];
                         _childEvents[child.ChildSessionId] = events;
                     }
-                    events.Add(child.Event);
+                    events.Add((child.Event, DateTimeOffset.UtcNow));
                     if (_childFocus == child.ChildSessionId)
                     {
                         Project(child.Event);
@@ -473,7 +479,7 @@ internal sealed class SessionProjection : ISessionObserver
                     break;
             }
 
-            _parentEvents.Add(sessionEvent);
+            _parentEvents.Add((sessionEvent, DateTimeOffset.UtcNow));
             if (!_renderer.ChildSessionsEnabled && _childFocus is not null)
             {
                 SwitchView(null);
@@ -517,6 +523,12 @@ internal sealed class SessionProjection : ISessionObserver
         _renderer.RebuildView(() => ReplayView(id));
     }
 
+    private void Replay(SessionEvent item, DateTimeOffset at)
+    {
+        _renderer.ReplayTime = at;
+        Project(item, replay: true);
+    }
+
     private void ReplayView(string? id)
     {
         _renderer.SetChildSessions(_children.Values.ToArray(), id, repaint: false);
@@ -531,7 +543,7 @@ internal sealed class SessionProjection : ISessionObserver
         }
         foreach (var item in _parentEvents)
         {
-            Project(item, replay: true);
+            Replay(item.Event, item.At);
         }
     }
 
@@ -548,6 +560,7 @@ internal sealed class SessionProjection : ISessionObserver
             Model = model.Model ?? "Unknown", Thinking = model.Thinking ?? "default", ContextWindow = model.Context ?? 0,
             ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty
         }));
+        _renderer.ReplayTime = _childChanges[id].Since;
         _renderer.SetProgress(ChildSessionFold.IsActive(child) ? child.Status : string.Empty);
         _renderer.SetTodos(
             [
@@ -564,7 +577,7 @@ internal sealed class SessionProjection : ISessionObserver
         {
             foreach (var item in events)
             {
-                Project(item, replay: true);
+                Replay(item.Event, item.At);
             }
         }
     }

@@ -16,6 +16,27 @@ namespace CrystalCode.Server.Tests;
 public sealed class ServerSessionTests
 {
     [Fact]
+    public async Task Snapshot_ProgressKeepsAdvancingUntilTurnEnds()
+    {
+        var model = new ScriptedModel(true);
+        await using var fixture = await ServerFixture.StartAsync(model);
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "hi" });
+        await events.WaitForAsync("stream.text");
+        var first = (await fixture.GetAsync(fixture.Http, "/snapshot")).GetProperty("progress");
+        Assert.Equal("writing", first.GetProperty("phase").GetString());
+        await Task.Delay(TimeSpan.FromMilliseconds(20));
+        var next = (await fixture.GetAsync(fixture.Http, "/snapshot")).GetProperty("progress");
+        Assert.True(next.GetProperty("elapsedMilliseconds").GetInt64() > first.GetProperty("elapsedMilliseconds").GetInt64());
+
+        await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+        await events.WaitForAsync("turn.finished");
+        var finished = await fixture.GetAsync(fixture.Http, "/snapshot");
+        Assert.False(finished.TryGetProperty("progress", out _));
+    }
+
+    [Fact]
     public async Task Turn_StreamsEventsAndSnapshotHoldsTheConversation()
     {
         await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false, TextRound("Hello there.")));

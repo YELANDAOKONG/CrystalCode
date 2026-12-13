@@ -12,6 +12,7 @@ public sealed class Interaction
 {
     private readonly Func<JsonElement, (bool Valid, string Error)> _resolve;
     private readonly Action _cancel;
+    private readonly long _opened = System.Diagnostics.Stopwatch.GetTimestamp();
     private int _done;
 
     public Interaction(
@@ -87,6 +88,7 @@ public sealed class Interaction
         writer.WriteStartObject();
         writer.WriteString("id", Id);
         writer.WriteString("kind", Kind);
+        writer.WriteNumber("elapsedMilliseconds", (long)System.Diagnostics.Stopwatch.GetElapsedTime(_opened).TotalMilliseconds);
         if (Target is not null)
         {
             writer.WriteString("target", Target);
