@@ -1187,6 +1187,7 @@ public sealed partial class SessionRenderer : IDisposable
             CommitLiveUnlocked();
             _log.Clear();
             _selectedMessage = null;
+            ClearRange();
             _copyNotice = null;
             _focus = null;
             _browsing = false;
@@ -1241,6 +1242,7 @@ public sealed partial class SessionRenderer : IDisposable
             CommitLiveUnlocked();
             _log.Clear();
             _selectedMessage = null;
+            ClearRange();
             _copyNotice = null;
             _focus = null;
             _browsing = false;
@@ -2678,7 +2680,9 @@ public sealed partial class SessionRenderer : IDisposable
             "enter        Submit; queue while working",
             "f4           Transcript layout and folding preferences",
             "f5           Browse cards; C selects messages for Markdown copy",
-            "click        Select a message; click again or press Enter to copy Markdown",
+            "/copy range  Arrows move, Shift or Space extends, PgUp/PgDn changes message",
+            "drag text    Enter or right-click copies Markdown, Esc cancels",
+            "copy mode    Click to select; click the selection or press Enter to copy Markdown",
             "f6           Quick prompts; Tab: Fill / Send",
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
@@ -2927,7 +2931,7 @@ public sealed partial class SessionRenderer : IDisposable
             resetFrame,
             progressWanted == 0 ? null : _chrome.ProgressLine(regions.Width),
             todos,
-            showCursor: _selectedMessage is null && !_browsing && !_composerPaused && !_sideOpen && !ChildViewActive);
+            showCursor: _range is null && _selectedMessage is null && !_browsing && !_composerPaused && !_sideOpen && !ChildViewActive);
         _paintedWidth = regions.Width;
         _paintedHeight = regions.Height;
         _lastPaint = now;
@@ -3552,7 +3556,7 @@ public sealed partial class SessionRenderer : IDisposable
                 {
                     _copyNotice = null;
                 }
-                if (sizeChanged || startupDue || noticeExpired || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                if (sizeChanged || startupDue || noticeExpired || ScrollDrag() || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);

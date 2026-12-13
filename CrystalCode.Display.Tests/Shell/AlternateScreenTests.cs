@@ -16,7 +16,7 @@ public sealed class AlternateScreenTests
             titlePushed: true);
 
         Assert.Equal(
-            ["\u001b[23;0t", "\u001b[?1006l", "\u001b[?1000l", "\u001b[?2004l", "\u001b[?1049l"],
+            ["\u001b[23;0t", "\u001b[?1006l", "\u001b[?1002l", "\u001b[?1000l", "\u001b[?2004l", "\u001b[?1049l"],
             codes);
     }
 
@@ -45,7 +45,7 @@ public sealed class AlternateScreenTests
     public void EnableInputSequences_RearmsPasteAndSgrWheel()
     {
         Assert.Equal(
-            ["\u001b[?2004h", "\u001b[?1000h", "\u001b[?1006h", "\u001b[?1007l"],
+            ["\u001b[?2004h", "\u001b[?1000h", "\u001b[?1002h", "\u001b[?1006h", "\u001b[?1007l"],
             AlternateScreen.EnableInputSequences());
     }
 }

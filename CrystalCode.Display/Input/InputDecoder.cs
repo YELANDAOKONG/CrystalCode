@@ -19,6 +19,7 @@ public sealed class InputDecoder
     private const int WheelDownBit = 1;
     private const int X10Offset = 32;
     private const int X10MotionBit = 32;
+    private const int MouseModifiers = 4 | 8 | 16;
     private const int X10PayloadLength = 3;
     private const int X10SequenceLength = 6;
     private const char X10CoordMin = ' ';
@@ -302,13 +303,18 @@ public sealed class InputDecoder
             return true;
         }
 
-        if (pressed && button == 0)
+        // A modifier pressed after button-down must not strand the drag.
+        if (!pressed || (button & X10MotionBit) != 0)
+        {
+            button &= ~MouseModifiers;
+        }
+        if (button == 0 || pressed && button is 2 or X10MotionBit)
         {
             var coordinates = payload[(first + 1)..].Split(';');
             if (coordinates.Length == 2 && int.TryParse(coordinates[0], out var x)
                 && int.TryParse(coordinates[1], out var y) && x > 0 && y > 0)
             {
-                events.Add(new InputClick(x - 1, y - 1));
+                AppendPointer(pressed ? button : 3, x - 1, y - 1, events);
             }
         }
         else if (pressed)
@@ -415,6 +421,10 @@ public sealed class InputDecoder
         }
 
         var button = cb - X10Offset;
+        if ((button & ~MouseModifiers) == X10MotionBit)
+        {
+            return true;
+        }
         if ((button & ~127) != 0 || (button & X10MotionBit) != 0)
         {
             return false;
@@ -431,14 +441,25 @@ public sealed class InputDecoder
 
     private static void AppendX10(int button, char x, char y, List<IInputEvent> events)
     {
-        if (button == 0 && x > X10Offset && y > X10Offset)
+        if ((button & ~MouseModifiers) is 3 or X10MotionBit)
         {
-            events.Add(new InputClick(x - X10Offset - 1, y - X10Offset - 1));
+            button &= ~MouseModifiers;
+        }
+        if (button is 0 or 2 or 3 or X10MotionBit && x > X10Offset && y > X10Offset)
+        {
+            AppendPointer(button, x - X10Offset - 1, y - X10Offset - 1, events);
         }
         else
         {
             AppendVerticalWheel(button, events);
         }
+    }
+
+    private static void AppendPointer(int button, int column, int row, List<IInputEvent> events)
+    {
+        events.Add(button == 0
+            ? new InputClick(column, row)
+            : new InputPointer(column, row, Released: button == 3, Right: button == 2));
     }
 
     private static void AppendVerticalWheel(int button, List<IInputEvent> events)

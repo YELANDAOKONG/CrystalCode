@@ -4,7 +4,7 @@ namespace CrystalCode.Display.Shell;
 
 /// <summary>
 /// Alternate buffer for the session shell. Not AnsiConsole.Live.
-/// Bracketed paste is on. Mouse reporting (1000 with SGR encoding 1006) is on
+/// Bracketed paste is on. Mouse reporting (1000 and 1002 with SGR encoding 1006) is on
 /// so the wheel scrolls the transcript by itself and Up/Down stay with input
 /// history. The terminal's own text selection needs Shift (Option or Fn on
 /// some macOS terminals) while the button is held.
@@ -93,6 +93,7 @@ public sealed class AlternateScreen : IDisposable
     [
         "\u001b[?2004h",
         "\u001b[?1000h",
+        "\u001b[?1002h",
         "\u001b[?1006h",
         "\u001b[?1007l"
     ];
@@ -138,6 +139,7 @@ public sealed class AlternateScreen : IDisposable
         if (mouseReporting)
         {
             codes.Add("\u001b[?1006l");
+            codes.Add("\u001b[?1002l");
             codes.Add("\u001b[?1000l");
         }
 
@@ -161,6 +163,7 @@ public sealed class AlternateScreen : IDisposable
     internal static IReadOnlyList<string> LeaveSequences() =>
     [
         "\u001b[?1006l",
+        "\u001b[?1002l",
         "\u001b[?1000l",
         "\u001b[?2004l",
         "\u001b[?1049l",

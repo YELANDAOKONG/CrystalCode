@@ -9,7 +9,7 @@ namespace CrystalCode.Display.Paint;
 /// and inline styling. A table that cannot be parsed or laid out is painted
 /// as ordinary lines.
 /// </summary>
-public sealed class MarkdownRenderer
+public sealed partial class MarkdownRenderer
 {
     private const string TableIndent = "  ";
     private const string TableGap = "  ";
@@ -54,6 +54,7 @@ public sealed class MarkdownRenderer
         for (var index = 0; index < source.Length; index++)
         {
             var raw = source[index];
+            var firstRow = lines.Count;
             if (raw.StartsWith("```", StringComparison.Ordinal))
             {
                 var info = raw.Length > 3 ? raw[3..].Trim() : string.Empty;
@@ -61,6 +62,7 @@ public sealed class MarkdownRenderer
                     .FirstOrDefault()?.ToLowerInvariant();
                 if (info.Length > 0)
                 {
+                    MapLiteral(info, index, raw.IndexOf(info, 3, StringComparison.Ordinal), lines.Count, 7);
                     lines.Add(PaintLine.Colored(_style(nameof(Theme.Muted)), $"    ── {info} ──"));
                 }
 
@@ -76,10 +78,17 @@ public sealed class MarkdownRenderer
                 var textOffset = 0;
                 for (var line = start; line < end; line++)
                 {
+                    var codeRow = lines.Count;
                     RenderFencedLine(lines, source[line], fenceLang, width, tokens, textOffset);
+                    MapRows(lines, codeRow, source[line], line, code: true);
                     textOffset += source[line].Length + 1;
                 }
 
+                if (_map is not null && end < source.Length && end > start)
+                {
+                    var innerStart = info.Length > 0 ? _starts[index] + raw.IndexOf(info, 3, StringComparison.Ordinal) : _starts[start];
+                    _map.Style(_starts[index], _starts[end] + source[end].Length, innerStart, _starts[end] - 1);
+                }
                 index = end;
                 continue;
             }
@@ -90,7 +99,9 @@ public sealed class MarkdownRenderer
                 {
                     for (var offset = 0; offset < consumed; offset++)
                     {
+                        firstRow = lines.Count;
                         RenderLooseLine(lines, source[index + offset], width, pieces, scratch, markup);
+                        MapRows(lines, firstRow, source[index + offset], index + offset);
                     }
                 }
 
@@ -99,6 +110,7 @@ public sealed class MarkdownRenderer
             }
 
             RenderLooseLine(lines, raw, width, pieces, scratch, markup);
+            MapRows(lines, firstRow, raw, index);
         }
 
         return lines;
@@ -798,6 +810,7 @@ public sealed class MarkdownRenderer
                 return false;
             }
 
+            PrepareTable(table, source, start, lines.Count);
             var rendered = new List<PaintLine>();
             if (!TryLayoutTable(rendered, table, width, markup))
             {
@@ -1205,6 +1218,7 @@ public sealed class MarkdownRenderer
                 _ => 0
             };
             AppendSpaces(plain, markup, left);
+            MapTableSlice(cells[column].Pieces, slice, start, lines.Count, plain);
             plain.Append(slice);
             if (heading)
             {
@@ -1276,7 +1290,7 @@ public sealed class MarkdownRenderer
         {
             foreach (var header in table.Header)
             {
-                if (!TryAppendField(lines, header.Text, budget, width, heading: true, pieces: null, markup, plain))
+                if (!TryAppendField(lines, header.Text, budget, width, heading: true, header.Pieces, markup, plain))
                 {
                     return false;
                 }
@@ -1331,6 +1345,10 @@ public sealed class MarkdownRenderer
             markup.Clear();
             plain.Append(TableIndent);
             markup.Append(TableIndent);
+            if (pieces is not null && _map is not null)
+            {
+                MapTableSlice(pieces, text[part.Start..part.End], part.Start, lines.Count, plain);
+            }
             plain.Append(text, part.Start, part.End - part.Start);
             AppendSliceMarkup(markup, text, part.Start, part.End, heading, pieces);
             if (TextWidth.Measure(plain.ToString()) > width)

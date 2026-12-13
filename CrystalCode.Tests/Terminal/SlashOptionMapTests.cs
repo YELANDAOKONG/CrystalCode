@@ -14,6 +14,7 @@ public sealed class SlashOptionMapTests
     public void From_CopySelect_IsOnlyOfferedAtTopLevel()
     {
         var commands = SlashOptionMap.From(SlashMenu.Create(null));
+        Assert.Equal("/copy range ", SlashPicker.Create("/copy ra", commands)?.CompletedText);
         Assert.Equal("/copy select ", SlashPicker.Create("/copy se", commands)?.CompletedText);
         Assert.DoesNotContain(commands.SelectMany(option => option.ArgumentOptions), option => option.Name == "copy");
     }

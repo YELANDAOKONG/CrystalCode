@@ -379,11 +379,21 @@ separate library with no terminal code. The product can:
 - copy the most recent completed assistant message with `/copy` in the
   terminal. Use `/copy select` or press C while browsing with F5 to choose
   a user or assistant message. Up and Down move between messages. Home
-  and End jump to the first and last. Enter copies, Esc cancels. Clicking
-  a message selects it and clicking the same message again copies it.
+  and End jump to the first and last. Enter copies, Esc cancels. Only
+  in message selection mode can a click select another message or
+  copy the selected message. Ordinary clicks on text leave the draft
+  and clipboard untouched.
   Copy includes the complete original Markdown text, even for a folded
   preview. It excludes attachment labels, reasoning, tool events and
-  display formatting. Shift-drag still selects rendered terminal cells;
+  display formatting.
+- drag within a completed user or assistant message to select a Markdown
+  range. Release retains the highlight. Enter or right-click copies, Esc
+  cancels. Dragging at the top or bottom scrolls within the message.
+  Use `/copy range` without a mouse. Page Up and Page Down change messages,
+  arrows and Home/End move, Shift extends, and Space toggles extension
+  for terminals without modified arrows. Ctrl+A selects the visible
+  message content. Open folded previews first to include hidden lines.
+  Shift-drag still selects rendered terminal cells;
 - browse transcript cards with F5. Up and Down select, Left and Right close
   and open, Enter or Space toggles, and Esc returns to the unchanged draft.
   Click a collapsed card or an expanded heading to toggle it. Left clicks

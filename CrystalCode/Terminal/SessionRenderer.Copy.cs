@@ -24,15 +24,20 @@ public sealed partial class SessionRenderer
             return false;
         }
         var argument = command["/copy".Length..].Trim();
-        if (argument.Length > 0 && !argument.Equals("select", StringComparison.OrdinalIgnoreCase))
+        var range = argument.Equals("range", StringComparison.OrdinalIgnoreCase);
+        if (!range && argument.Length > 0 && !argument.Equals("select", StringComparison.OrdinalIgnoreCase))
         {
-            CopyNotice("Use /copy or /copy select.");
+            CopyNotice("Use /copy, /copy select or /copy range.");
             return true;
         }
         _composer.ClearText();
         _picker = null;
         ComposerEdited();
-        if (argument.Length > 0)
+        if (range)
+        {
+            BeginRange();
+        }
+        else if (argument.Length > 0)
         {
             SelectMessage(ConsoleKey.End);
         }
@@ -58,6 +63,10 @@ public sealed partial class SessionRenderer
         var key = item is InputKey { Modifiers: ConsoleModifiers.None } input ? input.Key : default;
         if (_selectedMessage is null)
         {
+            if (_menuRow < 0 && HandleRangeInput(item))
+            {
+                return true;
+            }
             if (_browsing && key == ConsoleKey.C)
             {
                 SelectMessage(ConsoleKey.End);

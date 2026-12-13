@@ -27,11 +27,17 @@ public sealed partial class SessionRenderer
         {
             return PaintLine.Colored(Theme.Selected, "  " + _copyNotice).Fit(width);
         }
+        if (_range is not null)
+        {
+            var action = _range.Marking ? "Marking" : "Range";
+            return PaintLine.Colored(Theme.Selected,
+                $"  {action} · Enter/right-click: copy · Esc: cancel · Shift/Space: extend · PgUp/PgDn: message").Fit(width);
+        }
         if (_selectedMessage is not null)
         {
             var role = _selectedMessage.Kind == TranscriptKind.User ? "You" : "Assistant";
             return PaintLine.Colored(Theme.Selected,
-                $"  {role} · Up/Down: select · Enter or click again: copy Markdown · Esc: exit").Fit(width);
+                $"  {role} · Up/Down: select · Enter or click selection: copy Markdown · Esc: exit").Fit(width);
         }
         return _browsing
             ? PaintLine.Colored(Theme.Selected, "  Browse · Up/Down: select · Enter: toggle · C: copy · Esc: return").Fit(width)
@@ -69,7 +75,10 @@ public sealed partial class SessionRenderer
 
     private bool HandleTranscript(IInputEvent item)
     {
-        _copyNotice = null;
+        if (item is not InputPointer)
+        {
+            _copyNotice = null;
+        }
         if (HandleCopyInput(item))
         {
             return true;
@@ -143,10 +152,6 @@ public sealed partial class SessionRenderer
             }
             var row = mouse.Row + _viewStart;
             selected = targets.FirstOrDefault(t => t.Contains(row, mouse.Column));
-            if (selected is null && ClickMessage(mouse))
-            {
-                return true;
-            }
         }
         else
         {
@@ -187,11 +192,28 @@ public sealed partial class SessionRenderer
 
     internal IReadOnlyList<PaintLine> TranscriptRows(int width, int rows)
     {
+        if (_viewWidth != 0 && width != _viewWidth || rows <= 0)
+        {
+            ClearRange();
+        }
         _viewWidth = width;
         _viewRows = rows;
         _viewStart = _log.RowCount(width) - rows - _scrollBack;
         var lines = _log.Viewport(width, rows, _scrollBack).ToArray();
-        if (_selectedMessage is not null)
+        if (_range is { } selection)
+        {
+            var target = selection.Target;
+            if (selection.Width == width && _log.Messages(width).Any(m => ReferenceEquals(m.Entry, target.Entry)
+                && m.Row == target.Row && m.Height == target.Height))
+            {
+                selection.Highlight(lines, target.Row - _viewStart);
+            }
+            else
+            {
+                ClearRange();
+            }
+        }
+        else if (_selectedMessage is not null)
         {
             HighlightMessage(lines);
         }

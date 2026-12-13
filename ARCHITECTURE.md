@@ -4141,14 +4141,26 @@ the heading at the top for a block taller than the viewport. The live tail keeps
 index through commit. Manual overrides reset on history replacement.
 Non-framed output continues to use the plain fallback.
 
-The terminal handles `/copy` and `/copy select` in SessionRenderer before
-submission. Neither makes a session command, history item or model turn.
+The terminal handles `/copy`, `/copy select` and `/copy range` in SessionRenderer before
+submission. None makes a session command, history item or model turn.
 TranscriptLog keeps source text for committed user and assistant entries
 separate from terminal sanitization and Markdown painting. Only changed
 assistant streams require a second buffer. Replay uses the text parts of
 the message. MessageTarget maps visible bounds to the entire source,
-including lines omitted by the user preview. Fold headers keep priority.
-Selection follows the entry across reflow and clears on history replacement.
+including lines omitted by the user preview. Only an explicit selection
+via `/copy select` or C in browse mode enables whole-message clicks.
+Fold headers keep priority.
+Whole-message selection follows the entry across reflow and clears on history replacement.
+
+A text press arms a drag without selecting the message. Motion or keyboard
+range mode builds a MessageSelection for one visible committed entry on
+demand. The panel wrapper and an isolated MarkdownRenderer map graphemes
+to screen columns and source offsets. The retained paint layer inverts
+the selected cells. Copy reads the source, excluding panel chrome and
+soft wraps. Release retains the selection until Enter or right press
+confirms, Esc cancels, or a fresh click starts another action. Changing
+width, replacing history or changing the selected block's bounds clears
+the range. This mode shares the whole-message clipboard writer.
 
 ClipboardTextWriter runs outside the frame lock on explicit confirmation.
 It sends UTF-8 on stdin to pbcopy on macOS, Windows PowerShell in STA mode,
@@ -4157,15 +4169,15 @@ running the terminal process. Helper failure yields a short status message
 without exposing the payload or helper diagnostics.
 
 The alternate screen enables bracketed paste (2004) and mouse reporting
-(1000 with SGR encoding 1006) and turns alternate scroll (1007) off.
+(1000 and button motion 1002 with SGR encoding 1006) and turns alternate scroll (1007) off.
 While that screen is up, the shell repeats
 those modes about once a second. On Windows it also puts VT input back and
 turns quick edit and native mouse input off, then restores the console
 input mode captured at entry when the screen closes. The next refresh puts
 the wheel back if the console host cleared it. A wheel report scrolls the transcript and is
 drained without waiting. Unmodified left presses in SGR and X10 become
-zero-based InputClick events. Releases, motion and other buttons are
-ignored. Unix ReadKey
+zero-based InputClick events. InputPointer carries left drags, releases
+and right presses. Other buttons are ignored. Unix ReadKey
 reports an X10 click (`ESC [ M` plus three bytes) as F1 followed by those
 bytes; that burst is still a mouse report and is not composer text. A lone
 F1 is held briefly on Unix so a split payload stays with the prefix.

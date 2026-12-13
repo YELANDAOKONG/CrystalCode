@@ -8,8 +8,9 @@ namespace CrystalCode.Terminal;
 /// </summary>
 internal static class SlashOptionMap
 {
-    private static readonly SlashOption CopyOption = new("copy", "Copy the latest reply as Markdown, or /copy select",
-        ["copy"], [new SlashOption("select", "Choose a user or assistant message", ["select"])], ArgumentsOptional: true);
+    private static readonly SlashOption CopyOption = new("copy", "Copy the latest reply as Markdown, choose a message or range",
+        ["copy"], [new SlashOption("select", "Choose a user or assistant message", ["select"]),
+            new SlashOption("range", "Select part of a message with the keyboard", ["range"])], ArgumentsOptional: true);
 
     public static IReadOnlyList<SlashOption> From(IReadOnlyList<SlashCompletion> completions)
     {

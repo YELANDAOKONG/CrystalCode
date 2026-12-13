@@ -63,7 +63,7 @@ public sealed class MessageCopyTests
     }
 
     [Fact]
-    public async Task Click_ConfirmAndCancel_LeaveDraftUntouched()
+    public async Task Click_NormalTranscript_DoesNotSelectOrCopyMessages()
     {
         using var renderer = Create();
         renderer.WriteHistory([new ChatMessage(ChatRole.User, "prompt"), new ChatMessage(ChatRole.Assistant, Markdown)]);
@@ -71,13 +71,35 @@ public sealed class MessageCopyTests
         var rows = renderer.TranscriptRows(80, 20).ToArray();
         var row = Array.FindIndex(rows, line => line.Plain.Contains("Title"));
         Assert.True(row >= 0);
-        await Click(renderer, row);
+        var prompt = Array.FindIndex(rows, line => line.Plain.Contains("prompt"));
+        Assert.True(prompt >= 0);
+        foreach (var index in new[] { row, row, prompt, prompt })
+        {
+            await Click(renderer, index);
+            Assert.DoesNotContain(renderer.TranscriptRows(80, 20), line => line.Plain.StartsWith('▌'));
+        }
         Assert.Empty(_copies);
-        await Press(renderer, ConsoleKey.Escape);
-        await Click(renderer, row);
-        await Click(renderer, row);
-        Assert.Equal(Markdown, Assert.Single(_copies));
         Assert.Contains("draft", renderer.ProjectComposer(80, 8).Lines[0].Plain);
+    }
+
+    [Fact]
+    public async Task Click_ExplicitCopyMode_SwitchesMessageAndCopiesOnConfirmation()
+    {
+        using var renderer = Create();
+        renderer.WriteHistory([new ChatMessage(ChatRole.User, "**prompt**"), new ChatMessage(ChatRole.Assistant, Markdown)]);
+        renderer.TranscriptRows(80, 20);
+        renderer.SeedComposer("/copy select");
+        await Press(renderer, ConsoleKey.Enter);
+        var rows = renderer.TranscriptRows(80, 20).ToArray();
+        var prompt = Array.FindIndex(rows, line => line.Plain.Contains("prompt"));
+        Assert.True(prompt >= 0);
+        await Click(renderer, prompt);
+        Assert.Empty(_copies);
+        Assert.StartsWith("▌", renderer.TranscriptRows(80, 20)[prompt].Plain);
+        await Click(renderer, prompt);
+        Assert.Equal("**prompt**", Assert.Single(_copies));
+        await Click(renderer, prompt);
+        Assert.DoesNotContain(renderer.TranscriptRows(80, 20), line => line.Plain.StartsWith('▌'));
     }
 
     [Fact]
@@ -109,6 +131,123 @@ public sealed class MessageCopyTests
         Assert.Empty(_copies);
     }
 
+    [Fact]
+    public async Task Drag_List_KeepsHighlightUntilRightClickAndRestoresSource()
+    {
+        using var renderer = Create();
+        renderer.WriteHistory([new ChatMessage(ChatRole.Assistant, "intro\r\n- **你好** [site]\r\n- next\r\nend")]);
+        renderer.SeedComposer("draft");
+        var rows = renderer.TranscriptRows(80, 20).ToArray();
+        var row = Array.FindIndex(rows, line => line.Plain.Contains("你好"));
+        await Mouse(renderer, 4, row, "0");
+        await Mouse(renderer, 7, row + 1, "32");
+        await Mouse(renderer, 7, row + 1, "0", release: true);
+        Assert.Empty(_copies);
+        var marked = renderer.TranscriptRows(80, 20);
+        Assert.Contains("[reverse]你好", marked[row].Markup);
+        Assert.Contains("[reverse]next", marked[row + 1].Markup);
+        _ = new Spectre.Console.Markup(marked[row].Markup);
+        await Mouse(renderer, 10, row, "2");
+        Assert.Equal("- **你好** [site]\r\n- next", Assert.Single(_copies));
+        Assert.DoesNotContain("[reverse]", renderer.TranscriptRows(80, 20)[row].Markup);
+        Assert.Contains("draft", renderer.ProjectComposer(80, 8).Lines[0].Plain);
+    }
+
+    [Fact]
+    public async Task Drag_UserCard_BackwardsAcrossSoftWrap_PreservesGraphemes()
+    {
+        using var renderer = Create();
+        renderer.WriteHistory([new ChatMessage(ChatRole.User, new string('x', 32) + "你好e\u0301abc")]);
+        var rows = renderer.TranscriptRows(40, 20).ToArray();
+        var row = Array.FindIndex(rows, line => line.Plain.Contains("你"));
+        await Mouse(renderer, 6, row + 1, "0");
+        await Mouse(renderer, 37, row, "32");
+        await Mouse(renderer, 37, row, "0", release: true);
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Equal("你好e\u0301", Assert.Single(_copies));
+    }
+
+    [Fact]
+    public async Task Range_Keyboard_MovesBetweenMessagesAndSupportsShiftAndMarking()
+    {
+        using var renderer = Create();
+        renderer.WriteHistory([new ChatMessage(ChatRole.User, "xyz"), new ChatMessage(ChatRole.Assistant, "**你好**abc")]);
+        renderer.TranscriptRows(80, 20);
+        renderer.SeedComposer("/copy range");
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Null(await renderer.DispatchBurstAsync([new ConsoleKeyInfo(' ', default, false, false, false)],
+            _ => false, default, checkSize: false));
+        await Press(renderer, ConsoleKey.RightArrow);
+        await Press(renderer, ConsoleKey.RightArrow);
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Equal("**你好**", Assert.Single(_copies));
+        renderer.SeedComposer("/copy range");
+        await Press(renderer, ConsoleKey.Enter);
+        await Press(renderer, ConsoleKey.PageUp);
+        await Press(renderer, ConsoleKey.RightArrow);
+        await Press(renderer, ConsoleKey.RightArrow, shift: true);
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Equal(["**你好**", "y"], _copies);
+    }
+
+    [Fact]
+    public async Task Drag_EscapeCancelsWithoutSubmittingDraft()
+    {
+        using var renderer = Create();
+        renderer.WriteHistory([new ChatMessage(ChatRole.Assistant, "some text")]);
+        renderer.SeedComposer("draft");
+        renderer.TranscriptRows(80, 20);
+        await Mouse(renderer, 2, 19, "0");
+        await Mouse(renderer, 5, 19, "32");
+        await Mouse(renderer, 5, 19, "0", release: true);
+        await Press(renderer, ConsoleKey.Escape);
+        await Mouse(renderer, 5, 19, "2");
+        Assert.Empty(_copies);
+        Assert.Contains("draft", renderer.ProjectComposer(80, 8).Lines[0].Plain);
+        Assert.DoesNotContain("[reverse]", renderer.TranscriptRows(80, 20)[19].Markup);
+    }
+
+    [Theory]
+    [InlineData("before\n```cs\n\tvar n = 1;\n```\nafter", "var", 8, 10, "var")]
+    [InlineData("| A | B |\n| --- | --- |\n| **left** | right |", "left", 2, 5, "**left**")]
+    [InlineData("> **中文** and text", "中文", 4, 7, "> **中文**")]
+    [InlineData("some **bold** text", "bold", 8, 9, "ol")]
+    public async Task Drag_RenderedMarkdown_UsesSourceOffsets(string markdown, string find, int start, int end, string expected)
+    {
+        using var renderer = Create();
+        renderer.WriteHistory([new ChatMessage(ChatRole.Assistant, markdown)]);
+        var rows = renderer.TranscriptRows(80, 20).ToArray();
+        var row = Array.FindIndex(rows, line => line.Plain.Contains(find));
+        Assert.True(row >= 0);
+        await Mouse(renderer, start, row, "0");
+        await Mouse(renderer, end, row, "32");
+        await Mouse(renderer, end, row, "0", release: true);
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Equal(expected, Assert.Single(_copies));
+    }
+
+    [Fact]
+    public async Task Range_SelectAll_StopsAtFoldedPreview()
+    {
+        using var renderer = Create();
+        var lines = Enumerable.Range(1, 40).Select(i => $"line {i}").ToArray();
+        renderer.WriteHistory([new ChatMessage(ChatRole.User, string.Join("\n", lines))]);
+        renderer.TranscriptRows(80, 26);
+        renderer.SeedComposer("/copy range");
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Null(await renderer.DispatchBurstAsync([new ConsoleKeyInfo('\u0001', ConsoleKey.A, false, false, true)],
+            _ => false, default, checkSize: false));
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Equal(string.Join("\n", lines.Take(16)), Assert.Single(_copies));
+    }
+
+    private static async Task Mouse(SessionRenderer renderer, int column, int row, string button, bool release = false)
+    {
+        var report = $"\u001b[<{button};{column + 1};{row + 1}{(release ? 'm' : 'M')}";
+        Assert.Null(await renderer.DispatchBurstAsync(report.Select(c => new ConsoleKeyInfo(c, default, false, false, false)).ToArray(),
+            _ => false, default, checkSize: false));
+    }
+
     private SessionRenderer Create()
     {
         var renderer = new SessionRenderer();
@@ -122,8 +261,8 @@ public sealed class MessageCopyTests
         return renderer;
     }
 
-    private static async Task Press(SessionRenderer renderer, ConsoleKey key) =>
-        Assert.Null(await renderer.DispatchBurstAsync([new ConsoleKeyInfo('\0', key, false, false, false)],
+    private static async Task Press(SessionRenderer renderer, ConsoleKey key, bool shift = false) =>
+        Assert.Null(await renderer.DispatchBurstAsync([new ConsoleKeyInfo('\0', key, shift, false, false)],
             _ => false, default, checkSize: false));
 
     private static async Task Click(SessionRenderer renderer, int row)

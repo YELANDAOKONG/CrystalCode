@@ -1,0 +1,174 @@
+using CrystalCode.Display.Input;
+using CrystalCode.Display.Input.Interfaces;
+using CrystalCode.Display.Shell;
+using CrystalCode.Display.Transcript;
+
+namespace CrystalCode.Terminal;
+
+public sealed partial class SessionRenderer
+{
+    private MessageSelection? _range;
+    private (MessageTarget Message, int Column, int Row)? _press;
+    private InputPointer? _drag;
+    private long _nextDragScroll;
+
+    private void ClearRange()
+    {
+        _range = null;
+        _press = null;
+        _drag = null;
+    }
+
+    private void BeginRange(int direction = 0)
+    {
+        var width = _viewWidth > 0 ? _viewWidth : ShellLayout.MinUsableWidth;
+        var messages = _log.Messages(width);
+        var row = _range?.Target.Row ?? _viewStart + _viewRows;
+        var target = direction > 0 ? messages.FirstOrDefault(m => m.Row > row)
+            : messages.LastOrDefault(m => m.Row < row) ?? (direction == 0 ? messages.LastOrDefault() : null);
+        if (target is null || new MessageSelection(target, width) is not { Empty: false } selection)
+        {
+            CopyNotice("No selectable text.");
+            return;
+        }
+        ClearRange();
+        _range = selection;
+        RevealRange(selection);
+    }
+
+    private void RevealRange(MessageSelection selection)
+    {
+        if (_viewRows > 0)
+        {
+            SetRangeTop(Math.Clamp(_viewStart, selection.Row - _viewRows + 1, selection.Row));
+        }
+    }
+
+    private void SetRangeTop(int top)
+    {
+        _scrollAnchor.Reset();
+        var bottom = _log.RowCount(_viewWidth) - _viewRows;
+        _scrollBack = _log.ClampScroll(_viewWidth, _viewRows, bottom - top);
+        _viewStart = bottom - _scrollBack;
+    }
+
+    private bool ScrollDrag()
+    {
+        if (_drag is not { } drag || _range is not { } selection || _composerPaused
+            || _modalOverlay.Count > 0 || Environment.TickCount64 < _nextDragScroll)
+        {
+            return false;
+        }
+        var target = selection.Target;
+        var top = _viewStart;
+        if (drag.Row <= 0 && top > target.Row)
+        {
+            SetRangeTop(top - 1);
+        }
+        else if (drag.Row >= _viewRows - 1 && top + _viewRows < target.Row + target.Height)
+        {
+            SetRangeTop(top + 1);
+        }
+        if (top == _viewStart)
+        {
+            return false;
+        }
+        UpdateDrag(drag);
+        return true;
+    }
+
+    private void UpdateDrag(InputPointer pointer)
+    {
+        if (_press is not { } press)
+        {
+            return;
+        }
+        var target = press.Message;
+        var row = Math.Clamp(pointer.Row, 0, _viewRows - 1) + _viewStart - target.Row;
+        if (_range is null && !pointer.Released && (row != press.Row || pointer.Column != press.Column))
+        {
+            var selection = new MessageSelection(target, _viewWidth);
+            if (!selection.Empty)
+            {
+                _range = selection;
+            }
+        }
+        if (_range is { } range)
+        {
+            range.Drag(range.Hit(press.Row, press.Column), range.Hit(row, pointer.Column));
+            _drag = pointer;
+            _nextDragScroll = Environment.TickCount64 + 65;
+        }
+        if (pointer.Released)
+        {
+            _press = null;
+            _drag = null;
+        }
+    }
+
+    private bool HandleRangeInput(IInputEvent item)
+    {
+        if (item is InputClick click)
+        {
+            ClearRange();
+            if (_viewWidth > 0 && click.Row < _viewRows && click.Column < _viewWidth)
+            {
+                var row = _viewStart + click.Row;
+                var target = _log.Messages(_viewWidth).FirstOrDefault(m => m.Contains(row));
+                if (target is not null && !_log.Targets.Any(t => t.Contains(row, click.Column))
+                    && (target.Entry.Kind != TranscriptKind.User || row > target.Row && row < target.Row + target.Height - 1))
+                {
+                    _press = (target, click.Column, row - target.Row);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (item is InputPointer { Right: false } pointer)
+        {
+            UpdateDrag(pointer);
+            return true;
+        }
+        _press = null;
+        _drag = null;
+        if (_range is null)
+        {
+            return item is InputPointer;
+        }
+        if (item is InputWheel)
+        {
+            return false;
+        }
+        if (item is InputPointer { Right: true } or InputKey { Key: ConsoleKey.Enter })
+        {
+            _pendingCopy = _range.Copy();
+            ClearRange();
+            return true;
+        }
+        if (item is InputKey key)
+        {
+            switch (key.Key)
+            {
+                case ConsoleKey.Escape:
+                    ClearRange();
+                    break;
+                case ConsoleKey.Spacebar:
+                case default(ConsoleKey) when key.KeyChar == ' ':
+                    _range.Marking = !_range.Marking;
+                    break;
+                case ConsoleKey.A when key.Modifiers.HasFlag(ConsoleModifiers.Control):
+                    _range.SelectAll();
+                    break;
+                case ConsoleKey.PageUp:
+                case ConsoleKey.PageDown:
+                    BeginRange(key.Key == ConsoleKey.PageUp ? -1 : 1);
+                    break;
+                default:
+                    _range.Move(key.Key, key.Modifiers.HasFlag(ConsoleModifiers.Shift));
+                    RevealRange(_range);
+                    break;
+            }
+        }
+        return true;
+    }
+}

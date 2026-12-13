@@ -47,6 +47,38 @@ public readonly record struct PaintLine(string Markup, string Plain)
         return this;
     }
 
+    internal PaintLine Highlight(int left, int right)
+    {
+        var start = left == 0 ? 0 : TextWidth.FitEnd(Plain, 0, Plain.Length, left);
+        var end = TextWidth.FitEnd(Plain, start, Plain.Length, right - left);
+        var result = new System.Text.StringBuilder();
+        var position = 0;
+        var active = false;
+        for (var i = 0; i < Markup.Length;)
+        {
+            var escaped = Markup[i] is '[' or ']' && i + 1 < Markup.Length && Markup[i + 1] == Markup[i];
+            var tag = Markup[i] == '[' && !escaped ? Markup.IndexOf(']', i) : -1;
+            var highlight = tag < 0 && position >= start && position < end;
+            if (active != highlight)
+            {
+                result.Append(highlight ? "[reverse]" : "[/]");
+                active = highlight;
+            }
+            var next = tag >= 0 ? tag + 1 : i + (escaped ? 2 : 1);
+            result.Append(Markup, i, next - i);
+            if (tag < 0)
+            {
+                position++;
+            }
+            i = next;
+        }
+        if (active)
+        {
+            result.Append("[/]");
+        }
+        return new PaintLine(result.ToString(), Plain);
+    }
+
     internal PaintLine Indent(int columns)
     {
         if (columns == 0)

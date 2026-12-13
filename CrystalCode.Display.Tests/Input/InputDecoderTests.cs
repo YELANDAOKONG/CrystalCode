@@ -102,15 +102,26 @@ public sealed class InputDecoderTests
         Assert.Equal(new InputClick(11, 7), Assert.Single(new InputDecoder().Push(UnixCsi(payload))));
     }
 
+    [Theory]
+    [InlineData("\u001b[<36;2;3M\u001b[<4;2;3m")]
+    [InlineData("\u001b[<32;2;3M\u001b[<0;2;3m")]
+    [InlineData("\u001b[M@\"#\u001b[M#\"#")]
+    public void Push_DragAndRelease_PreservesEventOrder(string report)
+    {
+        IInputEvent[] expected = [new InputPointer(1, 2), new InputPointer(1, 2, Released: true)];
+        Assert.Equal(expected, new InputDecoder().Push(WindowsVt(report)));
+        Assert.Equal(expected, new InputDecoder().Push(UnixCsi(report)));
+    }
+
     [Fact]
-    public void Push_RawX10Clicks_OnlyLeftPressIsDispatched()
+    public void Push_RawX10Clicks_DispatchesBothButtons()
     {
         var left = "\u001b[M !!";
         var right = "\u001b[M\"!!";
         Assert.Equal(new InputClick(0, 0), Assert.Single(new InputDecoder().Push(WindowsVt(left))));
         Assert.Equal(new InputClick(0, 0), Assert.Single(new InputDecoder().Push(UnixCsi(left))));
-        Assert.Empty(new InputDecoder().Push(WindowsVt(right)));
-        Assert.Empty(new InputDecoder().Push(UnixCsi(right)));
+        Assert.Equal(new InputPointer(0, 0, Right: true), Assert.Single(new InputDecoder().Push(WindowsVt(right))));
+        Assert.Equal(new InputPointer(0, 0, Right: true), Assert.Single(new InputDecoder().Push(UnixCsi(right))));
     }
 
     [Fact]
@@ -127,12 +138,12 @@ public sealed class InputDecoderTests
         }
 
         Assert.Equal(new InputClick(0, 0), Assert.Single(decoder.Push(left)));
-        Assert.Empty(decoder.Push(right));
-        Assert.Empty(decoder.Push(DotNetX10('#', '!', '!')));
+        Assert.Equal(new InputPointer(32, 33, Right: true), Assert.Single(decoder.Push(right)));
+        Assert.Equal(new InputPointer(0, 0, Released: true), Assert.Single(decoder.Push(DotNetX10('#', '!', '!'))));
 
         var pressAndRelease = DotNetX10(' ', ConsoleKey.Spacebar, '!', '!');
-        pressAndRelease.AddRange(DotNetX10('"', '!', '!'));
-        Assert.Equal(new InputClick(0, 0), Assert.Single(decoder.Push(pressAndRelease)));
+        pressAndRelease.AddRange(DotNetX10('#', '!', '!'));
+        Assert.Equal<IInputEvent>([new InputClick(0, 0), new InputPointer(0, 0, Released: true)], decoder.Push(pressAndRelease));
     }
 
     [Fact]
