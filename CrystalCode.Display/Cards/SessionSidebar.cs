@@ -104,6 +104,11 @@ internal static class SessionSidebar
                 ("Write", Amount(chrome.SessionCacheWrite)),
                 ("Miss", Amount(chrome.SessionCacheMiss)));
             Section("Workspace and session", ("Root", chrome.WorkspaceRoot), ("ID", chrome.SessionId));
+            Section("Extensions",
+                ("Plugins", ExtensionCount(chrome.PluginsEnabled, chrome.PluginsLoaded)),
+                ("Skills", ExtensionCount(chrome.SkillsEnabled, chrome.SkillsAvailable)),
+                ("Externals", ExtensionCount(chrome.ExternalToolsEnabled, chrome.ExternalToolsLoaded)),
+                ("Natives", ExtensionCount(chrome.NativeToolsEnabled, chrome.NativeToolsConfigured)));
             Section("Activity",
                 ("Status", chrome.Activity),
                 ("Elapsed", chrome.Elapsed),
@@ -127,6 +132,9 @@ internal static class SessionSidebar
 
         static string WithoutPrefix(string value, string prefix) =>
             value.StartsWith(prefix, StringComparison.Ordinal) ? value[prefix.Length..] : value;
+
+        static string ExtensionCount(bool enabled, int count) =>
+            enabled ? count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
 
         // Scoped usage labels put the formatted count before the scope name.
         static string Amount(string value)

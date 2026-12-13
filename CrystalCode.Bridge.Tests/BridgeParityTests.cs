@@ -85,6 +85,33 @@ public sealed class BridgeParityTests
     };
 
     [Fact]
+    public void Chrome_WritesExtensions()
+    {
+        var chrome = new SessionChrome("model", "/workspace", false, CrystalCode.Engine.Approvals.ApprovalMode.Default, "default", "", 1000)
+        {
+            Extensions = new ExtensionsChrome(true, 4, true, 5, false, 0, true, 6)
+        };
+        using var stream = new MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            CrystalWire.Chrome(writer, "chrome", chrome);
+            writer.WriteEndObject();
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(stream.ToArray());
+        var extensions = document.RootElement.GetProperty("chrome").GetProperty("extensions");
+        Assert.True(extensions.GetProperty("pluginsEnabled").GetBoolean());
+        Assert.Equal(4, extensions.GetProperty("plugins").GetInt32());
+        Assert.True(extensions.GetProperty("skillsEnabled").GetBoolean());
+        Assert.Equal(5, extensions.GetProperty("skills").GetInt32());
+        Assert.False(extensions.GetProperty("externalToolsEnabled").GetBoolean());
+        Assert.Equal(0, extensions.GetProperty("externalTools").GetInt32());
+        Assert.True(extensions.GetProperty("nativeToolsEnabled").GetBoolean());
+        Assert.Equal(6, extensions.GetProperty("nativeTools").GetInt32());
+    }
+
+    [Fact]
     public void EveryPublicSessionMember_IsMappedOrExcluded()
     {
         var members = typeof(CodingSession)

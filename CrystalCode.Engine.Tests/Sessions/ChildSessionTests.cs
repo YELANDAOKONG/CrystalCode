@@ -1007,4 +1007,36 @@ public sealed class ChildSessionTests
         Assert.Equal([false, true, false, true],
             contexts.Where(context => !context.IsAuxiliary).Select(context => context.NativeTools.HasValue));
     }
+
+    [Fact]
+    public async Task Chrome_CarriesExtensionCounts()
+    {
+        using var tools = JsonDocument.Parse("""[{"remote":{}},{"lookup":{}}]""");
+        using var session = new HeadlessSession(new ScriptedStreamingClient(Text("done")),
+            settings: HeadlessSession.ScriptedSettings(nativeTools: tools.RootElement));
+        await session.Session.StartAsync(CancellationToken.None);
+
+        ExtensionsChrome Extensions() => session.Observer.Events
+            .OfType<ChromeChanged>().Last().Chrome.Extensions!;
+
+        var started = Assert.IsType<SessionStarted>(session.Observer.Events.OfType<SessionStarted>().Single()).Chrome;
+        Assert.NotNull(started.Extensions);
+        Assert.True(started.Extensions!.PluginsEnabled);
+        Assert.Equal(0, started.Extensions.Plugins);
+        Assert.True(started.Extensions.SkillsEnabled);
+        Assert.Equal(session.Session.ListSkills().Skills.Count, started.Extensions.Skills);
+        Assert.True(started.Extensions.ExternalToolsEnabled);
+        Assert.Equal(0, started.Extensions.ExternalTools);
+        Assert.True(started.Extensions.NativeToolsEnabled);
+        Assert.Equal(2, started.Extensions.NativeTools);
+
+        await session.Session.SubmitAsync("/native off", CancellationToken.None);
+        var nativeTools = Extensions();
+        Assert.False(nativeTools.NativeToolsEnabled);
+        Assert.Equal(2, nativeTools.NativeTools);
+
+        await session.Session.SubmitAsync("/skills off", CancellationToken.None);
+        Assert.False(Extensions().SkillsEnabled);
+        Assert.Equal(0, Extensions().Skills);
+    }
 }

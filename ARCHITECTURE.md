@@ -3888,8 +3888,14 @@ bar visibility but ignores the bottom bar item limit. It reserves one row
 per task before adding gaps and wrapping, pages overflow by available
 height and counts completed items across all pages. Session
 uses ShellChrome for labeled model and prompt settings, context capacity,
-session and request token counts, cache usage, workspace root, session ID
-and activity. Long values wrap. Shift+F12 or clicking the active
+session and request token counts, cache usage, workspace root, session ID,
+extension counts, and activity. `SessionChrome.Extensions` carries each
+discovery switch (plugins, skills, external tools, and provider-native tools)
+and its loaded count; external tools count loaded tools, not tool-set
+directories, and native tools count the configured tools for the active
+provider/model. The terminal maps it onto `ShellChrome` and shows `-` for
+a disabled category; Server and Bridge write it as `extensions` in the
+chrome object. Long values wrap. Shift+F12 or clicking the active
 tab cycles overflow pages independently of transcript scroll. Built-in
 chrome uses standard Unicode without private-use icons. Sidebar task
 marks use the same ASCII checkboxes as the pinned bar.

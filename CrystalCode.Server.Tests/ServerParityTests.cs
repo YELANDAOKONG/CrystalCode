@@ -4,6 +4,7 @@ using System.Text.Json;
 using Crystal;
 using Crystal.Chat;
 
+using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Events.Interfaces;
@@ -26,6 +27,33 @@ namespace CrystalCode.Server.Tests;
 /// </summary>
 public sealed class ServerParityTests
 {
+    [Fact]
+    public void Chrome_WritesExtensions()
+    {
+        var chrome = new SessionChrome("model", "/workspace", false, ApprovalMode.Default, "default", "", 1000)
+        {
+            Extensions = new ExtensionsChrome(true, 4, false, 0, true, 7, false, 3)
+        };
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            WireWriter.Chrome(writer, "chrome", chrome);
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(stream.ToArray());
+        var extensions = document.RootElement.GetProperty("chrome").GetProperty("extensions");
+        Assert.True(extensions.GetProperty("pluginsEnabled").GetBoolean());
+        Assert.Equal(4, extensions.GetProperty("plugins").GetInt32());
+        Assert.False(extensions.GetProperty("skillsEnabled").GetBoolean());
+        Assert.Equal(0, extensions.GetProperty("skills").GetInt32());
+        Assert.True(extensions.GetProperty("externalToolsEnabled").GetBoolean());
+        Assert.Equal(7, extensions.GetProperty("externalTools").GetInt32());
+        Assert.False(extensions.GetProperty("nativeToolsEnabled").GetBoolean());
+        Assert.Equal(3, extensions.GetProperty("nativeTools").GetInt32());
+    }
+
     [Fact]
     public void TurnFailure_WireCarriesStructuredProviderFacts()
     {

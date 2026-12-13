@@ -4,7 +4,9 @@ namespace CrystalCode.Engine.Events;
 
 /// <summary>
 /// Persistent session chrome: provider, model, workspace, mode, approval, thinking,
-/// prompt set, selected local context budget in tokens, and the session id.
+/// prompt set, selected local context budget in tokens, and the session id, plus the
+/// enabled entry counts for plugins, skills, external tools, and provider-native tools.
+/// <see cref="Extensions"/> is null while those counts are not loaded yet.
 /// Thinking and prompt set are display labels; an empty prompt set means the default.
 /// Every field is the active value. <see cref="Pending"/> lists values chosen
 /// during a turn that apply on the next turn. <see cref="Reviewer"/> and
@@ -35,4 +37,5 @@ public sealed record SessionChrome(
     SideModelChrome? Audio = null,
     SideModelChrome? Video = null,
     string Topic = "",
-    SideModelChrome? Document = null);
+    SideModelChrome? Document = null,
+    ExtensionsChrome? Extensions = null);

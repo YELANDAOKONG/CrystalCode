@@ -78,6 +78,27 @@ internal static class CrystalWire
         SideModel(writer, "video", chrome.Video);
         SideModel(writer, "document", chrome.Document);
         writer.WriteString("topic", chrome.Topic);
+        Extensions(writer, "extensions", chrome.Extensions);
+        writer.WriteEndObject();
+    }
+
+    private static void Extensions(Utf8JsonWriter writer, string name, ExtensionsChrome? extensions)
+    {
+        if (extensions is null)
+        {
+            writer.WriteNull(name);
+            return;
+        }
+
+        writer.WriteStartObject(name);
+        writer.WriteBoolean("pluginsEnabled", extensions.PluginsEnabled);
+        writer.WriteNumber("plugins", extensions.Plugins);
+        writer.WriteBoolean("skillsEnabled", extensions.SkillsEnabled);
+        writer.WriteNumber("skills", extensions.Skills);
+        writer.WriteBoolean("externalToolsEnabled", extensions.ExternalToolsEnabled);
+        writer.WriteNumber("externalTools", extensions.ExternalTools);
+        writer.WriteBoolean("nativeToolsEnabled", extensions.NativeToolsEnabled);
+        writer.WriteNumber("nativeTools", extensions.NativeTools);
         writer.WriteEndObject();
     }
 

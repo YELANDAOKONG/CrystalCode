@@ -61,6 +61,7 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.SetPending(PendingSettingsText.Summary(started.Chrome.Pending));
                 _renderer.SetIdentity(started.Chrome.Provider, started.Chrome.SessionId, started.Chrome.Topic);
                 _renderer.SetReviewers(started.Chrome.Reviewer, started.Chrome.ExtendedApproval);
+                _renderer.SetExtensions(started.Chrome.Extensions);
                 _renderer.ChildSessionsEnabled = started.Chrome.AgentsEnabled;
                 break;
             case ChromeChanged changed:
@@ -78,6 +79,7 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.SetPending(PendingSettingsText.Summary(changed.Chrome.Pending));
                 _renderer.SetIdentity(changed.Chrome.Provider, changed.Chrome.SessionId, changed.Chrome.Topic);
                 _renderer.SetReviewers(changed.Chrome.Reviewer, changed.Chrome.ExtendedApproval);
+                _renderer.SetExtensions(changed.Chrome.Extensions);
                 _renderer.ChildSessionsEnabled = changed.Chrome.AgentsEnabled;
                 break;
             case PreferencesChanged preferences:
@@ -558,7 +560,8 @@ internal sealed class SessionProjection : ISessionObserver
         Project(new ChromeChanged(_parentChrome with
         {
             Model = model.Model ?? "Unknown", Thinking = model.Thinking ?? "default", ContextWindow = model.Context ?? 0,
-            ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty
+            ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty,
+            Extensions = null
         }));
         _renderer.ReplayTime = _childChanges[id].Since;
         _renderer.SetProgress(ChildSessionFold.IsActive(child) ? child.Status : string.Empty);
