@@ -26,6 +26,11 @@ public static class FrameRows
         var lines = new PaintLine[regions.Height];
         var row = 0;
         row = CopyBlock(lines, transcript, regions.TranscriptRows, regions.Width, row, regions.Height);
+        if (regions.SidebarWidth > 0)
+        {
+            var joint = regions.Width - regions.SidebarWidth + 1;
+            lines[row++] = PaintLine.Colored(Theme.Rule, new string('─', joint) + "┴" + new string('─', regions.Width - joint - 1));
+        }
         row = CopyBlock(lines, overlay, regions.OverlayRows, regions.Width, row, regions.Height);
         row = CopyBlock(lines, todos, regions.TodoRows, regions.Width, row, regions.Height);
         if (regions.ProgressRows > 0)

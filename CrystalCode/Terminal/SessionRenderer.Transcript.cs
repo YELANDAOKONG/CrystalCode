@@ -162,7 +162,8 @@ public sealed partial class SessionRenderer
                 {
                     _composer.Click(mouse.Row - _paintedRegions.ComposerTop, mouse.Column);
                 }
-                else if (_picker is not null && mouse.Row < _paintedRegions.OverlayTop + _paintedRegions.OverlayRows)
+                else if (_picker is not null && mouse.Row >= _paintedRegions.OverlayTop
+                    && mouse.Row < _paintedRegions.OverlayTop + _paintedRegions.OverlayRows)
                 {
                     var index = _picker.WindowStart + _overlayScroll + mouse.Row - _paintedRegions.OverlayTop;
                     if ((uint)index < (uint)_picker.Matches.Count)

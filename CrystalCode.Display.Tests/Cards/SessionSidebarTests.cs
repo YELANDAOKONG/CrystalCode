@@ -30,7 +30,9 @@ public sealed class SessionSidebarTests
         var pages = Enumerable.Range(0, 4).SelectMany(page =>
             SessionSidebar.Attach(left, [], 28, 4, chrome, true, true, page)).ToArray();
         var text = string.Join("\n", pages.Select(row => row.Plain));
-        Assert.Contains("Shift+F12 next", text);
+        Assert.Matches(@"Todos   Session +1/\d+$", pages[0].Plain);
+        Assert.Matches(@"Todos   Session +2/\d+$", pages[16].Plain);
+        Assert.DoesNotContain("Shift+F12", text);
         Assert.Contains("Tier:     Priority", text);
         Assert.Contains("Input:    47.8k", text);
         Assert.Contains("Output:   711", text);
@@ -83,14 +85,15 @@ public sealed class SessionSidebarTests
     [Theory]
     [InlineData(true, "Current session")]
     [InlineData(false, "No tasks yet")]
-    public void Attach_MinimumWidthSeparatesFooterFromStatusLine(bool session, string expected)
+    public void Attach_MinimumWidthOmitsFooterAndSinglePageCounter(bool session, string expected)
     {
         var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, 26).ToArray(), 52, 0, 0);
         var rows = SessionSidebar.Attach(left, [], 28, 4, new() { Model = "[test]" }, session, true);
         Assert.Contains("Todos   Session", rows[0].Plain);
         Assert.DoesNotContain("×", rows[0].Plain);
-        Assert.Equal(rows[1].Plain, rows[^3].Plain);
-        Assert.Contains("F12 switch · F10 close", rows[^2].Plain);
+        Assert.EndsWith("Session", rows[0].Plain);
+        Assert.EndsWith("│", rows[^3].Plain.TrimEnd());
+        Assert.EndsWith("│", rows[^2].Plain.TrimEnd());
         Assert.EndsWith("│", rows[^1].Plain.TrimEnd());
         Assert.Contains(expected, rows[2].Plain);
         Assert.All(rows, row =>

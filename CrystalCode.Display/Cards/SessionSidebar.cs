@@ -18,7 +18,6 @@ internal static class SessionSidebar
         var rule = PaintLine.Colored(Theme.Rule, new string('─', content));
         rows.Add(tabs);
         rows.Add(rule);
-        var footer = "F12 switch · F10 close";
         if (session)
         {
             Section("Current session",
@@ -58,13 +57,14 @@ internal static class SessionSidebar
                 ("Tools", chrome.ToolCount.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("Queued", chrome.Queued.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("Agents", chrome.AgentsEnabled ? $"{chrome.AgentsRunning} running, {chrome.AgentsQueued} queued" : "Off"));
-            var capacity = Math.Max(1, transcript.Count - 5);
+            var capacity = Math.Max(1, transcript.Count - 2);
             if (rows.Count > transcript.Count)
             {
                 var pages = SessionPages(rows, capacity);
                 var current = page % pages.Count;
-                rows = [tabs, rule, .. pages[current]];
-                footer = $"Shift+F12 next  {current + 1}/{pages.Count}";
+                var number = $"{current + 1}/{pages.Count}";
+                var counter = PaintLine.Colored(Theme.Muted, number.PadLeft(content - TextWidth.Measure(tabs.Plain)));
+                rows = [Join(tabs, counter), rule, .. pages[current]];
             }
         }
         else if (!showTodos || items.Count == 0)
@@ -74,15 +74,6 @@ internal static class SessionSidebar
         else
         {
             AddTodos(rows, items, content, limit, transcript.Count);
-        }
-        if (transcript.Count - rows.Count >= 3)
-        {
-            while (rows.Count < transcript.Count - 3)
-            {
-                rows.Add(PaintLine.Blank);
-            }
-            rows.Add(rule);
-            rows.Add(PaintLine.Colored(Theme.Muted, footer));
         }
         var border = PaintLine.Colored(Theme.Rule, " │  ");
         var result = transcript.ToArray();

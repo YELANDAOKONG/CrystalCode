@@ -1,3 +1,5 @@
+using CrystalCode.Display.Cards;
+
 namespace CrystalCode.Display.Shell;
 
 /// <summary>
@@ -35,12 +37,26 @@ public static class ShellLayout
         int queueWanted = 0,
         int progressWanted = 0,
         int todoWanted = 0,
+        int minimumComposerRows = 1) =>
+        Measure(false, width, height, composerWanted, overlayWanted, queueWanted, progressWanted, todoWanted, minimumComposerRows);
+
+    internal static ShellRegions Measure(
+        bool sidebar,
+        int width,
+        int height,
+        int composerWanted,
+        int overlayWanted,
+        int queueWanted = 0,
+        int progressWanted = 0,
+        int todoWanted = 0,
         int minimumComposerRows = 1)
     {
         width = Math.Max(width, MinWidth);
         height = Math.Max(height, MinHeight);
         var progress = Math.Clamp(progressWanted, 0, 1);
-        var chromeBase = StatusRows + progress;
+        var sidebarWidth = sidebar && width >= MinUsableWidth ? SessionSidebar.Width(width) : 0;
+        var divider = sidebarWidth > 0 ? 1 : 0;
+        var chromeBase = StatusRows + progress + divider;
         var availableComposerRows = height - MinTranscriptRows - chromeBase;
         minimumComposerRows = Math.Clamp(minimumComposerRows, 1, Math.Min(MaxComposerRows, availableComposerRows));
         var floor = MinTranscriptRows + chromeBase + minimumComposerRows;
@@ -70,7 +86,7 @@ public static class ShellLayout
             }
         }
 
-        var overlayTop = transcript;
+        var overlayTop = transcript + divider;
         var todoTop = overlayTop + overlay;
         var progressTop = todoTop + todos;
         var statusTop = progressTop + progress;
@@ -90,6 +106,6 @@ public static class ShellLayout
             queue,
             queueTop,
             composer,
-            composerTop);
+            composerTop) { SidebarWidth = sidebarWidth };
     }
 }

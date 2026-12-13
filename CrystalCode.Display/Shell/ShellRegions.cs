@@ -17,4 +17,7 @@ public readonly record struct ShellRegions(
     int QueueRows,
     int QueueTop,
     int ComposerRows,
-    int ComposerTop);
+    int ComposerTop)
+{
+    internal int SidebarWidth { get; init; }
+}

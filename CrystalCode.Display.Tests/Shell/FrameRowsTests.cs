@@ -1,5 +1,6 @@
 using Xunit;
 
+using CrystalCode.Display.Cards;
 using CrystalCode.Display.Composer;
 using CrystalCode.Display.Paint;
 using CrystalCode.Display.Shell;
@@ -8,6 +9,25 @@ namespace CrystalCode.Display.Tests.Shell;
 
 public sealed class FrameRowsTests
 {
+    [Fact]
+    public void Assemble_SidebarRuleJoinsBorderAboveOverlayAndProgress()
+    {
+        var regions = ShellLayout.Measure(true, 80, 24, 2, 3, 1, 1);
+        var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, regions.TranscriptRows).ToArray(),
+            regions.Width - regions.SidebarWidth, 0, 0);
+        var transcript = SessionSidebar.Attach(left, [], regions.SidebarWidth, 4, new(), false, true);
+        var line = PaintLine.Colored(Theme.Chrome, "overlay");
+        var frame = FrameRows.Assemble(regions, transcript, [line], PaintLine.Colored(Theme.Chrome, "status"),
+            [], new ComposerView([line], 0, 0), PaintLine.Colored(Theme.Chrome, "progress"));
+        var divider = frame[regions.TranscriptRows].Plain;
+        Assert.Equal(80, TextWidth.Measure(divider));
+        Assert.Equal(frame[regions.TranscriptRows - 1].Plain.IndexOf('│'), divider.IndexOf('┴'));
+        Assert.Equal("overlay", frame[regions.OverlayTop].Plain);
+        Assert.Equal("progress", frame[regions.ProgressTop].Plain);
+        Assert.Equal("status", frame[regions.StatusTop].Plain);
+        Assert.Equal(24, regions.ComposerTop + regions.ComposerRows);
+    }
+
     [Fact]
     public void Assemble_FillsHeightAndFitsWidth()
     {

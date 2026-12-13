@@ -2889,6 +2889,7 @@ public sealed partial class SessionRenderer : IDisposable
         var todos = TodoLines(width);
         var progressWanted = string.IsNullOrWhiteSpace(_chrome.Progress) ? 0 : 1;
         var regions = ShellLayout.Measure(
+            _log.Layout is { TodoSidebar: true },
             width,
             height,
             composerView.Lines.Count,
@@ -2911,7 +2912,7 @@ public sealed partial class SessionRenderer : IDisposable
         }
 
         _paintedRegions = regions;
-        var sidebarWidth = _log.Layout is { TodoSidebar: true } ? SessionSidebar.Width(width) : 0;
+        var sidebarWidth = regions.SidebarWidth;
         var viewportWidth = regions.Width - sidebarWidth;
         var transcriptWidth = Math.Max(1, viewportWidth - TranscriptScrollbar.Columns);
         _scrollBack = _scrollAnchor.Resolve(
@@ -3409,6 +3410,7 @@ public sealed partial class SessionRenderer : IDisposable
         var composerView = ProjectComposer(width, ShellLayout.MaxComposerRows);
         var progressWanted = string.IsNullOrWhiteSpace(_chrome.Progress) ? 0 : 1;
         return ShellLayout.Measure(
+            _log.Layout is { TodoSidebar: true },
             width,
             height,
             composerView.Lines.Count,

@@ -3849,9 +3849,10 @@ above the progress row and status bar by default. The terminal stores sidebar vi
 F10 toggles visibility, F12 switches tabs and opens the sidebar, and F4
 cycles Off, Todos and Session. The sidebar takes a third of the width
 clamped to 28–44 columns after the transcript scrollbar. Both tabs suppress the
-bottom todo bar, including on resume. When space permits, a rule separates
-the shortcut footer from the content and a blank row separates it from
-the status area. The Todos tab respects the bar visibility and item
+bottom todo bar, including on resume. While open, the sidebar and transcript
+share a full-width rule above the overlay and lower controls. Its junction
+aligns with the sidebar border. Session page numbers appear at the right
+of the tab row only when needed. Shortcut hints live in help. The Todos tab respects the bar visibility and item
 limit, counts completed items and wraps tasks when space permits. Session
 uses ShellChrome for labeled model and prompt settings, context capacity,
 session and request token counts, cache usage, workspace root, session ID
