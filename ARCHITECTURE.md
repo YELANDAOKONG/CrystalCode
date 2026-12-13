@@ -969,6 +969,8 @@ cached without being projected into a focused child, and restoring the parent
 replays them without replaying submissions into the composer. Shared preferences,
 completions, prompt history, image invalidation, queue state, plugin status, and
 stats/side-question panel requests are applied once outside conversation replay.
+The terminal paints once after rebuilding a focused view. Selecting the same
+unchanged child preserves scroll position and live output.
 Switching views cannot re-seed old prompt history, invalidate new draft image
 attachments, or reopen dismissed panels. Live child usage and todo events update
 the terminal's picker snapshots without rebuilding the focused transcript. The

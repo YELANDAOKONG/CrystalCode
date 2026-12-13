@@ -355,6 +355,13 @@ internal sealed class SessionProjection : ISessionObserver
             switch (sessionEvent)
             {
                 case ChildSessionChanged changed:
+                    // Inspection publishes the stored snapshot before requesting focus.
+                    if (changed.InvocationId == Guid.Empty
+                        && _childChanges.TryGetValue(changed.Child.Id, out var stored)
+                        && stored.Child == changed.Child)
+                    {
+                        return;
+                    }
                     // Todos also change between count notifications and are already folded from live events.
                     var countsOnly = _childChanges.TryGetValue(changed.Child.Id, out var previous)
                         && changed.InvocationId != Guid.Empty
@@ -384,10 +391,13 @@ internal sealed class SessionProjection : ISessionObserver
                             completedEvents.RemoveAll(item => item is not ApprovalPassed);
                         }
                     }
-                    _renderer.SetChildSessions(_children.Values.ToArray(), _childFocus);
                     if (_childFocus == changed.Child.Id && !countsOnly)
                     {
-                        ShowChild(changed.Child.Id);
+                        SwitchView(changed.Child.Id);
+                    }
+                    else
+                    {
+                        _renderer.SetChildSessions(_children.Values.ToArray(), _childFocus);
                     }
                     return;
                 case ChildEventReceived child:
@@ -409,7 +419,10 @@ internal sealed class SessionProjection : ISessionObserver
                     }
                     return;
                 case ChildViewRequested view:
-                    SwitchView(view.ChildSessionId);
+                    if (_childFocus != view.ChildSessionId)
+                    {
+                        SwitchView(view.ChildSessionId);
+                    }
                     return;
                 case StatsReported:
                 case SideQuestionSnapshot:
@@ -435,7 +448,7 @@ internal sealed class SessionProjection : ISessionObserver
                         _children.Clear();
                         _childChanges.Clear();
                         _childEvents.Clear();
-                        _renderer.SetChildSessions([], null);
+                        _renderer.SetChildSessions([], null, repaint: _childFocus is null);
                     }
                     break;
                 case ConversationCleared:
@@ -494,7 +507,6 @@ internal sealed class SessionProjection : ISessionObserver
             _children.Clear();
             _childChanges.Clear();
             _childEvents.Clear();
-            _renderer.SetChildSessions([], null);
             SwitchView(null);
         }
     }
@@ -502,8 +514,12 @@ internal sealed class SessionProjection : ISessionObserver
     private void SwitchView(string? id)
     {
         _childFocus = id;
-        _renderer.SetChildSessions(_children.Values.ToArray(), id);
-        _renderer.ResetView();
+        _renderer.RebuildView(() => ReplayView(id));
+    }
+
+    private void ReplayView(string? id)
+    {
+        _renderer.SetChildSessions(_children.Values.ToArray(), id, repaint: false);
         if (id is not null)
         {
             ShowChild(id);
@@ -525,7 +541,6 @@ internal sealed class SessionProjection : ISessionObserver
         {
             return;
         }
-        _renderer.ResetView();
         _renderer.WriteHistory(TranscriptCodec.Read(child.Archive.ToList()));
         var model = child.Model;
         Project(new ChromeChanged(_parentChrome with

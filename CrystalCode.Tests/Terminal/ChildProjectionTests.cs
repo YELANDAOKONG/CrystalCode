@@ -5,6 +5,7 @@ using Crystal.Chat;
 using Crystal.Tools;
 
 using CrystalCode.Display.Cards;
+using CrystalCode.Display.Shell;
 using CrystalCode.Display.Transcript;
 
 using CrystalCode.Engine.Approvals;
@@ -18,12 +19,60 @@ using CrystalCode.Engine.Tools.Todos;
 using CrystalCode.Terminal;
 using CrystalCode.Terminal.Approvals;
 
+using CrystalCode.Tests.Commands;
+using Spectre.Console;
 using Xunit;
 
 namespace CrystalCode.Tests.Terminal;
 
+[Collection(ConsoleStateCollection.Name)]
 public sealed class ChildProjectionTests
 {
+    [Fact]
+    public void SwitchView_ChildAndParentReplay_EachPaintOneFrame()
+    {
+        const string frameStart = "\u001b[?2026h";
+        var original = AnsiConsole.Console;
+        using var output = new StringWriter();
+        try
+        {
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Ansi = AnsiSupport.Yes,
+                Out = new AnsiConsoleOutput(output)
+            });
+            using var renderer = new SessionRenderer();
+            var projection = new SessionProjection(renderer);
+            var screen = Activator.CreateInstance(typeof(AlternateScreen),
+                BindingFlags.Instance | BindingFlags.NonPublic, null, [true], null);
+            typeof(SessionRenderer).GetField("_screen", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(renderer, screen);
+            projection.OnEvent(new SessionStarted(new SessionChrome("parent", "/workspace", false,
+                ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)));
+            projection.OnEvent(new NoteWritten("parent note"));
+            var child = new ChildSessionDocument { Id = "child-one", Agent = "explore", Status = "running" };
+            projection.OnEvent(new ChildSessionChanged(child, Guid.NewGuid()));
+            var second = child with { Id = "child-two" };
+            projection.OnEvent(new ChildSessionChanged(second, Guid.NewGuid()));
+
+            output.GetStringBuilder().Clear();
+            projection.OnEvent(new ChildViewRequested(child.Id));
+            Assert.Equal(1, output.ToString().AsSpan().Count(frameStart));
+
+            output.GetStringBuilder().Clear();
+            projection.OnEvent(new ChildViewRequested(second.Id));
+            Assert.Equal(1, output.ToString().AsSpan().Count(frameStart));
+
+            output.GetStringBuilder().Clear();
+            Assert.True(projection.ReturnToParent());
+            Assert.Equal(1, output.ToString().AsSpan().Count(frameStart));
+        }
+        finally
+        {
+            AnsiConsole.Console = original;
+        }
+    }
+
     [Fact]
     public void ApprovalPromptNotifications_DoNotWriteIntoTheFocusedStreamOrProgress()
     {
@@ -175,7 +224,7 @@ public sealed class ChildProjectionTests
     }
 
     [Fact]
-    public async Task ChildSessionChanged_RunningCountsPreserveTranscriptScrollAndProgress()
+    public async Task ChildView_RunningCountsAndReselectionPreserveTranscriptScrollAndProgress()
     {
         using var renderer = new SessionRenderer();
         var projection = new SessionProjection(renderer);
@@ -209,7 +258,10 @@ public sealed class ChildProjectionTests
 
         for (var count = 1; count <= 2; count++)
         {
-            projection.OnEvent(new ChildSessionChanged(child with { ModelCalls = count, ToolCalls = count }, invocation));
+            var current = child with { ModelCalls = count, ToolCalls = count };
+            projection.OnEvent(new ChildSessionChanged(current, invocation));
+            projection.OnEvent(new ChildSessionChanged(current, Guid.Empty));
+            projection.OnEvent(new ChildViewRequested(child.Id));
             Assert.Equal(scroll, scrollField.GetValue(renderer));
             Assert.Same(committed, Assert.Single(entries));
             Assert.Equal(text, TranscriptText(renderer));

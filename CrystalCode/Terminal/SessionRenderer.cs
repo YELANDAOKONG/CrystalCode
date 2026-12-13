@@ -109,6 +109,7 @@ public sealed partial class SessionRenderer : IDisposable
     private readonly StreamToolNames _toolNames = new();
     private readonly Dictionary<string, string> _toolCallNames = new(StringComparer.Ordinal);
     private Stopwatch? _turnClock;
+    private bool _rebuildingView;
     private DateTimeOffset _lastPaint;
     private int _scrollBack;
     private int _paintedWidth;
@@ -1193,6 +1194,24 @@ public sealed partial class SessionRenderer : IDisposable
             _browsing = false;
             _scrollBack = 0;
             _scrollAnchor.Reset();
+            PaintUnlocked(force: true);
+        }
+    }
+
+    internal void RebuildView(Action replay)
+    {
+        lock (_gate)
+        {
+            _rebuildingView = true;
+            try
+            {
+                ResetView();
+                replay();
+            }
+            finally
+            {
+                _rebuildingView = false;
+            }
             PaintUnlocked(force: true);
         }
     }
@@ -2790,6 +2809,11 @@ public sealed partial class SessionRenderer : IDisposable
 
     private void PaintUnlocked(bool force)
     {
+        if (_rebuildingView)
+        {
+            return;
+        }
+
         force |= RefreshSyntaxUnlocked();
         if (!Framed)
         {
