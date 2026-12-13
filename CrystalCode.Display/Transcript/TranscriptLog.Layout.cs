@@ -8,6 +8,7 @@ public sealed partial class TranscriptLog
     private readonly List<FoldTarget> _targets = [];
     private readonly Dictionary<TranscriptEntry, (int Indent, string? Border, IReadOnlyList<PaintLine> Lines)> _bodyCache = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(string Title, string Label, string Color, int Indent), IReadOnlyList<PaintLine>> _headers = [];
+    private readonly HashSet<int> _spacedEntries = [];
     private int _bodyWidth;
     private int? _activeStart;
     private const int NestingColumns = 2;
@@ -132,6 +133,7 @@ public sealed partial class TranscriptLog
         _targets.Clear();
         _hideLive = false;
         _liveIndent = 0;
+        _spacedEntries.Clear();
         var count = _entries.Count;
         var thinking = _liveKind == TranscriptKind.Thinking && _live.Length > 0 && VerboseThinking;
         var tail = count + (thinking ? 1 : 0);
@@ -213,6 +215,7 @@ public sealed partial class TranscriptLog
         {
             if (starts.TryGetValue(i, out var run))
             {
+                AddSpacing(i);
                 var thoughts = run.Count(step => !IsTool(step[0]));
                 var tools = run.Sum(step => step.Count) - thoughts;
                 var stepIndent = 0;
@@ -290,6 +293,11 @@ public sealed partial class TranscriptLog
             {
                 rows[i] = 0;
                 var body = Body(_entries[i], width);
+                if (body.Count == 0)
+                {
+                    continue;
+                }
+                AddSpacing(i);
                 if (_entries[i].Kind == TranscriptKind.User && layout.Preview > 0 && body.Count > layout.Preview + 2)
                 {
                     var open = _overrides.GetValueOrDefault((i, "Message"));
@@ -311,7 +319,35 @@ public sealed partial class TranscriptLog
                 }
             }
         }
+        if (_live.Length > 0 && _liveKind is not null and not TranscriptKind.Thinking)
+        {
+            AddSpacing(count);
+        }
         _entryRows.AddRange(rows);
+
+        // Charge the gap to the previous visible entry so scroll anchors
+        // and fold targets still start on the first content row.
+        void AddSpacing(int before)
+        {
+            if (layout.MessageSpacing == 0 || _committedLines.Count == 0)
+            {
+                return;
+            }
+            for (var previous = before - 1; previous >= 0; previous--)
+            {
+                if (rows[previous] <= 0)
+                {
+                    continue;
+                }
+                _spacedEntries.Add(previous);
+                rows[previous] += layout.MessageSpacing;
+                for (var line = 0; line < layout.MessageSpacing; line++)
+                {
+                    _committedLines.Add(PaintLine.Blank);
+                }
+                break;
+            }
+        }
 
         string ToolStatus(int index)
         {

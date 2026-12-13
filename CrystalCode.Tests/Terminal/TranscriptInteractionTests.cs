@@ -78,6 +78,13 @@ public sealed class TranscriptInteractionTests
             Assert.Equal(16, values.GetProperty("preview").GetInt32());
             Assert.True(values.GetProperty("fadeIn").GetBoolean());
             Assert.False(values.TryGetProperty("fullWidth", out _));
+            Assert.Equal(0, values.GetProperty("messageSpacing").GetInt32());
+            await Press(renderer, ConsoleKey.F4);
+            await Press(renderer, ConsoleKey.UpArrow);
+            await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.Escape);
+            using var updated = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            Assert.Equal(1, updated.RootElement.GetProperty("messageSpacing").GetInt32());
         }
         finally
         {

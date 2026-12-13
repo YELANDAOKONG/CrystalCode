@@ -7,4 +7,5 @@ internal sealed record TranscriptLayout(
     string Process = "done",
     bool ReopenPrevious = false,
     int Preview = 16,
-    bool FadeIn = true);
+    bool FadeIn = true,
+    int MessageSpacing = 0);

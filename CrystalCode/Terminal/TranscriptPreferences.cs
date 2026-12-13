@@ -9,6 +9,7 @@ internal sealed class TranscriptPreferences(string root)
     private static readonly string[] _modes = ["done", "earlier", "off"];
     private static readonly string[] _groups = ["single-group", "each", "group", "line"];
     private static readonly int[] _limits = [4, 8, 12, 16, 24, 32, 64, 0];
+    private static readonly int[] _spacing = [0, 1, 2];
     private readonly string _path = Path.Combine(root, "transcript.json");
     internal string? Error { get; private set; }
 
@@ -19,7 +20,8 @@ internal sealed class TranscriptPreferences(string root)
             if (File.Exists(_path) && JsonSerializer.Deserialize<TranscriptLayout>(File.ReadAllText(_path), _json) is { } value)
             {
                 if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
-                    && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview))
+                    && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
+                    && _spacing.Contains(value.MessageSpacing))
                 {
                     return value;
                 }
@@ -58,6 +60,7 @@ internal sealed class TranscriptPreferences(string root)
         4 => layout with { ReopenPrevious = !layout.ReopenPrevious },
         5 => layout with { Preview = Next(_limits, layout.Preview, direction) },
         6 => layout with { FadeIn = !layout.FadeIn },
+        7 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
         _ => layout
     };
 

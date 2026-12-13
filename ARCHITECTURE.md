@@ -4102,6 +4102,9 @@ Ctrl+Up/Down also scroll when the terminal passes those keys through.
 The terminal stores local display preferences in `transcript.json` under
 the selected Crystal Home. F4 changes them immediately. The terminal
 always uses the available width for the transcript, progress and composer.
+The optional `messageSpacing` counts blank rows between visible blocks
+(0 by default, 1 or 2). A thinking and tool run is one block. Spacing
+counts for scrolling but stays outside message selection and fold targets.
 Older files can contain `fullWidth`, which is ignored.
 
 - `toolGrouping` defaults to `single-group`. `each` keeps separate cards.

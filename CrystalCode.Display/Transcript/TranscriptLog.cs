@@ -58,7 +58,8 @@ public sealed partial class TranscriptLog
             var height = _entryRows[index];
             if (height > 0 && !string.IsNullOrWhiteSpace(entry.Markdown))
             {
-                messages.Add(new MessageTarget(entry, row, height));
+                var gap = _spacedEntries.Contains(index) ? Layout?.MessageSpacing ?? 0 : 0;
+                messages.Add(new MessageTarget(entry, row, height - gap));
             }
             row += height;
         }

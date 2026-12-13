@@ -6,6 +6,27 @@ namespace CrystalCode.Display.Tests.Transcript;
 
 public sealed class TranscriptLayoutTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Layout_MessageSpacing_SeparatesLiveAndCommittedBlocks(int spacing)
+    {
+        var log = new TranscriptLog();
+        log.Configure(new(MessageSpacing: spacing));
+        log.Add(TranscriptKind.User, "question");
+        var first = log.BuildLines(80).Count;
+        log.AppendLive(TranscriptKind.Assistant, "answer");
+        var live = log.BuildLines(80).Select(line => line.Plain).ToArray();
+        Assert.Equal(first, Assert.Single(log.Messages(80)).Height);
+        Assert.All(live.Skip(first).Take(spacing), line => Assert.Empty(line));
+        log.CommitLive();
+        Assert.Equal(live, log.BuildLines(80).Select(line => line.Plain));
+        var last = log.Messages(80).Last();
+        Assert.Equal(first + spacing, last.Row);
+        Assert.Equal(live.Length, last.Row + last.Height);
+    }
+
     [Fact]
     public void Layout_ParallelResults_FoldWithTheirCallsAndPreserveMessages()
     {

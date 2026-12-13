@@ -412,6 +412,8 @@ separate library with no terminal code. The product can:
   An expanded call distinguishes a hidden result, empty output and
   missing result history. F4 and F5 are listed in help only.
   Pending decisions stay visible. The terminal uses its full width.
+  Message spacing adds zero (default), one or two blank lines between
+  visible blocks. Consecutive thinking and tool steps stay together.
   Long messages have a preview toggle in the user card header.
   Messages remain separate. Failure summaries survive
   folding. Manual choices last for the displayed transcript. Fold state

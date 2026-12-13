@@ -5,7 +5,7 @@ namespace CrystalCode.Display.Transcript;
 
 internal static class LayoutMenu
 {
-    internal const int Count = 7;
+    internal const int Count = 8;
 
     internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error)
     {
@@ -31,7 +31,8 @@ internal static class LayoutMenu
             ("Process", Mode(layout.Process)),
             ("Reopen previous", On(layout.ReopenPrevious)),
             ("User preview", layout.Preview == 0 ? "Full" : $"{layout.Preview} lines"),
-            ("Fade in", On(layout.FadeIn))
+            ("Fade in", On(layout.FadeIn)),
+            ("Message spacing", layout.MessageSpacing == 1 ? "1 blank line" : $"{layout.MessageSpacing} blank lines")
         ];
         var lines = new List<string>();
         var available = Math.Max(1, width - 4);
