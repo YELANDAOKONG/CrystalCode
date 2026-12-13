@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 using CrystalCode.Display.Input;
@@ -23,6 +24,10 @@ public sealed class ComposerBuffer
     private int _draftCursor;
     private bool _draftInsertBeforeAttachments;
     private int _bodyWidth = 80;
+    private int _paintedTextTop;
+    private int _paintedTextLeft;
+    private int _paintedFirstRow;
+    private int _paintedTextRows;
 
     public bool PlanMode { get; set; }
 
@@ -362,6 +367,10 @@ public sealed class ComposerBuffer
             firstRow = start;
         }
 
+        _paintedTextTop = showAttachments ? 1 : 0;
+        _paintedTextLeft = promptColumns;
+        _paintedFirstRow = firstRow;
+        _paintedTextRows = lines.Count;
         var view = new ComposerView(lines, cursorRow, promptColumns + cursorBody, totalRows, firstRow);
         return showAttachments ? WithAttachmentRow(view, PaintAttachments(width), row: 0) : view;
     }
@@ -383,11 +392,15 @@ public sealed class ComposerBuffer
             body.Add(FrameRow(content, inner));
         }
 
+        _paintedTextTop = showAttachments ? 2 : 1;
+        _paintedTextLeft = 2;
+        _paintedFirstRow = 0;
         var bodyRows = Math.Max(1, maxRows - 2);
         if (body.Count > bodyRows)
         {
             var start = cursorRow < bodyRows ? 0 : cursorRow - bodyRows + 1;
             start = Math.Clamp(start, 0, body.Count - bodyRows);
+            _paintedFirstRow = start;
             body = body.GetRange(start, bodyRows);
             cursorRow -= start;
         }
@@ -402,6 +415,7 @@ public sealed class ComposerBuffer
         var lines = new List<PaintLine>(body.Count + 2) { top };
         lines.AddRange(body);
         lines.Add(new PaintLine(BorderMarkup(bottomPlain), bottomPlain));
+        _paintedTextRows = body.Count;
         var view = new ComposerView(lines, cursorRow + 1, cursorBody + 2);
         if (!showAttachments)
         {
@@ -664,6 +678,21 @@ public sealed class ComposerBuffer
             return;
         }
 
+        MoveToCell(text, targetRow, column, delta < 0);
+    }
+
+    internal void Click(int row, int column)
+    {
+        var body = row - _paintedTextTop;
+        if ((uint)body < (uint)_paintedTextRows)
+        {
+            _selectedAttachment = null;
+            MoveToCell(Text, body + _paintedFirstRow, Math.Max(0, column - _paintedTextLeft), false);
+        }
+    }
+
+    private void MoveToCell(string text, int targetRow, int column, bool beforeAttachments)
+    {
         var candidate = _cursor;
         var distance = int.MaxValue;
         var offset = 0;
@@ -694,7 +723,7 @@ public sealed class ComposerBuffer
                 continue;
             }
 
-            var next = TextWidth.MoveRight(text, offset);
+            var next = offset + StringInfo.GetNextTextElementLength(text, offset);
             var width = TextWidth.Measure(text.AsSpan(offset, next - offset));
             if (visualColumn + width > _bodyWidth && visualColumn > 0)
             {
@@ -706,7 +735,7 @@ public sealed class ComposerBuffer
             offset = next;
         }
 
-        MoveCursor(candidate, beforeAttachments: delta < 0);
+        MoveCursor(candidate, beforeAttachments);
     }
 
     private void DetachHistoryNavigation()

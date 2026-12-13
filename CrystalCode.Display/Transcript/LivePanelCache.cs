@@ -14,6 +14,8 @@ internal sealed class LivePanelCache
     private TranscriptKind _kind;
     private int _width;
     private int _length;
+    private int _indent;
+    private bool _foldable;
     private string _border = string.Empty;
     private string _color = string.Empty;
     private int _contentWidth;
@@ -39,7 +41,7 @@ internal sealed class LivePanelCache
         return null;
     }
 
-    public IReadOnlyList<PaintLine> Update(TranscriptKind kind, StringBuilder text, int width)
+    public IReadOnlyList<PaintLine> Update(TranscriptKind kind, StringBuilder text, int width, int indent = 0, bool foldable = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         var panelWidth = PanelLines.PanelWidth(width);
@@ -49,8 +51,11 @@ internal sealed class LivePanelCache
             return _lines;
         }
 
-        if (kind != _kind || panelWidth != _width || text.Length < _length || _lines.Count == 0)
+        if (kind != _kind || panelWidth != _width || text.Length < _length || _lines.Count == 0
+            || indent != _indent || foldable != _foldable)
         {
+            _indent = indent;
+            _foldable = foldable;
             Rebuild(kind, text, panelWidth);
             return _lines;
         }
@@ -100,10 +105,10 @@ internal sealed class LivePanelCache
         _lines.RemoveRange(paintFrom, _lines.Count - paintFrom);
         for (var i = insertAt; i < _body.Count; i++)
         {
-            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth));
+            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth).Indent(_indent));
         }
 
-        _lines.Add(PanelLines.Bottom(_border, _width));
+        _lines.Add(PanelLines.Bottom(_border, _width).Indent(_indent));
         _length = text.Length;
     }
 
@@ -111,12 +116,13 @@ internal sealed class LivePanelCache
     {
         _lines.Clear();
         var header = TranscriptCard.Header(_kind) ?? string.Empty;
-        _lines.Add(PanelLines.Top(_border, header, _width));
+        _lines.Add(PanelLines.Top(_foldable ? Theme.Thinking : _border,
+            _foldable ? "▾ " + header : header, _width).Indent(_indent));
         for (var i = 0; i < _body.Count; i++)
         {
-            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth));
+            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth).Indent(_indent));
         }
 
-        _lines.Add(PanelLines.Bottom(_border, _width));
+        _lines.Add(PanelLines.Bottom(_border, _width).Indent(_indent));
     }
 }

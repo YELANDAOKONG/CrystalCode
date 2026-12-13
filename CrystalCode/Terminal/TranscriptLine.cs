@@ -8,4 +8,5 @@ namespace CrystalCode.Terminal;
 public sealed record TranscriptLine(
     TranscriptKind Kind,
     string Text,
-    string? ToolName = null);
+    string? ToolName = null,
+    string? CallId = null);

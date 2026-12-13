@@ -103,6 +103,8 @@ public sealed class SlashPicker
         return Create(text, options);
     }
 
+    internal int WindowStart => _windowStart;
+
     public SlashPicker Move(int delta)
     {
         var count = _matches.Count;

@@ -8,6 +8,16 @@ public readonly record struct PaintLine(string Markup, string Plain)
 {
     public static PaintLine Blank { get; } = new(string.Empty, string.Empty);
 
+    internal PaintLine Indent(int columns)
+    {
+        if (columns == 0)
+        {
+            return this;
+        }
+        var padding = new string(' ', columns);
+        return new PaintLine(padding + Markup, padding + Plain);
+    }
+
     public static PaintLine Colored(string color, string plain)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(color);

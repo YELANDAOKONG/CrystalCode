@@ -1,0 +1,389 @@
+using CrystalCode.Display.Paint;
+using Spectre.Console;
+
+namespace CrystalCode.Display.Transcript;
+
+public sealed partial class TranscriptLog
+{
+    private readonly Dictionary<(int, string), bool> _overrides = [];
+    private readonly List<FoldTarget> _targets = [];
+    private readonly Dictionary<TranscriptEntry, (int Indent, IReadOnlyList<PaintLine> Lines)> _bodyCache = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(string Title, string Label, string Color, int Indent), IReadOnlyList<PaintLine>> _headers = [];
+    private int _bodyWidth;
+    private int? _activeStart;
+    private const int NestingColumns = 2;
+    private int _liveIndent;
+    private bool _hideLive;
+
+    private const int FadeMilliseconds = 120;
+    private int _fadeIndex = -1;
+    private long _fadeUntil;
+    internal bool FadeDue => _fadeIndex >= 0 && Environment.TickCount64 >= _fadeUntil;
+
+    internal void FinishFade() => _fadeIndex = -1;
+
+    private void StartFade()
+    {
+        if (Layout is { FadeIn: true })
+        {
+            _fadeIndex = _entries.Count;
+            _fadeUntil = Environment.TickCount64 + FadeMilliseconds;
+        }
+    }
+
+    private int FadeStart()
+    {
+        if (_fadeIndex < 0 || Layout is not { FadeIn: true } || Environment.TickCount64 >= _fadeUntil)
+        {
+            FinishFade();
+            return int.MaxValue;
+        }
+        return EntryStart(_fadeIndex);
+    }
+
+    internal TranscriptLayout? Layout { get; private set; }
+    internal IReadOnlyList<FoldTarget> Targets => _targets;
+
+    internal void Configure(TranscriptLayout layout)
+    {
+        Layout = layout;
+        _syntaxViewport = null;
+        _cachedWidth = 0;
+    }
+
+    internal void SetActive(bool active)
+    {
+        _activeStart = active ? _entries.Count : null;
+        _syntaxViewport = null;
+        _cachedWidth = 0;
+    }
+
+    internal void Toggle(FoldTarget target)
+    {
+        _overrides[target.Key] = !target.Open;
+        _syntaxViewport = null;
+        _cachedWidth = 0;
+    }
+
+    private void ResetFolds()
+    {
+        FinishFade();
+        _activeStart = null;
+        _targets.Clear();
+        _overrides.Clear();
+        _headers.Clear();
+        _bodyCache.Clear();
+        _hideLive = false;
+        _liveIndent = 0;
+    }
+
+    private IReadOnlyList<PaintLine> Body(TranscriptEntry entry, int width, int indent = 0)
+    {
+        if (_bodyCache.TryGetValue(entry, out var cached) && cached.Indent == indent)
+        {
+            return cached.Lines;
+        }
+        var body = RenderEntry(entry, width - indent);
+        if (indent > 0)
+        {
+            body = body.Select(line => line.Indent(indent)).ToArray();
+        }
+        _bodyCache[entry] = (indent, body);
+        return body;
+    }
+
+    // A pass can be replayed after the result. Keep the most recent owner for
+    // each ID, even across unrelated notices. Never infer ownership from adjacency.
+    private Dictionary<int, List<int>> CollectToolEffects(out HashSet<int> paired)
+    {
+        var owners = new Dictionary<string, int>(StringComparer.Ordinal);
+        var effects = new Dictionary<int, List<int>>();
+        paired = [];
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var entry = _entries[i];
+            if (string.IsNullOrEmpty(entry.CallId))
+            {
+                continue;
+            }
+            if (entry.Kind == TranscriptKind.Tool)
+            {
+                owners[entry.CallId] = i;
+                continue;
+            }
+            if (!owners.TryGetValue(entry.CallId, out var owner))
+            {
+                continue;
+            }
+            if (!effects.TryGetValue(owner, out var items))
+            {
+                items = [];
+                effects.Add(owner, items);
+            }
+            items.Add(i);
+            paired.Add(i);
+        }
+        return effects;
+    }
+
+    private void BuildLayout(int width, TranscriptLayout layout)
+    {
+        _targets.Clear();
+        _hideLive = false;
+        _liveIndent = 0;
+        var count = _entries.Count;
+        var thinking = _liveKind == TranscriptKind.Thinking && _live.Length > 0 && VerboseThinking;
+        var tail = count + (thinking ? 1 : 0);
+        var effects = CollectToolEffects(out var paired);
+        var steps = new List<List<int>>();
+        var runs = new List<List<List<int>>>();
+        var latestTool = -1;
+        var latestThought = -1;
+
+        // Ownership is independent of visibility. Only visible steps participate in runs.
+        for (var i = 0; i < tail; i++)
+        {
+            if (paired.Contains(i))
+            {
+                continue;
+            }
+            var entry = i < count ? _entries[i] : new TranscriptEntry(TranscriptKind.Thinking, "");
+            if (entry.Kind == TranscriptKind.Tool)
+            {
+                if (!VerboseCalls && !Effects(i).Any(VisibleEffect))
+                {
+                    continue;
+                }
+                if (layout.ToolGrouping != "each" && steps.Count > 0 && IsTool(steps[^1][0]))
+                {
+                    steps[^1].Add(i);
+                    continue;
+                }
+                latestTool = i;
+            }
+            else if (entry.Kind == TranscriptKind.Thinking && VerboseThinking)
+            {
+                latestThought = i;
+            }
+            else
+            {
+                if (entry.Kind == TranscriptKind.Thinking
+                    || HidesApproval(entry.Kind, entry.Review) || Body(entry, width).Count == 0)
+                {
+                    continue;
+                }
+                steps = [];
+                continue;
+            }
+            if (steps.Count == 0)
+            {
+                runs.Add(steps);
+            }
+            steps.Add([i]);
+        }
+
+        var starts = runs.ToDictionary(run => run[0][0]);
+        var rows = new int[count];
+        for (var i = 0; i < count; i++)
+        {
+            if (!paired.Contains(i) && !IsTool(i) && _entries[i].Kind != TranscriptKind.Thinking)
+            {
+                rows[i] = -1;
+            }
+        }
+
+        bool IsTool(int index) => index < count && _entries[index].Kind == TranscriptKind.Tool;
+        IReadOnlyList<int> Effects(int index) => effects.TryGetValue(index, out var items) ? items : [];
+        bool Failed(int index) => Effects(index).Any(i => _entries[i].Kind == TranscriptKind.Error);
+        bool Completed(int index) => Effects(index).Any(i => _entries[i].Kind is TranscriptKind.Result or TranscriptKind.Error);
+        bool VisibleEffect(int index)
+        {
+            var item = _entries[index];
+            return !HidesApproval(item.Kind, item.Review)
+                && (item.Kind != TranscriptKind.Result || item.Text.Length > 0 && TranscriptResultDisplay.ShouldRender(
+                    item.Kind, item.ToolName, VerboseTools, VerboseCommands, VerboseResults));
+        }
+
+        bool Auto(string mode, int index, int latest) =>
+            mode == "off" || index == latest && (mode == "earlier"
+                || _activeStart is { } start && (layout.ReopenPrevious || index >= start));
+
+        for (var i = 0; i < tail; i++)
+        {
+            if (starts.TryGetValue(i, out var run))
+            {
+                var thoughts = run.Count(step => !IsTool(step[0]));
+                var tools = run.Sum(step => step.Count) - thoughts;
+                var stepIndent = 0;
+                if (layout.Process != "off" && run.Count > 1)
+                {
+                    var failed = run.Any(step => step.Any(Failed));
+                    var unit = VerboseCalls ? "tool call" : "activity";
+                    var units = VerboseCalls ? "tool calls" : "activities";
+                    var summary = $"{thoughts} thought{(thoughts == 1 ? "" : "s")} · {tools} {(tools == 1 ? unit : units)}";
+                    if (!Header(i, "Process", summary, Auto(layout.Process, i, runs[^1][0][0]), failed))
+                    {
+                        _hideLive |= run[^1][0] == count;
+                        continue;
+                    }
+                    stepIndent = NestingColumns;
+                }
+                foreach (var step in run)
+                {
+                    var first = step[0];
+                    if (!IsTool(first))
+                    {
+                        var show = Header(first, "Thinking", first == count ? "Streaming" : "", Auto(layout.Thinking, first, latestThought), indent: stepIndent);
+                        if (first == count)
+                        {
+                            _hideLive = !show;
+                            _liveIndent = stepIndent;
+                        }
+                        else if (show)
+                        {
+                            AppendBody(first, indent: stepIndent);
+                        }
+                        continue;
+                    }
+                    var group = step.Count > 1 || layout.ToolGrouping == "single-group";
+                    var auto = Auto(layout.Tools, first, latestTool);
+                    if (group)
+                    {
+                        var names = VerboseCalls
+                            ? string.Join(", ", step.Select(index => _entries[index].ToolName).Distinct().Take(4))
+                            : "Details";
+                        var pending = _activeStart is { } start && step.Any(index => index >= start && !Completed(index));
+                        var summary = pending ? $"{step.Count} · Running · {names}" : $"{step.Count} · {names}";
+                        if (!Header(first, "Tools", summary, auto, step.Any(Failed), indent: stepIndent))
+                        {
+                            continue;
+                        }
+                    }
+                    var callIndent = stepIndent + (group ? NestingColumns : 0);
+                    foreach (var index in step)
+                    {
+                        var call = _entries[index];
+                        var quiet = !group && layout.ToolGrouping == "line";
+                        var showDetails = group ? layout.Tools == "off" : auto;
+                        var detail = VerboseCalls ? call.Text : string.Join(" · ", Effects(index)
+                            .Where(VisibleEffect).Select(effect => _entries[effect].Kind.ToString()).Distinct());
+                        if (!Header(index, "Tool", detail, showDetails, Failed(index), quiet, callIndent))
+                        {
+                            continue;
+                        }
+                        if (VerboseCalls)
+                        {
+                            AppendBody(index, indent: callIndent);
+                        }
+                        foreach (var effect in Effects(index))
+                        {
+                            if (VisibleEffect(effect))
+                            {
+                                AppendBody(effect, index, callIndent + NestingColumns);
+                            }
+                        }
+                    }
+                }
+            }
+            else if (i < count && rows[i] == -1)
+            {
+                rows[i] = 0;
+                var body = Body(_entries[i], width);
+                if (_entries[i].Kind == TranscriptKind.User && layout.Preview > 0 && body.Count > layout.Preview + 2)
+                {
+                    var open = _overrides.GetValueOrDefault((i, "Message"));
+                    var total = body.Count - 2;
+                    var shown = open ? total : layout.Preview;
+                    var label = open ? $"▾ You · {total} lines" : $"▸ You · {shown} of {total} lines";
+                    _targets.Add(new FoldTarget(i, "Message", _committedLines.Count, 1, open));
+                    _committedLines.Add(PanelLines.Top(TranscriptCard.BorderColor(TranscriptKind.User), label, width));
+                    _committedLines.AddRange(body.Skip(1).Take(shown));
+                    _committedLines.Add(body[^1]);
+                    rows[i] = shown + 2;
+                }
+                else
+                {
+                    AppendBody(i);
+                }
+            }
+        }
+        _entryRows.AddRange(rows);
+
+        void AppendBody(int index, int? owner = null, int indent = 0)
+        {
+            var entry = _entries[index];
+            var body = Body(entry, width, indent);
+            if (owner is null && entry.Kind is (TranscriptKind.Tool or TranscriptKind.Thinking) && body.Count > 0)
+            {
+                var failed = Failed(index);
+                var color = failed ? Theme.Fail : entry.Kind == TranscriptKind.Thinking ? Theme.Thinking : Theme.Accent;
+                var title = $"▾ {entry.Kind}" + (failed ? " · Failed" : "");
+                _committedLines.Add(PanelLines.Top(color, title, width - indent).Indent(indent));
+                _committedLines.AddRange(body.Skip(1));
+            }
+            else
+            {
+                _committedLines.AddRange(body);
+            }
+            rows[owner ?? index] += body.Count;
+        }
+
+        bool Header(int index, string role, string detail, bool auto, bool failed = false, bool quiet = false, int indent = 0)
+        {
+            var open = _overrides.GetValueOrDefault((index, role), auto);
+            var start = _committedLines.Count;
+            // The first row of the body is itself the clickable panel header.
+            if (open && (role == "Thinking" || role == "Tool" && VerboseCalls))
+            {
+                _targets.Add(new FoldTarget(index, role, start, 1, true, indent));
+                return true;
+            }
+            var available = width - indent;
+            var caption = !VerboseCalls ? role switch
+            {
+                "Tool" => "Details",
+                "Tools" => "Activity",
+                _ => role
+            } : role;
+            var title = $"{(open ? "▾" : "▸")} {caption}";
+            var color = failed ? Theme.Fail : role == "Thinking" ? Theme.Thinking : Theme.Accent;
+            var status = failed ? "Failed" : "";
+            if (role == "Tool" && open)
+            {
+                detail = "";
+            }
+            var label = status + (failed && detail.Length > 0 ? " · " : "") + TerminalText.SanitizeLine(detail);
+            if (open || quiet)
+            {
+                var name = $"  {title}  ";
+                var suffix = TextWidth.Truncate(label, Math.Max(1, available - TextWidth.Measure(name)));
+                _committedLines.Add(new PaintLine($"[{color}]{name}[/][{Theme.Muted}]{MarkupText.Escape(suffix)}[/]", name + suffix).Indent(indent));
+            }
+            else
+            {
+                var text = TextWidth.Truncate(label.Length == 0 ? "Show details" : label, PanelLines.ContentWidth(available));
+                var key = (title, text, color, indent);
+                if (!_headers.TryGetValue(key, out var card))
+                {
+                    var panel = new Panel(new Markup($"[{Theme.Muted}]{MarkupText.Escape(text)}[/]"))
+                    {
+                        Header = new PanelHeader(title),
+                        Border = BoxBorder.Rounded,
+                        BorderStyle = Style.Parse(color),
+                        Expand = true
+                    };
+                    card = WidgetPaint.Lines(new Padder(panel, new Padding(2 + indent, 0, 0, 0)), width);
+                    _headers[key] = card;
+                }
+                _committedLines.AddRange(card);
+            }
+            var height = _committedLines.Count - start;
+            _targets.Add(new FoldTarget(index, role, start, height, open, indent));
+            if (index < count)
+            {
+                rows[index] += height;
+            }
+            return open;
+        }
+    }
+}

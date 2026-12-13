@@ -4099,6 +4099,45 @@ owner-only file mode where supported. Prompts with attachments are saved
 with their content in session history and stay out of prompt history.
 PageUp/PageDown are the primary transcript scroll controls;
 Ctrl+Up/Down also scroll when the terminal passes those keys through.
+The terminal stores local display preferences in `transcript.json` under
+the selected Crystal Home. F4 changes them immediately. The terminal
+always uses the available width for the transcript, progress and composer.
+Older files can contain `fullWidth`, which is ignored.
+
+- `toolGrouping` defaults to `single-group`. `each` keeps separate cards.
+  `group` and `line` group consecutive calls, leaving a lone card or a
+  compact line respectively.
+- `thinking`, `tools` and `process` default to `done` (fold after reply).
+  `earlier` keeps the newest open. `off` disables automatic folding,
+  and for process it disables the enclosing group. `reopenPrevious`
+  defaults to false and permits earlier steps during the next reply.
+- `preview` defaults to 16 wrapped user lines. Choices are 4, 8, 12,
+  16, 24, 32, 64 and 0 (full). The You card header holds the preview
+  toggle and line count. `fadeIn` defaults to true and briefly dims new
+  blocks. Replay is immediate.
+
+TranscriptLog associates entries carrying a call ID with their most
+recent preceding call before applying verbosity or grouping. Interleaved
+notices and late approval replay do not sever this association. Each
+call owns the scroll anchor and fold state of its visible effects.
+Unmatched entries stay independent. Interactive approvals and questions
+remain in their overlays. Hidden calls use neutral disclosure headings
+only when an independently visible effect remains. A hidden result still
+ends the running state. Empty groups have no rows or click targets.
+With automatic folding on, opening a group lists calls with details
+initially closed. Consecutive
+steps form a process only after tool grouping. Other visible blocks
+break the run. The projection caches bodies and card rows by width,
+keeps row counts for scroll marks, and emits fold targets by entry and
+role. SessionRenderer maps the viewport offset to those targets.
+Each expanded parent adds two columns of indentation. Card wrapping and
+live panel caches use the remaining width. Thinking and tool cards own
+their disclosure in the top border. Hit testing excludes the indentation.
+Keyboard focus uses the heading's left gutter and selection color. Keyboard and pointer input use the same toggle and preserve
+the selected heading when space allows. The live tail keeps its entry
+index through commit. Manual overrides reset on history replacement.
+Non-framed output continues to use the plain fallback.
+
 The alternate screen enables bracketed paste (2004) and mouse reporting
 (1000 with SGR encoding 1006) and turns alternate scroll (1007) off.
 While that screen is up, the shell repeats
@@ -4106,7 +4145,9 @@ those modes about once a second. On Windows it also puts VT input back and
 turns quick edit and native mouse input off, then restores the console
 input mode captured at entry when the screen closes. The next refresh puts
 the wheel back if the console host cleared it. A wheel report scrolls the transcript and is
-drained without waiting; other mouse reports are swallowed. Unix ReadKey
+drained without waiting. Unmodified left presses in SGR and X10 become
+zero-based InputClick events. Releases, motion and other buttons are
+ignored. Unix ReadKey
 reports an X10 click (`ESC [ M` plus three bytes) as F1 followed by those
 bytes; that burst is still a mouse report and is not composer text. A lone
 F1 is held briefly on Unix so a split payload stays with the prefix.

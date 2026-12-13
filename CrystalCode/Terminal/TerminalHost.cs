@@ -52,6 +52,7 @@ internal sealed class TerminalHost
         ArgumentNullException.ThrowIfNull(launch);
         ArgumentNullException.ThrowIfNull(plugins);
         var renderer = new SessionRenderer();
+        renderer.LoadLayout(launch.Home.Root);
         var syntaxCache = new TerminalSyntaxCache();
         renderer.BindSyntax(syntaxCache);
         var projection = new SessionProjection(renderer, launch.Home);

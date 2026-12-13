@@ -274,6 +274,7 @@ public sealed class InputDecoder
             'D' => ConsoleKey.LeftArrow,
             'H' => ConsoleKey.Home,
             'F' => ConsoleKey.End,
+            'S' => ConsoleKey.F4,
             _ => default
         };
         if (key != default)
@@ -301,7 +302,16 @@ public sealed class InputDecoder
             return true;
         }
 
-        if (pressed)
+        if (pressed && button == 0)
+        {
+            var coordinates = payload[(first + 1)..].Split(';');
+            if (coordinates.Length == 2 && int.TryParse(coordinates[0], out var x)
+                && int.TryParse(coordinates[1], out var y) && x > 0 && y > 0)
+            {
+                events.Add(new InputClick(x - 1, y - 1));
+            }
+        }
+        else if (pressed)
         {
             AppendVerticalWheel(button, events);
         }
@@ -317,8 +327,8 @@ public sealed class InputDecoder
         }
 
         var button = text[index + 3] - X10Offset;
+        AppendX10(button, text[index + 4], text[index + 5], events);
         index += X10SequenceLength;
-        AppendVerticalWheel(button, events);
         return true;
     }
 
@@ -358,7 +368,7 @@ public sealed class InputDecoder
         {
             if (IsDotNetX10Intro(burst[i]) && TryX10Button(burst, i + 1, out var button))
             {
-                AppendVerticalWheel(button, wheels);
+                AppendX10(button, burst[i + 2].KeyChar, burst[i + 3].KeyChar, wheels);
                 i += X10PayloadLength;
                 continue;
             }
@@ -419,6 +429,18 @@ public sealed class InputDecoder
         return button < X10MotionBit;
     }
 
+    private static void AppendX10(int button, char x, char y, List<IInputEvent> events)
+    {
+        if (button == 0 && x > X10Offset && y > X10Offset)
+        {
+            events.Add(new InputClick(x - X10Offset - 1, y - X10Offset - 1));
+        }
+        else
+        {
+            AppendVerticalWheel(button, events);
+        }
+    }
+
     private static void AppendVerticalWheel(int button, List<IInputEvent> events)
     {
         if ((button & (WheelButtonBit | HorizontalWheelBit)) != WheelButtonBit)
@@ -462,6 +484,7 @@ public sealed class InputDecoder
             'D' => ConsoleKey.LeftArrow,
             'H' => ConsoleKey.Home,
             'F' => ConsoleKey.End,
+            'S' => ConsoleKey.F4,
             _ => default
         };
         if (arrow == default)
@@ -496,6 +519,8 @@ public sealed class InputDecoder
             4 or 8 => ConsoleKey.End,
             5 => ConsoleKey.PageUp,
             6 => ConsoleKey.PageDown,
+            14 => ConsoleKey.F4,
+            15 => ConsoleKey.F5,
             17 => ConsoleKey.F6,
             19 => ConsoleKey.F8,
             20 => ConsoleKey.F9,

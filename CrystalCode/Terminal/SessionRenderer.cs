@@ -27,7 +27,7 @@ namespace CrystalCode.Terminal;
 /// <summary>
 /// Fullscreen session shell. Alternate buffer, not AnsiConsole.Live.
 /// </summary>
-public sealed class SessionRenderer : IDisposable
+public sealed partial class SessionRenderer : IDisposable
 {
     private const int PollMilliseconds = 40;
     private const int EscapeHoldMilliseconds = 50;
@@ -968,13 +968,13 @@ public sealed class SessionRenderer : IDisposable
         Add(TranscriptKind.Error, text);
     }
 
-    public void WriteApprovalPass(IRenderable card, bool review = false)
+    public void WriteApprovalPass(IRenderable card, bool review = false, string? callId = null)
     {
         ArgumentNullException.ThrowIfNull(card);
         lock (_gate)
         {
             CommitLiveUnlocked();
-            _log.Add(TranscriptKind.Approval, string.Empty, card, review: review);
+            _log.Add(TranscriptKind.Approval, string.Empty, card, review: review, callId: callId);
             if (!Framed && ShowsApprovalUnlocked(review))
             {
                 AnsiConsole.Write(card);
@@ -1154,6 +1154,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
+            _log.SetActive(false);
             ApplyUsageUnlocked(
                 usage ?? result.Usage,
                 cumulativeUsage,
@@ -1185,6 +1186,8 @@ public sealed class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.Clear();
+            _focus = null;
+            _browsing = false;
             _scrollBack = 0;
             _scrollAnchor.Reset();
             PaintUnlocked(force: true);
@@ -1235,13 +1238,16 @@ public sealed class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.Clear();
+            _focus = null;
+            _browsing = false;
             _scrollBack = 0;
             _scrollAnchor.Reset();
             foreach (var line in TranscriptReplay.Lines(items))
             {
-                _log.Add(line.Kind, line.Text, toolName: line.ToolName);
+                _log.Add(line.Kind, line.Text, toolName: line.ToolName, callId: line.CallId);
                 WriteFallback(line.Kind, line.Text, line.ToolName);
             }
+            _log.FinishFade();
 
             PaintUnlocked(force: true);
         }
@@ -1252,6 +1258,7 @@ public sealed class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
+            _log.SetActive(true);
             _turnClock = Stopwatch.StartNew();
             _toolNames.Clear();
             _toolCallNames.Clear();
@@ -1347,7 +1354,7 @@ public sealed class SessionRenderer : IDisposable
             {
                 var text = ToolCallText.Summary(call.Name, call.Arguments);
                 _toolCallNames[call.CallId] = call.Name;
-                _log.Add(TranscriptKind.Tool, text);
+                _log.Add(TranscriptKind.Tool, text, toolName: call.Name, callId: call.CallId);
                 WriteFallback(TranscriptKind.Tool, text);
             }
 
@@ -1376,7 +1383,7 @@ public sealed class SessionRenderer : IDisposable
                     ? name
                     : null;
                 _toolCallNames.Remove(result.CallId);
-                _log.Add(kind, body, toolName: toolName);
+                _log.Add(kind, body, toolName: toolName, callId: result.CallId);
                 WriteFallback(kind, body, toolName);
             }
 
@@ -2366,6 +2373,11 @@ public sealed class SessionRenderer : IDisposable
             return command is null ? null : SessionContent.Literal(command);
         }
 
+        if (!_fullPageOverlay && !_sideOpen && !_holdSubmission && HandleTranscript(item))
+        {
+            return null;
+        }
+
         if (!_fullPageOverlay && !_sideOpen && !_holdSubmission
             && item is InputKey { Key: ConsoleKey.F9, Modifiers: ConsoleModifiers.None })
         {
@@ -2636,6 +2648,8 @@ public sealed class SessionRenderer : IDisposable
         AddHelpUnlocked(
             "/btw         Side question; not saved. Esc or Ctrl+C closes, x clears",
             "enter        Submit; queue while working",
+            "f4           Transcript layout and folding preferences",
+            "f5           Browse transcript cards; arrows, Enter, Esc",
             "f6           Quick prompts; Tab: Fill / Send",
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
@@ -2823,6 +2837,16 @@ public sealed class SessionRenderer : IDisposable
             return;
         }
 
+        if (_menuRow >= 0 && _log.Layout is { } layout && !_composerPaused && _overlayWidget is null && _modalOverlay.Count == 0)
+        {
+            var menu = LayoutMenu.Paint(layout, _menuRow, width, height, _preferences?.Error);
+            _painter.PaintFrame(menu, width, height, resetFrame: true);
+            _paintedWidth = width;
+            _paintedHeight = height;
+            _lastPaint = now;
+            return;
+        }
+
         var composerView = ProjectComposer(width, ShellLayout.MaxComposerRows);
         var overlay = OverlayLines(width);
         var queue = QueueLines(width);
@@ -2850,6 +2874,7 @@ public sealed class SessionRenderer : IDisposable
                 : WindowLines(overlay, regions.OverlayRows, ref _overlayScroll);
         }
 
+        _paintedRegions = regions;
         var transcriptWidth = Math.Max(1, regions.Width - TranscriptScrollbar.Columns);
         _scrollBack = _scrollAnchor.Resolve(
             transcriptWidth,
@@ -2858,7 +2883,7 @@ public sealed class SessionRenderer : IDisposable
             _scrollBack);
         _scrollBack = _log.ClampScroll(transcriptWidth, regions.TranscriptRows, _scrollBack);
         var transcript = TranscriptScrollbar.Apply(
-            _log.Viewport(transcriptWidth, regions.TranscriptRows, _scrollBack),
+            TranscriptRows(transcriptWidth, regions.TranscriptRows),
             regions.Width,
             _log.RowCount(transcriptWidth),
             _scrollBack);
@@ -2867,13 +2892,13 @@ public sealed class SessionRenderer : IDisposable
             regions,
             transcript,
             overlay,
-            _chrome.StatusLine(regions.Width),
+            TranscriptStatus(regions.Width),
             queue,
             composerView,
             resetFrame,
             progressWanted == 0 ? null : _chrome.ProgressLine(regions.Width),
             todos,
-            showCursor: !_composerPaused && !_sideOpen && !ChildViewActive);
+            showCursor: !_browsing && !_composerPaused && !_sideOpen && !ChildViewActive);
         _paintedWidth = regions.Width;
         _paintedHeight = regions.Height;
         _lastPaint = now;
@@ -3498,7 +3523,8 @@ public sealed class SessionRenderer : IDisposable
                 {
                     PaintUnlocked(force: true);
                 }
-                else if (pluginStatusDirty)
+                else if (pluginStatusDirty || _log.FadeDue && _menuRow < 0 && _editor is null
+                    && _quickPicker is null && !_fullPageOverlay && _pursuePage is null && _resumePicker is null)
                 {
                     PaintUnlocked(force: true);
                 }

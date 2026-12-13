@@ -1,0 +1,10 @@
+namespace CrystalCode.Display.Transcript;
+
+internal sealed record TranscriptLayout(
+    string ToolGrouping = "single-group",
+    string Thinking = "done",
+    string Tools = "done",
+    string Process = "done",
+    bool ReopenPrevious = false,
+    int Preview = 16,
+    bool FadeIn = true);

@@ -1,0 +1,66 @@
+using System.Text.Json;
+using CrystalCode.Display.Transcript;
+
+namespace CrystalCode.Terminal;
+
+internal sealed class TranscriptPreferences(string root)
+{
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly string[] _modes = ["done", "earlier", "off"];
+    private static readonly string[] _groups = ["single-group", "each", "group", "line"];
+    private static readonly int[] _limits = [4, 8, 12, 16, 24, 32, 64, 0];
+    private readonly string _path = Path.Combine(root, "transcript.json");
+    internal string? Error { get; private set; }
+
+    internal TranscriptLayout Load()
+    {
+        try
+        {
+            if (File.Exists(_path) && JsonSerializer.Deserialize<TranscriptLayout>(File.ReadAllText(_path), _json) is { } value)
+            {
+                if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
+                    && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview))
+                {
+                    return value;
+                }
+                Error = "Invalid layout. Using defaults.";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Error = "Cannot read layout. Using defaults.";
+        }
+        return new();
+    }
+
+    internal void Save(TranscriptLayout layout)
+    {
+        var temp = _path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(temp, JsonSerializer.Serialize(layout, _json));
+            File.Move(temp, _path, true);
+            Error = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error = "Cannot save layout. Changes apply to this session only.";
+        }
+    }
+
+    internal static TranscriptLayout Change(TranscriptLayout layout, int row, int direction) => row switch
+    {
+        0 => layout with { ToolGrouping = Next(_groups, layout.ToolGrouping, direction) },
+        1 => layout with { Thinking = Next(_modes, layout.Thinking, direction) },
+        2 => layout with { Tools = Next(_modes, layout.Tools, direction) },
+        3 => layout with { Process = Next(_modes, layout.Process, direction) },
+        4 => layout with { ReopenPrevious = !layout.ReopenPrevious },
+        5 => layout with { Preview = Next(_limits, layout.Preview, direction) },
+        6 => layout with { FadeIn = !layout.FadeIn },
+        _ => layout
+    };
+
+    private static T Next<T>(T[] values, T value, int direction) =>
+        values[(Array.IndexOf(values, value) + direction + values.Length) % values.Length];
+}

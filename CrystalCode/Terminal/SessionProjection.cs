@@ -180,7 +180,7 @@ internal sealed class SessionProjection : ISessionObserver
                         passed.Reason,
                         passed.Review,
                         passed.ExtendedReview),
-                    passed.Reason.IsReview);
+                    passed.Reason.IsReview, passed.Call.CallId);
                 break;
             case ApprovalReviewing reviewing:
                 _renderer.SetProgress(reviewing.Stage == ApprovalReviewStage.Extended

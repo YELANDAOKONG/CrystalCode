@@ -9,6 +9,17 @@ namespace CrystalCode.Display.Tests.Composer;
 public sealed class ComposerBufferTests
 {
     [Fact]
+    public void Click_WideText_UsesScreenColumnsAndPreservesGraphemes()
+    {
+        var buffer = new ComposerBuffer();
+        buffer.ReplaceText("中e\u0301x");
+        var view = buffer.Project(80, 8);
+        buffer.Click(0, view.CursorColumn - 1);
+        buffer.Insert("!");
+        Assert.Equal("中e\u0301!x", buffer.Text);
+    }
+
+    [Fact]
     public void Handle_TabCyclesModeInTheRequestedDirection()
     {
         var buffer = new ComposerBuffer();

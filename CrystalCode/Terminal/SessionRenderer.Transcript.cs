@@ -1,0 +1,176 @@
+using CrystalCode.Display.Input;
+using CrystalCode.Display.Input.Interfaces;
+using CrystalCode.Display.Paint;
+using CrystalCode.Display.Shell;
+using CrystalCode.Display.Transcript;
+
+namespace CrystalCode.Terminal;
+
+public sealed partial class SessionRenderer
+{
+    private TranscriptPreferences? _preferences;
+    private int _menuRow = -1;
+    private bool _browsing;
+    private (int Index, string Role)? _focus;
+    private ShellRegions _paintedRegions;
+    private int _viewRows;
+    private int _viewWidth;
+    private int _viewStart;
+
+    private PaintLine TranscriptStatus(int width) => _browsing
+        ? PaintLine.Colored(Theme.Selected, "  Browse · Up/Down: select · Enter: toggle · F4: layout · Esc: return").Fit(width)
+        : _chrome.StatusLine(width);
+
+    internal void LoadLayout(string root)
+    {
+        _preferences = new TranscriptPreferences(root);
+        _log.Configure(_preferences.Load());
+    }
+
+    private void HandleLayoutMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
+    {
+        if (key == ConsoleKey.Escape || item is InputClick { Row: 0 or > LayoutMenu.Count })
+        {
+            _menuRow = -1;
+        }
+        else if (key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
+        {
+            _menuRow = (_menuRow + (key == ConsoleKey.UpArrow ? -1 : 1) + LayoutMenu.Count) % LayoutMenu.Count;
+        }
+        else if (key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.Enter or ConsoleKey.Spacebar
+            || item is InputClick { Row: > 0 and <= LayoutMenu.Count })
+        {
+            if (item is InputClick click)
+            {
+                _menuRow = click.Row - 1;
+            }
+            var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1);
+            _log.Configure(updated);
+            _preferences?.Save(updated);
+        }
+    }
+
+    private bool HandleTranscript(IInputEvent item)
+    {
+        if (_preferences is null || _log.Layout is not { } layout)
+        {
+            return false;
+        }
+        var key = item is InputKey { Modifiers: ConsoleModifiers.None } input ? input.Key : default;
+        if (key == ConsoleKey.F4)
+        {
+            _menuRow = _menuRow < 0 ? 0 : -1;
+            return true;
+        }
+        if (_menuRow >= 0)
+        {
+            HandleLayoutMenu(item, key, layout);
+            return true;
+        }
+        if (key == ConsoleKey.F5 || _browsing && key == ConsoleKey.Escape)
+        {
+            _browsing = !_browsing;
+            _focus = null;
+            if (!_browsing)
+            {
+                return true;
+            }
+        }
+        if (_viewWidth == 0 || _viewRows == 0)
+        {
+            return _browsing;
+        }
+        if (item is InputWheel || key is ConsoleKey.PageUp or ConsoleKey.PageDown || !_browsing && item is not InputClick)
+        {
+            return false;
+        }
+        var total = _log.RowCount(_viewWidth);
+        var targets = _log.Targets;
+        var selected = targets.FirstOrDefault(t => t.Key == _focus);
+        if (item is InputClick mouse)
+        {
+            if (mouse.Row >= _viewRows)
+            {
+                if (!ChildViewActive && mouse.Row >= _paintedRegions.ComposerTop)
+                {
+                    _composer.Click(mouse.Row - _paintedRegions.ComposerTop, mouse.Column);
+                }
+                else if (_picker is not null && mouse.Row < _paintedRegions.OverlayTop + _paintedRegions.OverlayRows)
+                {
+                    var index = _picker.WindowStart + _overlayScroll + mouse.Row - _paintedRegions.OverlayTop;
+                    if ((uint)index < (uint)_picker.Matches.Count)
+                    {
+                        _composer.ReplaceText(_picker.Move(index - _picker.Selected).CompletedText);
+                        ComposerEdited();
+                    }
+                }
+                _browsing = false;
+                _focus = null;
+                return true;
+            }
+            if (mouse.Column == _paintedWidth - 1)
+            {
+                _scrollAnchor.Reset();
+                var fraction = (double)(_viewRows - 1 - mouse.Row) / Math.Max(1, _viewRows - 1);
+                _scrollBack = (int)Math.Round(Math.Max(0, total - _viewRows) * fraction);
+                return true;
+            }
+            if (mouse.Column >= _viewWidth)
+            {
+                return true;
+            }
+            var row = mouse.Row + _viewStart;
+            selected = targets.FirstOrDefault(t => t.Contains(row, mouse.Column));
+        }
+        else
+        {
+            var current = selected?.Row ?? _viewStart + _viewRows;
+            selected = key switch
+            {
+                ConsoleKey.UpArrow => targets.LastOrDefault(t => t.Row < current) ?? selected,
+                ConsoleKey.DownArrow => targets.FirstOrDefault(t => t.Row > current) ?? selected,
+                ConsoleKey.Home => targets.FirstOrDefault(),
+                ConsoleKey.End => targets.LastOrDefault(),
+                _ => selected ?? targets.LastOrDefault(t => t.Row < current) ?? targets.FirstOrDefault()
+            };
+        }
+        if (selected is null)
+        {
+            return true;
+        }
+        _focus = _browsing ? selected.Key : null;
+        var position = Math.Clamp(selected.Row - _viewStart, 0, Math.Max(0, _viewRows - selected.Height));
+        if (item is InputClick || key is ConsoleKey.Enter or ConsoleKey.Spacebar
+            || key == ConsoleKey.LeftArrow && selected.Open || key == ConsoleKey.RightArrow && !selected.Open)
+        {
+            _log.Toggle(selected);
+            total = _log.RowCount(_viewWidth);
+            position = Math.Min(position, Math.Max(0, _viewRows - 4));
+        }
+        _scrollAnchor.Reset();
+        _scrollBack = _log.ClampScroll(_viewWidth, _viewRows, total - _viewRows - selected.Row + position);
+        _viewStart = total - _viewRows - _scrollBack;
+        return true;
+    }
+
+    internal IReadOnlyList<PaintLine> TranscriptRows(int width, int rows)
+    {
+        _viewWidth = width;
+        _viewRows = rows;
+        _viewStart = _log.RowCount(width) - rows - _scrollBack;
+        var lines = _log.Viewport(width, rows, _scrollBack).ToArray();
+        if (_browsing && _log.Targets.FirstOrDefault(t => t.Key == _focus) is { } selected)
+        {
+            var index = selected.Row - _viewStart;
+            if ((uint)index < (uint)lines.Length)
+            {
+                var heading = lines[index].Plain;
+                if (heading.StartsWith("  ", StringComparison.Ordinal))
+                {
+                    lines[index] = PaintLine.Colored(Theme.Selected, new string(' ', selected.Indent) + "› " + heading[(selected.Indent + 2)..]);
+                }
+            }
+        }
+        return lines;
+    }
+}

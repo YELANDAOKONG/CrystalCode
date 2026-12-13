@@ -9,7 +9,7 @@ namespace CrystalCode.Display.Transcript;
 /// Committed rows are cached by width. A live card keeps finished rows and
 /// reflows only its open tail, so scroll and input do not rasterize the block again.
 /// </summary>
-public sealed class TranscriptLog
+public sealed partial class TranscriptLog
 {
     private const int IndentColumns = 2;
     private readonly List<TranscriptEntry> _entries = [];
@@ -193,19 +193,28 @@ public sealed class TranscriptLog
         string text,
         IRenderable? widget = null,
         string? toolName = null,
-        bool review = false)
+        bool review = false,
+        string? callId = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         CommitLive();
         text = TerminalText.Sanitize(text);
         if (text.Length == 0 && widget is null)
         {
-            return;
+            if (kind == TranscriptKind.Error && callId is not null)
+            {
+                text = "Tool call failed.";
+            }
+            else if (kind != TranscriptKind.Result || callId is null)
+            {
+                return;
+            }
         }
 
-        var entry = new TranscriptEntry(kind, text, widget, toolName, review);
+        StartFade();
+        var entry = new TranscriptEntry(kind, text, widget, toolName, review, callId);
         _entries.Add(entry);
-        if (_cachedWidth > 0)
+        if (_cachedWidth > 0 && Layout is null)
         {
             AppendCommitted(RenderEntry(entry, _cachedWidth));
         }
@@ -223,6 +232,7 @@ public sealed class TranscriptLog
             return false;
         }
 
+        ForgetFoldsFrom(_entries.Count - 1);
         _entries.RemoveAt(_entries.Count - 1);
         InvalidateCache();
         return true;
@@ -251,6 +261,7 @@ public sealed class TranscriptLog
                 return false;
             }
 
+            ForgetFoldsFrom(index);
             _entries.RemoveAt(index);
             InvalidateCache();
             return true;
@@ -281,6 +292,11 @@ public sealed class TranscriptLog
             return string.Empty;
         }
 
+        if (_live.Length == 0 && Layout is not null)
+        {
+            StartFade();
+            _cachedWidth = 0;
+        }
         _live.Append(text);
         return text;
     }
@@ -297,7 +313,7 @@ public sealed class TranscriptLog
         {
             var entry = new TranscriptEntry(_liveKind.Value, _live.ToString());
             _entries.Add(entry);
-            if (_cachedWidth > 0)
+            if (_cachedWidth > 0 && Layout is null)
             {
                 var ready = ReadyLiveLines(_cachedWidth);
                 AppendCommitted(ready ?? RenderEntry(entry, _cachedWidth));
@@ -310,8 +326,18 @@ public sealed class TranscriptLog
         ClearOtherLive();
     }
 
+    private void ForgetFoldsFrom(int index)
+    {
+        foreach (var key in _overrides.Keys.Where(key => key.Item1 >= index).ToArray())
+        {
+            _overrides.Remove(key);
+        }
+    }
+
     public void DiscardLive()
     {
+        ForgetFoldsFrom(_entries.Count);
+        _cachedWidth = 0;
         _streamState.Reset();
         _live.Clear();
         _liveKind = null;
@@ -323,6 +349,7 @@ public sealed class TranscriptLog
     {
         _syntaxViewport = null;
         _entries.Clear();
+        ResetFolds();
         _committedLines.Clear();
         _entryRows.Clear();
         _cachedWidth = 0;
@@ -342,6 +369,8 @@ public sealed class TranscriptLog
     public void InvalidateCache(bool requestSyntax = true)
     {
         _cachedWidth = 0;
+        _headers.Clear();
+        _bodyCache.Clear();
         ClearOtherLive();
         if (requestSyntax)
         {
@@ -366,10 +395,12 @@ public sealed class TranscriptLog
             visible.Add(PaintLine.Blank);
         }
 
+        var fade = FadeStart();
         var end = Math.Min(total, start + rows - pad);
         for (var i = start; i < end; i++)
         {
-            visible.Add(LineAt(i, live));
+            var line = LineAt(i, live);
+            visible.Add(i >= fade ? new PaintLine($"[dim]{line.Markup}[/]", line.Plain) : line);
         }
 
         return visible;
@@ -487,14 +518,15 @@ public sealed class TranscriptLog
 
     private IReadOnlyList<PaintLine> LiveLines(int width)
     {
-        if (_liveKind is null || _live.Length == 0 || HidesThinking(_liveKind.Value))
+        if (_hideLive || _liveKind is null || _live.Length == 0 || HidesThinking(_liveKind.Value))
         {
             return [];
         }
 
         if (PanelLines.Supports(_liveKind.Value))
         {
-            return _livePanel.Update(_liveKind.Value, _live, width);
+            return _livePanel.Update(_liveKind.Value, _live, width - _liveIndent, _liveIndent,
+                Layout is not null && _liveKind == TranscriptKind.Thinking);
         }
 
         if (_otherLiveKind == _liveKind
@@ -514,7 +546,7 @@ public sealed class TranscriptLog
 
     private IReadOnlyList<PaintLine>? ReadyLiveLines(int width)
     {
-        if (_liveKind is null || _live.Length == 0 || HidesThinking(_liveKind.Value))
+        if (_hideLive || _liveKind is null || _live.Length == 0 || HidesThinking(_liveKind.Value))
         {
             return null;
         }
@@ -580,9 +612,20 @@ public sealed class TranscriptLog
             return;
         }
 
+        if (_bodyWidth != width)
+        {
+            _headers.Clear();
+            _bodyCache.Clear();
+            _bodyWidth = width;
+        }
         _cachedWidth = width;
         _committedLines.Clear();
         _entryRows.Clear();
+        if (Layout is not null)
+        {
+            BuildLayout(width, Layout);
+            return;
+        }
         for (var i = 0; i < _entries.Count; i++)
         {
             AppendCommitted(RenderEntry(_entries[i], width));

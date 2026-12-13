@@ -376,6 +376,26 @@ separate library with no terminal code. The product can:
   takes the newest queued message back into the composer and does not cancel;
   once the queue is empty it cancels as above. After the window ends, Ctrl+C
   only cancels and the message stays. A message with an unavailable attachment is excluded from recall. `crystal run` does not return a message this way;
+- browse transcript cards with F5. Up and Down select, Left and Right close
+  and open, Enter or Space toggles, and Esc returns to the unchanged draft.
+  Click a collapsed card or an expanded heading to toggle it. Left clicks
+  can also position the composer cursor, complete a slash option or seek
+  on the transcript scrollbar. Terminal text selection keeps its host modifier;
+- change terminal layout with F4. Use Up and Down to choose, Left and Right
+  to change, or click a row to cycle. Esc closes the settings card. By
+  default, even one tool forms a group. During a reply the newest steps
+  stay open. Thinking, tool groups and processes fold after the reply.
+  A process groups at least two adjacent thinking or tool steps after
+  grouping calls. Each call folds its completed approvals, review decisions,
+  output and errors together. Verbose switches control which parts may
+  appear when expanded. When the call itself is hidden, its remaining
+  details can still be folded without showing the call arguments. An
+  entirely hidden step has no heading and does not affect the counts.
+  Pending decisions stay visible. The terminal uses its full width.
+  Long messages have a preview toggle in the user card header.
+  Messages remain separate. Failure summaries survive
+  folding. Manual choices last for the displayed transcript. Fold state
+  never changes history, model context or another front end;
 - edit a long prompt in a full-screen editor with F8 or `/edit` in the
   terminal. The edit returns to the composer and is never sent automatically;
 - open quick prompts with F6 or `/quick` (alias `/shortcuts`) from user-level `~/.crystal/shortcuts/` (or the
@@ -888,16 +908,6 @@ implemented in the current build.
 
 ### High priority
 
-- Foldable TUI process transcript. In the terminal, operators should be able
-  to collapse and expand a model turn's process details (thinking and tool
-  calls/results) while keeping a compact indication of the hidden activity;
-  the final assistant response and user messages remain visible. This is a
-  display-only behavior: it does not remove or alter conversation content,
-  saved sessions, model context, or other front ends. The grouping rule for
-  interleaved thinking and tool activity, the default collapsed state for
-  completed versus active turns, keyboard selection, and mouse hit testing
-  remain to be defined before implementation. Any interaction must preserve
-  transcript scroll anchoring, live updates, and terminal text selection.
 - Compaction diagnostics and precomputation. Operators need enough safe
   accounting detail to explain automatic compaction, including whether the
   decision used provider-reported usage or a local estimate and the applicable

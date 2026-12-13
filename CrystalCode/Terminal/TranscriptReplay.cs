@@ -34,7 +34,7 @@ public static class TranscriptReplay
                     callNames[call.CallId] = call.Name;
                     lines.Add(new TranscriptLine(
                         TranscriptKind.Tool,
-                        ToolCallText.Summary(call.Name, call.Arguments)));
+                        ToolCallText.Summary(call.Name, call.Arguments), call.Name, call.CallId));
                     break;
                 case ToolResult result:
                     callNames.TryGetValue(result.CallId, out var toolName);
@@ -42,9 +42,9 @@ public static class TranscriptReplay
                         ? TranscriptKind.Result
                         : TranscriptKind.Error;
                     var body = ToolResultText.Body(ComposerContent.Display(SessionContent.FromToolResult(result)));
-                    if (body.Length > 0)
+                    if (body.Length > 0 || kind == TranscriptKind.Error)
                     {
-                        lines.Add(new TranscriptLine(kind, body, toolName));
+                        lines.Add(new TranscriptLine(kind, body, toolName, result.CallId));
                     }
 
                     break;

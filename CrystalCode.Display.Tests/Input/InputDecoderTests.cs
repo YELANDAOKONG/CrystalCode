@@ -95,20 +95,20 @@ public sealed class InputDecoderTests
     }
 
     [Fact]
-    public void Push_SgrLeftClick_IsDropped()
+    public void Push_SgrLeftClick_ReturnsScreenCell()
     {
         var payload = "\u001b[<0;12;8M";
-        Assert.Empty(new InputDecoder().Push(WindowsVt(payload)));
-        Assert.Empty(new InputDecoder().Push(UnixCsi(payload)));
+        Assert.Equal(new InputClick(11, 7), Assert.Single(new InputDecoder().Push(WindowsVt(payload))));
+        Assert.Equal(new InputClick(11, 7), Assert.Single(new InputDecoder().Push(UnixCsi(payload))));
     }
 
     [Fact]
-    public void Push_RawX10LeftAndRightClicks_AreDroppedOnEveryPlatform()
+    public void Push_RawX10Clicks_OnlyLeftPressIsDispatched()
     {
         var left = "\u001b[M !!";
         var right = "\u001b[M\"!!";
-        Assert.Empty(new InputDecoder().Push(WindowsVt(left)));
-        Assert.Empty(new InputDecoder().Push(UnixCsi(left)));
+        Assert.Equal(new InputClick(0, 0), Assert.Single(new InputDecoder().Push(WindowsVt(left))));
+        Assert.Equal(new InputClick(0, 0), Assert.Single(new InputDecoder().Push(UnixCsi(left))));
         Assert.Empty(new InputDecoder().Push(WindowsVt(right)));
         Assert.Empty(new InputDecoder().Push(UnixCsi(right)));
     }
@@ -126,13 +126,13 @@ public sealed class InputDecoderTests
             return;
         }
 
-        Assert.Empty(decoder.Push(left));
+        Assert.Equal(new InputClick(0, 0), Assert.Single(decoder.Push(left)));
         Assert.Empty(decoder.Push(right));
         Assert.Empty(decoder.Push(DotNetX10('#', '!', '!')));
 
         var pressAndRelease = DotNetX10(' ', ConsoleKey.Spacebar, '!', '!');
         pressAndRelease.AddRange(DotNetX10('"', '!', '!'));
-        Assert.Empty(decoder.Push(pressAndRelease));
+        Assert.Equal(new InputClick(0, 0), Assert.Single(decoder.Push(pressAndRelease)));
     }
 
     [Fact]
