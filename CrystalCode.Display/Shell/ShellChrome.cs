@@ -570,14 +570,43 @@ public sealed class ShellChrome
         }
 
         var fittedPlain = "  " + string.Join(StatusSeparator, items.Select(x => x.Plain));
-        if (TextWidth.Measure(fittedPlain) > width)
+        var fittedMarkup = "  " + string.Join(sepMarkup, items.Select(x => x.Markup));
+        if (TextWidth.Measure(fittedPlain) <= width)
         {
-            fittedPlain = TextWidth.Truncate(fittedPlain, width);
-            return PaintLine.Colored(Theme.Chrome, fittedPlain);
+            return new PaintLine(fittedMarkup, fittedPlain);
         }
 
-        var fittedMarkup = "  " + string.Join(sepMarkup, items.Select(x => x.Markup));
-        return new PaintLine(fittedMarkup, fittedPlain);
+        var clipped = TextWidth.Truncate(fittedPlain, width);
+        return new PaintLine(ClipStatusMarkup(fittedMarkup, clipped), clipped);
+    }
+
+    // Status fields and separators use flat color spans. TextWidth already
+    // chose a grapheme boundary, so walk only the corresponding UTF-16 prefix.
+    private static string ClipStatusMarkup(string markup, string clipped)
+    {
+        var length = Math.Max(0, clipped.Length - 3);
+        var end = 0;
+        var styled = false;
+        for (var visible = 0; visible < length;)
+        {
+            var ch = markup[end];
+            if (ch is '[' or ']' && end + 1 < markup.Length && markup[end + 1] == ch)
+            {
+                end += 2;
+            }
+            else if (ch == '[')
+            {
+                styled = markup[end + 1] != '/';
+                end = markup.IndexOf(']', end) + 1;
+                continue;
+            }
+            else
+            {
+                end++;
+            }
+            visible++;
+        }
+        return markup[..end] + (styled ? "[/]" : "") + clipped[length..];
     }
 
     /// <summary>

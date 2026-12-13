@@ -11,6 +11,35 @@ public sealed class ShellChromeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void StatusLine_ClippedFieldsKeepColorsAndEscapedText(bool custom)
+    {
+        var chrome = new ShellChrome
+        {
+            CustomStatusLine = custom,
+            StatusLineFields = ["approval", "thinking", "context-used"],
+            StatusLineRules = [new("approval", Keep: true), new("thinking", Keep: true), new("context-used", Keep: true)],
+            Approval = "Full",
+            Thinking = "Think [高] e\u0301",
+            ContextUsed = "CTX 10%",
+            Usage = "CTX 10%  ·  123 IN / 456 OUT"
+        };
+        var full = chrome.StatusLine(150);
+        for (var width = 1; width < TextWidth.Measure(full.Plain); width++)
+        {
+            var line = chrome.StatusLine(width);
+            Assert.Equal(TextWidth.Truncate(full.Plain, width), line.Plain);
+            Assert.Equal(line.Plain, Spectre.Console.Markup.Remove(line.Markup));
+            _ = new Spectre.Console.Markup(line.Markup);
+            if (width >= 9)
+            {
+                Assert.Contains($"[{Theme.ApprovalFull}]Full[/]", line.Markup);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void StatusLine_ShowsSelectedContextWindow(bool custom)
     {
         var chrome = new ShellChrome
