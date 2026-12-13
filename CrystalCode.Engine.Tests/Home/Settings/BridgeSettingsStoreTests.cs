@@ -21,6 +21,37 @@ public sealed class BridgeSettingsStoreTests
         Assert.True(store.Load().Bridge.IsDefault);
     }
 
+    [Theory]
+    [InlineData("all", null)]
+    [InlineData("interactive", SessionCategory.Interactive)]
+    [InlineData("automation", SessionCategory.Automation)]
+    [InlineData("archived", SessionCategory.Archived)]
+    public void SessionListCategory_RoundTripsAndOmitsAll(string value, SessionCategory? expected)
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        store.LoadOrCreate();
+        Insert(root, $$$"""
+            "bridge": { "sessionListCategory": "{{{value}}}" },
+            """);
+
+        store.Save(store.Load().WithApproval(ApprovalMode.Edit));
+        Assert.Equal(expected, store.Load().Bridge.SessionListCategory);
+        Assert.Equal(expected is not null, File.ReadAllText(root.Home.ConfigPath).Contains("sessionListCategory", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SessionListCategory_RejectsUnknownValues()
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        store.LoadOrCreate();
+        Insert(root, """
+            "bridge": { "sessionListCategory": "run" },
+            """);
+        Assert.Contains("bridge.sessionListCategory", Assert.Throws<InvalidOperationException>(() => store.Load()).Message);
+    }
+
     [Fact]
     public void Custom_RoundTripsAndSurvivesAnotherSave()
     {

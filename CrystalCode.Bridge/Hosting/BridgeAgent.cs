@@ -408,15 +408,24 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
 
         var cursor = JsonParams.OptionalString(parameters, "cursor");
-        var store = OpenSessionStore();
-        var sessions = store.List(cwd);
+        var store = SessionLauncher.OpenSessionStore(_options.Launch.Options, out var bridge);
+        var category = bridge.SessionListCategory;
         if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("_meta", out var meta)
             && meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty("crystal", out var crystal)
-            && crystal.ValueKind == JsonValueKind.Object && crystal.TryGetProperty("category", out var filter)
-            && filter.ValueKind != JsonValueKind.Null)
+            && crystal.ValueKind == JsonValueKind.Object && crystal.TryGetProperty("category", out var filter))
         {
-            var category = SessionSummary.ParseCategory(JsonParams.RequiredString(crystal, "category"))
-                ?? throw JsonRpcException.InvalidParams("Invalid session category.");
+            category = filter.ValueKind == JsonValueKind.Null ? null
+                : JsonParams.RequiredString(crystal, "category") switch
+                {
+                    "all" => null,
+                    var value => SessionSummary.ParseCategory(value)
+                        ?? throw JsonRpcException.InvalidParams("Invalid session category.")
+                };
+        }
+
+        var sessions = store.List(cwd);
+        if (category is not null)
+        {
             sessions = sessions.Where(session => session.Category == category).ToArray();
         }
 

@@ -432,7 +432,11 @@ separate library with no terminal code. The product can:
   and Bridge expose category filters, creation source, effective and default
   categories, and current and open status. An HTTP administrator or the
   connected ACP editor can move a saved session or reset its category.
-  A session held by another process cannot be moved or resumed;
+  Bridge lists every category by default. Operators can use
+  `bridge.sessionListCategory` to limit the editor's history when the client
+  omits its own category filter. This leaves the resume form and direct
+  resume by id unchanged. A session held by another process cannot be moved
+  or resumed;
 - discover OpenCode-compatible agent skills and load them through the
   `skill` tool when Skills is enabled;
 - discover operator tool sets under `~/.crystal/tools` and

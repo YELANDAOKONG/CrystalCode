@@ -1,3 +1,5 @@
+using CrystalCode.Engine.Home;
+
 namespace CrystalCode.Engine.Configuration;
 
 /// <summary>
@@ -119,7 +121,11 @@ public sealed record BridgeHostSettings
     /// </summary>
     public bool WorkspaceTrust { get; }
 
-    public bool IsDefault => !Custom && !WorkspaceTrust && Options.SequenceEqual(DefaultOptions, StringComparer.Ordinal);
+    /// <summary>Default filter for ACP session/list. Null includes all categories.</summary>
+    public SessionCategory? SessionListCategory { get; init; }
+
+    public bool IsDefault => !Custom && !WorkspaceTrust && SessionListCategory is null
+        && Options.SequenceEqual(DefaultOptions, StringComparer.Ordinal);
 
     /// <summary>The ids a front end offers: the list while custom, else the built-in default.</summary>
     public IReadOnlyList<string> Effective => Custom ? Expand(Options) : DefaultOptions;

@@ -6,5 +6,7 @@ internal sealed class BridgeHostDocument
 
     public List<string>? ConfigOptions { get; set; }
 
+    public string? SessionListCategory { get; set; }
+
     public bool? WorkspaceTrust { get; set; }
 }

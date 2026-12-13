@@ -358,6 +358,47 @@ public sealed class BridgeSessionTests
     }
 
     [Fact]
+    public async Task List_ClientFilterOverridesConfiguredDefaultAndDirectResumeIgnoresIt()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var home = new CrystalHome(fixture.Home);
+        var store = new SessionStore(home);
+        foreach (var id in new[] { "terminal", "run" })
+        {
+            store.Save(new SessionDocument
+            {
+                Id = id,
+                Workspace = fixture.Workspace,
+                Source = id,
+                Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "task" }]
+            });
+        }
+
+        await fixture.RequestAsync("initialize", new { protocolVersion = 1 });
+        var plain = new { cwd = fixture.Workspace };
+        Assert.Equal(2, (await ListAsync(plain)).Length);
+        File.WriteAllText(home.ConfigPath, """{"bridge":{"sessionListCategory":"interactive"}}""");
+        Assert.Equal("terminal", Assert.Single(await ListAsync(plain)));
+        Assert.Equal("run", Assert.Single(await ListAsync(Filter("automation"))));
+        Assert.Empty(await ListAsync(Filter("archived")));
+        Assert.Equal(2, (await ListAsync(Filter("all"))).Length);
+        Assert.Equal(2, (await ListAsync(Filter(null))).Length);
+        var invalid = await fixture.RequestAsync("session/list", Filter("bad"));
+        Assert.Equal(-32602, invalid.GetProperty("error").GetProperty("code").GetInt32());
+        var resumed = await fixture.RequestAsync("session/resume", new { sessionId = "run", cwd = fixture.Workspace });
+        Assert.True(resumed.TryGetProperty("result", out _));
+
+        object Filter(string? category) => new { cwd = fixture.Workspace, _meta = new { crystal = new { category } } };
+
+        async Task<string[]> ListAsync(object parameters)
+        {
+            var reply = await fixture.RequestAsync("session/list", parameters);
+            return reply.GetProperty("result").GetProperty("sessions").EnumerateArray()
+                .Select(item => item.GetProperty("sessionId").GetString()!).ToArray();
+        }
+    }
+
+    [Fact]
     public async Task List_PagesNewestFirstAndRejectsAForeignCursor()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));

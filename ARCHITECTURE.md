@@ -1309,7 +1309,11 @@ under the session lock without advancing timestamps, using the selected
 backend for inactive sessions and synchronizing the current session with
 its subsequent saves. Server and Bridge list all categories by default.
 Both expose creation source, effective and default categories, and current
-and open flags. An optional category filter applies before ACP pagination.
+and open flags. Bridge reads `bridge.sessionListCategory` from the same
+settings snapshot as the store for each ACP `session/list` request.
+An explicit `_meta.crystal.category` overrides that preference. Both
+`all` and explicit null select every category. The filter applies before
+pagination and never changes the stored category or the resume form.
 HTTP mutations use the admin scope and request deduplication. Bridge uses
 the saved id from session/list even if the ACP conversation id still refers
 to an earlier session after clear. Both use CodingSession.MoveSession for

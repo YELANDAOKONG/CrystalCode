@@ -231,12 +231,29 @@ Client capabilities Bridge reads:
 | `session/load {sessionId, cwd, ...}` | Prepare with `Resume = true`, `ResumeTarget = sessionId`. Replays the archive (see Replay), then returns `configOptions` and `modes`. An unknown saved session is `-32002`. |
 | `session/resume {sessionId, cwd, ...}` | Same restore without replay: the engine's start replay is dropped. |
 | `_crystal/session/fork {sessionId, cwd, ...}`, and RFD `session/fork` (not ACP) | `/fork <id>` semantics: a new id from that saved session, in `cwd`. The source file is not changed. |
-| `session/list {cwd, cursor, _meta}` | `SessionStore.List(workspaceRoot)`, newest first. `title` is the session topic, or the first user message without one, `updatedAt` the update time, `additionalDirectories` the saved outside-workspace roots, `_meta.crystal` carries `mode`, `planMode`, `source` (creation entry or `unknown`), `category` (effective `interactive`, `automation`, or `archived`), `defaultCategory`, `current`, `open`, `userTurns`, and `createdAt`. A row with `open` and no `current` is locked elsewhere. Set `_meta.crystal.category` to filter before pagination. Omit it or send null for all categories. Use the same filter and cwd for subsequent pages. Pages of 50 with an opaque cursor; an invalid cursor is `-32602`. Omitting `cwd` lists every workspace. |
+| `session/list {cwd, cursor, _meta}` | `SessionStore.List(workspaceRoot)`, newest first. `title` is the session topic, or the first user message without one, `updatedAt` the update time, `additionalDirectories` the saved outside-workspace roots, `_meta.crystal` carries `mode`, `planMode`, `source` (creation entry or `unknown`), `category` (effective `interactive`, `automation`, or `archived`), `defaultCategory`, `current`, `open`, `userTurns`, and `createdAt`. A row with `open` and no `current` is locked elsewhere. Set `_meta.crystal.category` to filter before pagination. Omit it to use the configured default. Send `all` or null for all categories. Use the same filter and cwd for subsequent pages. Pages of 50 with an opaque cursor; an invalid cursor is `-32602`. Omitting `cwd` lists every workspace. |
 | `session/close {sessionId}` | Interrupt, collect, `CloseAsync`. The process stays up for another `session/new`. |
 | `session/set_title {sessionId, title}` | Saves the title of an idle active session with a conversation through the shared topic setter and sends `session_info_update`. A new session without a conversation is refused. For an inactive session, locks the saved record and updates its operator title in the backend it was read from. Returns the normalized title. The saved title appears in `session/list`. Titles that normalize to empty return `-32602`. |
 | `session/set_mode` | The `mode` option's `/mode <id>` command. A mode not offered is `-32602`. |
 | `session/set_config_option` | See Configuration. |
 | `session/cancel` | `TryInterrupt`; pending permission and elicitation requests for that turn are cancelled and treated as deny. |
+
+To show only interactive sessions in an editor that sends no category
+filter, set this preference in `~/.crystal/config.json`.
+
+```json
+{
+  "bridge": {
+    "sessionListCategory": "interactive"
+  }
+}
+```
+
+The accepted values are `all` (default), `interactive`, `automation`, and
+`archived`. Each `session/list` reads the preference again. An explicit
+`_meta.crystal.category` wins. The filter uses the effective category,
+including manual moves and `sessionCategories` defaults. It does not limit
+`session/load` or `session/resume` by id.
 
 With form support, `/resume` opens on Interactive. The menu offers category
 filters, all sessions, and a move action. Choose the saved session, then its

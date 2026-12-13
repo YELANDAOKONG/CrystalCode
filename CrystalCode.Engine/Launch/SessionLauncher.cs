@@ -30,11 +30,15 @@ public static class SessionLauncher
     public const string ResumeNeedsOperator = "Choosing a session requires an operator. Pass --resume <id>.";
 
     /// <summary>Opens the session store using Home settings and the process storage overrides.</summary>
-    public static SessionStore OpenSessionStore(SessionLaunchOptions options)
+    public static SessionStore OpenSessionStore(SessionLaunchOptions options) => OpenSessionStore(options, out _);
+
+    /// <summary>Reads Bridge preferences and storage selection from the same settings snapshot.</summary>
+    public static SessionStore OpenSessionStore(SessionLaunchOptions options, out BridgeHostSettings bridge)
     {
         ArgumentNullException.ThrowIfNull(options);
         var home = CrystalHome.Resolve(options.Home);
         var settings = new DiskSettingsStore(home).LoadExistingOrDefaults();
+        bridge = settings.Bridge;
         return new SessionStore(home, SessionLaunchOverrides.ResolveSessionStorage(settings.SessionStorage, options));
     }
 

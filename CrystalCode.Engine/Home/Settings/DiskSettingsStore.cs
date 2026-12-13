@@ -984,7 +984,16 @@ public sealed class DiskSettingsStore : ISettingsStore
             return new BridgeHostSettings(
                 document.CustomConfigOptions ?? false,
                 document.ConfigOptions,
-                document.WorkspaceTrust ?? false);
+                document.WorkspaceTrust ?? false)
+            {
+                SessionListCategory = document.SessionListCategory?.Trim().ToLowerInvariant() switch
+                {
+                    null or "all" => null,
+                    var value => SessionSummary.ParseCategory(value)
+                        ?? throw new InvalidOperationException(
+                            "bridge.sessionListCategory must be all, interactive, automation, or archived.")
+                }
+            };
         }
         catch (ArgumentException exception)
         {
@@ -1002,6 +1011,7 @@ public sealed class DiskSettingsStore : ISettingsStore
         return new BridgeHostDocument
         {
             CustomConfigOptions = settings.Custom ? true : null,
+            SessionListCategory = SessionStore.CategoryValue(settings.SessionListCategory),
             WorkspaceTrust = settings.WorkspaceTrust ? true : null,
             ConfigOptions = settings.Options.SequenceEqual(BridgeHostSettings.DefaultOptions, StringComparer.Ordinal)
                 ? null
