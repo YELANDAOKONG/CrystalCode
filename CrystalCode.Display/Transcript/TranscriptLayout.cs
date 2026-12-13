@@ -11,4 +11,5 @@ internal sealed record TranscriptLayout(
     int MessageSpacing = 0,
     bool TodoSidebar = false,
     bool SidebarSession = false,
-    int TodoSpacing = 1);
+    int TodoSpacing = 1,
+    string ResumeDensity = "comfortable");

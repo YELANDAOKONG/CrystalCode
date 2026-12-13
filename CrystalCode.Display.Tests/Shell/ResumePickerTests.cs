@@ -8,6 +8,49 @@ namespace CrystalCode.Display.Tests.Shell;
 
 public sealed class ResumePickerTests
 {
+    [Theory]
+    [InlineData("compact", 8, 2)]
+    [InlineData("comfortable", 6, 3)]
+    [InlineData("spacious", 4, 4)]
+    public void Density_ControlsSpacingAndWorkspaceRow(string density, int visible, int stride)
+    {
+        var picker = new ResumePicker(Sessions(20), null, true) { Density = density };
+        var frame = picker.Paint(80, 24);
+        Assert.Equal(visible, picker.VisibleProbeIds.Count);
+        Assert.Contains("Fix 0", frame[5].Plain);
+        Assert.Contains("Fix 1", frame[5 + stride].Plain);
+        Assert.Contains("/tmp/work", frame[density == "spacious" ? 6 : 5].Plain);
+        Assert.Equal("Older", frame[4].Plain.Trim(' ', '│', '┃'));
+    }
+
+    [Fact]
+    public void DateHeadings_PreserveFullIdSearchAndVisibleLockProbes()
+    {
+        var today = new DateTimeOffset(DateTime.Today.AddHours(12));
+        var options = Sessions(10).Select((item, i) => item with
+        {
+            Id = $"12345678-extra-{i}",
+            UpdatedUtc = today.AddDays(i < 2 ? -i : -10)
+        }).ToArray();
+        var picker = new ResumePicker(options, null, false);
+        var frame = picker.Paint(80, 24);
+        Assert.Contains(frame, line => line.Plain.StartsWith("Today"));
+        Assert.Contains(frame, line => line.Plain.StartsWith("Yesterday"));
+        Assert.Contains(frame, line => line.Plain.StartsWith("Older"));
+        Assert.Contains(frame, line => line.Plain.Contains("12345678"));
+        Assert.DoesNotContain(frame, line => line.Plain.Contains("-extra-"));
+        Assert.Equal(5, picker.VisibleProbeIds.Count);
+        picker.Handle(Key(ConsoleKey.PageDown));
+        frame = picker.Paint(80, 24);
+        Assert.Contains(frame, line => line.Plain.StartsWith("> Fix 5"));
+        Assert.Contains(options[5].Id, picker.VisibleProbeIds);
+        picker.Handle(new InputPaste(options[8].Id));
+        picker.Paint(80, 24);
+        Assert.Equal([options[8].Id], picker.VisibleProbeIds);
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal(options[8].Id, picker.ChosenId);
+    }
+
     [Fact]
     public void VisibleLocks_HighlightBothStatesAndBlockActionsUntilReleased()
     {
@@ -142,8 +185,8 @@ public sealed class ResumePickerTests
     }
 
     [Theory]
-    [InlineData(80, 24, 9)]
-    [InlineData(120, 40, 17)]
+    [InlineData(80, 24, 6)]
+    [InlineData(120, 40, 11)]
     public void Paint_FillsTheFrameAndShowsTheScrollbarOnlyWhenNeeded(int width, int height, int visible)
     {
         var few = new ResumePicker(Sessions(visible), null, listWorkspace: false);
@@ -189,7 +232,7 @@ public sealed class ResumePickerTests
         picker.Handle(Key(ConsoleKey.PageDown));
         picker.Handle(Key(ConsoleKey.Enter));
 
-        Assert.Equal("id9", picker.ChosenId);
+        Assert.Equal("id6", picker.ChosenId);
     }
 
     [Fact]

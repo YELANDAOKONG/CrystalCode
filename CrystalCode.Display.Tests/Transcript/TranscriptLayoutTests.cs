@@ -167,7 +167,7 @@ public sealed class TranscriptLayoutTests
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Message spacing", "Sidebar · F10", "Todo spacing"];
+            "User preview", "Fade in", "Message spacing", "Sidebar · F10", "Todo spacing", "Resume density"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

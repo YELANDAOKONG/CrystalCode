@@ -5,12 +5,12 @@ namespace CrystalCode.Display.Transcript;
 
 internal static class LayoutMenu
 {
-    internal const int Count = 10;
+    internal const int Count = 11;
 
     private static int Stride(int height) => height >= 44 ? 3 : height >= 34 ? 2 : 1;
 
     private static int ItemRow(int index, int height) =>
-        3 + index * Stride(height) + (index >= 5 ? 2 : 0) + (index >= 8 ? 2 : 0);
+        3 + index * Stride(height) + (index >= 5 ? 2 : 0) + (index >= 8 ? 2 : 0) + (index >= 10 ? 2 : 0);
 
     internal static int HitTest(int row, int height)
     {
@@ -52,7 +52,13 @@ internal static class LayoutMenu
             ("Fade in", On(layout.FadeIn), "Briefly fade in new messages."),
             ("Message spacing", Spacing(layout.MessageSpacing), "Add blank lines between visible transcript blocks."),
             ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarSession ? "Session" : "Todos", "Show the right sidebar and choose its active tab."),
-            ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits.")
+            ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits."),
+            ("Resume density", layout.ResumeDensity switch
+            {
+                "compact" => "Compact",
+                "spacious" => "Spacious",
+                _ => "Comfortable"
+            }, "Change the spacing and workspace layout in /resume.")
         ];
         var available = Math.Max(1, width - 4);
         var lines = new string[height - 2];
@@ -68,6 +74,7 @@ internal static class LayoutMenu
                 0 => "Tools and folding",
                 5 => "Messages",
                 8 => "Sidebar",
+                10 => "Session picker",
                 _ => null
             };
             if (title is not null)
@@ -89,11 +96,9 @@ internal static class LayoutMenu
                 lines[row] += description;
             }
         }
-        if (!detailed && !inline)
-        {
-            lines[^4] = $"[{Theme.Muted}]  {items[selected].Hint}[/]";
-        }
-        lines[^3] = $"[{Theme.Rule}]{new string('─', available)}[/]";
+        lines[^3] = !detailed && !inline
+            ? $"[{Theme.Muted}]  {items[selected].Hint}[/]"
+            : $"[{Theme.Rule}]{new string('─', available)}[/]";
         lines[^2] = error is null
             ? $"[{Theme.Muted}]Changes are saved automatically.[/]"
             : $"[{Theme.Fail}]{MarkupText.Escape(TextWidth.Truncate(error, available))}[/]";

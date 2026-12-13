@@ -118,7 +118,10 @@ public sealed class TranscriptInteractionTests
             Assert.False(values.TryGetProperty("fullWidth", out _));
             Assert.Equal(0, values.GetProperty("messageSpacing").GetInt32());
             Assert.Equal(1, values.GetProperty("todoSpacing").GetInt32());
+            Assert.Equal("comfortable", values.GetProperty("resumeDensity").GetString());
             await Press(renderer, ConsoleKey.F4);
+            await Press(renderer, ConsoleKey.UpArrow);
+            await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.LeftArrow);
             await Press(renderer, ConsoleKey.UpArrow);
@@ -127,6 +130,7 @@ public sealed class TranscriptInteractionTests
             await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.Escape);
             using var updated = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            Assert.Equal("spacious", updated.RootElement.GetProperty("resumeDensity").GetString());
             Assert.Equal(0, updated.RootElement.GetProperty("todoSpacing").GetInt32());
             Assert.True(updated.RootElement.GetProperty("todoSidebar").GetBoolean());
             Assert.Equal(1, updated.RootElement.GetProperty("messageSpacing").GetInt32());

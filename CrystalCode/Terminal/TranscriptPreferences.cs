@@ -9,6 +9,7 @@ internal sealed class TranscriptPreferences(string root)
     private static readonly string[] _modes = ["done", "earlier", "off"];
     private static readonly string[] _groups = ["single-group", "each", "group", "line"];
     private static readonly int[] _limits = [4, 8, 12, 16, 24, 32, 64, 0];
+    private static readonly string[] _densities = ["compact", "comfortable", "spacious"];
     private static readonly int[] _spacing = [0, 1, 2];
     private readonly string _path = Path.Combine(root, "transcript.json");
     internal string? Error { get; private set; }
@@ -21,7 +22,8 @@ internal sealed class TranscriptPreferences(string root)
             {
                 if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
                     && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
-                    && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing))
+                    && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing)
+                    && _densities.Contains(value.ResumeDensity))
                 {
                     return value;
                 }
@@ -65,6 +67,7 @@ internal sealed class TranscriptPreferences(string root)
         8 when layout.SidebarSession == (direction > 0) => layout with { TodoSidebar = false },
         8 => layout with { SidebarSession = !layout.SidebarSession },
         9 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
+        10 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
         _ => layout
     };
 

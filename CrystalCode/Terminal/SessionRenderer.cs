@@ -2134,6 +2134,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             PauseComposer();
+            picker.Density = _log.Layout?.ResumeDensity ?? "comfortable";
             _resumePicker = picker;
         }
 

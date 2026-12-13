@@ -42,10 +42,11 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
 
         // Without a terminal there is nobody to ask, so the launcher reports
         // the question instead of drawing it.
-        var prompt = Console.IsInputRedirected ? null : new StartupPrompt();
+        var options = settings.ToOptions();
+        var prompt = Console.IsInputRedirected ? null : new StartupPrompt(options.Home);
         var prepared = await SessionLauncher.PrepareAsync(
             HostLaunch.WithBuiltInSearch(new SessionLaunchRequest(
-                settings.ToOptions(),
+                options,
                 Environment.CurrentDirectory,
                 workspacePath,
                 Resume: resume.IsSet,

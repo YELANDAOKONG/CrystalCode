@@ -423,7 +423,7 @@ separate library with no terminal code. The product can:
   last tab and visibility. While the sidebar is open, pinned todos appear
   only on the Todos tab, including after resume.
   The composer and status line keep the full terminal width.
-  F4 groups settings by tools and folding, messages, and sidebar.
+  F4 groups settings by tools and folding, messages, sidebar and session picker.
   Todo spacing adds zero, one (default), or two blank lines between sidebar
   tasks. Short windows reduce spacing before paging tasks.
   Message spacing adds zero (default), one or two blank lines between
@@ -481,7 +481,12 @@ separate library with no terminal code. The product can:
   sessions when settings load. A manual category takes precedence until
   reset to Default. Archived sessions remain resumable.
   Moving an archived session to Default restores its source-based category.
-  The second line highlights `[Current]` for the active session and
+  F4 > Session picker > Resume density selects Compact (two lines),
+  Comfortable (two lines and a blank gap, the default) or Spacious (a
+  separate workspace line and a blank gap). Local update dates group
+  sessions under Today, Yesterday, Earlier this week and Older. The picker
+  displays the first eight ID characters and searches the full ID.
+  The metadata line highlights `[Current]` for the active session and
   `[Locked]` for a session in use elsewhere. Locked sessions remain
   visible and searchable. Resume and move are unavailable while locked.
   Direct resume by id and `/sessions` include all categories. Server, Web,

@@ -11,8 +11,13 @@ public sealed class ResumePicker(
     bool listWorkspace)
 {
     private const int HeaderRows = 4;
-    private const int EntryRows = 2;
-    private const int FooterRows = 1;
+    internal string Density { get; set; } = "comfortable";
+    private int _listRows;
+    private bool _grouped;
+    private bool _spacious;
+    private int _gap;
+    private DateTime _today;
+    private int EntryRows => _spacious ? 3 : 2;
     private const string Indent = "  ";
     private readonly List<ResumeOption> _options = [.. options];
     private IReadOnlyList<ResumeOption> _matches = options.Where(item => item.Group == ResumeGroup.Interactive).ToArray();
@@ -119,11 +124,22 @@ public sealed class ResumePicker(
     {
         var frame = new PaintLine[height];
         Array.Fill(frame, PaintLine.Blank);
-        var listRows = height - HeaderRows - FooterRows;
-        _visible = Math.Max(1, listRows / EntryRows);
+        _grouped = height >= 12;
+        _today = DateTime.Today;
+        _spacious = _grouped && Density == "spacious";
+        _gap = _grouped && Density != "compact" ? 1 : 0;
+        _listRows = Math.Max(0, height - HeaderRows - (_grouped ? 2 : 1));
         RevealSelection();
 
-        Write(frame, 0, Theme.Accent, "Resume Session", width);
+        const string title = "Resume Session";
+        var count = _matches.Count == 1 ? "1 session" : $"{_matches.Count} sessions";
+        Write(frame, 0, Theme.Accent, width >= 40 ? title + count.PadLeft(width - title.Length) : title, width);
+        if (_grouped)
+        {
+            var rule = PaintLine.Colored(Theme.Rule, new string('─', width));
+            frame[3] = rule;
+            frame[^2] = rule;
+        }
         if (height > 1)
         {
             frame[1] = FilterTabs(width);
@@ -154,7 +170,7 @@ public sealed class ResumePicker(
         if (_matches.Count == 0)
         {
             VisibleProbeIds = [];
-            if (listRows > 0)
+            if (_listRows > 0)
             {
                 Write(frame, HeaderRows, Theme.Muted, "No matching sessions", width);
             }
@@ -162,26 +178,41 @@ public sealed class ResumePicker(
             return frame;
         }
 
-        var entries = Math.Min(Math.Max(0, listRows / EntryRows), _matches.Count - _first);
+        var entries = FitCount(_first, 1);
         VisibleProbeIds = _matches.Skip(_first).Take(entries).Select(item => item.Id)
             .Where(id => id != currentId).ToArray();
-        var rows = new PaintLine[entries * EntryRows];
-        var barred = _matches.Count > _visible;
+        var rows = new PaintLine[_listRows];
+        Array.Fill(rows, PaintLine.Blank);
+        var barred = _matches.Count > entries;
         var bodyWidth = barred ? Math.Max(1, width - TranscriptScrollbar.Columns) : width;
-        for (var index = 0; index < entries; index++)
+        var cursor = 0;
+        for (var index = _first; index < _first + entries; index++)
         {
-            var session = _matches[_first + index];
-            var selected = _first + index == _selected;
-            var label = EntryLabel(session, selected, bodyWidth);
-            Write(rows, index * EntryRows, selected ? Theme.Selected : Theme.User, label, bodyWidth);
-            rows[index * EntryRows + 1] = Metadata(session, bodyWidth);
+            var session = _matches[index];
+            var selected = index == _selected;
+            if (index > _first)
+            {
+                cursor += _gap;
+            }
+            if (_grouped && (index == _first || Bucket(index) != Bucket(index - 1)))
+            {
+                Write(rows, cursor++, Theme.Accent, Bucket(index), bodyWidth);
+            }
+            rows[cursor++] = EntryLabel(session, selected, bodyWidth);
+            if (_spacious)
+            {
+                Write(rows, cursor++, Theme.Muted, Indent + Workspace(session), bodyWidth);
+            }
+            rows[cursor++] = Metadata(session, bodyWidth);
         }
 
         IReadOnlyList<PaintLine> body = rows;
-        if (barred)
+        if (barred && entries > 0)
         {
-            var rowsBelow = (_matches.Count - _first - entries) * EntryRows;
-            body = TranscriptScrollbar.Apply(rows, width, _matches.Count * EntryRows, rowsBelow);
+            // Scale session counts to viewport rows without scanning off-screen dates.
+            var total = (int)Math.Ceiling((double)_listRows * _matches.Count / entries);
+            var back = (int)Math.Round((double)(total - _listRows) * (_matches.Count - _first - entries) / (_matches.Count - entries));
+            body = TranscriptScrollbar.Apply(rows, width, total, back);
         }
 
         for (var row = 0; row < body.Count; row++)
@@ -202,7 +233,11 @@ public sealed class ResumePicker(
                 TextWidth.Truncate($"{Indent}{status} ", width));
 
         var time = session.UpdatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "Unknown time";
-        var details = $"{session.Id}{Indent}{time}{Indent}{session.UserTurns} turns{Indent}{session.Group}";
+        var id = session.Id[..Math.Min(8, session.Id.Length)];
+        var turns = session.UserTurns == 1 ? "1 turn" : $"{session.UserTurns} turns";
+        var details = _grouped
+            ? $"{time}  ·  {turns}  ·  {id}  ·  {session.Group}"
+            : $"{id}{Indent}{time}{Indent}{turns}{Indent}{session.Group}";
         var tail = PaintLine.Colored(Theme.Muted,
             TextWidth.Truncate(TerminalText.SanitizeLine(details), width - prefix.Plain.Length));
         return new PaintLine(prefix.Markup + tail.Markup, prefix.Plain + tail.Plain);
@@ -316,31 +351,78 @@ public sealed class ResumePicker(
         RevealSelection();
     }
 
+    private string Bucket(int index)
+    {
+        if (_matches[index].UpdatedUtc is not { } updated)
+        {
+            return "Older";
+        }
+        var day = updated.LocalDateTime.Date;
+        var age = (_today - day).Days;
+        if (age <= 0)
+        {
+            return "Today";
+        }
+        if (age == 1)
+        {
+            return "Yesterday";
+        }
+        return age <= ((int)_today.DayOfWeek + 6) % 7 ? "Earlier this week" : "Older";
+    }
+
+    // Count whole sessions in either direction, including the heading at the viewport edge.
+    private int FitCount(int start, int direction)
+    {
+        var remaining = _listRows;
+        var count = 0;
+        for (var i = start; i >= 0 && i < _matches.Count; i += direction)
+        {
+            remaining -= EntryRows + (count == 0 ? 0 : _gap);
+            if (_grouped && (count == 0 || Bucket(i) != Bucket(i - direction)))
+            {
+                remaining--;
+            }
+            if (remaining < 0)
+            {
+                break;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private int LastStart => Math.Max(0, _matches.Count - Math.Max(1, FitCount(_matches.Count - 1, -1)));
+
     private void RevealSelection()
     {
-        _first = Math.Clamp(_first, 0, Math.Max(0, _matches.Count - _visible));
-        _first = Math.Clamp(_first, Math.Max(0, _selected - _visible + 1), _selected);
+        _first = Math.Min(_first, Math.Min(_selected, LastStart));
+        _visible = Math.Max(1, FitCount(_first, 1));
+        if (_selected >= _first + _visible)
+        {
+            _first = _selected - Math.Max(1, FitCount(_selected, -1)) + 1;
+            _visible = Math.Max(1, FitCount(_first, 1));
+        }
     }
 
     private void Scroll(int delta)
     {
-        _first = Math.Clamp(_first + delta, 0, Math.Max(0, _matches.Count - _visible));
+        _first = Math.Clamp(_first + delta, 0, LastStart);
+        _visible = Math.Max(1, FitCount(_first, 1));
         _selected = Math.Clamp(_selected, _first, _first + _visible - 1);
     }
 
-    private string EntryLabel(ResumeOption session, bool selected, int width)
+    private static string Workspace(ResumeOption session) =>
+        string.IsNullOrWhiteSpace(session.Workspace) ? "" : TerminalText.SanitizeLine(PathDisplay.Shorten(session.Workspace));
+
+    private PaintLine EntryLabel(ResumeOption session, bool selected, int width)
     {
         var marker = selected ? "> " : Indent;
         var title = TerminalText.SanitizeLine(session.Title);
-        if (!listWorkspace || string.IsNullOrWhiteSpace(session.Workspace))
-        {
-            return marker + title;
-        }
-
-        var path = TerminalText.SanitizeLine(PathDisplay.Shorten(session.Workspace));
-        path = TextWidth.Truncate(path, width / 3);
-        var titleWidth = width - TextWidth.Measure(marker + Indent + path);
-        return marker + TextWidth.Truncate(title, titleWidth) + Indent + path;
+        var path = listWorkspace && !_spacious ? TextWidth.Truncate(Workspace(session), width / 3) : "";
+        var suffix = path.Length == 0 ? PaintLine.Blank : PaintLine.Colored(Theme.Muted, Indent + path);
+        var label = PaintLine.Colored(selected ? Theme.Selected : Theme.User,
+            TextWidth.Truncate(marker + title, width - TextWidth.Measure(suffix.Plain)));
+        return new PaintLine(label.Markup + suffix.Markup, label.Plain + suffix.Plain).Fit(width);
     }
 
     private static void Write(PaintLine[] frame, int row, string color, string text, int width)

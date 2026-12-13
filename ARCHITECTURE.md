@@ -2570,7 +2570,12 @@ path, and leaves the current session untouched on Escape. Both terminal entry
 points map session summaries to Display `ResumeOption` values through
 `SessionPicker`. Display `ResumePicker` owns search, selection, and the
 height-based list viewport and paints the scrollbar with
-`TranscriptScrollbar`. `SessionRenderer` pauses the composer, routes decoded
+`TranscriptScrollbar`. Both entry points load `resumeDensity` from the
+selected Crystal Home's `transcript.json` (compact, comfortable by default,
+or spacious). The viewport counts complete entries, gaps and local date
+headings, repeating the first visible group heading after scrolling. Weeks
+start on Monday. Missing dates fall under Older. Only display IDs are
+shortened. Search, lock probes and actions retain full IDs. `SessionRenderer` pauses the composer, routes decoded
 input to the page, and restores the previous frame on exit. Wheel input
 scrolls the list and moves the selection only when it would leave the
 viewport. Usage is restored
