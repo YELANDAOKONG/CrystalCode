@@ -1,3 +1,4 @@
+using CrystalCode.Engine.Home;
 using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Launch;
@@ -43,6 +44,8 @@ public sealed record SessionLaunchRequest(
     IReadOnlyList<string>? AdditionalRoots = null,
     bool Fork = false)
 {
+    public SessionSource Source { get; init; } = SessionSource.Terminal;
+
     /// <summary>Creates the built-in search backends supplied by the executable for a new session.</summary>
     public Func<IReadOnlyList<IWebSearchBackend>>? CreateSearchBackends { get; init; }
 }

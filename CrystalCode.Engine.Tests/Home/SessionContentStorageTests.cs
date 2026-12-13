@@ -65,7 +65,13 @@ public sealed class SessionContentStorageTests
             copy.Open();
             original.BackupDatabase(copy);
             using var command = copy.CreateCommand();
-            command.CommandText = """DROP TABLE "ReasoningTotals"; DROP TABLE "TranscriptContentParts"; PRAGMA user_version = 3;""";
+            command.CommandText = """
+                ALTER TABLE Sessions DROP COLUMN Source;
+                ALTER TABLE Sessions DROP COLUMN Category;
+                DROP TABLE "ReasoningTotals";
+                DROP TABLE "TranscriptContentParts";
+                PRAGMA user_version = 3;
+                """;
             command.ExecuteNonQuery();
         }
 

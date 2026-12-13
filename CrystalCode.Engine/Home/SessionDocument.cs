@@ -76,6 +76,10 @@ public sealed class SessionDocument
     /// </summary>
     public string? Topic { get; set; }
 
+    public string? Source { get; set; }
+
+    public string? Category { get; set; }
+
     /// <summary>
     /// <c>model</c> when topic naming wrote <see cref="Topic"/>, <c>operator</c>
     /// when <c>/topic</c> set it. An operator topic is never replaced automatically.

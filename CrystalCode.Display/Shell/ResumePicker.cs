@@ -14,8 +14,14 @@ public sealed class ResumePicker(
     private const int EntryRows = 2;
     private const int FooterRows = 1;
     private const string Indent = "  ";
-    private readonly IReadOnlyList<ResumeOption> _options = options;
-    private IReadOnlyList<ResumeOption> _matches = options;
+    private readonly List<ResumeOption> _options = [.. options];
+    private IReadOnlyList<ResumeOption> _matches = options.Where(item => item.Group == ResumeGroup.Interactive).ToArray();
+    private ResumeGroup? _filter = ResumeGroup.Interactive;
+    private bool _moving;
+    private ResumeGroup? _destination;
+    private string? _notice;
+
+    public (string Id, ResumeGroup? Destination)? PendingMove { get; private set; }
     private string _query = string.Empty;
     private int _selected;
     private int _first;
@@ -26,8 +32,24 @@ public sealed class ResumePicker(
 
     public void Handle(IInputEvent input)
     {
+        _notice = null;
+        if (_moving)
+        {
+            HandleMove(input);
+            return;
+        }
+
         switch (input)
         {
+            case InputKey { Key: ConsoleKey.Tab }:
+                _filter = NextGroup(_filter);
+                Search(_query);
+                break;
+            case InputKey { Key: ConsoleKey.RightArrow } when _matches.Count > 0:
+                _moving = true;
+                _destination = _matches[_selected].Group == ResumeGroup.Interactive
+                    ? ResumeGroup.Automation : ResumeGroup.Interactive;
+                break;
             case InputKey { Key: ConsoleKey.Escape }:
                 Closed = true;
                 break;
@@ -73,9 +95,24 @@ public sealed class ResumePicker(
         RevealSelection();
 
         Write(frame, 0, Theme.Accent, "Resume Session", width);
-        Write(frame, 1, Theme.Muted, "Newest first", width);
+        var automation = _options.Count(item => item.Group == ResumeGroup.Automation);
+        var group = _filter?.ToString() ?? "All";
+        Write(frame, 1, Theme.Muted,
+            $"Tab: {group}   Interactive {_options.Count - automation}   Automation {automation}   All {_options.Count}", width);
         Write(frame, 2, Theme.Accent, "Search > " + TerminalText.SanitizeLine(_query), width);
-        Write(frame, height - 1, Theme.Muted, "Up/Down select  PgUp/PgDn or wheel scroll  Enter resume  Esc cancel", width);
+        if (_moving)
+        {
+            var target = _destination?.ToString() ?? $"Default ({_matches[_selected].DefaultGroup})";
+            Write(frame, 3, Theme.Accent, $"Move to: {target}", width);
+        }
+        else if (_notice is not null)
+        {
+            Write(frame, 3, Theme.Accent, TerminalText.SanitizeLine(_notice), width);
+        }
+
+        Write(frame, height - 1, Theme.Muted, _moving
+            ? "Tab change destination  Enter confirm  Esc back"
+            : "Tab filter  Right move  Up/Down select  Enter resume  Esc cancel", width);
 
         if (_matches.Count == 0)
         {
@@ -100,7 +137,7 @@ public sealed class ResumePicker(
             var current = string.Equals(session.Id, currentId, StringComparison.Ordinal) ? "  current" : string.Empty;
             Write(rows, index * EntryRows, selected ? Theme.Selected : Theme.User, label, bodyWidth);
             Write(rows, index * EntryRows + 1, Theme.Muted,
-                $"{Indent}{session.Id}{Indent}{time}{Indent}{session.UserTurns} turns{current}", bodyWidth);
+                $"{Indent}{session.Id}{Indent}{time}{Indent}{session.UserTurns} turns{current}{Indent}{session.Group}", bodyWidth);
         }
 
         IReadOnlyList<PaintLine> body = rows;
@@ -118,12 +155,58 @@ public sealed class ResumePicker(
         return frame;
     }
 
+    private static ResumeGroup? NextGroup(ResumeGroup? group) => group switch
+    {
+        ResumeGroup.Interactive => ResumeGroup.Automation,
+        ResumeGroup.Automation => null,
+        _ => ResumeGroup.Interactive
+    };
+
+    private void HandleMove(IInputEvent input)
+    {
+        switch (input)
+        {
+            case InputKey { Key: ConsoleKey.Tab }:
+                _destination = NextGroup(_destination);
+                break;
+            case InputKey { Key: ConsoleKey.Enter }:
+                PendingMove = (_matches[_selected].Id, _destination);
+                break;
+            case InputKey { Key: ConsoleKey.Escape }:
+                _moving = false;
+                break;
+        }
+    }
+
+    public void CompleteMove(string? error)
+    {
+        if (PendingMove is not { } request)
+        {
+            return;
+        }
+
+        PendingMove = null;
+        _moving = false;
+        if (error is not null)
+        {
+            _notice = error;
+            return;
+        }
+
+        var item = _matches[_selected];
+        var group = request.Destination ?? item.DefaultGroup;
+        _options[_options.IndexOf(item)] = item with { Group = group };
+        var index = _selected;
+        Search(_query);
+        _selected = Math.Min(index, Math.Max(0, _matches.Count - 1));
+        _notice = $"Moved to {group}.";
+    }
+
     private void Search(string query)
     {
         _query = query;
-        _matches = query.Length == 0
-            ? _options
-            : _options.Where(session => Matches(session, query)).ToArray();
+        _matches = _options.Where(session => (_filter is null || session.Group == _filter)
+            && (query.Length == 0 || Matches(session, query))).ToArray();
         _selected = 0;
         _first = 0;
     }

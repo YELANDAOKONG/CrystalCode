@@ -1,5 +1,6 @@
 using CrystalCode.Commands;
 using CrystalCode.Engine.Configuration;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Launch;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
@@ -159,7 +160,7 @@ internal static class TaskRunHost
                     settings.Workspace,
                     settings.Space,
                     Trust: checkWorkspaceTrust ? SessionTrustCheck.Require : SessionTrustCheck.Skip,
-                    PersistSelection: false)),
+                    PersistSelection: false) { Source = SessionSource.Run }),
                 trust: null,
                 chooser: null,
                 token);

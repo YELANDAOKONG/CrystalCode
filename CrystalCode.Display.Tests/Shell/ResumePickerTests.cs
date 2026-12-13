@@ -8,6 +8,31 @@ namespace CrystalCode.Display.Tests.Shell;
 
 public sealed class ResumePickerTests
 {
+    [Fact]
+    public void AutomationOnly_TabKeepsSearchAndMoveUpdatesTheFilteredList()
+    {
+        var options = Sessions(2).Select(item => item with
+        {
+            Group = ResumeGroup.Automation,
+            DefaultGroup = ResumeGroup.Automation
+        }).ToArray();
+        var picker = new ResumePicker(options, null, false);
+        picker.Handle(new InputPaste("id1"));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.False(picker.Closed);
+        picker.Handle(Key(ConsoleKey.Tab));
+        picker.Handle(Key(ConsoleKey.RightArrow));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal("id1", picker.PendingMove?.Id);
+        Assert.Equal(ResumeGroup.Interactive, picker.PendingMove?.Destination);
+        picker.CompleteMove(null);
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.False(picker.Closed);
+        picker.Handle(Key(ConsoleKey.Tab));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal("id1", picker.ChosenId);
+    }
+
     [Theory]
     [InlineData("FIX")]
     [InlineData("first message")]

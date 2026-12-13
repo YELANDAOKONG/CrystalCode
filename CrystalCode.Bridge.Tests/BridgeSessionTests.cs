@@ -345,7 +345,10 @@ public sealed class BridgeSessionTests
         Assert.Equal(id, session.GetProperty("sessionId").GetString());
         Assert.Equal("hello list", session.GetProperty("title").GetString());
         Assert.True(Path.IsPathFullyQualified(session.GetProperty("cwd").GetString()!));
-        Assert.Equal(1, session.GetProperty("_meta").GetProperty("crystal").GetProperty("userTurns").GetInt32());
+        var metadata = session.GetProperty("_meta").GetProperty("crystal");
+        Assert.Equal(1, metadata.GetProperty("userTurns").GetInt32());
+        Assert.Equal("bridge", metadata.GetProperty("source").GetString());
+        Assert.Equal("interactive", metadata.GetProperty("category").GetString());
         Assert.False(listed.GetProperty("result").TryGetProperty("nextCursor", out _));
         Assert.Equal(-32602, bad.GetProperty("error").GetProperty("code").GetInt32());
     }

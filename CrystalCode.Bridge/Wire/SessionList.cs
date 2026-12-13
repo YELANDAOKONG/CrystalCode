@@ -56,6 +56,8 @@ internal static class SessionList
             JsonText.Optional(writer, "mode", session.Mode);
             writer.WriteBoolean("planMode", session.PlanMode);
             writer.WriteNumber("userTurns", session.UserTurns);
+            writer.WriteString("source", session.Source ?? "unknown");
+            writer.WriteString("category", session.Category.ToString().ToLowerInvariant());
             if (session.CreatedUtc is { } created)
             {
                 writer.WriteString("createdAt", created.ToString("O", CultureInfo.InvariantCulture));

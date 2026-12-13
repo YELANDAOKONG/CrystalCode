@@ -284,6 +284,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
     {
         var request = _options.Launch with
         {
+            Source = SessionSource.Bridge,
             Workspace = setup.Cwd ?? _options.Launch.Workspace,
             Space = setup.Cwd is null && _options.Launch.Space,
             Resume = setup.ResumeId is not null,

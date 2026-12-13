@@ -285,7 +285,9 @@ public sealed class TaskRunHostTests
         Assert.Contains("Hello there.", result.Output, StringComparison.Ordinal);
         Assert.True(Directory.Exists(space));
         Assert.Equal(before, File.ReadAllText(Path.Combine(fixture.Home, "trusted.json")));
-        Assert.NotEmpty(new SessionStore(home).List(space));
+        var summary = Assert.Single(new SessionStore(home).List(space));
+        Assert.Equal("run", summary.Source);
+        Assert.Equal(SessionCategory.Automation, summary.Category);
         fixture.AssertSettingsUnchanged();
     }
 

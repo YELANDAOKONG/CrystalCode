@@ -10,4 +10,6 @@ public sealed record StoredSessionSummary(
     int UserTurns,
     string FirstUserText,
     string? Mode,
-    string? Topic);
+    string? Topic,
+    string? Source,
+    string? Category);

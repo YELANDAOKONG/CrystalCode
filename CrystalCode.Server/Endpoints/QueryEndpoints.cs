@@ -42,6 +42,8 @@ internal static class QueryEndpoints
                     WireWriter.Date(writer, "createdUtc", saved.CreatedUtc);
                     WireWriter.Date(writer, "updatedUtc", saved.UpdatedUtc);
                     writer.WriteNumber("userTurns", saved.UserTurns);
+                    writer.WriteString("source", saved.Source);
+                    writer.WriteString("category", saved.Category);
                     writer.WriteString("preview", saved.Preview);
                     WireWriter.Optional(writer, "topic", saved.Topic);
                     writer.WriteBoolean("current", saved.Current);

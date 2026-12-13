@@ -13,6 +13,7 @@ internal sealed class UnattendedSessionChooser : ISessionChooser
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessions);

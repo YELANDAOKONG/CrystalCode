@@ -54,6 +54,8 @@ below are not part of this session document contract.
 | Property | Shape | Meaning |
 | --- | --- | --- |
 | `id` | string | Session identifier. |
+| `source` | string or null | Creation entry (`terminal`, `run`, `server`, `web`, `bridge`). Missing means unknown. |
+| `category` | string or null | Operator override (`interactive` or `automation`). Missing defaults to `automation` for `run`, otherwise `interactive`. |
 | `workspace` | string | Workspace path saved with the session. |
 | `planMode` | boolean | Whether the built-in mode is Plan. |
 | `mode` | string or null | Custom mode name; null for the built-in modes. |
@@ -97,7 +99,12 @@ holds the document filename, and `Uri` holds the absolute URL of a remote
 image. Dates are stored as UTC ticks, provider reasoning state as a BLOB,
 and attachment bytes remain in the shared content-addressed media files.
 
-## Upgrade from SQLite schemas 3 and 4
+## Upgrade from SQLite schemas 3 through 5
+
+Schema 6 adds nullable text columns `Source` and `Category` to `Sessions`.
+Normal startup upgrades the database on first use. Existing rows keep both
+columns null. Older executables that only support schema 5 cannot open the
+upgraded database. Use the same release for processes sharing a home.
 
 SQLite session schema 5 adds the `ReasoningTotals` table. A row with a null
 count records that the session is tracked and no request has supplied a
@@ -106,7 +113,7 @@ The equivalent JSON field is `reasoningStats`.
 
 Opening a schema 3 or 4 database during normal operation adds the missing
 tables in one transaction. Schema 3 also gains the `TranscriptContentParts`
-table introduced in schema 4. Conversion reads both earlier schemas without
+table introduced in schema 4. Conversion reads schemas 3 through 5 without
 upgrading the source. Reading legacy transcript rows restores trusted
 attachment associations in order, and saving a resumed session writes
 the recovered parts. Older JSON with saved marker text is also read and

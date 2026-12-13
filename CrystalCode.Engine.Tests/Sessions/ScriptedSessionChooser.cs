@@ -13,6 +13,8 @@ internal sealed class ScriptedSessionChooser : ISessionChooser
         _choice = choice;
     }
 
+    public SessionCategory? MoveCurrentTo { get; init; }
+
     public int Calls { get; private set; }
 
     public bool ListWorkspace { get; private set; }
@@ -23,10 +25,16 @@ internal sealed class ScriptedSessionChooser : ISessionChooser
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         cancellationToken.ThrowIfCancellationRequested();
+        if (MoveCurrentTo is { } category && currentId is not null && move(currentId, category) is { } error)
+        {
+            throw new InvalidOperationException(error);
+        }
+
         Calls++;
         ListWorkspace = listWorkspace;
         LastSessions = sessions;

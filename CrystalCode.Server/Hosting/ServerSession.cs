@@ -103,7 +103,11 @@ public sealed class ServerSession
         try
         {
             var prompts = new StartupPrompts(Broker, SetState);
-            var prepared = await SessionLauncher.PrepareAsync(_options.Launch, prompts, prompts, cancellationToken);
+            var request = _options.Launch with
+            {
+                Source = _options.Web is null ? SessionSource.Server : SessionSource.Web
+            };
+            var prepared = await SessionLauncher.PrepareAsync(request, prompts, prompts, cancellationToken);
             if (prepared.Launch is not { } launch)
             {
                 Fail(prepared.Failure == SessionLaunchFailureKind.Declined

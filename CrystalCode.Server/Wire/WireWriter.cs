@@ -999,6 +999,8 @@ public static class WireWriter
         Date(writer, "createdUtc", summary.CreatedUtc);
         Date(writer, "updatedUtc", summary.UpdatedUtc);
         writer.WriteNumber("userTurns", summary.UserTurns);
+        writer.WriteString("source", summary.Source ?? "unknown");
+        writer.WriteString("category", summary.Category.ToString().ToLowerInvariant());
         writer.WriteString("preview", summary.Preview);
         Optional(writer, "topic", summary.Topic);
         writer.WriteEndObject();

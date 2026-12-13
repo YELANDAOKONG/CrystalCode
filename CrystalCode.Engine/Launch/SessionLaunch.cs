@@ -39,6 +39,8 @@ public sealed record SessionLaunch(
     IReadOnlyList<DirectoryAccess>? AdditionalRoots = null,
     bool Forked = false)
 {
+    public SessionSource Source { get; init; } = SessionSource.Terminal;
+
     internal Func<IReadOnlyList<IWebSearchBackend>>? CreateSearchBackends { get; init; }
 
     public CodingSession CreateSession(SessionFrontEnd frontEnd, PluginRegistry plugins)
@@ -58,6 +60,7 @@ public sealed record SessionLaunch(
             Access,
             AdditionalRoots,
             Forked,
-            builtInSearchBackends: CreateSearchBackends?.Invoke());
+            builtInSearchBackends: CreateSearchBackends?.Invoke(),
+            source: Source);
     }
 }

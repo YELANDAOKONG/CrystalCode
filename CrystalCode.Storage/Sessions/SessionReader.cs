@@ -10,9 +10,14 @@ internal static class SessionReader
     private const string ParentScope = "";
 
     public static StoredSession? Load(
-        SessionDbContext db, string id, bool includeContentParts = true, bool includeReasoningTotals = true)
+        SessionDbContext db, string id, bool includeContentParts = true, bool includeReasoningTotals = true,
+        bool includeClassification = true)
     {
-        var header = db.Sessions.AsNoTracking().SingleOrDefault(row => row.Id == id);
+        // Conversion opens older databases read-only and cannot add the missing columns.
+        var headers = includeClassification
+            ? db.Sessions
+            : db.Sessions.FromSqlRaw("SELECT *, NULL AS Source, NULL AS Category FROM Sessions");
+        var header = headers.AsNoTracking().SingleOrDefault(row => row.Id == id);
         if (header is null)
         {
             return null;

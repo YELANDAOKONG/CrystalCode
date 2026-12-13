@@ -186,6 +186,7 @@ public static class SessionLauncher
                 {
                     var picked = await ChooseAsync(
                         chooser,
+                        sessions,
                         sessions.List(workspace),
                         listWorkspace: false,
                         "No session for this workspace",
@@ -218,6 +219,7 @@ public static class SessionLauncher
 
                     var picked = await ChooseAsync(
                         chooser,
+                        sessions,
                         sessions.List(workspace),
                         listWorkspace: false,
                         "No session for this workspace",
@@ -238,6 +240,7 @@ public static class SessionLauncher
                 {
                     var picked = await ChooseAsync(
                         chooser,
+                        sessions,
                         sessions.List(workspaceRoot: null),
                         listWorkspace: true,
                         "No sessions",
@@ -325,6 +328,7 @@ public static class SessionLauncher
             roots,
             request.Fork && resumed is not null)
         {
+            Source = request.Source,
             CreateSearchBackends = request.CreateSearchBackends
         });
     }
@@ -379,6 +383,7 @@ public static class SessionLauncher
 
     private static async Task<(SessionLaunchResult? Failure, string? Id)> ChooseAsync(
         ISessionChooser? chooser,
+        SessionStore store,
         IReadOnlyList<SessionSummary> available,
         bool listWorkspace,
         string emptyMessage,
@@ -394,7 +399,7 @@ public static class SessionLauncher
             return (SessionLaunchResult.Failed(SessionLaunchFailureKind.ResumeNeedsOperator, ResumeNeedsOperator), null);
         }
 
-        var id = await chooser.ChooseAsync(available, currentId: null, listWorkspace, cancellationToken);
+        var id = await chooser.ChooseAsync(available, currentId: null, listWorkspace, store.Move, cancellationToken);
         return id is null
             ? (SessionLaunchResult.Failed(SessionLaunchFailureKind.Declined, string.Empty), null)
             : (null, id);

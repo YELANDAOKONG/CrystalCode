@@ -31,12 +31,13 @@ internal sealed class StartupPrompts(InteractionBroker broker, Action<string> se
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
         setState(ServerState.AwaitingOperator);
         try
         {
-            return await broker.ChooseAsync(sessions, currentId, listWorkspace, cancellationToken);
+            return await broker.ChooseAsync(sessions, currentId, listWorkspace, move, cancellationToken);
         }
         finally
         {

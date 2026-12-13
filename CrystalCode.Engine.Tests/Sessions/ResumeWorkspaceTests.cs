@@ -189,6 +189,33 @@ public sealed class ResumeWorkspaceTests
         opened.Session.Close();
     }
 
+    [Fact]
+    public async Task Resume_MoveCurrentSurvivesSaveAndForkUsesTheNewEntry()
+    {
+        using var home = new TemporaryHome();
+        using var current = new TemporaryWorkspace();
+        var store = new SessionStore(home.Home);
+        var id = SaveSession(home, "abcd", current.Path, "task");
+        Assert.True(store.TryLoad(id, out var saved));
+        saved.Source = "run";
+        store.Save(saved);
+        var chooser = new ScriptedSessionChooser(null) { MoveCurrentTo = SessionCategory.Interactive };
+        var opened = Open(home, current.Path, chooser, new ScriptedTrustPrompt(accept: true));
+        await opened.Session.SubmitAsync("/resume " + id, CancellationToken.None);
+        await opened.Session.SubmitAsync("/resume", CancellationToken.None);
+        await opened.Session.SubmitAsync("/fork", CancellationToken.None);
+        var fork = opened.Session.SessionId;
+        opened.Session.Close();
+
+        Assert.NotEqual(id, fork);
+        Assert.True(store.TryLoad(id, out var moved));
+        Assert.Equal("run", moved.Source);
+        Assert.Equal("interactive", moved.Category);
+        Assert.True(store.TryLoad(fork, out var branch));
+        Assert.Equal("terminal", branch.Source);
+        Assert.Null(branch.Category);
+    }
+
     private static string SaveSession(TemporaryHome home, string id, string workspace, string text)
     {
         var root = Root(workspace);

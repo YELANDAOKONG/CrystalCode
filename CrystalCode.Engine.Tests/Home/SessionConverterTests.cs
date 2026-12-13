@@ -159,6 +159,7 @@ public sealed class SessionConverterTests
     [Theory]
     [InlineData(3)]
     [InlineData(4)]
+    [InlineData(5)]
     public void Convert_ReadsEarlierSchemasWithoutUpgradingTheSource(int version)
     {
         using var root = new TemporaryHome();
@@ -170,14 +171,23 @@ public sealed class SessionConverterTests
             ExecuteSql(database, "DROP TABLE TranscriptContentParts;");
         }
 
-        ExecuteSql(database, $"DROP TABLE ReasoningTotals; PRAGMA user_version = {version};");
+        if (version < 5)
+        {
+            ExecuteSql(database, "DROP TABLE ReasoningTotals;");
+        }
+
+        ExecuteSql(database, $"""
+            ALTER TABLE Sessions DROP COLUMN Source;
+            ALTER TABLE Sessions DROP COLUMN Category;
+            PRAGMA user_version = {version};
+            """);
 
         var result = SessionConverter.Convert(root.Home, SessionStorageKind.Sqlite, SessionStorageKind.Json);
 
         Assert.Equal(1, result.Converted);
         Assert.Empty(result.Errors);
         Assert.Equal((long)version, ExecuteSql(database, "PRAGMA user_version;"));
-        Assert.Equal(0L, ExecuteSql(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'ReasoningTotals';"));
+        Assert.Equal(0L, ExecuteSql(database, "SELECT COUNT(*) FROM pragma_table_info('Sessions') WHERE name = 'Source';"));
         var json = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         Assert.True(json.TryLoad("legacy", out var copied));
         Assert.Equal("preserved", copied.Items[0].Text);

@@ -414,7 +414,13 @@ separate library with no terminal code. The product can:
   directory when the choice names one; and fork into a new independent session.
   The terminal resume picker is full-screen both at launch and inside a
   session. It supports typing to filter, keyboard selection, and mouse wheel
-  scrolling;
+  scrolling. It opens on Interactive. Tab cycles through Interactive,
+  Automation, and All without clearing the search. Right opens Move, Tab
+  selects a category or resets to the source default, Enter confirms, and
+  Esc cancels. A move persists even if the operator leaves without resuming.
+  Sessions created by `crystal run` default to Automation. Other sessions,
+  including older sessions without a recorded source, default to Interactive.
+  Direct resume by id and `/sessions` include both categories;
 - discover OpenCode-compatible agent skills and load them through the
   `skill` tool when Skills is enabled;
 - discover operator tool sets under `~/.crystal/tools` and

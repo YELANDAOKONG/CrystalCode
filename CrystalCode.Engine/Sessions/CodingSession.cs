@@ -1330,6 +1330,9 @@ public sealed class CodingSession : ITurnObserver
     private Dictionary<(ResourceKind Kind, int Number), MultimodalContent> _resources = [];
     private readonly Dictionary<int, string?> _draftImages = [];
     private int _nextImageNumber = 1;
+    private readonly string _entrySource;
+    private string? _sessionSource;
+    private string? _category;
     private string _sessionId;
     private SessionLock? _sessionLock;
     private DateTimeOffset _sessionCreatedUtc;
@@ -1383,6 +1386,7 @@ public sealed class CodingSession : ITurnObserver
         IReadOnlyList<DirectoryAccess>? launchAccess,
         IReadOnlyList<DirectoryAccess>? additionalRoots,
         bool forked,
+        SessionSource source,
         SessionLock sessionLock)
     {
         ArgumentNullException.ThrowIfNull(frontEnd);
@@ -1456,6 +1460,8 @@ public sealed class CodingSession : ITurnObserver
         _promptResolution = ResolvePrompts();
         _prompts = _promptResolution.Prompts;
         ReloadSkills();
+        _entrySource = source.ToString().ToLowerInvariant();
+        _sessionSource = _entrySource;
         _sessionId = sessionLock.Id;
         _sessionLock = sessionLock;
         _sessionCreatedUtc = DateTimeOffset.UtcNow;
@@ -1463,7 +1469,7 @@ public sealed class CodingSession : ITurnObserver
         _replayOnStart = resume is not null;
         if (resume is not null)
         {
-            ApplyDocument(resume);
+            ApplyDocument(resume, forked: forked);
         }
         else
         {
@@ -1505,7 +1511,8 @@ public sealed class CodingSession : ITurnObserver
         IReadOnlyList<DirectoryAccess>? launchAccess = null,
         IReadOnlyList<DirectoryAccess>? additionalRoots = null,
         bool forked = false,
-        IReadOnlyList<IWebSearchBackend>? builtInSearchBackends = null)
+        IReadOnlyList<IWebSearchBackend>? builtInSearchBackends = null,
+        SessionSource source = SessionSource.Terminal)
     {
         if (resume is not null && !DirectoryAccessPolicy.TryValidateSaved(resume.Access, out var error))
         {
@@ -1536,6 +1543,7 @@ public sealed class CodingSession : ITurnObserver
                 launchAccess,
                 additionalRoots,
                 forked,
+                source,
                 sessionLock);
         }
         catch
@@ -1599,7 +1607,9 @@ public sealed class CodingSession : ITurnObserver
                 summary.Preview,
                 current,
                 open,
-                summary.Topic));
+                summary.Topic,
+                summary.Source ?? "unknown",
+                summary.Category.ToString().ToLowerInvariant()));
         }
 
         return sessions;
@@ -6641,6 +6651,31 @@ public sealed class CodingSession : ITurnObserver
             ? _settings.ShowCompactionSummary
             : _settings.ShowAutomaticCompactionSummary;
 
+    private string? MoveSession(string id, SessionCategory? category)
+    {
+        if (id != _sessionId)
+        {
+            return _sessionStore.Move(id, category);
+        }
+
+        // This session already owns the lock. Keep subsequent checkpoints in sync.
+        lock (_childGate)
+        {
+            lock (_usageGate)
+            {
+                if (!_sessionStore.TryLoad(id, out var document))
+                {
+                    return "Session no longer available.";
+                }
+
+                document.Category = SessionStore.CategoryValue(category);
+                _sessionStore.SavePreservingTimestamps(document);
+                _category = document.Category;
+                return null;
+            }
+        }
+    }
+
     private void SaveSession()
     {
         lock (_childGate)
@@ -6729,6 +6764,8 @@ public sealed class CodingSession : ITurnObserver
             CacheUsageSamples = cache.Samples,
             Children = _children.Snapshot().ToList(),
             Topic = topic,
+            Source = _sessionSource,
+            Category = _category,
             TopicSource = topicSource,
             Pursue = WritePursue()
         };
@@ -6746,6 +6783,8 @@ public sealed class CodingSession : ITurnObserver
         _topicNaming.Reset(null, byOperator: false);
         Publish(new ImageHistoryInvalidated());
         _sessionId = nextSessionId;
+        _sessionSource = _entrySource;
+        _category = null;
         Volatile.Write(ref _providerUsage, new ProviderUsageLedger(_sessionId));
         Volatile.Write(ref _savedCacheUsage, null);
         _sessionCreatedUtc = DateTimeOffset.UtcNow;
@@ -6857,6 +6896,7 @@ public sealed class CodingSession : ITurnObserver
             available,
             _sessionId,
             listWorkspace: false,
+            MoveSession,
             cancellationToken);
         if (chosen is null)
         {
@@ -6900,6 +6940,7 @@ public sealed class CodingSession : ITurnObserver
             available,
             _sessionId,
             listWorkspace,
+            MoveSession,
             cancellationToken);
         if (chosen is null)
         {
@@ -7109,7 +7150,7 @@ public sealed class CodingSession : ITurnObserver
                     source,
                     ClaimFreshSession(),
                     _workspace.Root,
-                    DateTimeOffset.UtcNow));
+                    DateTimeOffset.UtcNow), forked: true);
                 _pursue = null;
                 SeedWorkspaceDefaults();
                 SaveSession();
@@ -7201,7 +7242,7 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private void ApplyDocument(SessionDocument document, bool preserveLiveCache = false)
+    private void ApplyDocument(SessionDocument document, bool preserveLiveCache = false, bool forked = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ClearFailedRequestRetry();
@@ -7223,6 +7264,8 @@ public sealed class CodingSession : ITurnObserver
         _settings = _settings.WithSessionDisabledBuiltInTools(
             SessionMapper.ReadDisabledBuiltInTools(document.DisabledBuiltInTools));
         _sessionId = document.Id!;
+        _sessionSource = forked ? _entrySource : document.Source;
+        _category = forked ? null : document.Category;
         if (preserveLiveCache)
         {
             Volatile.Write(ref _providerUsage, Volatile.Read(ref _providerUsage).NextTurn());

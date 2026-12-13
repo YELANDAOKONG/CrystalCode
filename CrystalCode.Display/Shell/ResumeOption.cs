@@ -7,4 +7,6 @@ public sealed record ResumeOption(
     string Preview,
     string Workspace,
     DateTimeOffset? UpdatedUtc,
-    int UserTurns);
+    int UserTurns,
+    ResumeGroup Group = ResumeGroup.Interactive,
+    ResumeGroup DefaultGroup = ResumeGroup.Interactive);

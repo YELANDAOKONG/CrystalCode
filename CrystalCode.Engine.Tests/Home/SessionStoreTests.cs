@@ -10,6 +10,36 @@ namespace CrystalCode.Engine.Tests.Home;
 
 public sealed class SessionStoreTests
 {
+    [Theory]
+    [InlineData(SessionStorageKind.Json)]
+    [InlineData(SessionStorageKind.Sqlite)]
+    public void Move_PreservesCreationSourceAndTimestamps(SessionStorageKind kind)
+    {
+        using var home = new TemporaryHome();
+        var store = new SessionStore(home.Home, new SessionStorageOptions(kind));
+        store.Save(new SessionDocument
+        {
+            Id = "saved",
+            Source = "run",
+            Workspace = home.Root,
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "task" }]
+        });
+        var original = Assert.Single(store.List());
+        Assert.Equal(SessionCategory.Automation, original.Category);
+        Assert.Null(store.Move(original.Id, SessionCategory.Interactive));
+        Assert.True(store.TrySummarize(original.Id, out var moved));
+        Assert.Equal(original with { CategoryOverride = "interactive" }, moved);
+        Assert.Equal(SessionCategory.Interactive, moved.Category);
+        Assert.True(store.TryLock(original.Id, out var held));
+        using (held)
+        {
+            Assert.NotNull(store.Move(original.Id, null));
+        }
+
+        Assert.Null(store.Move(original.Id, null));
+        Assert.Equal(original, Assert.Single(store.List()));
+    }
+
     [Fact]
     public void Save_ThenLoadLatestForWorkspace()
     {

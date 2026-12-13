@@ -11,6 +11,7 @@ internal sealed class SessionPicker(SessionRenderer renderer) : ISessionChooser
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessions);
@@ -25,7 +26,18 @@ internal sealed class SessionPicker(SessionRenderer renderer) : ISessionChooser
             session.Preview,
             session.Workspace,
             session.UpdatedUtc,
-            session.UserTurns)).ToArray();
-        return renderer.ReadResumePickerAsync(new ResumePicker(options, currentId, listWorkspace), cancellationToken);
+            session.UserTurns,
+            Group(session.Category),
+            Group(session.DefaultCategory))).ToArray();
+        return renderer.ReadResumePickerAsync(new ResumePicker(options, currentId, listWorkspace),
+            (id, group) => move(id, group switch
+            {
+                ResumeGroup.Interactive => SessionCategory.Interactive,
+                ResumeGroup.Automation => SessionCategory.Automation,
+                _ => null
+            }), cancellationToken);
+
+        static ResumeGroup Group(SessionCategory category) => category == SessionCategory.Automation
+            ? ResumeGroup.Automation : ResumeGroup.Interactive;
     }
 }

@@ -35,6 +35,7 @@ internal sealed class StartupPrompt : IWorkspaceTrustPrompt, ISessionChooser
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessions);
@@ -48,6 +49,7 @@ internal sealed class StartupPrompt : IWorkspaceTrustPrompt, ISessionChooser
                     sessions,
                     currentId,
                     listWorkspace,
+                    move,
                     interrupt.Token);
             }
         }

@@ -13,8 +13,19 @@ public sealed record SessionSummary(
     int UserTurns,
     string Preview,
     string? Mode = null,
-    string? Topic = null)
+    string? Topic = null,
+    string? Source = null,
+    string? CategoryOverride = null)
 {
+    public SessionCategory DefaultCategory => Source == "run" ? SessionCategory.Automation : SessionCategory.Interactive;
+
+    public SessionCategory Category => CategoryOverride switch
+    {
+        "interactive" => SessionCategory.Interactive,
+        "automation" => SessionCategory.Automation,
+        _ => DefaultCategory
+    };
+
     /// <summary>The topic when there is one, otherwise the first user message.</summary>
     public string Title => Topic ?? Preview;
 }

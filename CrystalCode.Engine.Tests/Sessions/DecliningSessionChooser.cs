@@ -10,6 +10,7 @@ internal sealed class DecliningSessionChooser : ISessionChooser
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -235,6 +235,32 @@ public sealed class SessionStore
             return false;
         }
 
+        return TryEdit(normalized, document =>
+        {
+            document.Topic = topic;
+            document.TopicSource = "operator";
+        }, out error);
+    }
+
+    internal string? Move(string id, SessionCategory? category)
+    {
+        var value = CategoryValue(category);
+        return TryEdit(id, document => document.Category = value, out var error)
+            ? null
+            : error ?? "Session no longer available.";
+    }
+
+    internal static string? CategoryValue(SessionCategory? category) => category switch
+    {
+        null => null,
+        SessionCategory.Interactive => "interactive",
+        SessionCategory.Automation => "automation",
+        _ => throw new ArgumentOutOfRangeException(nameof(category))
+    };
+
+    private bool TryEdit(string normalized, Action<SessionDocument> edit, out string? error)
+    {
+        error = null;
         if (!TryLock(normalized, out var sessionLock))
         {
             error = SessionResume.InUseMessage(normalized);
@@ -248,8 +274,7 @@ public sealed class SessionStore
             return false;
         }
 
-        document.Topic = topic;
-        document.TopicSource = "operator";
+        edit(document);
         source.SavePreservingTimestamps(document);
         return true;
     }
@@ -399,7 +424,8 @@ public sealed class SessionStore
             ? Database.List(MatchingWorkspaces(workspaceRoot))
                 .Select(static row => new SessionSummary(
                     row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
-                    Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic)))
+                    Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic),
+                    row.Source, row.Category))
                 .ToArray()
             : ReadListed(workspaceRoot)
                 .Select(static entry => Summarize(entry.Document))
@@ -546,7 +572,8 @@ public sealed class SessionStore
 
             summary = new SessionSummary(
                 row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
-                Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic));
+                Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic),
+                row.Source, row.Category);
             return true;
         }
 
@@ -571,7 +598,9 @@ public sealed class SessionStore
             Math.Max(0, document.UserTurns),
             FirstUserText(document),
             document.Mode,
-            SessionTopic.Normalize(document.Topic));
+            SessionTopic.Normalize(document.Topic),
+            document.Source,
+            document.Category);
 
     private IEnumerable<string> EnumerateFiles()
     {
@@ -820,6 +849,8 @@ public sealed class SessionStore
         CacheUsage = source.CacheUsage,
         CacheUsageSamples = source.CacheUsageSamples,
         Topic = source.Topic,
+        Source = source.Source,
+        Category = source.Category,
         TopicSource = source.TopicSource,
         Pursue = source.Pursue,
         Children = source.Children.Select(child => child with

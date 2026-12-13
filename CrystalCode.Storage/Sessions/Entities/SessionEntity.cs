@@ -35,6 +35,10 @@ public sealed class SessionEntity
 
     public string? Topic { get; set; }
 
+    public string? Source { get; set; }
+
+    public string? Category { get; set; }
+
     public string? TopicSource { get; set; }
 
     /// <summary>The last usage snapshot. All three are null when none was recorded.</summary>

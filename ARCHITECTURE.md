@@ -248,9 +248,10 @@ SQLite holds POSIX locks on the same database in that process. SQLite opens
 existing files itself. Session locks remain
 per-id OS file locks under `sessions/`. Schema creation is
 serialized by SQLite's immediate write transaction; a nonzero schema version
-outside the supported range is refused. Schemas 3 and 4 upgrade
-transactionally by adding any missing transcript-content and reasoning
-totals tables. Conversion reads either earlier schema without upgrading it.
+outside the supported range is refused. Schemas 3 through 5 upgrade
+transactionally to schema 6 by adding any missing transcript-content and
+reasoning totals tables and the Source and Category columns on Sessions.
+Conversion reads earlier supported schemas without upgrading them.
 The upgrades are documented in [Session storage formats](docs/session-storage.md).
 The native SQLite
 package is pinned because its Linux x64 and ARM64 builds require glibc 2.28;
@@ -1280,6 +1281,21 @@ to validate a named value and produce the shared slash command; front ends
 submit it through the runner, preserving busy refusals and persistence.
 
 ## Session and turn
+
+The launching front end supplies the creation source (terminal, run,
+server, web, or bridge). Resume keeps the stored source and category override.
+A new session, including clear and fork, uses the current entry source and
+no override. Engine derives Automation for run and Interactive otherwise.
+Archived is reserved in SessionCategory and has no behavior. Unknown stored
+values survive a round trip. Neither field affects trust or execution.
+
+The terminal filters summaries locally. ISessionChooser receives a move
+callback with a nullable category (null restores the default). It writes
+under the session lock without advancing timestamps, using the selected
+backend for inactive sessions and synchronizing the current session with
+its subsequent saves. Server and Bridge list all categories and expose
+source and effective category in saved-session metadata.
+
 
 One user message is one turn:
 

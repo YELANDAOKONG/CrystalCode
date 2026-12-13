@@ -355,7 +355,9 @@ public sealed class ServerSessionTests
         Assert.Equal("default", current.GetProperty("type").GetString());
         Assert.Contains(options.GetProperty("options").EnumerateArray(), static option => option.GetProperty("id").GetString() == "approval");
         Assert.Contains(sessions.GetProperty("sessions").EnumerateArray(), static saved =>
-            saved.GetProperty("current").GetBoolean() && saved.GetProperty("open").GetBoolean());
+            saved.GetProperty("current").GetBoolean() && saved.GetProperty("open").GetBoolean()
+            && saved.GetProperty("source").GetString() == "server"
+            && saved.GetProperty("category").GetString() == "interactive");
         Assert.Contains(agents.GetProperty("agents").EnumerateArray(), static agent => agent.GetProperty("name").GetString() == "general");
         Assert.False(skills.GetProperty("enabled").GetBoolean());
         Assert.False(mcp.GetProperty("enabled").GetBoolean());

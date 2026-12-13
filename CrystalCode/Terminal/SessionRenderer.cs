@@ -2077,7 +2077,8 @@ public sealed class SessionRenderer : IDisposable
             pageRows,
             out delta);
 
-    internal async Task<string?> ReadResumePickerAsync(ResumePicker picker, CancellationToken cancellationToken)
+    internal async Task<string?> ReadResumePickerAsync(
+        ResumePicker picker, Func<string, ResumeGroup?, string?> move, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
@@ -2107,14 +2108,35 @@ public sealed class SessionRenderer : IDisposable
                     foreach (var item in _decoder.Push(burst))
                     {
                         picker.Handle(item);
-                        if (picker.Closed)
+                        if (picker.Closed || picker.PendingMove is not null)
                         {
                             break;
                         }
                     }
 
-                    if (!picker.Closed)
+                    if (!picker.Closed && picker.PendingMove is null)
                     {
+                        PaintUnlocked(force: true);
+                    }
+                }
+
+                // Storage and session locks must be acquired outside the renderer lock.
+                if (picker.PendingMove is { } request)
+                {
+                    string? error;
+                    try
+                    {
+                        error = move(request.Id, request.Destination);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                        or System.Data.Common.DbException or InvalidOperationException)
+                    {
+                        error = "Could not update the session category.";
+                    }
+
+                    lock (_gate)
+                    {
+                        picker.CompleteMove(error);
                         PaintUnlocked(force: true);
                     }
                 }

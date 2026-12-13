@@ -7,6 +7,11 @@ namespace CrystalCode.Storage.Sessions.Models;
 /// <summary>The session header and the small ordered lists saved with it.</summary>
 internal static class SessionModel
 {
+    internal const string UpgradeClassification = """
+        ALTER TABLE "Sessions" ADD COLUMN "Source" TEXT NULL;
+        ALTER TABLE "Sessions" ADD COLUMN "Category" TEXT NULL;
+        """;
+
     internal const string UpgradeReasoningTotals = """
         CREATE TABLE "ReasoningTotals" (
             "SessionId" TEXT NOT NULL CONSTRAINT "PK_ReasoningTotals" PRIMARY KEY,
