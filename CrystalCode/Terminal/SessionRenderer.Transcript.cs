@@ -1,3 +1,4 @@
+using CrystalCode.Display.Cards;
 using CrystalCode.Display.Input;
 using CrystalCode.Display.Input.Interfaces;
 using CrystalCode.Display.Paint;
@@ -10,6 +11,12 @@ public sealed partial class SessionRenderer
 {
     private TranscriptPreferences? _preferences;
     private int _sidebarPage;
+    private int _sidebarWidth;
+    private SidebarTabs Tabs => new(_childSessions.Count > 0, _pursue is not null);
+
+    private TranscriptLayout VisibleLayout(TranscriptLayout layout) =>
+        Tabs.Active(layout.SidebarSession, layout.SidebarDetail) is "Todos" or "Session"
+            ? layout with { SidebarDetail = null } : layout;
     private int _menuRow = -1;
     private bool _visibilityMenu;
     private bool _browsing;
@@ -80,7 +87,7 @@ public sealed partial class SessionRenderer
                 ChangeVisibility(key);
                 return;
             }
-            var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1);
+            var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1, Tabs);
             ApplyLayout(updated);
         }
     }
@@ -117,7 +124,7 @@ public sealed partial class SessionRenderer
         }
         if (_menuRow >= 0)
         {
-            HandleSettingsMenu(item, key, layout);
+            HandleSettingsMenu(item, key, VisibleLayout(layout));
             return true;
         }
         if (layout.TodoSidebar
@@ -130,7 +137,7 @@ public sealed partial class SessionRenderer
         {
             ApplyLayout(key == ConsoleKey.F10
                 ? layout with { TodoSidebar = !layout.TodoSidebar }
-                : layout with { TodoSidebar = true, SidebarSession = !layout.SidebarSession });
+                : TranscriptPreferences.CycleSidebar(layout, Tabs, 1, includeOff: false));
             return true;
         }
         if (layout.TodoSidebar && item is InputClick { Row: 0 } tab && _viewWidth > 0)
@@ -138,13 +145,15 @@ public sealed partial class SessionRenderer
             var column = tab.Column - _viewWidth - TranscriptScrollbar.Columns;
             if (column >= 0)
             {
-                if (column is >= 4 and <= 18 && layout.SidebarSession == (column >= 11))
+                var tabs = Tabs;
+                var target = tabs.Hit(_sidebarWidth, column);
+                if (target == tabs.Active(layout.SidebarSession, layout.SidebarDetail))
                 {
                     _sidebarPage++;
                 }
-                else if (column is >= 4 and <= 18)
+                else if (target is not null)
                 {
-                    ApplyLayout(layout with { SidebarSession = column >= 11 });
+                    ApplyLayout(TranscriptPreferences.SelectSidebar(layout, target));
                 }
                 return true;
             }

@@ -9,16 +9,69 @@ internal static class SessionSidebar
 
     internal static IReadOnlyList<PaintLine> Attach(
         IReadOnlyList<PaintLine> transcript, IReadOnlyList<TodoBarItem> items, int width,
-        ShellChrome chrome, bool session, bool showTodos, int page = 0, int todoSpacing = 1)
+        ShellChrome chrome, bool session, bool showTodos, int page = 0, int todoSpacing = 1,
+        SidebarTabs? available = null, string? detail = null, IEnumerable<SidebarSection>? sections = null)
     {
         var content = width - 5;
         var rows = new List<PaintLine>();
-        var tabs = Join(PaintLine.Colored(session ? Theme.Muted : $"bold {Theme.Accent}", "Todos"),
-            PaintLine.Colored(session ? $"bold {Theme.Accent}" : Theme.Muted, "   Session"));
+        available ??= new(false, false);
+        var active = available.Active(session, detail);
+        var tabs = PaintLine.Blank;
+        foreach (var (name, label, start) in available.Positions(width))
+        {
+            var gap = start - 4 - tabs.Plain.Length;
+            tabs = Join(tabs, PaintLine.Colored(active == name ? $"bold {Theme.Accent}" : Theme.Muted,
+                new string(' ', gap) + label));
+        }
         var rule = PaintLine.Colored(Theme.Rule, new string('─', content));
         rows.Add(tabs);
         rows.Add(rule);
-        if (session)
+        if (active == "Session")
+        {
+            AddSession();
+        }
+        else if (active != "Todos" && sections is not null)
+        {
+            foreach (var section in sections)
+            {
+                Section(section.Title, section.Fields);
+            }
+        }
+        if (active != "Todos")
+        {
+            var capacity = Math.Max(1, transcript.Count - 2);
+            if (rows.Count > transcript.Count)
+            {
+                var pages = SessionPages(rows, capacity);
+                var current = page % pages.Count;
+                rows = [PageHeader(current, pages.Count), rule, .. pages[current]];
+            }
+        }
+        else if (!showTodos || items.Count == 0)
+        {
+            rows.Add(PaintLine.Colored(Theme.Muted, showTodos ? "No tasks yet" : "Hidden · /todos bar on"));
+        }
+        else
+        {
+            var capacity = Math.Max(1, transcript.Count - 3);
+            var pages = (items.Count - 1) / capacity + 1;
+            var current = page % pages;
+            if (pages > 1)
+            {
+                rows[0] = PageHeader(current, pages);
+            }
+            AddTodos(rows, items, content, current * capacity, transcript.Count, todoSpacing);
+        }
+        var border = PaintLine.Colored(Theme.Rule, " │  ");
+        var result = transcript.ToArray();
+        for (var i = 0; i < result.Length; i++)
+        {
+            var body = i < rows.Count ? rows[i] : PaintLine.Blank;
+            result[i] = Join(result[i], Join(border, body.Fit(content)));
+        }
+        return result;
+
+        void AddSession()
         {
             Section("Current session",
                 ("Topic", chrome.Topic),
@@ -57,41 +110,17 @@ internal static class SessionSidebar
                 ("Tools", chrome.ToolCount.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("Queued", chrome.Queued.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 ("Agents", chrome.AgentsEnabled ? $"{chrome.AgentsRunning} running, {chrome.AgentsQueued} queued" : "Off"));
-            var capacity = Math.Max(1, transcript.Count - 2);
-            if (rows.Count > transcript.Count)
-            {
-                var pages = SessionPages(rows, capacity);
-                var current = page % pages.Count;
-                rows = [PageHeader(current, pages.Count), rule, .. pages[current]];
-            }
         }
-        else if (!showTodos || items.Count == 0)
-        {
-            rows.Add(PaintLine.Colored(Theme.Muted, showTodos ? "No tasks yet" : "Hidden · /todos bar on"));
-        }
-        else
-        {
-            var capacity = Math.Max(1, transcript.Count - 3);
-            var pages = (items.Count - 1) / capacity + 1;
-            var current = page % pages;
-            if (pages > 1)
-            {
-                rows[0] = PageHeader(current, pages);
-            }
-            AddTodos(rows, items, content, current * capacity, transcript.Count, todoSpacing);
-        }
-        var border = PaintLine.Colored(Theme.Rule, " │  ");
-        var result = transcript.ToArray();
-        for (var i = 0; i < result.Length; i++)
-        {
-            var body = i < rows.Count ? rows[i] : PaintLine.Blank;
-            result[i] = Join(result[i], Join(border, body.Fit(content)));
-        }
-        return result;
 
         PaintLine PageHeader(int current, int count)
         {
             var number = $"{current + 1}/{count}";
+            if (tabs.Plain.Length + number.Length >= content)
+            {
+                rule = PaintLine.Colored(Theme.Rule, new string('─', content - number.Length - 1) + " " + number);
+                rows[1] = rule;
+                return tabs;
+            }
             var counter = PaintLine.Colored(Theme.Muted, number.PadLeft(content - TextWidth.Measure(tabs.Plain)));
             return Join(tabs, counter);
         }

@@ -35,7 +35,7 @@ internal static class LayoutMenu
             ("User preview", layout.Preview == 0 ? "Full" : $"{layout.Preview} lines", "Limit the preview of long user messages."),
             ("Fade in", On(layout.FadeIn), "Briefly fade in new messages."),
             ("Message spacing", Spacing(layout.MessageSpacing), "Add blank lines between visible transcript blocks."),
-            ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarSession ? "Session" : "Todos", "Show the right sidebar and choose its active tab."),
+            ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarDetail ?? (layout.SidebarSession ? "Session" : "Todos"), "Show the right sidebar and choose its active tab."),
             ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits."),
             ("Resume density", layout.ResumeDensity switch
             {

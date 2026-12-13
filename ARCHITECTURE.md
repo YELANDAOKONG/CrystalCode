@@ -3872,14 +3872,18 @@ and when each child entered its current status. Rebuilding a view uses those
 times for progress captions, retry deadlines and turn duration. Repeated
 deltas with the same caption keep the original start. When the session has todos, a pinned `Todos` bar sits
 above the progress row and status bar by default. The terminal stores sidebar visibility
-(`todoSidebar`) and the selected tab (`sidebarSession`) in transcript.json.
+(`todoSidebar`) and the selected tab (`sidebarSession` and optional `sidebarDetail`) in transcript.json.
+Agents and Pursue use Session as the fallback for older readers or absent
+data. The terminal projects existing child and pursuit snapshots into
+labeled sections. Display shares tab positions between painting and hit
+testing, shortening Todos and Session to Todo and Info when needed.
 F10 toggles visibility, F12 switches tabs and opens the sidebar, and F4
-cycles Off, Todos and Session. The sidebar takes a third of the width
-clamped to 28–44 columns after the transcript scrollbar. Both tabs suppress the
+cycles Off and all available tabs. The sidebar takes a third of the width
+clamped to 28–44 columns after the transcript scrollbar. All tabs suppress the
 bottom todo bar, including on resume. While open, the sidebar and transcript
 share a full-width rule above the overlay and lower controls. Its junction
 aligns with the sidebar border. Sidebar page numbers appear at the right
-of the tab row only when needed. Shortcut hints live in help. The Todos tab respects
+of the tab row when needed, moving to the rule below if space runs out. Shortcut hints live in help. The Todos tab respects
 bar visibility but ignores the bottom bar item limit. It reserves one row
 per task before adding gaps and wrapping, pages overflow by available
 height and counts completed items across all pages. Session

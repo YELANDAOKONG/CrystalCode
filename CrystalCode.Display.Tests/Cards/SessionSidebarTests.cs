@@ -7,6 +7,38 @@ namespace CrystalCode.Display.Tests.Cards;
 
 public sealed class SessionSidebarTests
 {
+    [Fact]
+    public void NarrowSidebar_AllTabsAreClickableAndPagesFitOnRule()
+    {
+        var tabs = new SidebarTabs(true, true);
+        var left = Enumerable.Repeat(PaintLine.Blank, 4).ToArray();
+        var rows = SessionSidebar.Attach(left, [], 28, new(), true, true, available: tabs, detail: "Pursue",
+            sections: [new("Pursue", ("Status", "active"), ("Checks", "2"))]);
+
+        Assert.EndsWith("Todo Info Agents Pursue", rows[0].Plain);
+        Assert.EndsWith("1/2", rows[1].Plain);
+        Assert.Contains("active", rows[3].Plain);
+        foreach (var name in new[] { "Agents", "Pursue" })
+        {
+            var start = rows[0].Plain.IndexOf(name, StringComparison.Ordinal);
+            Assert.Equal(name, tabs.Hit(28, start));
+            Assert.Equal(name, tabs.Hit(28, start + name.Length - 1));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, "Todos Session")]
+    [InlineData(true, false, "Todos Session Agents")]
+    [InlineData(false, true, "Todos Session Pursue")]
+    [InlineData(true, true, "Todos Session Agents Pursue")]
+    public void Tabs_FollowRecordedState(bool children, bool pursuit, string expected)
+    {
+        var tabs = new SidebarTabs(children, pursuit);
+        Assert.Equal(expected, string.Join(" ", tabs.Names));
+        Assert.Equal(children ? "Agents" : "Session", tabs.Active(true, "Agents"));
+        Assert.Equal(pursuit ? "Pursue" : "Session", tabs.Active(true, "Pursue"));
+    }
+
     [Theory]
     [InlineData(80, 28)]
     [InlineData(96, 32)]

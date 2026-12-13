@@ -1429,6 +1429,27 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
+    private IEnumerable<SidebarSection> SidebarSections()
+    {
+        if (_log.Layout?.SidebarDetail == "Agents")
+        {
+            foreach (var child in _childSessions)
+            {
+                yield return new("Agent " + child.Id[..Math.Min(8, child.Id.Length)],
+                    ("Agent", child.Agent), ("Status", child.Status), ("Task", child.Label),
+                    ("Calls", $"{child.ModelCalls} model, {child.ToolCalls} tools"), ("Reason", child.StopReason ?? ""));
+            }
+        }
+        else if (_pursue is { } state)
+        {
+            yield return new("Pursue", ("Status", PursueState.StatusToken(state.Status)),
+                ("Phase", state.Phase == PursuePhase.None ? "" : PursueState.PhaseToken(state.Phase)),
+                ("Checks", $"{state.Checks}"), ("Continues", $"{state.Continuations}"),
+                ("Stalls", $"{state.Stalls}"), ("Objective", state.Objective),
+                ("Reason", state.Reason), ("Next", state.NextStep));
+        }
+    }
+
     internal void SetChildSessions(IReadOnlyList<CrystalCode.Engine.Home.ChildSessionDocument> children, string? focus,
         bool repaint = true)
     {
@@ -2735,7 +2756,7 @@ public sealed partial class SessionRenderer : IDisposable
             "f6           Quick prompts; Tab: Fill / Send",
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
-            "f10          Toggle sidebar; F12 switches Todos and Session",
+            "f10          Toggle sidebar; F12 cycles available tabs",
             "shift+f12    Next sidebar page",
             "f9           Pursue checks and evidence; /pursue view also opens",
             "empty enter  Send the queue now",
@@ -2930,7 +2951,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             var menu = _visibilityMenu
                 ? PaintVisibility(width, height)
-                : LayoutMenu.Paint(layout, _menuRow, width, height, _preferences?.Error);
+                : LayoutMenu.Paint(VisibleLayout(layout), _menuRow, width, height, _preferences?.Error);
             _painter.PaintFrame(menu, width, height, resetFrame: true);
             _paintedWidth = width;
             _paintedHeight = height;
@@ -2968,6 +2989,7 @@ public sealed partial class SessionRenderer : IDisposable
 
         _paintedRegions = regions;
         var sidebarWidth = regions.SidebarWidth;
+        _sidebarWidth = sidebarWidth;
         var viewportWidth = regions.Width - sidebarWidth;
         var transcriptWidth = Math.Max(1, viewportWidth - TranscriptScrollbar.Columns);
         _scrollBack = _scrollAnchor.Resolve(
@@ -2984,7 +3006,8 @@ public sealed partial class SessionRenderer : IDisposable
         if (sidebarWidth > 0)
         {
             transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth,
-                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage, _log.Layout?.TodoSpacing ?? 1);
+                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage, _log.Layout?.TodoSpacing ?? 1,
+                Tabs, _log.Layout?.SidebarDetail, SidebarSections());
         }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(

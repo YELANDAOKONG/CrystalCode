@@ -1,4 +1,6 @@
 using System.Text.Json;
+
+using CrystalCode.Display.Cards;
 using CrystalCode.Display.Transcript;
 
 namespace CrystalCode.Terminal;
@@ -53,7 +55,30 @@ internal sealed class TranscriptPreferences(string root)
         }
     }
 
-    internal static TranscriptLayout Change(TranscriptLayout layout, int row, int direction) => row switch
+    internal static TranscriptLayout SelectSidebar(TranscriptLayout layout, string name) => layout with
+    {
+        TodoSidebar = true,
+        SidebarSession = name != "Todos",
+        SidebarDetail = name is "Agents" or "Pursue" ? name : null
+    };
+
+    internal static TranscriptLayout CycleSidebar(TranscriptLayout layout, SidebarTabs tabs, int direction, bool includeOff)
+    {
+        var names = tabs.Names;
+        var index = Array.IndexOf(names, tabs.Active(layout.SidebarSession, layout.SidebarDetail));
+        if (includeOff && !layout.TodoSidebar)
+        {
+            return SelectSidebar(layout, direction > 0 ? names[0] : names[^1]);
+        }
+        var next = index + direction;
+        if (includeOff && (next < 0 || next >= names.Length))
+        {
+            return layout with { TodoSidebar = false };
+        }
+        return SelectSidebar(layout, names[(next + names.Length) % names.Length]);
+    }
+
+    internal static TranscriptLayout Change(TranscriptLayout layout, int row, int direction, SidebarTabs? tabs = null) => row switch
     {
         0 => layout with { ToolGrouping = Next(_groups, layout.ToolGrouping, direction) },
         1 => layout with { Thinking = Next(_modes, layout.Thinking, direction) },
@@ -63,9 +88,7 @@ internal sealed class TranscriptPreferences(string root)
         5 => layout with { Preview = Next(_limits, layout.Preview, direction) },
         6 => layout with { FadeIn = !layout.FadeIn },
         7 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
-        8 when !layout.TodoSidebar => layout with { TodoSidebar = true, SidebarSession = direction < 0 },
-        8 when layout.SidebarSession == (direction > 0) => layout with { TodoSidebar = false },
-        8 => layout with { SidebarSession = !layout.SidebarSession },
+        8 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
         9 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
         10 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
         _ => layout

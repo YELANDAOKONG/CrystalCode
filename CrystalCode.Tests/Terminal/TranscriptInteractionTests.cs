@@ -4,6 +4,7 @@ using Crystal.Reasoning;
 using Crystal.Tools;
 using CrystalCode.Display.Paint;
 using CrystalCode.Engine.Sessions;
+using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Terminal;
 using Xunit;
 
@@ -55,6 +56,40 @@ public sealed class TranscriptInteractionTests
         await Press(renderer, ConsoleKey.RightArrow);
         Assert.True(renderer.VerboseResults);
         await Press(renderer, ConsoleKey.Escape);
+    }
+
+    [Fact]
+    public async Task Sidebar_CyclesRecordedChildrenAndPursuitAndSkipsRemovedTabs()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var renderer = new SessionRenderer();
+            renderer.LoadLayout(root.FullName);
+            renderer.SetChildSessions([new() { Agent = "explore", Status = "completed" }], null, repaint: false);
+            renderer.SetPursue(new("Check build", PursueStatus.Active));
+            await Press(renderer, ConsoleKey.F12);
+            await Press(renderer, ConsoleKey.F12);
+            Assert.Equal("Agents", Detail());
+            await Press(renderer, ConsoleKey.F12);
+            Assert.Equal("Pursue", Detail());
+            renderer.SetPursue(null);
+            await Press(renderer, ConsoleKey.F12);
+            Assert.Equal("Agents", Detail());
+            renderer.SetChildSessions([], null, repaint: false);
+            await Press(renderer, ConsoleKey.F12);
+            Assert.Null(Detail());
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+
+        string? Detail()
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            return json.RootElement.GetProperty("sidebarDetail").GetString();
+        }
     }
 
     [Fact]
