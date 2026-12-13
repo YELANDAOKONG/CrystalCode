@@ -10,6 +10,28 @@ CrystalCode supports two session backends, selected by `sessionStorage` in
 search both backends and resolve a duplicate id to the document with the later
 `updatedUtc`; writes still target only the selected backend.
 
+## Default categories by source
+
+To list sessions created by `crystal run` under Interactive, add this setting
+to `~/.crystal/config.json` and restart CrystalCode.
+
+```json
+{
+  "sessionCategories": {
+    "run": "interactive"
+  }
+}
+```
+
+Keys are `terminal`, `run`, `server`, `web`, and `bridge`. Each accepts
+`interactive`, `automation`, or `archived`. Omitted sources keep their built-in
+defaults. Run defaults to Automation. All other sources, including older
+sessions without a source, default to Interactive.
+
+The setting applies to new and existing sessions without rewriting them.
+A manual move takes priority. Choose Default in the move menu to follow
+the configured mapping again.
+
 ## Copy saved sessions
 
 ```sh
@@ -55,7 +77,7 @@ below are not part of this session document contract.
 | --- | --- | --- |
 | `id` | string | Session identifier. |
 | `source` | string or null | Creation entry (`terminal`, `run`, `server`, `web`, `bridge`). Missing means unknown. |
-| `category` | string or null | Operator override (`interactive`, `automation`, or `archived`). Missing defaults to `automation` for `run`, otherwise `interactive`. |
+| `category` | string or null | Operator override (`interactive`, `automation`, or `archived`). Missing uses the source default described above. |
 | `workspace` | string | Workspace path saved with the session. |
 | `planMode` | boolean | Whether the built-in mode is Plan. |
 | `mode` | string or null | Custom mode name; null for the built-in modes. |

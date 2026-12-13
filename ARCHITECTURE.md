@@ -1285,9 +1285,14 @@ submit it through the runner, preserving busy refusals and persistence.
 The launching front end supplies the creation source (terminal, run,
 server, web, or bridge). Resume keeps the stored source and category override.
 A new session, including clear and fork, uses the current entry source and
-no override. Engine derives Automation for run and Interactive otherwise.
-Archived is an explicit category override. It leaves transcript history,
-retention, and resume eligibility unchanged. Unknown stored
+no override. SessionStore computes the default when projecting a summary
+from either backend. The optional `sessionCategories` map in `config.json`
+takes precedence over the built-in mapping (Automation for run, Interactive
+otherwise). SessionStorageOptions carries the map through process storage
+overrides and cross-backend searches. Only manual category overrides are
+persisted with the session. They take precedence over the source default.
+Archived leaves transcript history, retention, and resume eligibility
+unchanged. Unknown stored
 values survive a round trip. Neither field affects trust or execution.
 
 The terminal filters summaries locally. ISessionChooser receives a move

@@ -423,13 +423,10 @@ public sealed class SessionStore
     {
         var primary = _options.Storage == SessionStorageKind.Sqlite
             ? Database.List(MatchingWorkspaces(workspaceRoot))
-                .Select(static row => new SessionSummary(
-                    row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
-                    Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic),
-                    row.Source, row.Category))
+                .Select(Summarize)
                 .ToArray()
             : ReadListed(workspaceRoot)
-                .Select(static entry => Summarize(entry.Document))
+                .Select(entry => Summarize(entry.Document))
                 .ToArray();
         if (!_options.SearchAllBackends)
         {
@@ -439,7 +436,7 @@ public sealed class SessionStore
         var otherKind = _options.Storage == SessionStorageKind.Sqlite
             ? SessionStorageKind.Json
             : SessionStorageKind.Sqlite;
-        var other = new SessionStore(_home, new SessionStorageOptions(otherKind));
+        var other = new SessionStore(_home, _options with { Storage = otherKind, SearchAllBackends = false });
         return OrderSummaries(primary.Concat(other.List(workspaceRoot))
             .GroupBy(static summary => summary.Id, StringComparer.Ordinal)
             .Select(static group => group.OrderByDescending(summary => summary.UpdatedUtc ?? DateTimeOffset.MinValue).First()));
@@ -571,10 +568,7 @@ public sealed class SessionStore
                 return false;
             }
 
-            summary = new SessionSummary(
-                row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
-                Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic),
-                row.Source, row.Category);
+            summary = Summarize(row);
             return true;
         }
 
@@ -589,7 +583,15 @@ public sealed class SessionStore
         return true;
     }
 
-    private static SessionSummary Summarize(SessionDocument document) =>
+    private SessionSummary Summarize(StoredSessionSummary row) =>
+        new(row.Id, row.Workspace!, row.PlanMode, row.CreatedUtc, row.UpdatedUtc,
+            Math.Max(0, row.UserTurns), row.FirstUserText, row.Mode, SessionTopic.Normalize(row.Topic),
+            row.Source, row.Category)
+        {
+            ConfiguredDefault = _options.CategoryFor(row.Source)
+        };
+
+    private SessionSummary Summarize(SessionDocument document) =>
         new(
             document.Id!,
             document.Workspace!,
@@ -601,7 +603,10 @@ public sealed class SessionStore
             document.Mode,
             SessionTopic.Normalize(document.Topic),
             document.Source,
-            document.Category);
+            document.Category)
+        {
+            ConfiguredDefault = _options.CategoryFor(document.Source)
+        };
 
     private IEnumerable<string> EnumerateFiles()
     {

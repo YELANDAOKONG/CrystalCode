@@ -31,6 +31,8 @@ internal sealed class SettingsDocument
 
     public bool? WorkspaceTrust { get; set; }
 
+    public Dictionary<string, string?>? SessionCategories { get; set; }
+
     public string? SessionStorage { get; set; }
 
     public bool? SearchAllSessionStorages { get; set; }

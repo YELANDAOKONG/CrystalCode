@@ -17,14 +17,19 @@ public sealed record SessionSummary(
     string? Source = null,
     string? CategoryOverride = null)
 {
-    public SessionCategory DefaultCategory => Source == "run" ? SessionCategory.Automation : SessionCategory.Interactive;
+    internal SessionCategory? ConfiguredDefault { get; init; }
 
-    public SessionCategory Category => CategoryOverride switch
+    public SessionCategory DefaultCategory => ConfiguredDefault
+        ?? (Source == "run" ? SessionCategory.Automation : SessionCategory.Interactive);
+
+    public SessionCategory Category => ParseCategory(CategoryOverride) ?? DefaultCategory;
+
+    internal static SessionCategory? ParseCategory(string? value) => value switch
     {
         "interactive" => SessionCategory.Interactive,
         "automation" => SessionCategory.Automation,
         "archived" => SessionCategory.Archived,
-        _ => DefaultCategory
+        _ => null
     };
 
     /// <summary>The topic when there is one, otherwise the first user message.</summary>

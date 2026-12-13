@@ -1043,11 +1043,13 @@ public static class SessionLaunchOverrides
                 "json" => SessionStorageKind.Json,
                 _ => throw new ArgumentException("--session-storage must be sqlite or json.")
             };
-        return new SessionStorageOptions(
-            storage,
-            options.SearchAllSessionStorages is null
+        return configured with
+        {
+            Storage = storage,
+            SearchAllBackends = options.SearchAllSessionStorages is null
                 ? configured.SearchAllBackends
-                : ParseSwitch(options.SearchAllSessionStorages, "--search-all-session-storages"));
+                : ParseSwitch(options.SearchAllSessionStorages, "--search-all-session-storages")
+        };
     }
 
     private static bool ParseSwitch(string text, string flag)

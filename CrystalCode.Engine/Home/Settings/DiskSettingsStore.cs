@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CrystalCode.Engine.Approvals;
@@ -117,7 +118,10 @@ public sealed class DiskSettingsStore : ISettingsStore
             document.ShowCompactionSummary ?? defaults.ShowCompactionSummary,
             sessionStorage: new SessionStorageOptions(
                 ParseSessionStorage(document.SessionStorage ?? defaults.SessionStorage.Storage.ToString()),
-                document.SearchAllSessionStorages ?? defaults.SessionStorage.SearchAllBackends),
+                document.SearchAllSessionStorages ?? defaults.SessionStorage.SearchAllBackends)
+            {
+                Categories = ReadSessionCategories(document.SessionCategories)
+            },
             showAutomaticCompactionSummary: document.ShowAutomaticCompactionSummary
                 ?? defaults.ShowAutomaticCompactionSummary,
             resourceModels: new ResourceModels(
@@ -192,6 +196,10 @@ public sealed class DiskSettingsStore : ISettingsStore
             Mcp = settings.Mcp ? null : false,
             Plugins = settings.Plugins ? null : false,
             WorkspaceTrust = settings.WorkspaceTrust ? null : false,
+            SessionCategories = settings.SessionStorage.Categories.IsEmpty
+                ? null
+                : settings.SessionStorage.Categories.ToDictionary(
+                    static pair => pair.Key, static pair => SessionStore.CategoryValue(pair.Value)),
             SessionStorage = settings.SessionStorage.Storage == SessionStorageKind.Sqlite ? null : "json",
             SearchAllSessionStorages = settings.SessionStorage.SearchAllBackends ? true : null,
             Theme = WriteTheme(settings),
@@ -772,6 +780,32 @@ public sealed class DiskSettingsStore : ISettingsStore
         }
 
         return new OperatorNotifySettings(enabled, command, events, delay, timeout, plugin);
+    }
+
+    private static ImmutableDictionary<string, SessionCategory> ReadSessionCategories(
+        Dictionary<string, string?>? values)
+    {
+        if (values is null)
+        {
+            return ImmutableDictionary<string, SessionCategory>.Empty;
+        }
+
+        var categories = ImmutableDictionary.CreateBuilder<string, SessionCategory>();
+        foreach (var (key, value) in values)
+        {
+            var source = key.Trim().ToLowerInvariant();
+            if (source is not ("terminal" or "run" or "server" or "web" or "bridge") || categories.ContainsKey(source))
+            {
+                throw new InvalidOperationException(
+                    "sessionCategories accepts terminal, run, server, web, and bridge once each.");
+            }
+
+            categories[source] = SessionSummary.ParseCategory(value?.Trim().ToLowerInvariant())
+                ?? throw new InvalidOperationException(
+                    $"sessionCategories.{source} must be interactive, automation, or archived.");
+        }
+
+        return categories.ToImmutable();
     }
 
     private static SessionStorageKind ParseSessionStorage(string value) => value.Trim().ToLowerInvariant() switch

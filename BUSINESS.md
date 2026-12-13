@@ -420,7 +420,10 @@ separate library with no terminal code. The product can:
   Esc cancels. A move persists even if the operator leaves without resuming.
   Sessions created by `crystal run` default to Automation. Other sessions,
   including older sessions without a recorded source, default to Interactive.
-  Archived sessions remain resumable and stay archived until moved.
+  Operators can override these defaults by creation source with
+  `sessionCategories` in `config.json`. Changes apply to existing and new
+  sessions when settings load. A manual category takes precedence until
+  reset to Default. Archived sessions remain resumable.
   Moving an archived session to Default restores its source-based category.
   Direct resume by id and `/sessions` include all categories;
 - discover OpenCode-compatible agent skills and load them through the
