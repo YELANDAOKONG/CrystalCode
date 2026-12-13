@@ -85,6 +85,22 @@ public sealed partial class SessionRenderer
         }
         var target = press.Message;
         var row = Math.Clamp(pointer.Row, 0, _viewRows - 1) + _viewStart - target.Row;
+        if (_range is not null && _drag is null)
+        {
+            if (pointer.Released)
+            {
+                _press = null;
+                if (row == press.Row && pointer.Column == press.Column)
+                {
+                    ConfirmRange();
+                }
+                return;
+            }
+            if (row == press.Row && pointer.Column == press.Column)
+            {
+                return;
+            }
+        }
         if (_range is null && !pointer.Released && (row != press.Row || pointer.Column != press.Column))
         {
             var selection = new MessageSelection(target, _viewWidth);
@@ -106,10 +122,23 @@ public sealed partial class SessionRenderer
         }
     }
 
+    private void ConfirmRange()
+    {
+        _pendingCopy = _range!.Copy();
+        ClearRange();
+    }
+
     private bool HandleRangeInput(IInputEvent item)
     {
         if (item is InputClick click)
         {
+            if (_range is { } selection && click.Row < _viewRows
+                && selection.Contains(_viewStart + click.Row - selection.Target.Row, click.Column))
+            {
+                _press = (selection.Target, click.Column, _viewStart + click.Row - selection.Target.Row);
+                _drag = null;
+                return true;
+            }
             ClearRange();
             if (_viewWidth > 0 && click.Row < _viewRows && click.Column < _viewWidth)
             {
@@ -129,24 +158,32 @@ public sealed partial class SessionRenderer
             UpdateDrag(pointer);
             return true;
         }
+        if (item is InputPointer)
+        {
+            return true;
+        }
         _press = null;
         _drag = null;
         if (_range is null)
         {
-            return item is InputPointer;
+            return false;
         }
         if (item is InputWheel)
         {
             return false;
         }
-        if (item is InputPointer { Right: true } or InputKey { Key: ConsoleKey.Enter })
+        if (item is InputKey { Key: ConsoleKey.Enter })
         {
-            _pendingCopy = _range.Copy();
-            ClearRange();
+            ConfirmRange();
             return true;
         }
         if (item is InputKey key)
         {
+            if (key.Modifiers == ConsoleModifiers.None && !_range.Marking && _range.AtEdge(key.Key))
+            {
+                BeginRange(key.Key == ConsoleKey.UpArrow ? -1 : 1);
+                return true;
+            }
             switch (key.Key)
             {
                 case ConsoleKey.Escape:

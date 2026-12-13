@@ -118,8 +118,24 @@ internal sealed class MessageSelection
         return low > 0 && (low == _cells.Count || _cells[low].Row > row) ? low - 1 : low;
     }
 
+    internal bool Contains(int row, int column)
+    {
+        var index = Hit(row, column);
+        var cell = _cells[index];
+        return index >= First && index <= Last && cell.Row == row && column >= cell.Column && column < cell.Limit;
+    }
+
+    internal bool AtEdge(ConsoleKey key) => key switch
+    {
+        ConsoleKey.UpArrow => Row == Target.Row + _cells[0].Row,
+        ConsoleKey.DownArrow => Row == Target.Row + _cells[^1].Row,
+        _ => false
+    };
+
     internal void Drag(int origin, int end)
     {
+        _all = false;
+        Marking = false;
         _anchor = origin <= end ? origin : origin + 1;
         _caret = origin <= end ? end + 1 : end;
     }

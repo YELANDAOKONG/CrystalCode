@@ -31,7 +31,7 @@ public sealed partial class SessionRenderer
         {
             var action = _range.Marking ? "Marking" : "Range";
             return PaintLine.Colored(Theme.Selected,
-                $"  {action} · Enter/right-click: copy · Esc: cancel · Shift/Space: extend · PgUp/PgDn: message").Fit(width);
+                $"  {action} · Enter/click highlight: copy · Esc: cancel · Shift/Space: extend · Up/Down at edges: message").Fit(width);
         }
         if (_selectedMessage is not null)
         {

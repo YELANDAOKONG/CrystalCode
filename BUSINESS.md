@@ -387,9 +387,9 @@ separate library with no terminal code. The product can:
   preview. It excludes attachment labels, reasoning, tool events and
   display formatting.
 - drag within a completed user or assistant message to select a Markdown
-  range. Release retains the highlight. Enter or right-click copies, Esc
+  range. Release retains the highlight. Enter or a click on the highlight copies, Esc
   cancels. Dragging at the top or bottom scrolls within the message.
-  Use `/copy range` without a mouse. Page Up and Page Down change messages,
+  Use `/copy range` without a mouse. Up and Down move between messages at the first and last selectable lines unless extending a selection. Page Up and Page Down jump directly between messages,
   arrows and Home/End move, Shift extends, and Space toggles extension
   for terminals without modified arrows. Ctrl+A selects the visible
   message content. Open folded previews first to include hidden lines.

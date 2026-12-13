@@ -4157,7 +4157,7 @@ range mode builds a MessageSelection for one visible committed entry on
 demand. The panel wrapper and an isolated MarkdownRenderer map graphemes
 to screen columns and source offsets. The retained paint layer inverts
 the selected cells. Copy reads the source, excluding panel chrome and
-soft wraps. Release retains the selection until Enter or right press
+soft wraps. Release retains the selection until Enter or a left click on highlighted text
 confirms, Esc cancels, or a fresh click starts another action. Changing
 width, replacing history or changing the selected block's bounds clears
 the range. This mode shares the whole-message clipboard writer.

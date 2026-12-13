@@ -132,7 +132,7 @@ public sealed class MessageCopyTests
     }
 
     [Fact]
-    public async Task Drag_List_KeepsHighlightUntilRightClickAndRestoresSource()
+    public async Task Drag_List_KeepsHighlightUntilHighlightClickAndRestoresSource()
     {
         using var renderer = Create();
         renderer.WriteHistory([new ChatMessage(ChatRole.Assistant, "intro\r\n- **你好** [site]\r\n- next\r\nend")]);
@@ -148,6 +148,9 @@ public sealed class MessageCopyTests
         Assert.Contains("[reverse]next", marked[row + 1].Markup);
         _ = new Spectre.Console.Markup(marked[row].Markup);
         await Mouse(renderer, 10, row, "2");
+        Assert.Empty(_copies);
+        await Mouse(renderer, 5, row, "0");
+        await Mouse(renderer, 5, row, "0", release: true);
         Assert.Equal("- **你好** [site]\r\n- next", Assert.Single(_copies));
         Assert.DoesNotContain("[reverse]", renderer.TranscriptRows(80, 20)[row].Markup);
         Assert.Contains("draft", renderer.ProjectComposer(80, 8).Lines[0].Plain);
@@ -183,7 +186,10 @@ public sealed class MessageCopyTests
         Assert.Equal("**你好**", Assert.Single(_copies));
         renderer.SeedComposer("/copy range");
         await Press(renderer, ConsoleKey.Enter);
-        await Press(renderer, ConsoleKey.PageUp);
+        await Press(renderer, ConsoleKey.UpArrow);
+        await Press(renderer, ConsoleKey.DownArrow);
+        Assert.Contains("[reverse]你", renderer.TranscriptRows(80, 20)[19].Markup);
+        await Press(renderer, ConsoleKey.UpArrow);
         await Press(renderer, ConsoleKey.RightArrow);
         await Press(renderer, ConsoleKey.RightArrow, shift: true);
         await Press(renderer, ConsoleKey.Enter);
