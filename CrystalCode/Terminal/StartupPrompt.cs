@@ -35,6 +35,7 @@ internal sealed class StartupPrompt : IWorkspaceTrustPrompt, ISessionChooser
         IReadOnlyList<SessionSummary> sessions,
         string? currentId,
         bool listWorkspace,
+        Func<string, bool> isLocked,
         Func<string, SessionCategory?, string?> move,
         CancellationToken cancellationToken)
     {
@@ -49,6 +50,7 @@ internal sealed class StartupPrompt : IWorkspaceTrustPrompt, ISessionChooser
                     sessions,
                     currentId,
                     listWorkspace,
+                    isLocked,
                     move,
                     interrupt.Token);
             }

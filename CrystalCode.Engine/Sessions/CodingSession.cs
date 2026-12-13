@@ -6896,6 +6896,7 @@ public sealed class CodingSession : ITurnObserver
             available,
             _sessionId,
             listWorkspace: false,
+            _sessionStore.IsLocked,
             MoveSession,
             cancellationToken);
         if (chosen is null)
@@ -6940,6 +6941,7 @@ public sealed class CodingSession : ITurnObserver
             available,
             _sessionId,
             listWorkspace,
+            _sessionStore.IsLocked,
             MoveSession,
             cancellationToken);
         if (chosen is null)

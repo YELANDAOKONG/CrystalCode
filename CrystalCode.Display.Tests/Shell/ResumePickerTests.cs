@@ -9,6 +9,49 @@ namespace CrystalCode.Display.Tests.Shell;
 public sealed class ResumePickerTests
 {
     [Fact]
+    public void VisibleLocks_HighlightBothStatesAndBlockActionsUntilReleased()
+    {
+        var picker = new ResumePicker(Sessions(1000), "id1", false);
+        picker.Paint(80, 9);
+        Assert.Equal(["id0"], picker.VisibleProbeIds);
+        Assert.True(picker.UpdateLocks(["id0", "id1"]));
+        var frame = picker.Paint(24, 9);
+        Assert.Contains($"[bold {Theme.Warning}]  [[Locked]]  [/]", frame[5].Markup);
+        Assert.Contains($"[bold {Theme.Ok}]  [[Current]]  [/]", frame[7].Markup);
+        Assert.Contains("Session in use", frame[^1].Plain);
+        picker.Handle(Key(ConsoleKey.RightArrow));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Null(picker.PendingMove);
+        Assert.False(picker.Closed);
+
+        picker.Handle(Key(ConsoleKey.DownArrow));
+        picker.Handle(Key(ConsoleKey.RightArrow));
+        Assert.Contains("Move to", picker.Paint(80, 9)[3].Plain);
+        picker.Handle(Key(ConsoleKey.Escape));
+        picker.Handle(Key(ConsoleKey.UpArrow));
+        Assert.True(picker.UpdateLocks([]));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal("id0", picker.ChosenId);
+    }
+
+    [Fact]
+    public void LockDuringMove_CancelsTheDestinationAndScrollChangesProbes()
+    {
+        var picker = new ResumePicker(Sessions(10), null, false);
+        picker.Paint(80, 9);
+        picker.Handle(Key(ConsoleKey.RightArrow));
+        picker.UpdateLocks(["id0"]);
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Null(picker.PendingMove);
+        picker.Handle(Key(ConsoleKey.PageDown));
+        picker.Paint(80, 9);
+        Assert.Equal(["id1", "id2"], picker.VisibleProbeIds);
+        picker.Handle(new InputPaste("id8"));
+        picker.Paint(80, 9);
+        Assert.Equal(["id8"], picker.VisibleProbeIds);
+    }
+
+    [Fact]
     public void Tab_HighlightsAndBracketsOnlyTheActiveFilter()
     {
         var picker = new ResumePicker(Sessions(2), null, false);
@@ -112,7 +155,7 @@ public sealed class ResumePickerTests
         Assert.DoesNotContain(few.Paint(width, height), line => line.Plain.Contains('┃'));
         Assert.Contains(frame, line => line.Plain.Contains("/tmp/work", StringComparison.Ordinal));
         Assert.Contains(frame, line => line.Plain.Contains("id0", StringComparison.Ordinal)
-            && line.Plain.Contains("current", StringComparison.Ordinal));
+            && line.Plain.Contains("[Current]", StringComparison.Ordinal));
         Assert.All(frame, line => Assert.InRange(TextWidth.Measure(line.Plain), 0, width));
     }
 

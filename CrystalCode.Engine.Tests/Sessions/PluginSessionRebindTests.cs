@@ -333,6 +333,7 @@ public sealed class PluginSessionRebindTests
             IReadOnlyList<SessionSummary> sessions,
             string? currentId,
             bool listWorkspace,
+            Func<string, bool> isLocked,
             Func<string, SessionCategory?, string?> move,
             CancellationToken cancellationToken) =>
             Task.FromResult<string?>(id);

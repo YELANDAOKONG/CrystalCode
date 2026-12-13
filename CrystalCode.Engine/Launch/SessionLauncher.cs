@@ -399,7 +399,7 @@ public static class SessionLauncher
             return (SessionLaunchResult.Failed(SessionLaunchFailureKind.ResumeNeedsOperator, ResumeNeedsOperator), null);
         }
 
-        var id = await chooser.ChooseAsync(available, currentId: null, listWorkspace, store.Move, cancellationToken);
+        var id = await chooser.ChooseAsync(available, currentId: null, listWorkspace, store.IsLocked, store.Move, cancellationToken);
         return id is null
             ? (SessionLaunchResult.Failed(SessionLaunchFailureKind.Declined, string.Empty), null)
             : (null, id);

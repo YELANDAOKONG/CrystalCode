@@ -77,12 +77,16 @@ public sealed class SessionStoreTests
         using var home = new TemporaryHome();
         var store = new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json));
 
+        Assert.False(store.IsLocked("aaaa"));
+        Assert.False(File.Exists(Path.Combine(home.Home.SessionsDirectory, "aaaa.lock")));
         Assert.True(store.TryLock("aaaa", out var first));
+        Assert.True(new SessionStore(home.Home).IsLocked("aaaa"));
         Assert.False(new SessionStore(home.Home, new SessionStorageOptions(SessionStorageKind.Json)).TryLock("aaaa", out _));
         Assert.True(store.TryLock("bbbb", out var other));
         other.Dispose();
 
         first.Dispose();
+        Assert.False(store.IsLocked("aaaa"));
         Assert.True(store.TryLock("aaaa", out var again));
         again.Dispose();
     }

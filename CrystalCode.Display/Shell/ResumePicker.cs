@@ -20,6 +20,29 @@ public sealed class ResumePicker(
     private bool _moving;
     private ResumeGroup? _destination;
     private string? _notice;
+    private readonly HashSet<string> _locked = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<string> VisibleProbeIds { get; private set; } = [];
+    private bool SelectedLocked => _matches.Count > 0 && _locked.Contains(_matches[_selected].Id);
+
+    public bool UpdateLocks(IEnumerable<string> lockedIds)
+    {
+        ArgumentNullException.ThrowIfNull(lockedIds);
+        var next = lockedIds.Where(id => id != currentId).ToHashSet(StringComparer.Ordinal);
+        if (_locked.SetEquals(next))
+        {
+            return false;
+        }
+
+        _locked.Clear();
+        _locked.UnionWith(next);
+        if (SelectedLocked)
+        {
+            _moving = false;
+        }
+
+        return true;
+    }
 
     public (string Id, ResumeGroup? Destination)? PendingMove { get; private set; }
     private string _query = string.Empty;
@@ -41,6 +64,8 @@ public sealed class ResumePicker(
 
         switch (input)
         {
+            case InputKey { Key: ConsoleKey.Enter or ConsoleKey.RightArrow } when SelectedLocked:
+                break;
             case InputKey { Key: ConsoleKey.Tab }:
                 _filter = NextGroup(_filter);
                 Search(_query);
@@ -115,12 +140,20 @@ public sealed class ResumePicker(
             Write(frame, 3, Theme.Accent, TerminalText.SanitizeLine(_notice), width);
         }
 
-        Write(frame, height - 1, Theme.Muted, _moving
-            ? "Tab change destination  Enter confirm  Esc back"
-            : "Tab filter  Right move  Up/Down select  Enter resume  Esc cancel", width);
+        if (SelectedLocked)
+        {
+            Write(frame, height - 1, Theme.Warning, "Session in use. Resume and move unavailable.  Esc cancel", width);
+        }
+        else
+        {
+            Write(frame, height - 1, Theme.Muted, _moving
+                ? "Tab change destination  Enter confirm  Esc back"
+                : "Tab filter  Right move  Up/Down select  Enter resume  Esc cancel", width);
+        }
 
         if (_matches.Count == 0)
         {
+            VisibleProbeIds = [];
             if (listRows > 0)
             {
                 Write(frame, HeaderRows, Theme.Muted, "No matching sessions", width);
@@ -130,6 +163,8 @@ public sealed class ResumePicker(
         }
 
         var entries = Math.Min(Math.Max(0, listRows / EntryRows), _matches.Count - _first);
+        VisibleProbeIds = _matches.Skip(_first).Take(entries).Select(item => item.Id)
+            .Where(id => id != currentId).ToArray();
         var rows = new PaintLine[entries * EntryRows];
         var barred = _matches.Count > _visible;
         var bodyWidth = barred ? Math.Max(1, width - TranscriptScrollbar.Columns) : width;
@@ -138,11 +173,8 @@ public sealed class ResumePicker(
             var session = _matches[_first + index];
             var selected = _first + index == _selected;
             var label = EntryLabel(session, selected, bodyWidth);
-            var time = session.UpdatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "Unknown time";
-            var current = string.Equals(session.Id, currentId, StringComparison.Ordinal) ? "  current" : string.Empty;
             Write(rows, index * EntryRows, selected ? Theme.Selected : Theme.User, label, bodyWidth);
-            Write(rows, index * EntryRows + 1, Theme.Muted,
-                $"{Indent}{session.Id}{Indent}{time}{Indent}{session.UserTurns} turns{current}{Indent}{session.Group}", bodyWidth);
+            rows[index * EntryRows + 1] = Metadata(session, bodyWidth);
         }
 
         IReadOnlyList<PaintLine> body = rows;
@@ -158,6 +190,22 @@ public sealed class ResumePicker(
         }
 
         return frame;
+    }
+
+    private PaintLine Metadata(ResumeOption session, int width)
+    {
+        var current = session.Id == currentId;
+        var status = current ? "[Current]" : _locked.Contains(session.Id) ? "[Locked]" : null;
+        var prefix = status is null
+            ? new PaintLine(Indent, Indent).Fit(width)
+            : PaintLine.Colored($"bold {(current ? Theme.Ok : Theme.Warning)}",
+                TextWidth.Truncate($"{Indent}{status}{Indent}", width));
+
+        var time = session.UpdatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "Unknown time";
+        var details = $"{session.Id}{Indent}{time}{Indent}{session.UserTurns} turns{Indent}{session.Group}";
+        var tail = PaintLine.Colored(Theme.Muted,
+            TextWidth.Truncate(TerminalText.SanitizeLine(details), width - prefix.Plain.Length));
+        return new PaintLine(prefix.Markup + tail.Markup, prefix.Plain + tail.Plain);
     }
 
     private PaintLine FilterTabs(int width)

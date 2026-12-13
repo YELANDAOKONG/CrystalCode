@@ -2078,7 +2078,10 @@ public sealed class SessionRenderer : IDisposable
             out delta);
 
     internal async Task<string?> ReadResumePickerAsync(
-        ResumePicker picker, Func<string, ResumeGroup?, string?> move, CancellationToken cancellationToken)
+        ResumePicker picker,
+        Func<string, bool> isLocked,
+        Func<string, ResumeGroup?, string?> move,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
@@ -2095,9 +2098,35 @@ public sealed class SessionRenderer : IDisposable
                 PaintUnlocked(force: true);
             }
 
+            IReadOnlyList<string> previous = [];
+            var nextProbe = 0L;
+            void RefreshLocks()
+            {
+                IReadOnlyList<string> visible;
+                lock (_gate)
+                {
+                    visible = picker.VisibleProbeIds;
+                    if (Environment.TickCount64 < nextProbe && visible.SequenceEqual(previous))
+                    {
+                        return;
+                    }
+                }
+
+                var locked = visible.Where(isLocked).ToArray();
+                previous = visible;
+                nextProbe = Environment.TickCount64 + 2000;
+                lock (_gate)
+                {
+                    if (picker.UpdateLocks(locked))
+                    {
+                        PaintUnlocked(force: true);
+                    }
+                }
+            }
+
             while (!picker.Closed)
             {
-                var burst = await ReadAvailableKeysAsync(wake: null, ignorePause: true, cancellationToken);
+                var burst = await ReadAvailableKeysAsync(wake: null, ignorePause: true, RefreshLocks, cancellationToken);
                 if (burst is null)
                 {
                     continue;

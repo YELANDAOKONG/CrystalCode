@@ -209,6 +209,9 @@ public sealed class SessionStore
         return sessionLock is not null;
     }
 
+    internal bool IsLocked(string id) =>
+        IsValidId(id) && SessionLock.IsHeld(Path.Combine(_home.SessionsDirectory, id + ".lock"));
+
     internal (Dictionary<int, ImageAttachment> Images,
         Dictionary<(ResourceKind Kind, int Number), MultimodalContent> Resources) ReadAttachments(
         IEnumerable<SessionAttachmentDocument> attachments) =>

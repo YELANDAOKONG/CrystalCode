@@ -425,6 +425,9 @@ separate library with no terminal code. The product can:
   sessions when settings load. A manual category takes precedence until
   reset to Default. Archived sessions remain resumable.
   Moving an archived session to Default restores its source-based category.
+  The second line highlights `[Current]` for the active session and
+  `[Locked]` for a session in use elsewhere. Locked sessions remain
+  visible and searchable. Resume and move are unavailable while locked.
   Direct resume by id and `/sessions` include all categories;
 - discover OpenCode-compatible agent skills and load them through the
   `skill` tool when Skills is enabled;

@@ -1295,7 +1295,15 @@ Archived leaves transcript history, retention, and resume eligibility
 unchanged. Unknown stored
 values survive a round trip. Neither field affects trust or execution.
 
-The terminal filters summaries locally. ISessionChooser receives a move
+The terminal filters summaries locally. ISessionChooser receives an advisory
+lock probe. The renderer checks visible non-current ids outside its paint
+lock when the visible set changes and every two seconds while idle. A
+shared read of an existing lock file distinguishes a live exclusive holder
+from a leftover file. The picker uses bold warning and ok theme colors for
+the Locked and Current labels respectively. Resume and move still acquire
+the session lock at execution time or use the current session's own lock.
+
+ISessionChooser receives a move
 callback with a nullable category (null restores the default). It writes
 under the session lock without advancing timestamps, using the selected
 backend for inactive sessions and synchronizing the current session with

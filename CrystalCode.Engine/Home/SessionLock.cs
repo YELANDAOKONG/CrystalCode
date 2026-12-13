@@ -18,6 +18,29 @@ public sealed class SessionLock : IDisposable
 
     public string Id { get; }
 
+    // A shared read probe neither creates lock files nor conflicts with other pickers.
+    internal static bool IsHeld(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var probe = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return false;
+        }
+        catch (IOException)
+        {
+            return File.Exists(path);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>Returns null when another holder has the session.</summary>
     internal static SessionLock? TryAcquire(string id, string path)
     {
