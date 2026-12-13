@@ -1332,8 +1332,8 @@ One user message is one turn:
    base, factor 2, 25% jitter, 30s cap when Retry-After is absent);
    Retry-After or retry-after-ms is honored when present. The engine
    publishes `RetryScheduled`; the terminal progress row shows
-   `Retrying In Ns (Attempt K)` and counts the remaining wait down, and
-   the transcript prints `retrying model request` plus the operator
+   `Retrying In Ns (Attempt K)` during the wait, then
+   `Retrying (Attempt K)` when the delay expires. The transcript prints `retrying model request` plus the operator
    message. Live stream text from the failed attempt is
    discarded. HTTP 401, 403, quota, `invalid_prompt`, and context
    overflow are not retried. After a failed streaming request exhausts this
@@ -3965,7 +3965,9 @@ runs, a progress row sits directly above the status bar
 (`Waiting For Model`, `Thinking`, `Writing`, `Running Command`,
 `Awaiting Approval`, `Reviewing`, `Extended Review`, `Waiting For Answer`,
 `Compacting`, `Retrying In Ns (Attempt K)`). The retry caption counts
-remaining wait down. The same row shows
+down the remaining wait, rounding positive fractions up to whole seconds.
+At the deadline the countdown disappears and the attempt number stays
+visible until the next progress change. The same row shows
 `Loading Tools` while operator tool
 sets are discovered at session start and on `/cd` or `/space`, after the frame is
 up, so a slow assembly load does not leave a blank terminal. The

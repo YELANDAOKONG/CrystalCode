@@ -56,8 +56,10 @@ public sealed class ProgressTextTests
             "Retrying In 8s (Attempt 2)",
             ProgressText.Retrying(2, TimeSpan.FromSeconds(8)));
         Assert.Equal(
-            "Retrying In 0s (Attempt 1)",
-            ProgressText.Retrying(1, TimeSpan.Zero));
+            "Retrying In 1s (Attempt 1)",
+            ProgressText.Retrying(1, TimeSpan.FromMilliseconds(1)));
+        Assert.Equal("Retrying (Attempt 1)", ProgressText.Retrying(1, TimeSpan.Zero));
+        Assert.Equal("Retrying (Attempt 3)", ProgressText.Retrying(3, TimeSpan.FromSeconds(-5)));
     }
 
     [Fact]

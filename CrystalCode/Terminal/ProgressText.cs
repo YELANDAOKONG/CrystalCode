@@ -73,12 +73,13 @@ public static class ProgressText
             throw new ArgumentOutOfRangeException(nameof(attempt), attempt, "Attempt must be positive.");
         }
 
-        if (delay < TimeSpan.Zero)
+        if (delay <= TimeSpan.Zero)
         {
-            delay = TimeSpan.Zero;
+            return $"Retrying (Attempt {attempt})";
         }
 
-        return "Retrying In " + ProgressElapsed.Format(delay) + " (Attempt " + attempt + ")";
+        var remaining = TimeSpan.FromSeconds(Math.Ceiling(delay.TotalSeconds));
+        return $"Retrying In {ProgressElapsed.Format(remaining)} (Attempt {attempt})";
     }
 
     public static string Calling(string toolName)
