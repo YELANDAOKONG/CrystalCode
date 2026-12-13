@@ -47,8 +47,12 @@ public sealed class ResumePicker(
                 break;
             case InputKey { Key: ConsoleKey.RightArrow } when _matches.Count > 0:
                 _moving = true;
-                _destination = _matches[_selected].Group == ResumeGroup.Interactive
-                    ? ResumeGroup.Automation : ResumeGroup.Interactive;
+                _destination = _matches[_selected].Group switch
+                {
+                    ResumeGroup.Interactive => ResumeGroup.Automation,
+                    ResumeGroup.Automation => ResumeGroup.Interactive,
+                    _ => null
+                };
                 break;
             case InputKey { Key: ConsoleKey.Escape }:
                 Closed = true;
@@ -159,13 +163,15 @@ public sealed class ResumePicker(
     private PaintLine FilterTabs(int width)
     {
         var automation = _options.Count(item => item.Group == ResumeGroup.Automation);
+        var archivedCount = _options.Count(item => item.Group == ResumeGroup.Archived);
         var hint = PaintLine.Colored(Theme.Muted, "Tab: ");
-        var interactive = Tab(ResumeGroup.Interactive, _options.Count - automation);
+        var interactive = Tab(ResumeGroup.Interactive, _options.Count - automation - archivedCount);
         var automated = Tab(ResumeGroup.Automation, automation);
+        var archived = Tab(ResumeGroup.Archived, archivedCount);
         var all = Tab(null, _options.Count);
         var line = new PaintLine(
-            $"{hint.Markup}{interactive.Markup} {automated.Markup} {all.Markup}",
-            $"{hint.Plain}{interactive.Plain} {automated.Plain} {all.Plain}");
+            $"{hint.Markup}{interactive.Markup} {automated.Markup} {archived.Markup} {all.Markup}",
+            $"{hint.Plain}{interactive.Plain} {automated.Plain} {archived.Plain} {all.Plain}");
         if (TextWidth.Measure(line.Plain) <= width)
         {
             return line;
@@ -175,6 +181,7 @@ public sealed class ResumePicker(
         {
             ResumeGroup.Interactive => interactive,
             ResumeGroup.Automation => automated,
+            ResumeGroup.Archived => archived,
             _ => all
         };
         var selected = PaintLine.Colored(Theme.Selected,
@@ -193,7 +200,8 @@ public sealed class ResumePicker(
     private static ResumeGroup? NextGroup(ResumeGroup? group) => group switch
     {
         ResumeGroup.Interactive => ResumeGroup.Automation,
-        ResumeGroup.Automation => null,
+        ResumeGroup.Automation => ResumeGroup.Archived,
+        ResumeGroup.Archived => null,
         _ => ResumeGroup.Interactive
     };
 

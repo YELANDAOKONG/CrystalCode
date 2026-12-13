@@ -255,6 +255,7 @@ public sealed class SessionStore
         null => null,
         SessionCategory.Interactive => "interactive",
         SessionCategory.Automation => "automation",
+        SessionCategory.Archived => "archived",
         _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
 

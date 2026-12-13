@@ -36,6 +36,10 @@ public sealed class SessionStoreTests
             Assert.NotNull(store.Move(original.Id, null));
         }
 
+        Assert.Null(store.Move(original.Id, SessionCategory.Archived));
+        var archived = Assert.Single(store.List());
+        Assert.Equal(original with { CategoryOverride = "archived" }, archived);
+        Assert.Equal(SessionCategory.Archived, archived.Category);
         Assert.Null(store.Move(original.Id, null));
         Assert.Equal(original, Assert.Single(store.List()));
     }

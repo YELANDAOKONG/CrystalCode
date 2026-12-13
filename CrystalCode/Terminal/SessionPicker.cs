@@ -34,10 +34,15 @@ internal sealed class SessionPicker(SessionRenderer renderer) : ISessionChooser
             {
                 ResumeGroup.Interactive => SessionCategory.Interactive,
                 ResumeGroup.Automation => SessionCategory.Automation,
+                ResumeGroup.Archived => SessionCategory.Archived,
                 _ => null
             }), cancellationToken);
 
-        static ResumeGroup Group(SessionCategory category) => category == SessionCategory.Automation
-            ? ResumeGroup.Automation : ResumeGroup.Interactive;
+        static ResumeGroup Group(SessionCategory category) => category switch
+        {
+            SessionCategory.Automation => ResumeGroup.Automation,
+            SessionCategory.Archived => ResumeGroup.Archived,
+            _ => ResumeGroup.Interactive
+        };
     }
 }

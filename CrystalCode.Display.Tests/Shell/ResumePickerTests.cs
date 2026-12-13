@@ -12,11 +12,11 @@ public sealed class ResumePickerTests
     public void Tab_HighlightsAndBracketsOnlyTheActiveFilter()
     {
         var picker = new ResumePicker(Sessions(2), null, false);
-        foreach (var label in new[] { "[Interactive 2]", "[Automation 0]", "[All 2]", "[Interactive 2]" })
+        foreach (var label in new[] { "[Interactive 2]", "[Automation 0]", "[Archived 0]", "[All 2]", "[Interactive 2]" })
         {
             var tabs = picker.Paint(80, 24)[1];
             Assert.Contains(PaintLine.Colored(Theme.Selected, label).Markup, tabs.Markup);
-            Assert.Equal("Tab: Interactive 2 Automation 0 All 2",
+            Assert.Equal("Tab: Interactive 2 Automation 0 Archived 0 All 2",
                 string.Join(" ", tabs.Plain.Replace("[", "").Replace("]", "").Split(' ', StringSplitOptions.RemoveEmptyEntries)));
             Assert.Equal("Tab: " + label, picker.Paint(20, 10)[1].Plain);
             picker.Handle(Key(ConsoleKey.Tab));
@@ -44,8 +44,35 @@ public sealed class ResumePickerTests
         picker.Handle(Key(ConsoleKey.Enter));
         Assert.False(picker.Closed);
         picker.Handle(Key(ConsoleKey.Tab));
+        picker.Handle(Key(ConsoleKey.Tab));
         picker.Handle(Key(ConsoleKey.Enter));
         Assert.Equal("id1", picker.ChosenId);
+    }
+
+    [Fact]
+    public void Archived_CanBeResumedOrMovedBackToDefault()
+    {
+        var picker = new ResumePicker(Sessions(1), null, false);
+        picker.Handle(Key(ConsoleKey.RightArrow));
+        picker.Handle(Key(ConsoleKey.Tab));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal(ResumeGroup.Archived, picker.PendingMove?.Destination);
+        picker.CompleteMove(null);
+        Assert.Contains("[Interactive 0]", picker.Paint(80, 24)[1].Plain);
+        picker.Handle(Key(ConsoleKey.Tab));
+        picker.Handle(Key(ConsoleKey.Tab));
+        Assert.Contains("[Archived 1]", picker.Paint(80, 24)[1].Plain);
+        picker.Handle(Key(ConsoleKey.RightArrow));
+        picker.Handle(Key(ConsoleKey.Enter));
+        Assert.True(picker.PendingMove is { Destination: null });
+        picker.CompleteMove(null);
+        Assert.Contains("[Archived 0]", picker.Paint(80, 24)[1].Plain);
+
+        var archived = new ResumePicker([Sessions(1)[0] with { Group = ResumeGroup.Archived }], null, false);
+        archived.Handle(Key(ConsoleKey.Tab));
+        archived.Handle(Key(ConsoleKey.Tab));
+        archived.Handle(Key(ConsoleKey.Enter));
+        Assert.Equal("id0", archived.ChosenId);
     }
 
     [Theory]

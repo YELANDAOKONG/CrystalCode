@@ -1286,7 +1286,8 @@ The launching front end supplies the creation source (terminal, run,
 server, web, or bridge). Resume keeps the stored source and category override.
 A new session, including clear and fork, uses the current entry source and
 no override. Engine derives Automation for run and Interactive otherwise.
-Archived is reserved in SessionCategory and has no behavior. Unknown stored
+Archived is an explicit category override. It leaves transcript history,
+retention, and resume eligibility unchanged. Unknown stored
 values survive a round trip. Neither field affects trust or execution.
 
 The terminal filters summaries locally. ISessionChooser receives a move

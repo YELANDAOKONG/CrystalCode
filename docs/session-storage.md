@@ -55,7 +55,7 @@ below are not part of this session document contract.
 | --- | --- | --- |
 | `id` | string | Session identifier. |
 | `source` | string or null | Creation entry (`terminal`, `run`, `server`, `web`, `bridge`). Missing means unknown. |
-| `category` | string or null | Operator override (`interactive` or `automation`). Missing defaults to `automation` for `run`, otherwise `interactive`. |
+| `category` | string or null | Operator override (`interactive`, `automation`, or `archived`). Missing defaults to `automation` for `run`, otherwise `interactive`. |
 | `workspace` | string | Workspace path saved with the session. |
 | `planMode` | boolean | Whether the built-in mode is Plan. |
 | `mode` | string or null | Custom mode name; null for the built-in modes. |

@@ -23,6 +23,7 @@ public sealed record SessionSummary(
     {
         "interactive" => SessionCategory.Interactive,
         "automation" => SessionCategory.Automation,
+        "archived" => SessionCategory.Archived,
         _ => DefaultCategory
     };
 
