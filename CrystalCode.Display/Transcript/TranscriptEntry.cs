@@ -11,4 +11,7 @@ public sealed record TranscriptEntry(
     IRenderable? Widget = null,
     string? ToolName = null,
     bool Review = false,
-    string? CallId = null);
+    string? CallId = null)
+{
+    internal string? Markdown { get; init; }
+}

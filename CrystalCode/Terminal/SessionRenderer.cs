@@ -930,9 +930,9 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
-    public void WriteUser(string text)
+    public void WriteUser(string text, string? markdown = null)
     {
-        Add(TranscriptKind.User, text, expandLegacyMarkers: false);
+        Add(TranscriptKind.User, text, expandLegacyMarkers: false, markdown: markdown);
     }
 
     public void WriteNote(string text)
@@ -1186,6 +1186,8 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.Clear();
+            _selectedMessage = null;
+            _copyNotice = null;
             _focus = null;
             _browsing = false;
             _scrollBack = 0;
@@ -1238,13 +1240,15 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             _log.Clear();
+            _selectedMessage = null;
+            _copyNotice = null;
             _focus = null;
             _browsing = false;
             _scrollBack = 0;
             _scrollAnchor.Reset();
             foreach (var line in TranscriptReplay.Lines(items))
             {
-                _log.Add(line.Kind, line.Text, toolName: line.ToolName, callId: line.CallId);
+                _log.Add(line.Kind, line.Text, toolName: line.ToolName, callId: line.CallId, markdown: line.Markdown);
                 WriteFallback(line.Kind, line.Text, line.ToolName);
             }
             _log.FinishFade();
@@ -1896,6 +1900,7 @@ public sealed partial class SessionRenderer : IDisposable
         while (index < events.Count)
         {
             SessionContent? submitted;
+            string? copy;
             bool pasteAttachment;
             bool clearSide;
             bool cancelSide;
@@ -1916,14 +1921,26 @@ public sealed partial class SessionRenderer : IDisposable
                     _sideClearRequested = false;
                     cancelSide = _sideCancelRequested;
                     _sideCancelRequested = false;
-                    if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested)
+                    if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested || _pendingCopy is not null)
                     {
                         break;
                     }
                 }
 
+                copy = _pendingCopy;
+                _pendingCopy = null;
                 RefreshPickerUnlocked();
                 PaintUnlocked(force: true);
+            }
+
+            if (copy is not null)
+            {
+                var copied = await CopyTextAsync(copy, cancellationToken);
+                lock (_gate)
+                {
+                    CopyNotice(copied ? "Markdown copied." : "Clipboard unavailable. Could not copy Markdown.");
+                    PaintUnlocked(force: true);
+                }
             }
 
             if (_quickOpenRequested)
@@ -2515,6 +2532,13 @@ public sealed partial class SessionRenderer : IDisposable
             return null;
         }
 
+        if (!_holdSubmission && key.Key == ConsoleKey.Enter && key.Modifiers == ConsoleModifiers.None
+            && _composer.Text.Trim().Equals("/copy", StringComparison.OrdinalIgnoreCase))
+        {
+            TryCopyCommand(_composer.Text);
+            return null;
+        }
+
         // A slash command with no completion left is not a place to switch mode.
         if (_picker is null
             && key.Key == ConsoleKey.Tab
@@ -2554,6 +2578,10 @@ public sealed partial class SessionRenderer : IDisposable
                 break;
             case ComposerAction.Submit:
                 var text = _composer.Text;
+                if (TryCopyCommand(text))
+                {
+                    return null;
+                }
                 if (IsQuickCommand(text))
                 {
                     _composer.ClearText();
@@ -2649,7 +2677,8 @@ public sealed partial class SessionRenderer : IDisposable
             "/btw         Side question; not saved. Esc or Ctrl+C closes, x clears",
             "enter        Submit; queue while working",
             "f4           Transcript layout and folding preferences",
-            "f5           Browse transcript cards; arrows, Enter, Esc",
+            "f5           Browse cards; C selects messages for Markdown copy",
+            "click        Select a message; click again or press Enter to copy Markdown",
             "f6           Quick prompts; Tab: Fill / Send",
             "f7           Inspect child sessions; Esc returns to parent",
             "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
@@ -2699,13 +2728,13 @@ public sealed partial class SessionRenderer : IDisposable
         _picker = SlashPicker.Refresh(_composer.Text, _slashOptions, _picker);
     }
 
-    private void Add(TranscriptKind kind, string text, bool expandLegacyMarkers = true)
+    private void Add(TranscriptKind kind, string text, bool expandLegacyMarkers = true, string? markdown = null)
     {
         lock (_gate)
         {
             CommitLiveUnlocked();
             var displayText = expandLegacyMarkers ? AttachmentMarkerText.Display(text) : text;
-            _log.Add(kind, displayText);
+            _log.Add(kind, displayText, markdown: markdown);
             WriteFallback(kind, displayText);
             PaintUnlocked(force: true);
         }
@@ -2898,7 +2927,7 @@ public sealed partial class SessionRenderer : IDisposable
             resetFrame,
             progressWanted == 0 ? null : _chrome.ProgressLine(regions.Width),
             todos,
-            showCursor: !_browsing && !_composerPaused && !_sideOpen && !ChildViewActive);
+            showCursor: _selectedMessage is null && !_browsing && !_composerPaused && !_sideOpen && !ChildViewActive);
         _paintedWidth = regions.Width;
         _paintedHeight = regions.Height;
         _lastPaint = now;
@@ -3518,7 +3547,12 @@ public sealed partial class SessionRenderer : IDisposable
                 var pluginStatusDirty = _pluginStatusDirty | RefreshSyntaxUnlocked();
                 _pluginStatusDirty = false;
                 var startupDue = _startupPage && now - _startupSpinnerAt >= ProgressSpinner.Interval;
-                if (sizeChanged || startupDue || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                var noticeExpired = _copyNotice is not null && Environment.TickCount64 >= _copyNoticeUntil;
+                if (noticeExpired)
+                {
+                    _copyNotice = null;
+                }
+                if (sizeChanged || startupDue || noticeExpired || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);

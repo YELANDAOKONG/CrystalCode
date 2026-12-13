@@ -17,9 +17,26 @@ public sealed partial class SessionRenderer
     private int _viewWidth;
     private int _viewStart;
 
-    private PaintLine TranscriptStatus(int width) => _browsing
-        ? PaintLine.Colored(Theme.Selected, "  Browse · Up/Down: select · Enter: toggle · Esc: return").Fit(width)
-        : _chrome.StatusLine(width);
+    private PaintLine TranscriptStatus(int width)
+    {
+        if (_copyNotice is not null && Environment.TickCount64 >= _copyNoticeUntil)
+        {
+            _copyNotice = null;
+        }
+        if (_copyNotice is not null)
+        {
+            return PaintLine.Colored(Theme.Selected, "  " + _copyNotice).Fit(width);
+        }
+        if (_selectedMessage is not null)
+        {
+            var role = _selectedMessage.Kind == TranscriptKind.User ? "You" : "Assistant";
+            return PaintLine.Colored(Theme.Selected,
+                $"  {role} · Up/Down: select · Enter or click again: copy Markdown · Esc: exit").Fit(width);
+        }
+        return _browsing
+            ? PaintLine.Colored(Theme.Selected, "  Browse · Up/Down: select · Enter: toggle · C: copy · Esc: return").Fit(width)
+            : _chrome.StatusLine(width);
+    }
 
     internal void LoadLayout(string root)
     {
@@ -52,6 +69,11 @@ public sealed partial class SessionRenderer
 
     private bool HandleTranscript(IInputEvent item)
     {
+        _copyNotice = null;
+        if (HandleCopyInput(item))
+        {
+            return true;
+        }
         if (_preferences is null || _log.Layout is not { } layout)
         {
             return false;
@@ -121,6 +143,10 @@ public sealed partial class SessionRenderer
             }
             var row = mouse.Row + _viewStart;
             selected = targets.FirstOrDefault(t => t.Contains(row, mouse.Column));
+            if (selected is null && ClickMessage(mouse))
+            {
+                return true;
+            }
         }
         else
         {
@@ -165,21 +191,16 @@ public sealed partial class SessionRenderer
         _viewRows = rows;
         _viewStart = _log.RowCount(width) - rows - _scrollBack;
         var lines = _log.Viewport(width, rows, _scrollBack).ToArray();
-        if (_browsing && _log.Targets.FirstOrDefault(t => t.Key == _focus) is { } selected)
+        if (_selectedMessage is not null)
+        {
+            HighlightMessage(lines);
+        }
+        else if (_browsing && _log.Targets.FirstOrDefault(t => t.Key == _focus) is { } selected)
         {
             var index = selected.Row - _viewStart;
             if ((uint)index < (uint)lines.Length)
             {
-                var heading = lines[index];
-                var gutter = heading.Markup.IndexOf("  ", StringComparison.Ordinal);
-                if (gutter >= 0 && heading.Plain.Length > selected.Indent)
-                {
-                    var offset = gutter + selected.Indent;
-                    var marker = $"[{Theme.Selected}]›[/]";
-                    lines[index] = new PaintLine(
-                        heading.Markup.Remove(offset, 1).Insert(offset, marker),
-                        heading.Plain.Remove(selected.Indent, 1).Insert(selected.Indent, "›"));
-                }
+                lines[index] = lines[index].WithGutterMarker(selected.Indent, "›", Theme.Selected);
             }
         }
         return lines;

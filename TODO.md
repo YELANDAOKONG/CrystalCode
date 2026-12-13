@@ -140,7 +140,6 @@ The constraints are in `BUSINESS.md` under Deferred product work. Current
 behavior stands until a specific change defines otherwise.
 
 - Refactor the TUI.
-- Let operators select a message in the TUI and copy it to the clipboard.
 - Compaction diagnostics and precomputation. Expose safe accounting details
   that distinguish provider usage from local estimates and explain the
   effective ceiling, without exposing prompts, transcript text, or secrets.

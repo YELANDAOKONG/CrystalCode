@@ -82,7 +82,7 @@ abstraction is not decided. Until then, each assembly keeps the platform
 branches it already has: clipboard reading, path comparison, file modes, and
 process launch stay in `CrystalCode.Engine`; console and composer key
 differences stay in `CrystalCode.Display`; version text and launch path
-comparison stay in `CrystalCode`.
+comparison and the terminal-only clipboard writer stay in `CrystalCode`.
 
 CrystalCode.Tests references CrystalCode.
 CrystalCode.Engine.Tests references CrystalCode.Engine.
@@ -4140,6 +4140,21 @@ when possible, scrolling enough to show the expanded rows or placing
 the heading at the top for a block taller than the viewport. The live tail keeps its entry
 index through commit. Manual overrides reset on history replacement.
 Non-framed output continues to use the plain fallback.
+
+The terminal handles `/copy` and `/copy select` in SessionRenderer before
+submission. Neither makes a session command, history item or model turn.
+TranscriptLog keeps source text for committed user and assistant entries
+separate from terminal sanitization and Markdown painting. Only changed
+assistant streams require a second buffer. Replay uses the text parts of
+the message. MessageTarget maps visible bounds to the entire source,
+including lines omitted by the user preview. Fold headers keep priority.
+Selection follows the entry across reflow and clears on history replacement.
+
+ClipboardTextWriter runs outside the frame lock on explicit confirmation.
+It sends UTF-8 on stdin to pbcopy on macOS, Windows PowerShell in STA mode,
+or wl-copy, xclip or xsel on Linux. The clipboard is local to the host
+running the terminal process. Helper failure yields a short status message
+without exposing the payload or helper diagnostics.
 
 The alternate screen enables bracketed paste (2004) and mouse reporting
 (1000 with SGR encoding 1006) and turns alternate scroll (1007) off.

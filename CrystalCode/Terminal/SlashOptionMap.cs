@@ -8,15 +8,22 @@ namespace CrystalCode.Terminal;
 /// </summary>
 internal static class SlashOptionMap
 {
+    private static readonly SlashOption CopyOption = new("copy", "Copy the latest reply as Markdown, or /copy select",
+        ["copy"], [new SlashOption("select", "Choose a user or assistant message", ["select"])], ArgumentsOptional: true);
+
     public static IReadOnlyList<SlashOption> From(IReadOnlyList<SlashCompletion> completions)
     {
         ArgumentNullException.ThrowIfNull(completions);
         var options = new List<SlashOption>(completions.Count);
         foreach (var completion in completions)
         {
-            options.Add(From(completion));
+            if (!completion.Name.Equals(CopyOption.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                options.Add(From(completion));
+            }
         }
 
+        options.Add(CopyOption);
         return options.Select(option => option.Name == "pursue"
             ? option with { Arguments = [new SlashOption("view", "Inspect pursue checks and evidence (F9)", ["view"]), .. option.ArgumentOptions] }
             : option).ToArray();
@@ -29,8 +36,8 @@ internal static class SlashOptionMap
             completion.Name,
             completion.Help,
             completion.Keys,
-            completion.Arguments is null ? null : From(completion.Arguments),
+            completion.Arguments?.Select(From).ToArray(),
             completion.ArgumentsOptional,
-            completion.ArgumentsAfterValue is null ? null : From(completion.ArgumentsAfterValue));
+            completion.ArgumentsAfterValue?.Select(From).ToArray());
     }
 }

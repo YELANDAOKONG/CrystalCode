@@ -8,6 +8,45 @@ public readonly record struct PaintLine(string Markup, string Plain)
 {
     public static PaintLine Blank { get; } = new(string.Empty, string.Empty);
 
+    internal PaintLine WithGutterMarker(int column, string marker, string style)
+    {
+        if (Plain.Length == 0)
+        {
+            return Colored(style, marker);
+        }
+        if (column >= Plain.Length || Plain[column] != ' ')
+        {
+            return this;
+        }
+        // Walk only the blank leading gutter. Skip style tags without rewriting body markup.
+        var offset = 0;
+        var spaces = 0;
+        while (offset < Markup.Length)
+        {
+            if (Markup[offset] == '[')
+            {
+                var end = Markup.IndexOf(']', offset);
+                if (end < 0)
+                {
+                    break;
+                }
+                offset = end + 1;
+                continue;
+            }
+            if (Markup[offset] != ' ')
+            {
+                break;
+            }
+            if (spaces++ == column)
+            {
+                return new PaintLine(Markup.Remove(offset, 1).Insert(offset, $"[{style}]{marker}[/]"),
+                    Plain.Remove(column, 1).Insert(column, marker));
+            }
+            offset++;
+        }
+        return this;
+    }
+
     internal PaintLine Indent(int columns)
     {
         if (columns == 0)

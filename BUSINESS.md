@@ -376,6 +376,14 @@ separate library with no terminal code. The product can:
   takes the newest queued message back into the composer and does not cancel;
   once the queue is empty it cancels as above. After the window ends, Ctrl+C
   only cancels and the message stays. A message with an unavailable attachment is excluded from recall. `crystal run` does not return a message this way;
+- copy the most recent completed assistant message with `/copy` in the
+  terminal. Use `/copy select` or press C while browsing with F5 to choose
+  a user or assistant message. Up and Down move between messages. Home
+  and End jump to the first and last. Enter copies, Esc cancels. Clicking
+  a message selects it and clicking the same message again copies it.
+  Copy includes the complete original Markdown text, even for a folded
+  preview. It excludes attachment labels, reasoning, tool events and
+  display formatting. Shift-drag still selects rendered terminal cells;
 - browse transcript cards with F5. Up and Down select, Left and Right close
   and open, Enter or Space toggles, and Esc returns to the unchanged draft.
   Click a collapsed card or an expanded heading to toggle it. Left clicks

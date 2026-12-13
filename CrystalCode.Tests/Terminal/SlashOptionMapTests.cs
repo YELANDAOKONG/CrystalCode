@@ -11,6 +11,14 @@ namespace CrystalCode.Tests.Terminal;
 public sealed class SlashOptionMapTests
 {
     [Fact]
+    public void From_CopySelect_IsOnlyOfferedAtTopLevel()
+    {
+        var commands = SlashOptionMap.From(SlashMenu.Create(null));
+        Assert.Equal("/copy select ", SlashPicker.Create("/copy se", commands)?.CompletedText);
+        Assert.DoesNotContain(commands.SelectMany(option => option.ArgumentOptions), option => option.Name == "copy");
+    }
+
+    [Fact]
     public void From_KeepsNestedAndTrailingArguments()
     {
         var export = Assert.Single(ExportCompletions.All, option => option.Name == "markdown");

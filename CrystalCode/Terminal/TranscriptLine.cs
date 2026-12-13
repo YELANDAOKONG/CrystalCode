@@ -9,4 +9,7 @@ public sealed record TranscriptLine(
     TranscriptKind Kind,
     string Text,
     string? ToolName = null,
-    string? CallId = null);
+    string? CallId = null)
+{
+    internal string? Markdown { get; init; }
+}

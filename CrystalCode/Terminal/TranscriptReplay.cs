@@ -26,7 +26,10 @@ public static class TranscriptReplay
                 case ChatMessage message when TryMapMessage(message, out var messageKind, out var messageText):
                     if (messageText.Length > 0)
                     {
-                        lines.Add(new TranscriptLine(messageKind, messageText));
+                        lines.Add(new TranscriptLine(messageKind, messageText)
+                        {
+                            Markdown = messageKind == TranscriptKind.User ? SessionContent.FromMessage(message).Text : null
+                        });
                     }
 
                     break;

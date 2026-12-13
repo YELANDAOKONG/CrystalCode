@@ -14,6 +14,9 @@ public sealed partial class TranscriptLog
     private const int IndentColumns = 2;
     private readonly List<TranscriptEntry> _entries = [];
     private readonly StringBuilder _live = new();
+    private StringBuilder? _originalAssistant;
+
+    private IReadOnlyList<MessageTarget>? _messages;
     private readonly LivePanelCache _livePanel = new();
     private TranscriptKind? _liveKind;
     private IReadOnlyList<PaintLine> _otherLive = [];
@@ -36,6 +39,32 @@ public sealed partial class TranscriptLog
     private bool _verboseApprovals = true;
     private bool _verboseReview = true;
     private bool _verboseThinking = true;
+
+    internal string? LastAssistantMarkdown => _entries.LastOrDefault(entry =>
+        entry.Kind == TranscriptKind.Assistant && !string.IsNullOrWhiteSpace(entry.Markdown))?.Markdown;
+
+    internal IReadOnlyList<MessageTarget> Messages(int width)
+    {
+        EnsureCommittedLines(width);
+        if (_messages is not null)
+        {
+            return _messages;
+        }
+        var messages = new List<MessageTarget>();
+        var row = 0;
+        for (var index = 0; index < _entries.Count; index++)
+        {
+            var entry = _entries[index];
+            var height = _entryRows[index];
+            if (height > 0 && !string.IsNullOrWhiteSpace(entry.Markdown))
+            {
+                messages.Add(new MessageTarget(entry, row, height));
+            }
+            row += height;
+        }
+        _messages = messages;
+        return messages;
+    }
 
     public bool VerboseTools
     {
@@ -194,10 +223,12 @@ public sealed partial class TranscriptLog
         IRenderable? widget = null,
         string? toolName = null,
         bool review = false,
-        string? callId = null)
+        string? callId = null,
+        string? markdown = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         CommitLive();
+        var source = kind is TranscriptKind.User or TranscriptKind.Assistant ? markdown ?? text : null;
         text = TerminalText.Sanitize(text);
         if (text.Length == 0 && widget is null)
         {
@@ -212,7 +243,7 @@ public sealed partial class TranscriptLog
         }
 
         StartFade();
-        var entry = new TranscriptEntry(kind, text, widget, toolName, review, callId);
+        var entry = new TranscriptEntry(kind, text, widget, toolName, review, callId) { Markdown = source };
         _entries.Add(entry);
         if (_cachedWidth > 0 && Layout is null)
         {
@@ -286,7 +317,14 @@ public sealed partial class TranscriptLog
 
         // Scan the delta only. Clean text is returned unchanged, and a control
         // sequence is removed without rewriting characters already in _live.
+        var original = text;
         text = TerminalText.SanitizeStream(text, ref _streamState);
+        // Keep a second buffer only when terminal normalization changes a delta.
+        if (kind == TranscriptKind.Assistant && (_originalAssistant is not null || original != text))
+        {
+            _originalAssistant ??= new StringBuilder(_live.ToString());
+            _originalAssistant.Append(original);
+        }
         if (text.Length == 0)
         {
             return string.Empty;
@@ -311,7 +349,11 @@ public sealed partial class TranscriptLog
 
         if (_live.Length > 0)
         {
-            var entry = new TranscriptEntry(_liveKind.Value, _live.ToString());
+            var text = _live.ToString();
+            var entry = new TranscriptEntry(_liveKind.Value, text)
+            {
+                Markdown = _liveKind == TranscriptKind.Assistant ? _originalAssistant?.ToString() ?? text : null
+            };
             _entries.Add(entry);
             if (_cachedWidth > 0 && Layout is null)
             {
@@ -320,6 +362,7 @@ public sealed partial class TranscriptLog
             }
         }
 
+        _originalAssistant = null;
         _live.Clear();
         _liveKind = null;
         _livePanel.Clear();
@@ -339,6 +382,7 @@ public sealed partial class TranscriptLog
         ForgetFoldsFrom(_entries.Count);
         _cachedWidth = 0;
         _streamState.Reset();
+        _originalAssistant = null;
         _live.Clear();
         _liveKind = null;
         _livePanel.Clear();
@@ -352,8 +396,10 @@ public sealed partial class TranscriptLog
         ResetFolds();
         _committedLines.Clear();
         _entryRows.Clear();
+        _messages = null;
         _cachedWidth = 0;
         _streamState.Reset();
+        _originalAssistant = null;
         _live.Clear();
         _liveKind = null;
         _livePanel.Clear();
@@ -369,6 +415,7 @@ public sealed partial class TranscriptLog
     public void InvalidateCache(bool requestSyntax = true)
     {
         _cachedWidth = 0;
+        _messages = null;
         _headers.Clear();
         _bodyCache.Clear();
         ClearOtherLive();
@@ -578,6 +625,7 @@ public sealed partial class TranscriptLog
     {
         _committedLines.AddRange(lines);
         _entryRows.Add(lines.Count);
+        _messages = null;
     }
 
     private int EntryStart(int entryIndex)
@@ -621,6 +669,7 @@ public sealed partial class TranscriptLog
         _cachedWidth = width;
         _committedLines.Clear();
         _entryRows.Clear();
+        _messages = null;
         if (Layout is not null)
         {
             BuildLayout(width, Layout);
