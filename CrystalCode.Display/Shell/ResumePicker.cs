@@ -95,10 +95,11 @@ public sealed class ResumePicker(
         RevealSelection();
 
         Write(frame, 0, Theme.Accent, "Resume Session", width);
-        var automation = _options.Count(item => item.Group == ResumeGroup.Automation);
-        var group = _filter?.ToString() ?? "All";
-        Write(frame, 1, Theme.Muted,
-            $"Tab: {group}   Interactive {_options.Count - automation}   Automation {automation}   All {_options.Count}", width);
+        if (height > 1)
+        {
+            frame[1] = FilterTabs(width);
+        }
+
         Write(frame, 2, Theme.Accent, "Search > " + TerminalText.SanitizeLine(_query), width);
         if (_moving)
         {
@@ -153,6 +154,40 @@ public sealed class ResumePicker(
         }
 
         return frame;
+    }
+
+    private PaintLine FilterTabs(int width)
+    {
+        var automation = _options.Count(item => item.Group == ResumeGroup.Automation);
+        var hint = PaintLine.Colored(Theme.Muted, "Tab: ");
+        var interactive = Tab(ResumeGroup.Interactive, _options.Count - automation);
+        var automated = Tab(ResumeGroup.Automation, automation);
+        var all = Tab(null, _options.Count);
+        var line = new PaintLine(
+            $"{hint.Markup}{interactive.Markup} {automated.Markup} {all.Markup}",
+            $"{hint.Plain}{interactive.Plain} {automated.Plain} {all.Plain}");
+        if (TextWidth.Measure(line.Plain) <= width)
+        {
+            return line;
+        }
+
+        var active = _filter switch
+        {
+            ResumeGroup.Interactive => interactive,
+            ResumeGroup.Automation => automated,
+            _ => all
+        };
+        var selected = PaintLine.Colored(Theme.Selected,
+            TextWidth.Truncate(active.Plain, Math.Max(0, width - hint.Plain.Length)));
+        return new PaintLine(hint.Markup + selected.Markup, hint.Plain + selected.Plain).Fit(width);
+
+        PaintLine Tab(ResumeGroup? group, int count)
+        {
+            var label = $"{group?.ToString() ?? "All"} {count}";
+            return group == _filter
+                ? PaintLine.Colored(Theme.Selected, $"[{label}]")
+                : PaintLine.Colored(Theme.Muted, $" {label} ");
+        }
     }
 
     private static ResumeGroup? NextGroup(ResumeGroup? group) => group switch

@@ -9,6 +9,21 @@ namespace CrystalCode.Display.Tests.Shell;
 public sealed class ResumePickerTests
 {
     [Fact]
+    public void Tab_HighlightsAndBracketsOnlyTheActiveFilter()
+    {
+        var picker = new ResumePicker(Sessions(2), null, false);
+        foreach (var label in new[] { "[Interactive 2]", "[Automation 0]", "[All 2]", "[Interactive 2]" })
+        {
+            var tabs = picker.Paint(80, 24)[1];
+            Assert.Contains(PaintLine.Colored(Theme.Selected, label).Markup, tabs.Markup);
+            Assert.Equal("Tab: Interactive 2 Automation 0 All 2",
+                string.Join(" ", tabs.Plain.Replace("[", "").Replace("]", "").Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+            Assert.Equal("Tab: " + label, picker.Paint(20, 10)[1].Plain);
+            picker.Handle(Key(ConsoleKey.Tab));
+        }
+    }
+
+    [Fact]
     public void AutomationOnly_TabKeepsSearchAndMoveUpdatesTheFilteredList()
     {
         var options = Sessions(2).Select(item => item with
