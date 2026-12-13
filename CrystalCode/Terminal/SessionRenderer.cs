@@ -1431,18 +1431,20 @@ public sealed partial class SessionRenderer : IDisposable
 
     private IEnumerable<SidebarSection> SidebarSections()
     {
+        static string Token(string value) => DisplayCase.Token(value.Replace('-', ' '));
+
         if (_log.Layout?.SidebarDetail == "Agents")
         {
             foreach (var child in _childSessions)
             {
                 yield return new("Agent " + child.Id[..Math.Min(8, child.Id.Length)],
-                    ("Agent", child.Agent), ("Status", child.Status), ("Task", child.Label),
-                    ("Calls", $"{child.ModelCalls} model, {child.ToolCalls} tools"), ("Reason", child.StopReason ?? ""));
+                    ("Agent", Token(child.Agent)), ("Status", Token(child.Status)), ("Task", child.Label),
+                    ("Calls", $"{child.ModelCalls} model, {child.ToolCalls} tools"), ("Reason", Token(child.StopReason ?? "")));
             }
         }
         else if (_pursue is { } state)
         {
-            yield return new("Pursue", ("Status", PursueState.StatusToken(state.Status)),
+            yield return new("Pursue", ("Status", Token(PursueState.StatusToken(state.Status))),
                 ("Phase", state.Phase == PursuePhase.None ? "" : PursueState.PhaseToken(state.Phase)),
                 ("Checks", $"{state.Checks}"), ("Continues", $"{state.Continuations}"),
                 ("Stalls", $"{state.Stalls}"), ("Objective", state.Objective),
