@@ -150,14 +150,36 @@ public sealed class TranscriptLayoutTests
         }
     }
 
-    [Fact]
-    public void LayoutMenu_MinimumScreen_KeepsEveryOptionAtItsClickRow()
+    [Theory]
+    [InlineData(80, 24)]
+    [InlineData(180, 30)]
+    [InlineData(80, 34)]
+    [InlineData(185, 44)]
+    [InlineData(185, 52)]
+    public void LayoutMenu_FillsScreenAndOnlyOptionsRespondToClicks(int width, int height)
     {
-        var menu = LayoutMenu.Paint(new(), 0, 80, 24, null);
-        Assert.Contains("Always group", menu[1].Plain);
-        Assert.Contains("Fold after reply", menu[4].Plain);
-        Assert.Contains("Fade in", menu[7].Plain);
+        var menu = LayoutMenu.Paint(new(), 9, width, height, null);
+        Assert.Equal(height, menu.Count);
+        Assert.All(menu, line => Assert.Equal(width, TextWidth.Measure(line.Plain)));
+        Assert.Contains("Tools and folding", menu[2].Plain);
+        Assert.Contains(menu, line => line.Plain.Contains("Messages"));
+        Assert.Contains(menu, line => line.Plain.Contains("Sidebar  ─"));
         Assert.Contains("Esc", menu[^2].Plain);
+        Assert.Contains("╯", menu[^1].Plain);
+        string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
+            "User preview", "Fade in", "Message spacing", "Sidebar · F10", "Todo spacing"];
+        var count = 0;
+        for (var row = 0; row < height; row++)
+        {
+            var index = LayoutMenu.HitTest(row, height);
+            if (index >= 0)
+            {
+                Assert.Equal(count++, index);
+                Assert.Contains(labels[index], menu[row].Plain);
+            }
+        }
+        Assert.Equal(labels.Length, count);
+        Assert.Contains(menu, line => line.Plain.Contains("› Todo spacing") && line.Plain.Contains("1 blank line"));
     }
 
     [Theory]

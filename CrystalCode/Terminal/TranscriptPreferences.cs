@@ -21,7 +21,7 @@ internal sealed class TranscriptPreferences(string root)
             {
                 if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
                     && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
-                    && _spacing.Contains(value.MessageSpacing))
+                    && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing))
                 {
                     return value;
                 }
@@ -64,6 +64,7 @@ internal sealed class TranscriptPreferences(string root)
         8 when !layout.TodoSidebar => layout with { TodoSidebar = true, SidebarSession = direction < 0 },
         8 when layout.SidebarSession == (direction > 0) => layout with { TodoSidebar = false },
         8 => layout with { SidebarSession = !layout.SidebarSession },
+        9 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
         _ => layout
     };
 

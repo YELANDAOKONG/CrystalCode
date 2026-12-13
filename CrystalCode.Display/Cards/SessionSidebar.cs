@@ -9,7 +9,7 @@ internal static class SessionSidebar
 
     internal static IReadOnlyList<PaintLine> Attach(
         IReadOnlyList<PaintLine> transcript, IReadOnlyList<TodoBarItem> items, int width,
-        ShellChrome chrome, bool session, bool showTodos, int page = 0)
+        ShellChrome chrome, bool session, bool showTodos, int page = 0, int todoSpacing = 1)
     {
         var content = width - 5;
         var rows = new List<PaintLine>();
@@ -78,7 +78,7 @@ internal static class SessionSidebar
             {
                 rows[0] = PageHeader(current, pages);
             }
-            AddTodos(rows, items, content, current * capacity, transcript.Count);
+            AddTodos(rows, items, content, current * capacity, transcript.Count, todoSpacing);
         }
         var border = PaintLine.Colored(Theme.Rule, " │  ");
         var result = transcript.ToArray();
@@ -162,7 +162,7 @@ internal static class SessionSidebar
         return pages;
     }
 
-    private static void AddTodos(List<PaintLine> rows, IReadOnlyList<TodoBarItem> items, int width, int start, int height)
+    private static void AddTodos(List<PaintLine> rows, IReadOnlyList<TodoBarItem> items, int width, int start, int height, int spacing)
     {
         if (height > 3)
         {
@@ -177,20 +177,17 @@ internal static class SessionSidebar
         var available = height - rows.Count;
         var visible = Math.Min(available, items.Count - start);
         var spare = available - visible;
+        var gap = visible > 1 ? Math.Min(spacing, spare / (visible - 1)) : 0;
+        spare -= gap * (visible - 1);
         if (spare > 0)
         {
             rows.Add(PaintLine.Blank);
             spare--;
         }
-        var gaps = spare >= visible - 1;
-        if (gaps)
-        {
-            spare -= visible - 1;
-        }
         var budget = width - 4;
         for (var i = 0; i < visible; i++)
         {
-            if (gaps && i > 0)
+            for (var line = 0; i > 0 && line < gap; line++)
             {
                 rows.Add(PaintLine.Blank);
             }

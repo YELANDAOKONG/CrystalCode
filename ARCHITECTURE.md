@@ -4122,6 +4122,10 @@ The terminal stores local display preferences in `transcript.json` under
 the selected Crystal Home. F4 changes them immediately. The terminal
 uses the full width for progress and composer, and shares the transcript
 width with the optional todo sidebar.
+The full-screen F4 menu shares row positions between painting and mouse
+hit testing. Headers, hints and blank rows do not change preferences.
+`todoSpacing` controls blank rows between sidebar tasks (0, 1 by default,
+or 2), independent of transcript spacing and the bottom bar.
 The optional `messageSpacing` counts blank rows between visible blocks
 (0 by default, 1 or 2). A thinking and tool run is one block. Spacing
 counts for scrolling but stays outside message selection and fold targets.

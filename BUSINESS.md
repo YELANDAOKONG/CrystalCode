@@ -423,6 +423,9 @@ separate library with no terminal code. The product can:
   last tab and visibility. While the sidebar is open, pinned todos appear
   only on the Todos tab, including after resume.
   The composer and status line keep the full terminal width.
+  F4 groups settings by tools and folding, messages, and sidebar.
+  Todo spacing adds zero, one (default), or two blank lines between sidebar
+  tasks. Short windows reduce spacing before paging tasks.
   Message spacing adds zero (default), one or two blank lines between
   visible blocks. Consecutive thinking and tool steps stay together.
   Long messages have a preview toggle in the user card header.

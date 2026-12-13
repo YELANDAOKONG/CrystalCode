@@ -104,6 +104,23 @@ public sealed class SessionSidebarTests
     }
 
     [Theory]
+    [InlineData(0, 14, 0)]
+    [InlineData(1, 14, 1)]
+    [InlineData(2, 14, 2)]
+    [InlineData(2, 8, 1)]
+    [InlineData(2, 6, 0)]
+    public void Todos_RespectSpacingWithoutHidingItems(int spacing, int height, int expected)
+    {
+        var left = Enumerable.Repeat(PaintLine.Blank, height).ToArray();
+        var rows = SessionSidebar.Attach(left, [new(" ", "first"), new(" ", "second"), new(" ", "third")],
+            32, new(), false, true, todoSpacing: spacing);
+        var indices = Enumerable.Range(0, height).Where(i => rows[i].Plain.Contains("[ ]")).ToArray();
+        Assert.Equal(3, indices.Length);
+        Assert.Equal(expected + 1, indices[1] - indices[0]);
+        Assert.Equal(expected + 1, indices[2] - indices[1]);
+    }
+
+    [Theory]
     [InlineData(9)]
     [InlineData(45)]
     public void Todos_ShowAllSixTasksWhenTheyFit(int height)

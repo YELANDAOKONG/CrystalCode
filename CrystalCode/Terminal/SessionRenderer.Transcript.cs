@@ -53,7 +53,7 @@ public sealed partial class SessionRenderer
 
     private void HandleLayoutMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
     {
-        if (key == ConsoleKey.Escape || item is InputClick { Row: 0 or > LayoutMenu.Count })
+        if (key == ConsoleKey.Escape)
         {
             _menuRow = -1;
         }
@@ -62,11 +62,16 @@ public sealed partial class SessionRenderer
             _menuRow = (_menuRow + (key == ConsoleKey.UpArrow ? -1 : 1) + LayoutMenu.Count) % LayoutMenu.Count;
         }
         else if (key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.Enter or ConsoleKey.Spacebar
-            || item is InputClick { Row: > 0 and <= LayoutMenu.Count })
+            || item is InputClick)
         {
             if (item is InputClick click)
             {
-                _menuRow = click.Row - 1;
+                var index = LayoutMenu.HitTest(click.Row, _paintedHeight);
+                if (index < 0)
+                {
+                    return;
+                }
+                _menuRow = index;
             }
             var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1);
             ApplyLayout(updated);

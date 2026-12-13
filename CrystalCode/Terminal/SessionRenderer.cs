@@ -2929,7 +2929,7 @@ public sealed partial class SessionRenderer : IDisposable
         if (sidebarWidth > 0)
         {
             transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth,
-                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage);
+                _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage, _log.Layout?.TodoSpacing ?? 1);
         }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(
