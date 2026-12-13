@@ -1864,7 +1864,6 @@ public sealed class CodingSession : ITurnObserver
         PublishPluginEnvironment();
         RebuildExecutors();
         ReplaceLiveSystem();
-        RefreshChrome();
         WritePluginNotes();
         WriteExternalNotes();
         // The menu was first published before any server connected.
@@ -5331,7 +5330,6 @@ public sealed class CodingSession : ITurnObserver
         await ReloadExternalToolsAsync(CancellationToken.None);
         PublishPluginEnvironment();
         RebuildExecutors();
-        RefreshChrome();
         Note($"Tool approval  {Title(source)} {Title(policy.Value)}");
     }
 
@@ -5358,7 +5356,6 @@ public sealed class CodingSession : ITurnObserver
         PublishPluginEnvironment();
         RebuildExecutors();
         ReplaceLiveSystem();
-        RefreshChrome();
         WriteExternalNotes();
         Note(command == "reload" ? "Tools reloaded" : "External tools  " + Title(command));
     }
@@ -5682,7 +5679,6 @@ public sealed class CodingSession : ITurnObserver
             PublishPluginEnvironment();
             RebuildExecutors();
             ReplaceLiveSystem();
-            RefreshChrome();
             WriteExternalNotes();
         }
 
@@ -5841,7 +5837,6 @@ public sealed class CodingSession : ITurnObserver
         var active = SelectNativeTools(_settings, PluginHttpPurpose.Turn, false)?.GetArrayLength() ?? 0;
         Note($"Native tools for {provider.Value}: {(enabled ? "on" : "off")} (session). " +
             $"{count} configured for {_settings.Model}, {active} active for main turns.");
-        RefreshChrome();
     }
 
     private JsonElement? SelectNativeTools(HarnessSettings settings, PluginHttpPurpose purpose, bool child)
@@ -7702,7 +7697,6 @@ public sealed class CodingSession : ITurnObserver
         ReloadSkills();
         RebuildExecutors();
         ReplaceLiveSystem();
-        RefreshChrome();
         Note(command == "reload" ? "Skills reloaded" : "Skills  " + Title(command));
     }
 
@@ -8277,7 +8271,6 @@ public sealed class CodingSession : ITurnObserver
 
         RebuildExecutors();
         ReplaceLiveSystem();
-        RefreshChrome();
         WritePluginNotes();
         WriteExternalNotes();
         RefreshSlashCommands();
@@ -8362,7 +8355,6 @@ public sealed class CodingSession : ITurnObserver
 
             RebuildExecutors();
             ReplaceLiveSystem();
-            RefreshChrome();
             WritePluginNotes();
             WriteExternalNotes();
             RefreshSlashCommands();
@@ -9042,19 +9034,7 @@ public sealed class CodingSession : ITurnObserver
             SideModelStatus.ResourceChrome(_settings.ResourceModels.Audio),
             SideModelStatus.ResourceChrome(_settings.ResourceModels.Video),
             _topicNaming.Snapshot().Text ?? string.Empty,
-            SideModelStatus.ResourceChrome(_settings.ResourceModels.Document),
-            CurrentExtensions());
-
-    private ExtensionsChrome CurrentExtensions() =>
-        new(
-            _settings.Plugins,
-            _settings.Plugins ? _loadedPlugins.Plugins.Count : 0,
-            _settings.Skills,
-            _settings.Skills ? _skills?.Count ?? 0 : 0,
-            _settings.ExternalTools,
-            _settings.ExternalTools ? _external.Tools.Count : 0,
-            !Volatile.Read(ref _disabledNativeTools).Contains(_settings.Provider),
-            _settings.EffectiveNativeTools?.GetArrayLength() ?? 0);
+            SideModelStatus.ResourceChrome(_settings.ResourceModels.Document));
 
     private void RefreshChrome()
     {

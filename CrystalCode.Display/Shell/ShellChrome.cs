@@ -170,30 +170,6 @@ public sealed class ShellChrome
     /// <summary>Child Agent runs waiting for a slot, for the <c>agents-running</c> field.</summary>
     public int AgentsQueued { get; set; }
 
-    /// <summary>Whether operator plugin discovery is on.</summary>
-    public bool PluginsEnabled { get; set; } = true;
-
-    /// <summary>Plugins loaded into this session.</summary>
-    public int PluginsLoaded { get; set; }
-
-    /// <summary>Whether skill discovery is on.</summary>
-    public bool SkillsEnabled { get; set; } = true;
-
-    /// <summary>Skills available to the skill tool.</summary>
-    public int SkillsAvailable { get; set; }
-
-    /// <summary>Whether operator external tools discovery is on.</summary>
-    public bool ExternalToolsEnabled { get; set; } = true;
-
-    /// <summary>External tools loaded into this session.</summary>
-    public int ExternalToolsLoaded { get; set; }
-
-    /// <summary>Whether provider-native tools are on for this provider.</summary>
-    public bool NativeToolsEnabled { get; set; } = true;
-
-    /// <summary>Provider-native tools configured for the current model.</summary>
-    public int NativeToolsConfigured { get; set; }
-
     /// <summary>
     /// Settings chosen during a turn that apply on the next turn, as one
     /// label such as <c>Next: Plan, Approval Full</c>. Empty when none wait.

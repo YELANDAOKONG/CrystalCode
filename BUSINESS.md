@@ -425,9 +425,7 @@ separate library with no terminal code. The product can:
   row or the rule below it shows the page number and count when needed. Todos use the full
   sidebar height. `/todos rows` limits only the bottom bar.
   Session shows model settings, context, token usage, cache, workspace,
-  session identity, extensions, and activity as available. Extensions counts
-  loaded plugins, skills, external tools, and provider-native tools without
-  listing them, and shows `-` for a disabled category. Standard Unicode terminal
+  session identity and activity as available. Standard Unicode terminal
   fonts are sufficient. The TUI requires no Nerd Font or icon font.
   F4 cycles Off (default) and the available tabs. The terminal remembers the
   last tab and visibility. While the sidebar is open, pinned todos appear

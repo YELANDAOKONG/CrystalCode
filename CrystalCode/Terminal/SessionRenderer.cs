@@ -754,29 +754,6 @@ public sealed partial class SessionRenderer : IDisposable
     }
 
     /// <summary>
-    /// Sets extension counts shown in the Session sidebar.
-    /// </summary>
-    internal void SetExtensions(ExtensionsChrome? extensions)
-    {
-        lock (_gate)
-        {
-            if (extensions is not null)
-            {
-                _chrome.PluginsEnabled = extensions.PluginsEnabled;
-                _chrome.PluginsLoaded = extensions.Plugins;
-                _chrome.SkillsEnabled = extensions.SkillsEnabled;
-                _chrome.SkillsAvailable = extensions.Skills;
-                _chrome.ExternalToolsEnabled = extensions.ExternalToolsEnabled;
-                _chrome.ExternalToolsLoaded = extensions.ExternalTools;
-                _chrome.NativeToolsEnabled = extensions.NativeToolsEnabled;
-                _chrome.NativeToolsConfigured = extensions.NativeTools;
-            }
-
-            PaintUnlocked(force: false);
-        }
-    }
-
-    /// <summary>
     /// Sets the provider name, session id, and topic the custom status line can show.
     /// </summary>
     internal void SetIdentity(string provider, string sessionId, string topic = "")

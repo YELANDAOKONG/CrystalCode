@@ -97,25 +97,6 @@ public sealed class SessionSidebarTests
     }
 
     [Fact]
-    public void Session_ShowsExtensionCountsAndDashWhenDisabled()
-    {
-        var chrome = new ShellChrome
-        {
-            PluginsEnabled = true, PluginsLoaded = 4,
-            SkillsEnabled = false, SkillsAvailable = 0,
-            ExternalToolsEnabled = true, ExternalToolsLoaded = 7,
-            NativeToolsEnabled = false, NativeToolsConfigured = 3
-        };
-        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 30).ToArray(), [], 44, chrome, true, true);
-        var text = string.Join("\n", rows.Select(row => row.Plain));
-        Assert.Contains("Plugins:  4", text);
-        Assert.Contains("Skills:   -", text);
-        Assert.Contains("Externals:7", text);
-        Assert.Contains("Natives:  -", text);
-        Assert.DoesNotContain("Native tools", text);
-    }
-
-    [Fact]
     public void Attach_WrapsWideTextAfterScrollbarAndKeepsStatus()
     {
         var left = TranscriptScrollbar.Apply(Enumerable.Repeat(PaintLine.Blank, 12).ToArray(), 80, 30, 0);
