@@ -4200,7 +4200,10 @@ A text press arms a drag without selecting the message. Motion or keyboard
 range mode builds a MessageSelection for one visible committed entry on
 demand. The panel wrapper and an isolated MarkdownRenderer map graphemes
 to screen columns and source offsets. The retained paint layer inverts
-the selected cells. Copy reads the source, excluding panel chrome and
+the selected cells. While a text press is active, the terminal polls for
+motion every 10 ms. Motion-only bursts skip composer layout for page sizing
+and slash picker refresh. Moving along the same edge preserves the 65 ms
+auto-scroll deadline. Copy reads the source, excluding panel chrome and
 soft wraps. Release retains the selection until Enter or a left click on highlighted text
 confirms, Esc cancels, or a fresh click starts another action. Changing
 width, replacing history or changing the selected block's bounds clears

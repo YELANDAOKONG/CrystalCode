@@ -10,6 +10,7 @@ public sealed partial class SessionRenderer
     private MessageSelection? _range;
     private (MessageTarget Message, int Column, int Row)? _press;
     private InputPointer? _drag;
+    private const int DragScrollMilliseconds = 65;
     private long _nextDragScroll;
 
     private void ClearRange()
@@ -52,10 +53,10 @@ public sealed partial class SessionRenderer
         _viewStart = bottom - _scrollBack;
     }
 
-    private bool ScrollDrag()
+    internal bool ScrollDrag(long now)
     {
         if (_drag is not { } drag || _range is not { } selection || _composerPaused
-            || _modalOverlay.Count > 0 || Environment.TickCount64 < _nextDragScroll)
+            || _modalOverlay.Count > 0 || now < _nextDragScroll)
         {
             return false;
         }
@@ -74,8 +75,11 @@ public sealed partial class SessionRenderer
             return false;
         }
         UpdateDrag(drag);
+        _nextDragScroll = now + DragScrollMilliseconds;
         return true;
     }
+
+    private int DragEdge(int row) => row <= 0 ? -1 : row >= _viewRows - 1 ? 1 : 0;
 
     private void UpdateDrag(InputPointer pointer)
     {
@@ -112,8 +116,11 @@ public sealed partial class SessionRenderer
         if (_range is { } range)
         {
             range.Drag(range.Hit(press.Row, press.Column), range.Hit(row, pointer.Column));
+            if (_drag is null || DragEdge(_drag.Row) != DragEdge(pointer.Row))
+            {
+                _nextDragScroll = Environment.TickCount64 + DragScrollMilliseconds;
+            }
             _drag = pointer;
-            _nextDragScroll = Environment.TickCount64 + 65;
         }
         if (pointer.Released)
         {

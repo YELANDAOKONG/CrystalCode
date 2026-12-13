@@ -28,6 +28,7 @@ namespace CrystalCode.Terminal;
 /// </summary>
 public sealed partial class SessionRenderer : IDisposable
 {
+    private const int DragPollMilliseconds = 10;
     private const int PollMilliseconds = 40;
     private const int EscapeHoldMilliseconds = 50;
     private static readonly TimeSpan InputModeInterval = TimeSpan.FromSeconds(1);
@@ -1937,14 +1938,20 @@ public sealed partial class SessionRenderer : IDisposable
             bool cancelSide;
             lock (_gate)
             {
-                var pageRows = Math.Max(1, CurrentRegions().TranscriptRows - 1);
+                // Motion cannot page or edit the composer. Measure the screen once per burst.
+                var motionOnly = events.All(item => item is InputPointer { Right: false, Released: false });
+                if (motionOnly && checkSize && BelowUsableSize(out _, out _))
+                {
+                    return null;
+                }
+                var pageRows = motionOnly ? 0 : Math.Max(1, CurrentRegions().TranscriptRows - 1);
                 submitted = null;
                 pasteAttachment = false;
                 clearSide = false;
                 cancelSide = false;
                 while (index < events.Count)
                 {
-                    submitted = DispatchUnlocked(events[index], pageRows, cycleMode, checkSize);
+                    submitted = DispatchUnlocked(events[index], pageRows, cycleMode, checkSize && !motionOnly);
                     index++;
                     pasteAttachment = _attachmentPasteRequested;
                     _attachmentPasteRequested = false;
@@ -1963,7 +1970,10 @@ public sealed partial class SessionRenderer : IDisposable
                 _pendingVisibility = null;
                 copy = _pendingCopy;
                 _pendingCopy = null;
-                RefreshPickerUnlocked();
+                if (!motionOnly)
+                {
+                    RefreshPickerUnlocked();
+                }
                 PaintUnlocked(force: true);
             }
 
@@ -3597,11 +3607,16 @@ public sealed partial class SessionRenderer : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             refresh?.Invoke();
 
+            var pollDelay = PollMilliseconds;
             var paused = false;
             var tooSmall = false;
             lock (_gate)
             {
                 paused = !ignorePause && _composerPaused;
+                if (!paused && _press is not null)
+                {
+                    pollDelay = DragPollMilliseconds;
+                }
                 var haveSize = ScreenSize.TryRead(out var pollWidth, out var pollHeight);
                 tooSmall = haveSize && BelowUsableSize(pollWidth, pollHeight);
                 var sizeChanged = pollWidth != _paintedWidth || pollHeight != _paintedHeight;
@@ -3614,7 +3629,7 @@ public sealed partial class SessionRenderer : IDisposable
                 {
                     _copyNotice = null;
                 }
-                if (sizeChanged || startupDue || noticeExpired || ScrollDrag() || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                if (sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);
@@ -3662,7 +3677,7 @@ public sealed partial class SessionRenderer : IDisposable
                 return null;
             }
 
-            await Task.Delay(PollMilliseconds, cancellationToken);
+            await Task.Delay(pollDelay, cancellationToken);
         }
     }
 

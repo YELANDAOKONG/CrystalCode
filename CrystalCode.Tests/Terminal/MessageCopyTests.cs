@@ -233,6 +233,24 @@ public sealed class MessageCopyTests
     }
 
     [Fact]
+    public async Task Drag_MotionAlongEdge_PreservesScrollDeadline()
+    {
+        using var renderer = Create();
+        var text = string.Join("\n", Enumerable.Range(1, 40).Select(i => $"- line {i}"));
+        renderer.WriteHistory([new ChatMessage(ChatRole.Assistant, text)]);
+        renderer.TranscriptRows(80, 10);
+        await Mouse(renderer, 5, 4, "0");
+        await Mouse(renderer, 5, 0, "32");
+        var now = Environment.TickCount64 + 1000;
+        Assert.True(renderer.ScrollDrag(now));
+        await Mouse(renderer, 6, 0, "32");
+        Assert.False(renderer.ScrollDrag(now));
+        Assert.True(renderer.ScrollDrag(now + 100));
+        await Mouse(renderer, 6, 0, "0", release: true);
+        Assert.False(renderer.ScrollDrag(now + 200));
+    }
+
+    [Fact]
     public async Task Range_SelectAll_StopsAtFoldedPreview()
     {
         using var renderer = Create();
