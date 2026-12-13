@@ -1587,15 +1587,7 @@ public sealed class CodingSession : ITurnObserver
         foreach (var summary in summaries)
         {
             var current = string.Equals(summary.Id, _sessionId, StringComparison.Ordinal);
-            var open = current;
-            if (!current && _sessionStore.TryLock(summary.Id, out var probe))
-            {
-                probe.Dispose();
-            }
-            else
-            {
-                open = true;
-            }
+            var open = current || _sessionStore.IsLocked(summary.Id);
 
             sessions.Add(new SavedSessionInfo(
                 summary.Id,
@@ -1609,7 +1601,8 @@ public sealed class CodingSession : ITurnObserver
                 open,
                 summary.Topic,
                 summary.Source ?? "unknown",
-                summary.Category.ToString().ToLowerInvariant()));
+                summary.Category.ToString().ToLowerInvariant(),
+                summary.DefaultCategory.ToString().ToLowerInvariant()));
         }
 
         return sessions;
@@ -6651,7 +6644,8 @@ public sealed class CodingSession : ITurnObserver
             ? _settings.ShowCompactionSummary
             : _settings.ShowAutomaticCompactionSummary;
 
-    private string? MoveSession(string id, SessionCategory? category)
+    /// <summary>Updates a saved session's classification. Null restores the configured default.</summary>
+    public string? MoveSession(string id, SessionCategory? category)
     {
         if (id != _sessionId)
         {
@@ -6663,7 +6657,7 @@ public sealed class CodingSession : ITurnObserver
         {
             lock (_usageGate)
             {
-                if (!_sessionStore.TryLoad(id, out var document))
+                if (!_sessionStore.TryLoad(id, out var document) || document.Id != id)
                 {
                     return "Session no longer available.";
                 }

@@ -45,7 +45,7 @@ front end can use too:
   executable it started, and `GET /info` reports the build identity.
 - Front ends probe `GET /info` instead of a version. These fields keep their
   names: `product`, `build`, `state`, `startedUtc`, `scope`, `authentication`,
-  `operations`, `eventTypes`, `interactionKinds`, and `slashCommands`. New
+  `operations`, `sessionCategories`, `eventTypes`, `interactionKinds`, and `slashCommands`. New
   fields and list entries may change as the protocol follows the build.
   A test fixes the discovery fields.
 - `startedUtc` in `GET /health` and `GET /info` is when this server process
@@ -343,7 +343,7 @@ form. Send exactly one of `content` and `text`.
 | Route | Scope | Purpose |
 | :--- | :--- | :--- |
 | `GET /health` | none | `state` and `startedUtc` (when this server process started, UTC) |
-| `GET /info` | observe | Build identity, `startedUtc`, capability lists (event types, operations, slash commands, interaction kinds), session id, workspace |
+| `GET /info` | observe | Build identity, `startedUtc`, capability lists (event types, operations, slash commands, interaction kinds, `sessionCategories` for saved sessions), session id, workspace |
 | `GET /snapshot` | observe | Session state, `lastSeq`, pending interactions, server state |
 | `GET /events?after=<seq>` | observe | Event stream; honors `Last-Event-ID` |
 | `POST /input` | operate | `{"content":[...]}` for a structured prompt or follow-up. `{"text":"..."}` also handles slash commands and empty input. Returns `accepted` (false when the engine refused the input), `pending` (a setting was recorded for the next turn), `error` (the refusal text or null), `turnActive`, and `quit` |
@@ -365,7 +365,8 @@ form. Send exactly one of `content` and `text`.
 | `GET /pursue/checks?after=0&limit=50` | observe | Checks oldest first: `objectiveId`, `checks`, `nextOffset`, `hasMore`. `after` is the number already read; `limit` is 1–100. No objective returns an empty page with null `objectiveId`. Invalid parameters return 400 |
 | `GET /pursue/checks/{id}` | observe | `check`: one retained checker attempt with evidence; 404 for an unknown id |
 | `GET /export?format=markdown\|json&system=true\|false` | observe | `TryExport` as a download; `/export` still writes on the server |
-| `GET /sessions?all=true\|false` | observe | `ListSavedSessions`: saved sessions with content, newest first, for this workspace or every workspace. Each has `id`, `workspace`, `mode`, `source` (creation entry or `unknown`), `category` (effective `interactive`, `automation`, or `archived`), `createdUtc`, `updatedUtc`, `userTurns`, `preview` (the first user message), `topic` (the session topic, or `null`), `current`, and `open` (another process, or this one, holds it). Resume one with `/resume <id>` through `POST /input` |
+| `GET /sessions?all=true\|false&category=…` | observe | `ListSavedSessions`: saved sessions with content, newest first, for this workspace or every workspace. Omit `category` to include all categories or pass a value from `GET /info` → `sessionCategories`. Each has `id`, `workspace`, `mode`, `source` (creation entry or `unknown`), `category` (effective `interactive`, `automation`, or `archived`), `defaultCategory` (what reset restores), `createdUtc`, `updatedUtc`, `userTurns`, `preview` (the first user message), `topic` (the session topic, or `null`), `current`, and `open` (another process, or this one, holds it). Resume one with `/resume <id>` through `POST /input` |
+| `PUT /sessions/{id}/category` | admin | Send `{"category":"archived"}` to move or `{"category":null}` to reset. Accepts an optional `clientRequestId`. Returns `{}` on success. Invalid categories return 400. Missing or locked sessions return 409. The current session can be moved. Read the list again to refresh the category and lock snapshot. |
 | `GET /models` | observe | `ListModels`: every catalog model with `provider`, `model`, `protocol`, `current`, `credentialReady`, `contextWindows`, `thinking`, `thinkingCanDisable`, `thinkingEfforts`, `serviceTiers`, `speeds`, `imageInput`, `maxTokens`, and `type` (`default` for an API key provider, `authentication` for an account provider whose `credentialReady` is true only while signed in), plus `pending`. No base address, header, or key |
 | `GET /options` | observe | `ListOptions`: the same option list as `options.changed`, plus `pending` |
 | `PUT /options/{id}` | operate, or the scope of the option's command | `{"value"}`: a listed `value` as a string, or `true`/`false` for a switch. Runs that value's slash command, so validation, next-turn rules, and `config.json` writes match the terminal. Returns `pending` (the change applies on the next turn), `options`, and `pendingSettings`. 404 for an unknown option, 400 for a value it does not offer or one with no command, 403 when the command needs `admin`, 409 with the engine's text when the engine refuses it |
@@ -605,7 +606,7 @@ Anything that asks the operator becomes an interaction with an `id`, a
 | `approval` | `IApprovalPrompt.AskAsync` | `once`, `session`, `always`, or `deny`; calls that cannot reuse a grant offer only `once` and `deny` |
 | `question` | `IUserPrompt.AskAsync` | `{"answers":[["label"],…]}` in question order, custom text where a question allows it, or `{"dismissed":true}` |
 | `trust` | `IWorkspaceTrustPrompt.ConfirmAsync` | `{"trust":true\|false}`; needs admin |
-| `choose_session` | `ISessionChooser.ChooseAsync` | `{"sessionId":"…"}` or `{"sessionId":null}` to decline |
+| `choose_session` | `ISessionChooser.ChooseAsync` includes `currentId`, `listWorkspace`, and `sessions` with the same category and lock fields as `GET /sessions`. A row with `open` and no `current` is unavailable. | `{"sessionId":"…"}` or `{"sessionId":null}` to decline |
 | `choose_child` | `SessionFrontEnd.ChooseChildAsync` | `{"childId":"…"}` or `{"childId":null}` to decline |
 | `login` | `SessionFrontEnd.CreateLoginInteraction` | `{"address":"…"}`, the http or https address the browser ended on, or `{"cancelled":true}`; needs admin |
 

@@ -107,6 +107,7 @@ public sealed class ServerParityTests
         ["PlanMode"] = "chrome.planMode",
         ["CustomMode"] = "chrome.mode",
         ["SessionId"] = "envelope sessionId",
+        ["MoveSession"] = "PUT /sessions/{id}/category",
         ["ListSavedSessions"] = "GET /sessions",
         ["ListModels"] = "GET /models",
         ["ListOptions"] = "GET /options",
@@ -187,14 +188,14 @@ public sealed class ServerParityTests
         string[] contract =
         [
             "product", "build", "state", "startedUtc", "scope", "authentication",
-            "operations", "eventTypes", "interactionKinds", "slashCommands"
+            "operations", "sessionCategories", "eventTypes", "interactionKinds", "slashCommands"
         ];
         foreach (var name in contract)
         {
             Assert.True(info.TryGetProperty(name, out _), "GET /info lost the field " + name);
         }
 
-        foreach (var name in new[] { "operations", "eventTypes", "interactionKinds", "slashCommands" })
+        foreach (var name in new[] { "operations", "sessionCategories", "eventTypes", "interactionKinds", "slashCommands" })
         {
             Assert.Equal(System.Text.Json.JsonValueKind.Array, info.GetProperty(name).ValueKind);
         }
@@ -203,7 +204,8 @@ public sealed class ServerParityTests
     [Fact]
     public void Info_ListsEveryRoute()
     {
-        Assert.Equal(42, ServerEndpoints.Operations.Count);
+        Assert.Equal(43, ServerEndpoints.Operations.Count);
+        Assert.Contains("PUT /sessions/{id}/category", ServerEndpoints.Operations);
         Assert.Contains("POST /recall", ServerEndpoints.Operations);
         Assert.Contains("POST /queue/retract", ServerEndpoints.Operations);
         Assert.Contains("GET /pursue/checks/{id}", ServerEndpoints.Operations);

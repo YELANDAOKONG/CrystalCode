@@ -18,4 +18,5 @@ public sealed record SavedSessionInfo(
     bool Open,
     string? Topic = null,
     string Source = "unknown",
-    string Category = "interactive");
+    string Category = "interactive",
+    string DefaultCategory = "interactive");

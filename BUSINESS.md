@@ -428,7 +428,11 @@ separate library with no terminal code. The product can:
   The second line highlights `[Current]` for the active session and
   `[Locked]` for a session in use elsewhere. Locked sessions remain
   visible and searchable. Resume and move are unavailable while locked.
-  Direct resume by id and `/sessions` include all categories;
+  Direct resume by id and `/sessions` include all categories. Server, Web,
+  and Bridge expose category filters, creation source, effective and default
+  categories, and current and open status. An HTTP administrator or the
+  connected ACP editor can move a saved session or reset its category.
+  A session held by another process cannot be moved or resumed;
 - discover OpenCode-compatible agent skills and load them through the
   `skill` tool when Skills is enabled;
 - discover operator tool sets under `~/.crystal/tools` and

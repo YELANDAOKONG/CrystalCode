@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Version;
 using CrystalCode.Server.Hosting;
@@ -31,7 +32,7 @@ public static class ServerEndpoints
         "POST /side/cancel", "POST /side/clear", "GET /children", "GET /children/{id}", "GET /export",
         "GET /interactions", "POST /interactions/{id}", "POST /auth/ticket", "GET /auth/tokens",
         "POST /auth/tokens", "DELETE /auth/tokens/{id}", "POST /shutdown",
-        "GET /sessions", "GET /models", "GET /options", "GET /agents", "GET /skills", "GET /mcp",
+        "GET /sessions", "PUT /sessions/{id}/category", "GET /models", "GET /options", "GET /agents", "GET /skills", "GET /mcp",
         "GET /plugins", "GET /tasks", "GET /tasks/{id}/logs", "PUT /options/{id}",
         "GET /pursue", "GET /pursue/checks", "GET /pursue/checks/{id}",
         "GET /pursue/configuration", "PUT /pursue/limits/{name}"
@@ -62,6 +63,8 @@ public static class ServerEndpoints
             writer.WriteString("scope", ServerScopes.Name(AccessGuard.Scope(context)));
             writer.WriteBoolean("authentication", server.Options.AuthenticationEnabled);
             WireWriter.Strings(writer, "operations", Operations);
+            WireWriter.Strings(writer, "sessionCategories",
+                Enum.GetNames<SessionCategory>().Select(static name => name.ToLowerInvariant()));
             WireWriter.Strings(writer, "eventTypes", WireEvents.SessionTypes.Values
                 .Where(static type => type != "stream")
                 .Concat(WireEvents.StreamTypes.Values)

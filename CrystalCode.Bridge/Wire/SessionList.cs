@@ -20,6 +20,8 @@ internal static class SessionList
         Utf8JsonWriter writer,
         IReadOnlyList<SessionSummary> sessions,
         string? cursor,
+        string? currentId,
+        Func<string, bool> isLocked,
         Func<SessionSummary, IReadOnlyList<string>> outsideRoots)
     {
         ArgumentNullException.ThrowIfNull(writer);
@@ -54,6 +56,10 @@ internal static class SessionList
             writer.WriteStartObject("_meta");
             writer.WriteStartObject("crystal");
             JsonText.Optional(writer, "mode", session.Mode);
+            writer.WriteString("defaultCategory", session.DefaultCategory.ToString().ToLowerInvariant());
+            var current = session.Id == currentId;
+            writer.WriteBoolean("current", current);
+            writer.WriteBoolean("open", current || isLocked(session.Id));
             writer.WriteBoolean("planMode", session.PlanMode);
             writer.WriteNumber("userTurns", session.UserTurns);
             writer.WriteString("source", session.Source ?? "unknown");

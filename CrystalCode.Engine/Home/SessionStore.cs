@@ -209,7 +209,7 @@ public sealed class SessionStore
         return sessionLock is not null;
     }
 
-    internal bool IsLocked(string id) =>
+    public bool IsLocked(string id) =>
         IsValidId(id) && SessionLock.IsHeld(Path.Combine(_home.SessionsDirectory, id + ".lock"));
 
     internal (Dictionary<int, ImageAttachment> Images,
@@ -245,8 +245,13 @@ public sealed class SessionStore
         }, out error);
     }
 
-    internal string? Move(string id, SessionCategory? category)
+    public string? Move(string id, SessionCategory? category)
     {
+        if (string.IsNullOrWhiteSpace(id) || !IsValidId(id) || id != id.Trim())
+        {
+            return "Invalid session id.";
+        }
+
         var value = CategoryValue(category);
         return TryEdit(id, document => document.Category = value, out var error)
             ? null

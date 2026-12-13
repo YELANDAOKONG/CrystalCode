@@ -547,8 +547,69 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             return null;
         }
 
-        var result = await AskFormAsync(writer => FormWire.Sessions(writer, Id, sessions, listWorkspace), cancellationToken);
-        return result is { } value ? FormWire.Chosen(value, sessions.Select(static session => session.Id)) : null;
+        SessionCategory? filter = SessionCategory.Interactive;
+        var entries = sessions.ToArray();
+        while (true)
+        {
+            var visible = entries.Where(item => filter is null || item.Category == filter).ToArray();
+            var locked = visible.Where(item => item.Id != currentId && isLocked(item.Id))
+                .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            var choices = FormWire.SessionChoices(visible, listWorkspace, currentId, locked, filter);
+            var result = await AskFormAsync(writer => FormWire.SessionMenu(writer, Id, choices), cancellationToken);
+            var choice = result is { } value ? FormWire.Chosen(value, choices.Select(item => item.Id)) : null;
+            if (choice is null)
+            {
+                return null;
+            }
+
+            // A slash cannot occur in a saved session id.
+            if (choice.StartsWith("/filter/", StringComparison.Ordinal))
+            {
+                filter = SessionSummary.ParseCategory(choice["/filter/".Length..]);
+                continue;
+            }
+
+            if (choice != "/move")
+            {
+                if (locked.Contains(choice))
+                {
+                    throw JsonRpcException.Refused("command_refused", SessionResume.InUseMessage(choice));
+                }
+
+                return choice;
+            }
+
+            var targets = choices.Where(item => !item.Id.Contains('/') && !locked.Contains(item.Id)).ToArray();
+            var pick = await AskFormAsync(writer => FormWire.MoveTarget(writer, Id, targets), cancellationToken);
+            if (pick is not { } selection
+                || FormWire.Chosen(selection, targets.Select(item => item.Id)) is not { } target)
+            {
+                continue;
+            }
+
+            var index = Array.FindIndex(entries, item => item.Id == target);
+            var selected = entries[index];
+            (string Id, string Title)[] destinations =
+            [
+                ("interactive", "Interactive"), ("automation", "Automation"), ("archived", "Archived"),
+                ("default", $"Default ({selected.DefaultCategory})")
+            ];
+            var destination = await AskFormAsync(writer => FormWire.MoveSession(writer, Id, selected.Title, destinations),
+                cancellationToken);
+            if (destination is not { } answer
+                || FormWire.Chosen(answer, destinations.Select(item => item.Id)) is not { } category)
+            {
+                continue;
+            }
+
+            var next = category == "default" ? null : category;
+            if (move(target, SessionSummary.ParseCategory(next)) is { } error)
+            {
+                throw JsonRpcException.Refused("command_refused", error);
+            }
+
+            entries[index] = selected with { CategoryOverride = next };
+        }
     }
 
     /// <summary><c>/child</c> without an id, as a form; declined without forms.</summary>

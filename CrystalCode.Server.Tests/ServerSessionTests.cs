@@ -5,6 +5,7 @@ using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Server.Tests.Support;
 
@@ -412,6 +413,61 @@ public sealed class ServerSessionTests
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Contains("Finish the current turn", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+    }
+
+    [Fact]
+    public async Task SessionCategory_RequiresAdminAndRespectsExternalLocks()
+    {
+        await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false));
+        await fixture.WaitReadyAsync();
+        var store = new SessionStore(new CrystalHome(fixture.Home));
+        store.Save(new SessionDocument
+        {
+            Id = "saved", Workspace = fixture.Workspace, Source = "run",
+            Items = [new SessionItemDocument { Kind = "message", Role = "user", Text = "task" }]
+        });
+        const string path = "/sessions/saved/category";
+        var issued = await fixture.PostAsync(fixture.Http, "/auth/tokens", new { scope = "operate" });
+        using var work = fixture.Client("work", issued.GetProperty("token").GetString());
+        var body = new { category = "archived" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await work.PutAsync(path, ServerFixture.Body(body))).StatusCode);
+        Assert.True(store.TryLock("saved", out var held));
+        using (held)
+        {
+            var list = await fixture.GetAsync(fixture.Http, "/sessions?category=automation");
+            Assert.True(Assert.Single(list.GetProperty("sessions").EnumerateArray()).GetProperty("open").GetBoolean());
+            Assert.Equal(HttpStatusCode.Conflict, (await fixture.Http.PutAsync(path, ServerFixture.Body(body))).StatusCode);
+        }
+
+        await PutAsync(fixture, fixture.Http, path, body);
+        Assert.True(store.TrySummarize("saved", out var summary));
+        Assert.Equal(SessionCategory.Archived, summary.Category);
+        Assert.Equal(SessionCategory.Automation, summary.DefaultCategory);
+    }
+
+    [Fact]
+    public async Task SessionCategory_FiltersMovesAndResetsTheCurrentSession()
+    {
+        await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false, TextRound("done")));
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "test categories" });
+        await events.WaitForAsync("turn.finished");
+        var sessions = await fixture.GetAsync(fixture.Http, "/sessions?category=interactive");
+        var id = sessions.GetProperty("sessions")[0].GetProperty("id").GetString();
+        var path = $"/sessions/{id}/category";
+        await PutAsync(fixture, fixture.Http, path, new { category = "archived" });
+        var archived = await fixture.GetAsync(fixture.Http, "/sessions?category=archived");
+        var saved = Assert.Single(archived.GetProperty("sessions").EnumerateArray());
+        Assert.True(saved.GetProperty("current").GetBoolean());
+        Assert.Equal("interactive", saved.GetProperty("defaultCategory").GetString());
+        Assert.Equal("archived", saved.GetProperty("category").GetString());
+        await PutAsync(fixture, fixture.Http, path, new { category = (string?)null });
+        var empty = await fixture.GetAsync(fixture.Http, "/sessions?category=archived");
+        Assert.Empty(empty.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Http.GetAsync("/sessions?category=oops")).StatusCode);
+        var invalid = await fixture.Http.PutAsync(path, ServerFixture.Body(new { category = "invalid" }));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
     private static async Task<JsonElement> PutAsync(ServerFixture fixture, HttpClient http, string path, object body)

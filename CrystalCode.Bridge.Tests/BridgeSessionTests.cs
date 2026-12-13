@@ -332,6 +332,32 @@ public sealed class BridgeSessionTests
     }
 
     [Fact]
+    public async Task SetCategory_FiltersBeforePagingAndResetsAfterClose()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false, ScriptedModel.TextRound("ok")));
+        var id = await fixture.OpenAsync();
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "task" } } });
+        const string method = "_crystal/session/set_category";
+        var moved = await fixture.RequestAsync(method, new { sessionId = id, category = "archived" });
+        Assert.True(moved.TryGetProperty("result", out _));
+        var filter = new { _meta = new { crystal = new { category = "archived" } } };
+        var listed = await fixture.RequestAsync("session/list", filter);
+        var item = Assert.Single(listed.GetProperty("result").GetProperty("sessions").EnumerateArray());
+        var meta = item.GetProperty("_meta").GetProperty("crystal");
+        Assert.True(meta.GetProperty("open").GetBoolean());
+        Assert.True(meta.GetProperty("current").GetBoolean());
+        Assert.Equal("interactive", meta.GetProperty("defaultCategory").GetString());
+        Assert.Equal("archived", meta.GetProperty("category").GetString());
+        await fixture.RequestAsync("session/close", new { sessionId = id });
+        var reset = await fixture.RequestAsync(method, new { sessionId = id, category = (string?)null });
+        Assert.True(reset.TryGetProperty("result", out _));
+        var empty = await fixture.RequestAsync("session/list", filter);
+        Assert.Empty(empty.GetProperty("result").GetProperty("sessions").EnumerateArray());
+        var invalid = await fixture.RequestAsync(method, new { sessionId = id, category = "bad" });
+        Assert.Equal(-32602, invalid.GetProperty("error").GetProperty("code").GetInt32());
+    }
+
+    [Fact]
     public async Task List_PagesNewestFirstAndRejectsAForeignCursor()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));

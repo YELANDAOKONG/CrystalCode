@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Engine.Tools;
@@ -30,11 +31,22 @@ internal static class QueryEndpoints
         app.MapGet("/sessions", async Task<IResult> (HttpContext context) =>
         {
             var all = string.Equals(context.Request.Query["all"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
-            return await Query(context, server, session => session.ListSavedSessions(all), static (writer, sessions) =>
+            var category = context.Request.Query["category"].ToString();
+            if (category.Length > 0 && SessionSummary.ParseCategory(category) is null)
+            {
+                return Json.Problem(400, "Invalid session category.");
+            }
+
+            return await Query(context, server, session => session.ListSavedSessions(all), (writer, sessions) =>
             {
                 writer.WriteStartArray("sessions");
                 foreach (var saved in sessions)
                 {
+                    if (category.Length > 0 && saved.Category != category)
+                    {
+                        continue;
+                    }
+
                     writer.WriteStartObject();
                     writer.WriteString("id", saved.Id);
                     writer.WriteString("workspace", saved.Workspace);
@@ -44,6 +56,7 @@ internal static class QueryEndpoints
                     writer.WriteNumber("userTurns", saved.UserTurns);
                     writer.WriteString("source", saved.Source);
                     writer.WriteString("category", saved.Category);
+                    writer.WriteString("defaultCategory", saved.DefaultCategory);
                     writer.WriteString("preview", saved.Preview);
                     WireWriter.Optional(writer, "topic", saved.Topic);
                     writer.WriteBoolean("current", saved.Current);
@@ -54,6 +67,24 @@ internal static class QueryEndpoints
                 writer.WriteEndArray();
             });
         });
+
+        app.MapPut("/sessions/{id}/category", (HttpContext context, string id, CancellationToken token) =>
+            ServerEndpoints.Mutate(context, server, ServerScope.Admin, token, async (body, runner, client) =>
+            {
+                if (!body.TryGetProperty("category", out var value))
+                {
+                    return RequestOutcome.Error(400, "category is required.");
+                }
+
+                var category = value.ValueKind == JsonValueKind.String ? SessionSummary.ParseCategory(value.GetString()) : null;
+                if (category is null && value.ValueKind != JsonValueKind.Null)
+                {
+                    return RequestOutcome.Error(400, "category must be interactive, automation, archived, or null.");
+                }
+
+                var error = await runner.InvokeAsync(session => session.MoveSession(id, category), client);
+                return error is null ? RequestOutcome.Ok("{}") : RequestOutcome.Error(409, error);
+            }));
 
         app.MapGet("/models", async Task<IResult> (HttpContext context) =>
             await Query(context, server, static session => (Models: session.ListModels(), Pending: session.PendingSettings), static (writer, value) =>

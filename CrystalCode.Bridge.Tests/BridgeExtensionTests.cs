@@ -33,7 +33,8 @@ public sealed class BridgeExtensionTests
         Assert.Contains("_crystal/snapshot", extensions);
         Assert.Contains("_crystal/session/fork", extensions);
         Assert.Contains("_crystal/tasks/logs", extensions);
-        Assert.Equal(35, extensions.Length);
+        Assert.Contains("_crystal/session/set_category", extensions);
+        Assert.Equal(36, extensions.Length);
         Assert.Contains("_crystal/queue", crystal.GetProperty("eventKinds").EnumerateArray().Select(static value => value.GetString()));
         Assert.Equal("rfd", crystal.GetProperty("fork").GetString());
         Assert.False(crystal.TryGetProperty("subagents", out _));

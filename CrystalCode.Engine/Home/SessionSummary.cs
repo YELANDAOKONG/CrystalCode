@@ -24,7 +24,7 @@ public sealed record SessionSummary(
 
     public SessionCategory Category => ParseCategory(CategoryOverride) ?? DefaultCategory;
 
-    internal static SessionCategory? ParseCategory(string? value) => value switch
+    public static SessionCategory? ParseCategory(string? value) => value switch
     {
         "interactive" => SessionCategory.Interactive,
         "automation" => SessionCategory.Automation,

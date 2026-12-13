@@ -13,7 +13,7 @@ namespace CrystalCode.Bridge.Hosting;
 
 /// <summary>
 /// The <c>_crystal/*</c> extension methods: every engine operation ACP has no
-/// method for. Each is a request on the active session (<c>sessionId</c>)
+/// method for. Except for saved-session management, each targets the active session (<c>sessionId</c>)
 /// with an explicit JSON result, and reaches the engine the way the matching
 /// <c>crystal server</c> route does. <c>_crystal/session/fork</c> is answered
 /// by <see cref="BridgeAgent"/> with <c>session/fork</c>.
@@ -25,6 +25,7 @@ internal static class Extensions
     [
         "_crystal/snapshot",
         "_crystal/session/fork",
+        "_crystal/session/set_category",
         "_crystal/recall",
         "_crystal/queue/release",
         "_crystal/queue/retract",

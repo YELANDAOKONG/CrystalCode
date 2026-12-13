@@ -61,6 +61,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             "session/fork" or "_crystal/session/fork" =>
                 await OpenAsync(id, Setup(parameters, resume: true) with { Fork = true, Replay = true }, cancellationToken),
             "session/list" => List(parameters),
+            "_crystal/session/set_category" => await SetCategoryAsync(parameters, cancellationToken),
             "session/set_title" => await SetTitleAsync(parameters, cancellationToken),
             "session/prompt" => await PromptAsync(parameters, cancellationToken),
             "session/set_mode" => await SetModeAsync(parameters, cancellationToken),
@@ -409,10 +410,73 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         var cursor = JsonParams.OptionalString(parameters, "cursor");
         var store = OpenSessionStore();
         var sessions = store.List(cwd);
-        return new JsonRpcReply(writer => SessionList.Write(writer, sessions, cursor, summary => OutsideRoots(store, summary)));
+        if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("_meta", out var meta)
+            && meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty("crystal", out var crystal)
+            && crystal.ValueKind == JsonValueKind.Object && crystal.TryGetProperty("category", out var filter)
+            && filter.ValueKind != JsonValueKind.Null)
+        {
+            var category = SessionSummary.ParseCategory(JsonParams.RequiredString(crystal, "category"))
+                ?? throw JsonRpcException.InvalidParams("Invalid session category.");
+            sessions = sessions.Where(session => session.Category == category).ToArray();
+        }
+
+        var current = Volatile.Read(ref _active)?.Session?.SessionId;
+        return new JsonRpcReply(writer => SessionList.Write(writer, sessions, cursor, current, store.IsLocked,
+            summary => OutsideRoots(store, summary)));
     }
 
     private SessionStore OpenSessionStore() => SessionLauncher.OpenSessionStore(_options.Launch.Options);
+
+    private async Task<JsonRpcReply> SetCategoryAsync(JsonElement parameters, CancellationToken cancellationToken)
+    {
+        var id = JsonParams.RequiredString(parameters, "sessionId");
+        if (!parameters.TryGetProperty("category", out var value))
+        {
+            throw JsonRpcException.InvalidParams("category is required.");
+        }
+
+        SessionCategory? category = value.ValueKind == JsonValueKind.Null ? null
+            : SessionSummary.ParseCategory(JsonParams.RequiredString(parameters, "category"))
+                ?? throw JsonRpcException.InvalidParams("Invalid session category.");
+        await _lifecycle.WaitAsync(cancellationToken);
+        try
+        {
+            string? error;
+            if (Volatile.Read(ref _active) is { } active && active.Session?.SessionId == id)
+            {
+                await active.StartupReleased.WaitAsync(cancellationToken);
+                error = await active.Runner!.InvokeAsync(session =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (session.SessionId != id)
+                    {
+                        throw JsonRpcException.NotFound("The session is not active.");
+                    }
+
+                    return session.MoveSession(session.SessionId, category);
+                });
+            }
+            else
+            {
+                error = OpenSessionStore().Move(id, category);
+            }
+
+            if (error is not null)
+            {
+                throw JsonRpcException.Refused("command_refused", error);
+            }
+
+            return new JsonRpcReply(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteEndObject();
+            });
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
 
     private async Task<JsonRpcReply> SetTitleAsync(JsonElement parameters, CancellationToken cancellationToken)
     {

@@ -113,6 +113,33 @@ public sealed class BridgeFormTests
     }
 
     [Fact]
+    public async Task ResumeForm_MovesAndFiltersBeforeResuming()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false, ScriptedModel.TextRound("ok")));
+        var id = await fixture.OpenAsync(Forms);
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "task" } } });
+        var choices = new Queue<string>(["/move", id, "archived", "/filter/archived", id]);
+        fixture.OnRequest = (method, parameters) =>
+        {
+            if (method != "elicitation/create")
+            {
+                return null;
+            }
+
+            var offered = parameters.GetProperty("requestedSchema").GetProperty("properties")
+                .GetProperty("choice").GetProperty("oneOf").EnumerateArray();
+            var next = choices.Dequeue();
+            Assert.Contains(offered, option => option.GetProperty("const").GetString() == next);
+            return new JsonObject { ["action"] = "accept", ["content"] = new JsonObject { ["choice"] = next } };
+        };
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "/resume" } } });
+        Assert.Empty(choices);
+        var store = new SessionStore(new CrystalHome(fixture.Home));
+        Assert.True(store.TrySummarize(id, out var summary));
+        Assert.Equal(SessionCategory.Archived, summary.Category);
+    }
+
+    [Fact]
     public async Task ResumeChoice_IsAFormWithTheSavedSessions()
     {
         var model = new ScriptedModel(false, ScriptedModel.TextRound("one"), ScriptedModel.TextRound("two"));

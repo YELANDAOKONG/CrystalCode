@@ -990,7 +990,7 @@ public static class WireWriter
         writer.WriteEndObject();
     }
 
-    public static void SessionSummary(Utf8JsonWriter writer, SessionSummary summary)
+    public static void SessionSummary(Utf8JsonWriter writer, SessionSummary summary, bool current, bool open)
     {
         writer.WriteStartObject();
         writer.WriteString("id", summary.Id);
@@ -1001,6 +1001,9 @@ public static class WireWriter
         writer.WriteNumber("userTurns", summary.UserTurns);
         writer.WriteString("source", summary.Source ?? "unknown");
         writer.WriteString("category", summary.Category.ToString().ToLowerInvariant());
+        writer.WriteString("defaultCategory", summary.DefaultCategory.ToString().ToLowerInvariant());
+        writer.WriteBoolean("current", current);
+        writer.WriteBoolean("open", open);
         writer.WriteString("preview", summary.Preview);
         Optional(writer, "topic", summary.Topic);
         writer.WriteEndObject();

@@ -241,18 +241,50 @@ internal static class FormWire
         && value.ValueKind == JsonValueKind.True;
 
     /// <summary>A pick from saved sessions; titles show the preview and workspace.</summary>
-    public static void Sessions(
-        Utf8JsonWriter writer,
-        string sessionId,
-        IReadOnlyList<SessionSummary> sessions,
-        bool listWorkspace)
+    public static IReadOnlyList<(string Id, string Title)> SessionChoices(
+        IReadOnlyList<SessionSummary> sessions, bool listWorkspace, string? currentId,
+        IReadOnlySet<string> locked, SessionCategory? filter)
     {
-        Choice(writer, sessionId, "Choose a session to resume.", sessions.Select(session => (
-            session.Id,
-            (listWorkspace ? session.Workspace + "  " : string.Empty)
+        var choices = new List<(string Id, string Title)>();
+        foreach (var session in sessions)
+        {
+            var status = session.Id == currentId ? "[Current] " : locked.Contains(session.Id) ? "[Locked] " : "";
+            var title = status + $"[{session.Category}] " + (listWorkspace ? session.Workspace + "  " : "")
                 + (session.UpdatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "--")
-                + "  " + Preview(session.Title))));
+                + "  " + Preview(session.Title);
+            choices.Add((session.Id, title));
+        }
+
+        if (sessions.Any(item => !locked.Contains(item.Id)))
+        {
+            choices.Add(("/move", "Move a session to another category"));
+        }
+
+        foreach (var group in Enum.GetValues<SessionCategory>())
+        {
+            if (group != filter)
+            {
+                choices.Add(("/filter/" + group.ToString().ToLowerInvariant(), "Show " + group));
+            }
+        }
+
+        if (filter is not null)
+        {
+            choices.Add(("/filter/all", "Show all sessions"));
+        }
+
+        return choices;
     }
+
+    public static void SessionMenu(Utf8JsonWriter writer, string sessionId, IReadOnlyList<(string Id, string Title)> choices) =>
+        Choice(writer, sessionId, "Choose a session to resume or move. Locked sessions are unavailable.", choices);
+
+    public static void MoveTarget(Utf8JsonWriter writer, string sessionId, IReadOnlyList<(string Id, string Title)> choices) =>
+        Choice(writer, sessionId, "Choose a session to move.", choices);
+
+    public static void MoveSession(Utf8JsonWriter writer, string sessionId, string title,
+        IReadOnlyList<(string Id, string Title)> destinations) =>
+        Choice(writer, sessionId, "Move session: " + Preview(title), destinations);
 
     public static void Children(Utf8JsonWriter writer, string sessionId, IReadOnlyList<ChildSessionDocument> children) =>
         Choice(writer, sessionId, "Choose a child session.", children.Select(child => (

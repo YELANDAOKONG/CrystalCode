@@ -221,7 +221,9 @@ public sealed class InteractionBroker : IApprovalPrompt, IUserPrompt, ISessionCh
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessions);
-        var ids = sessions.Select(static session => session.Id).ToHashSet(StringComparer.Ordinal);
+        var locked = sessions.Where(session => session.Id != currentId && isLocked(session.Id))
+            .Select(session => session.Id).ToHashSet(StringComparer.Ordinal);
+        var ids = sessions.Select(static session => session.Id).Where(id => !locked.Contains(id)).ToHashSet(StringComparer.Ordinal);
         return await OpenAsync<string?>(
             InteractionKind.ChooseSession,
             writer =>
@@ -231,7 +233,8 @@ public sealed class InteractionBroker : IApprovalPrompt, IUserPrompt, ISessionCh
                 writer.WriteStartArray("sessions");
                 foreach (var session in sessions)
                 {
-                    WireWriter.SessionSummary(writer, session);
+                    var current = session.Id == currentId;
+                    WireWriter.SessionSummary(writer, session, current, current || locked.Contains(session.Id));
                 }
 
                 writer.WriteEndArray();

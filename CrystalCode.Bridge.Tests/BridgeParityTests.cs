@@ -68,6 +68,7 @@ public sealed class BridgeParityTests
         ["PendingSettings"] = "_meta.crystal.pending on config_option_update and _crystal/chrome",
         ["CustomMode"] = "Phase 2: config options",
         ["SessionId"] = "The ACP session id",
+        ["MoveSession"] = "_crystal/session/set_category",
         ["ListSavedSessions"] = "session/list reads the store for any cwd",
         ["ListModels"] = "_crystal/models",
         ["ListOptions"] = "configOptions on every session response and update",

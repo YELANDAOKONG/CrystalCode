@@ -1307,8 +1307,14 @@ ISessionChooser receives a move
 callback with a nullable category (null restores the default). It writes
 under the session lock without advancing timestamps, using the selected
 backend for inactive sessions and synchronizing the current session with
-its subsequent saves. Server and Bridge list all categories and expose
-source and effective category in saved-session metadata.
+its subsequent saves. Server and Bridge list all categories by default.
+Both expose creation source, effective and default categories, and current
+and open flags. An optional category filter applies before ACP pagination.
+HTTP mutations use the admin scope and request deduplication. Bridge uses
+the saved id from session/list even if the ACP conversation id still refers
+to an earlier session after clear. Both use CodingSession.MoveSession for
+the active session and SessionStore.Move for inactive sessions. A lock
+snapshot is advisory. Writes still require ownership of the per-id lock.
 
 
 One user message is one turn:
