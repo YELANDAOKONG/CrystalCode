@@ -3,6 +3,7 @@ using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 using CrystalCode.Display.Paint;
+using CrystalCode.Engine.Sessions;
 using CrystalCode.Terminal;
 using Xunit;
 
@@ -10,6 +11,52 @@ namespace CrystalCode.Tests.Terminal;
 
 public sealed class TranscriptInteractionTests
 {
+    [Fact]
+    public async Task Visibility_MapsAllRowsAndPreservesDraft()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        renderer.SeedComposer("draft");
+        var changes = new List<VerboseTarget>();
+        renderer.SetVisibility = (target, _) => changes.Add(target);
+        await Press(renderer, ConsoleKey.F3);
+        var menu = renderer.PaintVisibility(80, 24);
+        Assert.Equal(24, menu.Count);
+        Assert.Contains("Content visibility", menu[0].Plain);
+        Assert.Contains("Esc", menu[^2].Plain);
+        for (var i = 0; i < 7; i++)
+        {
+            await Press(renderer, ConsoleKey.Spacebar);
+            await Press(renderer, ConsoleKey.DownArrow);
+        }
+        Assert.Equal([VerboseTarget.Calls, VerboseTarget.Results, VerboseTarget.Tools, VerboseTarget.Commands,
+            VerboseTarget.Thinking, VerboseTarget.Approvals, VerboseTarget.Review], changes);
+        await Press(renderer, ConsoleKey.F3);
+        Assert.Contains("draft", renderer.ProjectComposer(80, 8).Lines[0].Plain);
+    }
+
+    [Fact]
+    public async Task Visibility_ClickAndArrowsUseSharedResultsPreference()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        renderer.VerboseResults = true;
+        renderer.SetVisibility = (target, value) =>
+        {
+            Assert.Equal(VerboseTarget.Results, target);
+            renderer.VerboseResults = value;
+        };
+        await Press(renderer, ConsoleKey.F3);
+        var click = "\u001b[<0;5;5M";
+        Assert.Null(await renderer.DispatchBurstAsync(click.Select(c => new ConsoleKeyInfo(c, default, false, false, false)).ToArray(),
+            _ => false, default, checkSize: false));
+        Assert.False(renderer.VerboseResults);
+        Assert.Contains(renderer.PaintVisibility(120, 40), line => line.Plain.Contains("Enable successful results"));
+        await Press(renderer, ConsoleKey.RightArrow);
+        Assert.True(renderer.VerboseResults);
+        await Press(renderer, ConsoleKey.Escape);
+    }
+
     [Fact]
     public async Task Dispatch_SidebarRestoresLastTabAfterClosing()
     {

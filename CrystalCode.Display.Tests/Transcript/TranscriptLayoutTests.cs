@@ -171,7 +171,7 @@ public sealed class TranscriptLayoutTests
         var count = 0;
         for (var row = 0; row < height; row++)
         {
-            var index = LayoutMenu.HitTest(row, height);
+            var index = LayoutMenu.Page.HitTest(row, height);
             if (index >= 0)
             {
                 Assert.Equal(count++, index);

@@ -8,6 +8,16 @@ namespace CrystalCode.Display.Tests.Input;
 
 public sealed class InputDecoderTests
 {
+    [Theory]
+    [InlineData("\u001bOR")]
+    [InlineData("\u001b[R")]
+    public void Push_F3SequencesOpenVisibilityWithoutConsumingCursorReports(string sequence)
+    {
+        var input = new InputDecoder().Push(WindowsVt(sequence));
+        Assert.Equal(ConsoleKey.F3, Assert.IsType<InputKey>(Assert.Single(input)).Key);
+        Assert.Empty(new InputDecoder().Push(WindowsVt("\u001b[12;34R")));
+    }
+
     [Fact]
     public void Push_ShiftF12SelectsNextSessionPage()
     {
@@ -18,6 +28,7 @@ public sealed class InputDecoderTests
     }
 
     [Theory]
+    [InlineData(ConsoleKey.F3, 13)]
     [InlineData(ConsoleKey.F9, 20)]
     [InlineData(ConsoleKey.F10, 21)]
     [InlineData(ConsoleKey.F12, 24)]

@@ -11,6 +11,7 @@ public sealed partial class SessionRenderer
     private TranscriptPreferences? _preferences;
     private int _sidebarPage;
     private int _menuRow = -1;
+    private bool _visibilityMenu;
     private bool _browsing;
     private (int Index, string Role)? _focus;
     private ShellRegions _paintedRegions;
@@ -51,27 +52,33 @@ public sealed partial class SessionRenderer
         _log.Configure(_preferences.Load());
     }
 
-    private void HandleLayoutMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
+    private void HandleSettingsMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
     {
+        var page = _visibilityMenu ? VisibilityPage : LayoutMenu.Page;
         if (key == ConsoleKey.Escape)
         {
             _menuRow = -1;
         }
         else if (key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
         {
-            _menuRow = (_menuRow + (key == ConsoleKey.UpArrow ? -1 : 1) + LayoutMenu.Count) % LayoutMenu.Count;
+            _menuRow = (_menuRow + (key == ConsoleKey.UpArrow ? -1 : 1) + page.Count) % page.Count;
         }
         else if (key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.Enter or ConsoleKey.Spacebar
             || item is InputClick)
         {
             if (item is InputClick click)
             {
-                var index = LayoutMenu.HitTest(click.Row, _paintedHeight);
+                var index = page.HitTest(click.Row, _paintedHeight);
                 if (index < 0)
                 {
                     return;
                 }
                 _menuRow = index;
+            }
+            if (_visibilityMenu)
+            {
+                ChangeVisibility(key);
+                return;
             }
             var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1);
             ApplyLayout(updated);
@@ -100,14 +107,17 @@ public sealed partial class SessionRenderer
             return false;
         }
         var key = item is InputKey { Modifiers: ConsoleModifiers.None } input ? input.Key : default;
-        if (key == ConsoleKey.F4)
+        if (key is ConsoleKey.F3 or ConsoleKey.F4)
         {
-            _menuRow = _menuRow < 0 ? 0 : -1;
+            var visibility = key == ConsoleKey.F3;
+            _menuRow = _menuRow >= 0 && visibility == _visibilityMenu ? -1 : 0;
+            _visibilityMenu = visibility;
+            _visibilityError = null;
             return true;
         }
         if (_menuRow >= 0)
         {
-            HandleLayoutMenu(item, key, layout);
+            HandleSettingsMenu(item, key, layout);
             return true;
         }
         if (layout.TodoSidebar

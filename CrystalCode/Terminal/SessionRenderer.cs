@@ -992,6 +992,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             AddHelpUnlocked(
+                "f3           Transcript content visibility",
                 "f7           Inspect child sessions; Esc returns to parent",
                 "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
                 "enter        Submit; queue while working",
@@ -1923,6 +1924,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             SessionContent? submitted;
             string? copy;
+            (VerboseTarget Target, bool Enabled)? visibility;
             bool pasteAttachment;
             bool clearSide;
             bool cancelSide;
@@ -1943,16 +1945,24 @@ public sealed partial class SessionRenderer : IDisposable
                     _sideClearRequested = false;
                     cancelSide = _sideCancelRequested;
                     _sideCancelRequested = false;
-                    if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested || _pendingCopy is not null)
+                    if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested
+                        || _pendingCopy is not null || _pendingVisibility is not null)
                     {
                         break;
                     }
                 }
 
+                visibility = _pendingVisibility;
+                _pendingVisibility = null;
                 copy = _pendingCopy;
                 _pendingCopy = null;
                 RefreshPickerUnlocked();
                 PaintUnlocked(force: true);
+            }
+
+            if (visibility is { } change)
+            {
+                PersistVisibility(change.Target, change.Enabled);
             }
 
             if (copy is not null)
@@ -2699,6 +2709,7 @@ public sealed partial class SessionRenderer : IDisposable
         AddHelpUnlocked(
             "/btw         Side question; not saved. Esc or Ctrl+C closes, x clears",
             "enter        Submit; queue while working",
+            "f3           Transcript content visibility",
             "f4           Transcript layout and folding preferences",
             "f5           Browse cards; C selects messages for Markdown copy",
             "/copy range  Arrows move, Shift or Space extends, Up/Down at edges changes message",
@@ -2900,7 +2911,9 @@ public sealed partial class SessionRenderer : IDisposable
 
         if (_menuRow >= 0 && _log.Layout is { } layout && !_composerPaused && _overlayWidget is null && _modalOverlay.Count == 0)
         {
-            var menu = LayoutMenu.Paint(layout, _menuRow, width, height, _preferences?.Error);
+            var menu = _visibilityMenu
+                ? PaintVisibility(width, height)
+                : LayoutMenu.Paint(layout, _menuRow, width, height, _preferences?.Error);
             _painter.PaintFrame(menu, width, height, resetFrame: true);
             _paintedWidth = width;
             _paintedHeight = height;

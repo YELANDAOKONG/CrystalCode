@@ -4131,7 +4131,12 @@ The terminal stores local display preferences in `transcript.json` under
 the selected Crystal Home. F4 changes them immediately. The terminal
 uses the full width for progress and composer, and shares the transcript
 width with the optional todo sidebar.
-The full-screen F4 menu shares row positions between painting and mouse
+F3 (Content visibility) and F4 (Transcript layout) share SettingsPage
+painting and navigation. F3 reflects the current transcript switches and
+calls CodingSession.SetVerbose outside the renderer lock so the engine
+can publish PreferencesChanged. It does not submit a command or change
+the composer draft. F4 alone writes transcript.json.
+The full-screen menus share row positions between painting and mouse
 hit testing. Headers, hints and blank rows do not change preferences.
 `todoSpacing` controls blank rows between sidebar tasks (0, 1 by default,
 or 2), independent of transcript spacing and the bottom bar.

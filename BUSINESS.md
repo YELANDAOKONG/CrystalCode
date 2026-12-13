@@ -399,6 +399,10 @@ separate library with no terminal code. The product can:
   Click a collapsed card or an expanded heading to toggle it. Left clicks
   can also position the composer cursor, complete a slash option or seek
   on the transcript scrollbar. Terminal text selection keeps its host modifier;
+- open Content visibility with F3. Up and Down select a setting. Left
+  disables it, Right enables it, and Space, Enter or a click toggles it.
+  F3 or Esc closes the page. Changes persist through the same seven
+  preferences as `/verbose`. Bare `/verbose` stays a text report.
 - change terminal layout with F4. Use Up and Down to choose, Left and Right
   to change, or click a row to cycle. Esc closes the settings card. By
   default, even one tool forms a group. During a reply the newest steps
@@ -410,7 +414,7 @@ separate library with no terminal code. The product can:
   details can still be folded without showing the call arguments. An
   entirely hidden step has no heading and does not affect the counts.
   An expanded call distinguishes a hidden result, empty output and
-  missing result history. F4 and F5 are listed in help only.
+  missing result history. F3, F4 and F5 are listed in help only.
   Pending decisions stay visible. F10 toggles the optional right sidebar.
   F12 switches Todos and Session. Click a tab to select it. Shift+F12
   or clicking the active tab cycles through additional pages. The tab

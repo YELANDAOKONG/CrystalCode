@@ -180,6 +180,7 @@ internal sealed class TerminalHost
         _renderer.OnSideCleared = _session.ClearSideQuestions;
         _renderer.OnSideCancelled = () => _session.TryCancelSideQuestion();
         _renderer.OnVerboseToggled = PersistVerboseToggle;
+        _renderer.SetVisibility = _session.SetVerbose;
         if (!await StartSessionAsync(cancellationToken))
         {
             return 0;
