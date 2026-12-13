@@ -1,5 +1,4 @@
 using CrystalCode.Display.Paint;
-using Spectre.Console;
 
 namespace CrystalCode.Display.Transcript;
 
@@ -7,7 +6,7 @@ public sealed partial class TranscriptLog
 {
     private readonly Dictionary<(int, string), bool> _overrides = [];
     private readonly List<FoldTarget> _targets = [];
-    private readonly Dictionary<TranscriptEntry, (int Indent, IReadOnlyList<PaintLine> Lines)> _bodyCache = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TranscriptEntry, (int Indent, string? Border, IReadOnlyList<PaintLine> Lines)> _bodyCache = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(string Title, string Label, string Color, int Indent), IReadOnlyList<PaintLine>> _headers = [];
     private int _bodyWidth;
     private int? _activeStart;
@@ -77,18 +76,20 @@ public sealed partial class TranscriptLog
         _liveIndent = 0;
     }
 
-    private IReadOnlyList<PaintLine> Body(TranscriptEntry entry, int width, int indent = 0)
+    private IReadOnlyList<PaintLine> Body(TranscriptEntry entry, int width, int indent = 0, string? border = null)
     {
-        if (_bodyCache.TryGetValue(entry, out var cached) && cached.Indent == indent)
+        if (_bodyCache.TryGetValue(entry, out var cached) && cached.Indent == indent && cached.Border == border)
         {
             return cached.Lines;
         }
-        var body = RenderEntry(entry, width - indent);
+        var body = border is null
+            ? RenderEntry(entry, width - indent)
+            : PanelLines.TryCreate(entry.Kind, entry.Text, width - indent, border) ?? [];
         if (indent > 0)
         {
             body = body.Select(line => line.Indent(indent)).ToArray();
         }
-        _bodyCache[entry] = (indent, body);
+        _bodyCache[entry] = (indent, border, body);
         return body;
     }
 
@@ -295,7 +296,10 @@ public sealed partial class TranscriptLog
                     var total = body.Count - 2;
                     var shown = open ? total : layout.Preview;
                     var label = open ? $"▾ You · {total} lines" : $"▸ You · {shown} of {total} lines";
-                    _targets.Add(new FoldTarget(i, "Message", _committedLines.Count, 1, open));
+                    _targets.Add(new FoldTarget(i, "Message", _committedLines.Count, 1, open)
+                    {
+                        PreviewRows = shown + 1
+                    });
                     _committedLines.Add(PanelLines.Top(TranscriptCard.BorderColor(TranscriptKind.User), label, width));
                     _committedLines.AddRange(body.Skip(1).Take(shown));
                     _committedLines.Add(body[^1]);
@@ -309,15 +313,34 @@ public sealed partial class TranscriptLog
         }
         _entryRows.AddRange(rows);
 
+        string ToolStatus(int index)
+        {
+            if (Failed(index))
+            {
+                return " · Failed";
+            }
+            if (!Completed(index))
+            {
+                return _activeStart is { } start && index >= start ? " · Running" : " · No result recorded";
+            }
+            var result = Effects(index).Last(i => _entries[i].Kind == TranscriptKind.Result);
+            if (_entries[result].Text.Length == 0)
+            {
+                return " · No output";
+            }
+            return VisibleEffect(result) ? "" : " · Result hidden";
+        }
+
         void AppendBody(int index, int? owner = null, int indent = 0)
         {
             var entry = _entries[index];
-            var body = Body(entry, width, indent);
-            if (owner is null && entry.Kind is (TranscriptKind.Tool or TranscriptKind.Thinking) && body.Count > 0)
+            var disclosure = owner is null && entry.Kind is (TranscriptKind.Tool or TranscriptKind.Thinking);
+            var color = !disclosure ? null : Failed(index) ? Theme.Fail
+                : entry.Kind == TranscriptKind.Thinking ? Theme.Thinking : Theme.Accent;
+            var body = Body(entry, width, indent, color);
+            if (color is not null && body.Count > 0)
             {
-                var failed = Failed(index);
-                var color = failed ? Theme.Fail : entry.Kind == TranscriptKind.Thinking ? Theme.Thinking : Theme.Accent;
-                var title = $"▾ {entry.Kind}" + (failed ? " · Failed" : "");
+                var title = $"▾ {entry.Kind}" + (entry.Kind == TranscriptKind.Tool ? ToolStatus(index) : "");
                 _committedLines.Add(PanelLines.Top(color, title, width - indent).Indent(indent));
                 _committedLines.AddRange(body.Skip(1));
             }
@@ -355,9 +378,9 @@ public sealed partial class TranscriptLog
             var label = status + (failed && detail.Length > 0 ? " · " : "") + TerminalText.SanitizeLine(detail);
             if (open || quiet)
             {
-                var name = $"  {title}  ";
-                var suffix = TextWidth.Truncate(label, Math.Max(1, available - TextWidth.Measure(name)));
-                _committedLines.Add(new PaintLine($"[{color}]{name}[/][{Theme.Muted}]{MarkupText.Escape(suffix)}[/]", name + suffix).Indent(indent));
+                var name = $"{title}  ";
+                var suffix = TextWidth.Truncate(label, Math.Max(1, available - 2 - TextWidth.Measure(name)));
+                _committedLines.Add(new PaintLine($"[{color}]{name}[/][{Theme.Muted}]{MarkupText.Escape(suffix)}[/]", name + suffix).Indent(indent + 2));
             }
             else
             {
@@ -365,14 +388,12 @@ public sealed partial class TranscriptLog
                 var key = (title, text, color, indent);
                 if (!_headers.TryGetValue(key, out var card))
                 {
-                    var panel = new Panel(new Markup($"[{Theme.Muted}]{MarkupText.Escape(text)}[/]"))
-                    {
-                        Header = new PanelHeader(title),
-                        Border = BoxBorder.Rounded,
-                        BorderStyle = Style.Parse(color),
-                        Expand = true
-                    };
-                    card = WidgetPaint.Lines(new Padder(panel, new Padding(2 + indent, 0, 0, 0)), width);
+                    card =
+                    [
+                        PanelLines.Top(color, title, available).Indent(indent),
+                        PanelLines.Body(color, role == "Tool" ? Theme.Tool : Theme.Muted, text, PanelLines.ContentWidth(available)).Indent(indent),
+                        PanelLines.Bottom(color, available).Indent(indent)
+                    ];
                     _headers[key] = card;
                 }
                 _committedLines.AddRange(card);

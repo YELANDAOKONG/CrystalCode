@@ -391,6 +391,8 @@ separate library with no terminal code. The product can:
   appear when expanded. When the call itself is hidden, its remaining
   details can still be folded without showing the call arguments. An
   entirely hidden step has no heading and does not affect the counts.
+  An expanded call distinguishes a hidden result, empty output and
+  missing result history. F4 and F5 are listed in help only.
   Pending decisions stay visible. The terminal uses its full width.
   Long messages have a preview toggle in the user card header.
   Messages remain separate. Failure summaries survive

@@ -4133,8 +4133,11 @@ role. SessionRenderer maps the viewport offset to those targets.
 Each expanded parent adds two columns of indentation. Card wrapping and
 live panel caches use the remaining width. Thinking and tool cards own
 their disclosure in the top border. Hit testing excludes the indentation.
-Keyboard focus uses the heading's left gutter and selection color. Keyboard and pointer input use the same toggle and preserve
-the selected heading when space allows. The live tail keeps its entry
+Only the gutter marker takes the selection color. The title and border
+retain the same semantic color on all rows, including failed calls.
+After a keyboard or pointer toggle the viewport preserves the heading
+when possible, scrolling enough to show the expanded rows or placing
+the heading at the top for a block taller than the viewport. The live tail keeps its entry
 index through commit. Manual overrides reset on history replacement.
 Non-framed output continues to use the plain fallback.
 

@@ -27,7 +27,7 @@ internal static class PanelLines
     internal static int ContentWidth(int panelWidth) =>
         Math.Max(panelWidth - OuterPad - ChromeColumns, 1);
 
-    internal static List<PaintLine>? TryCreate(TranscriptKind kind, string text, int width)
+    internal static List<PaintLine>? TryCreate(TranscriptKind kind, string text, int width, string? borderColor = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!Supports(kind) || text.Length == 0)
@@ -39,7 +39,7 @@ internal static class PanelLines
         var body = new List<WrappedSegment>();
         Wrap(text, ContentWidth(panelWidth), 0, body);
         var lines = new List<PaintLine>(body.Count + 2);
-        WriteChrome(lines, kind, panelWidth, body);
+        WriteChrome(lines, kind, panelWidth, body, borderColor);
         return lines;
     }
 
@@ -82,10 +82,11 @@ internal static class PanelLines
         List<PaintLine> lines,
         TranscriptKind kind,
         int panelWidth,
-        IReadOnlyList<WrappedSegment> body)
+        IReadOnlyList<WrappedSegment> body,
+        string? borderColor = null)
     {
         var header = TranscriptCard.Header(kind) ?? string.Empty;
-        var border = TranscriptCard.BorderColor(kind);
+        var border = borderColor ?? TranscriptCard.BorderColor(kind);
         var color = TranscriptCard.Color(kind);
         var contentWidth = ContentWidth(panelWidth);
         lines.Add(Top(border, header, panelWidth));

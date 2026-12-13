@@ -42,10 +42,8 @@ public static class TranscriptReplay
                         ? TranscriptKind.Result
                         : TranscriptKind.Error;
                     var body = ToolResultText.Body(ComposerContent.Display(SessionContent.FromToolResult(result)));
-                    if (body.Length > 0 || kind == TranscriptKind.Error)
-                    {
-                        lines.Add(new TranscriptLine(kind, body, toolName, result.CallId));
-                    }
+                    // Empty output still distinguishes completion from a missing result.
+                    lines.Add(new TranscriptLine(kind, body, toolName, result.CallId));
 
                     break;
                 case ChatReasoningItem reasoning:

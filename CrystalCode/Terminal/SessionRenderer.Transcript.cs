@@ -18,7 +18,7 @@ public sealed partial class SessionRenderer
     private int _viewStart;
 
     private PaintLine TranscriptStatus(int width) => _browsing
-        ? PaintLine.Colored(Theme.Selected, "  Browse · Up/Down: select · Enter: toggle · F4: layout · Esc: return").Fit(width)
+        ? PaintLine.Colored(Theme.Selected, "  Browse · Up/Down: select · Enter: toggle · Esc: return").Fit(width)
         : _chrome.StatusLine(width);
 
     internal void LoadLayout(string root)
@@ -143,9 +143,15 @@ public sealed partial class SessionRenderer
         if (item is InputClick || key is ConsoleKey.Enter or ConsoleKey.Spacebar
             || key == ConsoleKey.LeftArrow && selected.Open || key == ConsoleKey.RightArrow && !selected.Open)
         {
+            var previousTotal = total;
             _log.Toggle(selected);
             total = _log.RowCount(_viewWidth);
-            position = Math.Min(position, Math.Max(0, _viewRows - 4));
+            // Reveal the whole disclosure when it fits, including results below the call.
+            // A message preview already contains body rows before it opens.
+            var height = selected.Open
+                ? _log.Targets.First(t => t.Key == selected.Key).Height
+                : selected.Height + selected.PreviewRows + total - previousTotal;
+            position = Math.Min(position, Math.Max(0, _viewRows - height));
         }
         _scrollAnchor.Reset();
         _scrollBack = _log.ClampScroll(_viewWidth, _viewRows, total - _viewRows - selected.Row + position);
@@ -164,10 +170,15 @@ public sealed partial class SessionRenderer
             var index = selected.Row - _viewStart;
             if ((uint)index < (uint)lines.Length)
             {
-                var heading = lines[index].Plain;
-                if (heading.StartsWith("  ", StringComparison.Ordinal))
+                var heading = lines[index];
+                var gutter = heading.Markup.IndexOf("  ", StringComparison.Ordinal);
+                if (gutter >= 0 && heading.Plain.Length > selected.Indent)
                 {
-                    lines[index] = PaintLine.Colored(Theme.Selected, new string(' ', selected.Indent) + "› " + heading[(selected.Indent + 2)..]);
+                    var offset = gutter + selected.Indent;
+                    var marker = $"[{Theme.Selected}]›[/]";
+                    lines[index] = new PaintLine(
+                        heading.Markup.Remove(offset, 1).Insert(offset, marker),
+                        heading.Plain.Remove(selected.Indent, 1).Insert(selected.Indent, "›"));
                 }
             }
         }

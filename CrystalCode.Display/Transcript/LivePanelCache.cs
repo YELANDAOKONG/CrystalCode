@@ -74,7 +74,7 @@ internal sealed class LivePanelCache
         _kind = kind;
         _width = panelWidth;
         _length = text.Length;
-        _border = TranscriptCard.BorderColor(kind);
+        _border = _foldable ? Theme.Thinking : TranscriptCard.BorderColor(kind);
         _color = TranscriptCard.Color(kind);
         _contentWidth = PanelLines.ContentWidth(panelWidth);
         _body.Clear();
@@ -116,7 +116,7 @@ internal sealed class LivePanelCache
     {
         _lines.Clear();
         var header = TranscriptCard.Header(_kind) ?? string.Empty;
-        _lines.Add(PanelLines.Top(_foldable ? Theme.Thinking : _border,
+        _lines.Add(PanelLines.Top(_border,
             _foldable ? "▾ " + header : header, _width).Indent(_indent));
         for (var i = 0; i < _body.Count; i++)
         {

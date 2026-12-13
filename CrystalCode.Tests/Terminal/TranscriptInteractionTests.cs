@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Crystal.Chat;
 using Crystal.Reasoning;
+using Crystal.Tools;
+using CrystalCode.Display.Paint;
 using CrystalCode.Terminal;
 using Xunit;
 
@@ -81,6 +83,56 @@ public sealed class TranscriptInteractionTests
         {
             root.Delete(true);
         }
+    }
+
+    [Fact]
+    public async Task Dispatch_LastCallNearBottom_RevealsOutputAndPreservesBorderColors()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        renderer.WriteHistory([
+            new ChatMessage(ChatRole.User, "find releases"),
+            JsonToolCall("1", "bash", "{}"),
+            new ToolResult("1", "first", ToolResultStatus.Success),
+            JsonToolCall("2", "bash", "{}"),
+            new ToolResult("2", "second", ToolResultStatus.Success),
+            JsonToolCall("3", "bash", "{}"),
+            new ToolResult("3", "third", ToolResultStatus.Success),
+            JsonToolCall("4", "websearch", """{"query":"releases"}"""),
+            new ToolResult("4", "last search result", ToolResultStatus.Success),
+            new ChatMessage(ChatRole.Assistant, "finished")
+        ]);
+        IReadOnlyList<PaintLine> Frame() => renderer.TranscriptRows(80, 12);
+        Frame();
+        await Press(renderer, ConsoleKey.F5);
+        await Press(renderer, ConsoleKey.Enter);
+        await Press(renderer, ConsoleKey.End);
+        var collapsed = Assert.Single(Frame(), line => line.Plain.Contains("› ╭─▸ Tool"));
+        Assert.Contains($"[{Theme.Accent}]", collapsed.Markup);
+        await Press(renderer, ConsoleKey.Enter);
+        var opened = Frame();
+        Assert.Contains(opened, line => line.Plain.Contains("last search result"));
+        var top = Array.FindIndex(opened.ToArray(), line => line.Plain.Contains("› ╭─▾ Tool"));
+        Assert.True(top >= 0);
+        Assert.All(opened.Skip(top).Take(3), line => Assert.Contains($"[{Theme.Accent}]", line.Markup));
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.DoesNotContain(Frame(), line => line.Plain.Contains("last search result"));
+    }
+
+    [Fact]
+    public async Task Dispatch_FailedGroup_FocusLeavesFailureColorIntact()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        renderer.WriteHistory([
+            JsonToolCall("1", "webfetch", "{}"),
+            new ToolResult("1", "unavailable", new ToolResultStatus("error"))
+        ]);
+        renderer.TranscriptRows(80, 12);
+        await Press(renderer, ConsoleKey.F5);
+        var focused = Assert.Single(renderer.TranscriptRows(80, 12), line => line.Plain.StartsWith("› "));
+        Assert.Contains($"[{Theme.Fail}]", focused.Markup);
+        Assert.Contains($"[{Theme.Selected}]›[/]", focused.Markup);
     }
 
     private static async Task Press(SessionRenderer renderer, ConsoleKey key) =>

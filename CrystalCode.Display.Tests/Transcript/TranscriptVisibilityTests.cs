@@ -114,5 +114,24 @@ public sealed class TranscriptVisibilityTests
         Assert.DoesNotContain("line1", TextOf(log));
     }
 
+    [Fact]
+    public void Layout_CallWithoutVisibleResult_ExplainsWhatIsAvailable()
+    {
+        var log = new TranscriptLog();
+        log.Configure(new(Tools: "off", ToolGrouping: "each", Process: "off"));
+        log.Add(TranscriptKind.Tool, "search", toolName: "websearch", callId: "a");
+        Assert.Contains("No result recorded", TextOf(log));
+        log.Add(TranscriptKind.Result, "", toolName: "websearch", callId: "a");
+        Assert.Contains("No output", TextOf(log));
+        log.Add(TranscriptKind.Tool, "read", toolName: "read", callId: "b");
+        log.Add(TranscriptKind.Result, "hidden body", toolName: "read", callId: "b");
+        log.VerboseTools = false;
+        Assert.Contains("Result hidden", TextOf(log));
+        Assert.DoesNotContain("hidden body", TextOf(log));
+        log.VerboseTools = true;
+        Assert.DoesNotContain("Result hidden", TextOf(log));
+        Assert.Contains("hidden body", TextOf(log));
+    }
+
     private static string TextOf(TranscriptLog log) => string.Join("\n", log.BuildLines(80).Select(line => line.Plain));
 }
