@@ -16,8 +16,10 @@ public sealed class ResumePickerTests
         Assert.Equal(["id0"], picker.VisibleProbeIds);
         Assert.True(picker.UpdateLocks(["id0", "id1"]));
         var frame = picker.Paint(24, 9);
-        Assert.Contains($"[bold {Theme.Warning}]  [[Locked]]  [/]", frame[5].Markup);
-        Assert.Contains($"[bold {Theme.Ok}]  [[Current]]  [/]", frame[7].Markup);
+        Assert.Contains($"[bold {Theme.Warning}]  [[Locked]] [/]", frame[5].Markup);
+        Assert.Contains($"[bold {Theme.Ok}]  [[Current]] [/]", frame[7].Markup);
+        Assert.StartsWith("  [Locked] id0", frame[5].Plain);
+        Assert.StartsWith("  [Current] id1", frame[7].Plain);
         Assert.Contains("Session in use", frame[^1].Plain);
         picker.Handle(Key(ConsoleKey.RightArrow));
         picker.Handle(Key(ConsoleKey.Enter));

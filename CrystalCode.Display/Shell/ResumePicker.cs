@@ -199,7 +199,7 @@ public sealed class ResumePicker(
         var prefix = status is null
             ? new PaintLine(Indent, Indent).Fit(width)
             : PaintLine.Colored($"bold {(current ? Theme.Ok : Theme.Warning)}",
-                TextWidth.Truncate($"{Indent}{status}{Indent}", width));
+                TextWidth.Truncate($"{Indent}{status} ", width));
 
         var time = session.UpdatedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "Unknown time";
         var details = $"{session.Id}{Indent}{time}{Indent}{session.UserTurns} turns{Indent}{session.Group}";
