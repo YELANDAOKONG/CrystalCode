@@ -999,22 +999,22 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             AddHelpUnlocked(
-                "f3           Transcript content visibility",
-                "f7           Inspect child sessions; Esc returns to parent",
-                "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
-                "enter        Submit; queue while working",
-                "empty enter  Send the queue now",
-                "queue        Stays above the composer; sends after this tool or turn",
-                "ctrl+j       Newline",
-                "\\ enter      Newline",
-                "tab          Cycle modes, or complete / and arguments",
-                "shift+tab    Cycle modes backward",
+                "F3           Transcript content visibility",
+                "F7           Inspect child sessions; Esc returns to parent",
+                "F8           Full-screen editor; F8 or Ctrl+S applies, Esc cancels",
+                "Enter        Submit; queue while working",
+                "Empty Enter  Send the queue now",
+                "Queue        Stays above the composer; sends after this tool or turn",
+                "Ctrl+J       Newline",
+                "\\ Enter      Newline",
+                "Tab          Cycle modes, or complete / and arguments",
+                "Shift+Tab    Cycle modes backward",
                 "?            Shortcuts when empty",
-                "ctrl+o       Toggle verbose tool results",
-                "ctrl+g       Toggle verbose command output",
-                "pageup       Scroll transcript (also pagedown and wheel)",
-                "up/down      Move cursor; at edge, browse prompt history",
-                "shift+drag   Select terminal text (option or fn on some macOS terminals)");
+                "Ctrl+O       Toggle verbose tool results",
+                "Ctrl+G       Toggle verbose command output",
+                "PageUp       Scroll transcript (also PageDown and wheel)",
+                "Up/Down      Move cursor; at edge, browse prompt history",
+                "Shift+Drag   Select terminal text (Option or Fn on some macOS terminals)");
             foreach (var spec in SlashCatalog.BuiltIn)
             {
                 var names = "/" + spec.Name;
@@ -1026,8 +1026,8 @@ public sealed partial class SessionRenderer : IDisposable
                 AddHelpUnlocked($"{names,-28}{spec.Help}");
             }
 
-            AddHelpUnlocked("up          Focus attachments from the first text row. Left/right select, Delete removes.");
-        AddHelpUnlocked("ctrl+c      Return the message before output; otherwise stop. Idle clears, twice exits");
+            AddHelpUnlocked("Up          Focus attachments from the first text row. Left/Right select, Delete removes.");
+            AddHelpUnlocked("Ctrl+C      Return the message before output; otherwise stop. Idle clears, twice exits");
             if (extras is not null)
             {
                 foreach (var command in extras)
@@ -2747,33 +2747,33 @@ public sealed partial class SessionRenderer : IDisposable
     {
         CommitLiveUnlocked();
         AddHelpUnlocked(
-            "/btw         Side question; not saved. Esc or Ctrl+C closes, x clears",
-            "enter        Submit; queue while working",
-            "f3           Transcript content visibility",
-            "f4           Transcript layout and folding preferences",
-            "f5           Browse cards; C selects messages for Markdown copy",
+            "/btw         Side question; not saved. Esc or Ctrl+C closes, X clears",
+            "Enter        Submit; queue while working",
+            "F3           Transcript content visibility",
+            "F4           Transcript layout and folding preferences",
+            "F5           Browse cards; C selects messages for Markdown copy",
             "/copy range  Arrows move, Shift or Space extends, Up/Down at edges changes message",
-            "drag text    Enter or click the highlight to copy Markdown, Esc cancels",
-            "copy mode    Click to select; click the selection or press Enter to copy Markdown",
-            "f6           Quick prompts; Tab: Fill / Send",
-            "f7           Inspect child sessions; Esc returns to parent",
-            "f8           Full-screen editor; F8 or ctrl+s applies, Esc cancels",
-            "f10          Toggle sidebar; F12 cycles available tabs",
-            "shift+f12    Next sidebar page",
-            "f9           Pursue checks and evidence; /pursue view also opens",
-            "empty enter  Send the queue now",
-            "queue        Stays above the composer; sends after this tool or turn",
-            "ctrl+j       Newline",
-            "ctrl+v       Paste clipboard attachments",
-            "\\ enter      Newline",
-            "tab          Cycle modes, or complete / and arguments",
-            "shift+tab    Cycle modes backward",
+            "Drag Text    Enter or click the highlight to copy Markdown, Esc cancels",
+            "Copy Mode    Click to select; click the selection or press Enter to copy Markdown",
+            "F6           Quick prompts; Tab: Fill / Send",
+            "F7           Inspect child sessions; Esc returns to parent",
+            "F8           Full-screen editor; F8 or Ctrl+S applies, Esc cancels",
+            "F10          Toggle sidebar; F12 cycles available tabs",
+            "Shift+F12    Next sidebar page",
+            "F9           Pursue checks and evidence; /pursue view also opens",
+            "Empty Enter  Send the queue now",
+            "Queue        Stays above the composer; sends after this tool or turn",
+            "Ctrl+J       Newline",
+            "Ctrl+V       Paste clipboard attachments",
+            "\\ Enter      Newline",
+            "Tab          Cycle modes, or complete / and arguments",
+            "Shift+Tab    Cycle modes backward",
             "?            Shortcuts when empty",
-            "ctrl+o       Toggle verbose tool results",
-            "ctrl+g       Toggle verbose command output",
-            "up/down      Move cursor; at edge, browse prompt history",
-            "pageup       Scroll transcript (also pagedown and wheel)",
-            "shift+drag   Select terminal text (option or fn on some macOS terminals)");
+            "Ctrl+O       Toggle verbose tool results",
+            "Ctrl+G       Toggle verbose command output",
+            "Up/Down      Move cursor; at edge, browse prompt history",
+            "PageUp       Scroll transcript (also PageDown and wheel)",
+            "Shift+Drag   Select terminal text (Option or Fn on some macOS terminals)");
         foreach (var option in _slashOptions)
         {
             var aliases = option.Keys
@@ -2789,7 +2789,7 @@ public sealed partial class SessionRenderer : IDisposable
             AddHelpUnlocked($"{names,-28}{option.Help}");
         }
 
-        AddHelpUnlocked("ctrl+c      Return the message before output; otherwise stop. Idle clears, twice exits");
+        AddHelpUnlocked("Ctrl+C      Return the message before output; otherwise stop. Idle clears, twice exits");
         PaintUnlocked(force: true);
     }
 
