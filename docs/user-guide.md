@@ -83,7 +83,7 @@ High priority, and not in this build: a NuGet package; MCP resources, prompts, e
 fetching model-list information from a provider, a full code review, child Agent configuration, and provider-specific
 custom-format tools such as OpenAI's `apply_patch`. Low priority, and not in
 this build: .NET CLI tool support and other packaging support. An operating-system
-sandbox, audio and video input to the session model, non-text model output, editing provider
+sandbox, audio and video description beyond Gemini, non-text model output, editing provider
 definitions in the TUI,
 and switchable thinking-chain compression remain deferred. That last one
 would, after each thinking pass, ask a model to compress and summarize
@@ -93,7 +93,7 @@ thinking display are not that path. `--disable-tool` only omits a built-in for o
 product has two built-in modes, Plan and Work, plus operator-defined custom modes. Built-in provider
 protocols are DeepSeek, OpenAI-compatible Chat Completions, OpenAI
 Responses, Anthropic Messages, Gemini, and Ollama. A plugin may add
-another protocol. Image input is available for supported models and
+another protocol. Image, audio, and video input is available for supported models and
 providers.
 
 ## Requirements
