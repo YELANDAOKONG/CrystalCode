@@ -25,7 +25,9 @@ Crystal Code works in a local repository through a streaming terminal UI. Ask it
 >
 > All contributions are greatly appreciated!
 
-![Crystal Code terminal session in Work mode](docs/terminal.png)
+<!-- ![Crystal Code terminal session in Work mode](docs/terminal.png) -->
+
+![Crystal Code terminal session in Work mode](docs/latest.png)
 
 <a name="features"></a>
 
