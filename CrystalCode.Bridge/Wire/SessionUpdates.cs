@@ -59,6 +59,7 @@ internal sealed class SessionUpdates
         typeof(HistoryReplayed),
         typeof(ConversationCleared),
         typeof(HelpRequested),
+        typeof(AccessReported),
         typeof(StatusReported),
         typeof(StatsReported),
         typeof(ToolsListed),
@@ -389,6 +390,10 @@ internal sealed class SessionUpdates
                 case DocumentWritten written:
                     Report("document", "DocumentWritten", written.Document.ToText(),
                         writer => CrystalWire.Document(writer, "document", written.Document));
+                    break;
+                case AccessReported access:
+                    Report("access", "AccessReported", access.Listing.Format(),
+                        writer => CrystalWire.Access(writer, access.Listing));
                     break;
                 case NoteWritten note:
                     if (!_notices && note.Origin?.StartsWith("prompt-", StringComparison.Ordinal) == true)

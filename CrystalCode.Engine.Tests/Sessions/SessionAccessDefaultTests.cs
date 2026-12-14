@@ -57,9 +57,9 @@ public sealed class SessionAccessDefaultTests
 
         await headless.Session.SubmitAsync("/access", CancellationToken.None);
 
-        Assert.DoesNotContain(
-            headless.Observer.Events.OfType<NoteWritten>(),
-            note => note.Text.Contains(new Workspace(extra.Path).Root, StringComparison.Ordinal));
+        var listing = Assert.Single(headless.Observer.Events.OfType<AccessReported>()).Listing;
+        Assert.NotNull(listing.Workspace);
+        Assert.Empty(listing.Rules);
     }
 
     [Fact]
@@ -140,9 +140,9 @@ public sealed class SessionAccessDefaultTests
         using var headless = new HeadlessSession(new ScriptedStreamingClient());
 
         await headless.Session.SubmitAsync("/access default", CancellationToken.None);
-        Assert.Contains(
-            headless.Observer.Events.OfType<NoteWritten>(),
-            note => note.Text == "No default directories for this workspace.");
+        var listing = Assert.Single(headless.Observer.Events.OfType<AccessReported>()).Listing;
+        Assert.Null(listing.Workspace);
+        Assert.Empty(listing.Rules);
 
         await headless.Session.SubmitAsync(
             "/access default add " + extra.Path + " read",

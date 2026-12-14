@@ -452,6 +452,28 @@ public sealed class BridgeExtensionTests
         }
     }
 
+    [Theory]
+    [InlineData("/access", "session")]
+    [InlineData("/access default", "default")]
+    public async Task AccessReports_IncludeDirectoryRules(string command, string scope)
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var id = await fixture.OpenAsync(Notified);
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = command } } });
+
+        var report = await fixture.WaitForAsync(static message => Method(message) == "_crystal/report"
+            && message.GetProperty("params").GetProperty("kind").GetString() == "access");
+        var access = report.GetProperty("params").GetProperty("access");
+        Assert.Equal(scope, access.GetProperty("scope").GetString());
+        Assert.Empty(access.GetProperty("rules").EnumerateArray());
+        Assert.Equal(scope == "session", access.TryGetProperty("workspace", out var workspace));
+        if (scope == "session")
+        {
+            Assert.Equal("write", workspace.GetProperty("mode").GetString());
+            Assert.False(string.IsNullOrEmpty(workspace.GetProperty("path").GetString()));
+        }
+    }
+
     [Fact]
     public async Task Reports_AnswerWithStructuredValues()
     {

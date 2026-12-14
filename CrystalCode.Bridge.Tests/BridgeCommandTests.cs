@@ -56,6 +56,19 @@ public sealed class BridgeCommandTests
     }
 
     [Theory]
+    [InlineData("/access", "Workspace")]
+    [InlineData("/access default", "No default directories")]
+    public async Task AccessReport_HasOnePlainTextFallback(string command, string expected)
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var id = await fixture.OpenAsync();
+        await PromptAsync(fixture, id, command);
+        var report = Assert.Single(fixture.Updates(), update => Event(update) == "AccessReported");
+        Assert.Equal("agent_message_chunk", report.GetProperty("sessionUpdate").GetString());
+        Assert.Contains(expected, report.GetProperty("content").GetProperty("text").GetString());
+    }
+
+    [Theory]
     [InlineData("/model", "ollama")]
     [InlineData("/sessions", "session")]
     public async Task QueryNotes_ArePlainAgentText(string command, string expected)

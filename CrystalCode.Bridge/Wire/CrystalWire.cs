@@ -579,6 +579,35 @@ internal static class CrystalWire
         writer.WriteEndObject();
     }
 
+    internal static void Access(Utf8JsonWriter writer, AccessListing listing)
+    {
+        writer.WriteStartObject("access");
+        writer.WriteString("scope", listing.Workspace is null ? "default" : "session");
+        if (listing.Workspace is { } workspace)
+        {
+            writer.WritePropertyName("workspace");
+            DirectoryRule(writer, workspace);
+            writer.WriteString("description", AccessListing.Scope);
+        }
+
+        writer.WriteStartArray("rules");
+        foreach (var rule in listing.Rules)
+        {
+            DirectoryRule(writer, rule);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void DirectoryRule(Utf8JsonWriter writer, DirectoryAccess rule)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("path", rule.Path);
+        writer.WriteString("mode", rule.Mode);
+        writer.WriteEndObject();
+    }
+
     public static void Status(Utf8JsonWriter writer, string name, SessionStatus status)
     {
         writer.WriteStartObject(name);

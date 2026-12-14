@@ -213,12 +213,15 @@ public sealed class ServerSessionTests
         await fixture.PostAsync(alice, "/input", new { text = "/status" });
         await fixture.PostAsync(bob, "/input", new { text = "/help" });
         await aliceEvents.WaitForAsync("report.status");
+        await fixture.PostAsync(alice, "/input", new { text = "/access" });
+        await aliceEvents.WaitForAsync("report.access");
         await bobEvents.WaitForAsync("report.help");
         await fixture.PostAsync(alice, "/mode", new { action = "cycle" });
         await bobEvents.WaitForAsync("chrome.changed");
 
         Assert.DoesNotContain("report.help", aliceEvents.Types());
         Assert.DoesNotContain("report.status", bobEvents.Types());
+        Assert.DoesNotContain("report.access", bobEvents.Types());
     }
 
     [Fact]

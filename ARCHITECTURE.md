@@ -1977,8 +1977,9 @@ Matching uses directory boundaries and Windows case-insensitivity, resolves tool
 paths through symlinks, and checks credential paths independently.
 
 The terminal renders each successful `/access` or `/access default` query as
-one transcript card. The engine emits a single `NoteWritten` with an immutable
-`AccessListing` and multiline plain text for other front ends. Changes keep
+one transcript card. The engine emits one `AccessReported` event with an
+immutable `AccessListing`. Server maps it to `report.access`. Bridge sends
+plain text plus an `access` report for opted-in clients. Changes keep
 their single-line feedback.
 
 `/access` lists the primary workspace and session rules. `/access add <path>
@@ -3525,7 +3526,7 @@ Events are immutable sealed records, one type per file under `Events`:
   `QueueChanged`.
 - Conversation: `HistoryReplayed`, `ConversationCleared`, `TodosChanged`.
 - Text and reports: `NoteWritten`, `ErrorWritten`, `HelpRequested`,
-  `StatusReported`, `ToolsListed`, `TodosListed`.
+  `AccessReported`, `StatusReported`, `ToolsListed`, `TodosListed`.
   A failed model turn's `ErrorWritten` includes immutable `TurnFailureDetails`
   with the host summary, nullable HTTP status and provider code, and a bounded
   provider message. The details are archived with the turn failure and mapped

@@ -31,7 +31,9 @@ public sealed class SessionAccessTests
         await headless.Session.SubmitAsync("/access add \"" + child + "\" write", CancellationToken.None);
         Assert.Equal("write", Assert.Single(headless.ReadSaved().Access).Mode);
         await headless.Session.SubmitAsync("/access", CancellationToken.None);
-        Assert.Contains(headless.Observer.Events.OfType<NoteWritten>(), note => note.Text.Contains(child, StringComparison.Ordinal));
+        var listing = Assert.Single(headless.Observer.Events.OfType<AccessReported>()).Listing;
+        Assert.Equal(rule.Path, Assert.Single(listing.Rules).Path);
+        Assert.Equal("write", listing.Rules[0].Mode);
 
         await headless.Session.SubmitAsync("/access remove \"" + child + "\"", CancellationToken.None);
         Assert.Empty(headless.ReadSaved().Access);
@@ -44,8 +46,8 @@ public sealed class SessionAccessTests
         await headless.Session.SubmitAsync("/access add . read", CancellationToken.None);
         await headless.Session.SubmitAsync("/access", CancellationToken.None);
 
-        Assert.Contains(headless.Observer.Events.OfType<NoteWritten>(), note =>
-            note.Access?.Workspace == new DirectoryAccess(new Workspace(headless.WorkspacePath).Root, "read"));
+        var listing = Assert.Single(headless.Observer.Events.OfType<AccessReported>()).Listing;
+        Assert.Equal(new DirectoryAccess(new Workspace(headless.WorkspacePath).Root, "read"), listing.Workspace);
     }
 
     [Fact]

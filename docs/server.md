@@ -490,11 +490,19 @@ unwrapped, so a child's text arrives as `stream.text` with a `source`. Every
 | `HistoryReplayed`, `ConversationCleared` | `conversation.replayed`, `conversation.cleared` |
 | `CompactionStarted`, `CompactionFinished` | `compaction.started` (`id`, `manual`), `compaction.finished` (`id`, `status`: `completed`, `unchanged`, `failed`, or `cancelled`; `summary`, the stored summary of a completed compaction or null; `shown`, whether the operator's summary display setting draws it) |
 | `NoteWritten`, `ErrorWritten` | `note` (`text`), `error` (`text`, `turnFailure`, and `failure` for failed turns: `summary`, optional `httpStatusCode`, optional `errorCode`, `message`, optional `providerMessage`) |
+| `AccessReported` | `report.access` (`scope`, `rules`, and for session listings `workspace` and `description`) |
 | `HelpRequested`, `StatusReported`, `StatsReported`, `ToolsListed`, `TodosListed`, `DocumentWritten` | `report.help`, `report.status`, `report.stats`, `report.tools`, `report.todos`, `report.document` (`document`: `title` and `blocks`, each with `type` of `paragraph`, `keyValues`, `table`, or `list`, plus `columns`, `rows`, `lines`, and `omitted`) |
 | `SideQuestionSnapshot` | `side.changed` |
 | `ApprovalPassed`, `ApprovalReviewing` | `approval.passed`, `approval.reviewing` (with stage `primary` or `extended`) |
 | `ApprovalDecisionReported`, `OperatorInputUnavailable` | `approval.decision` with call ID, stage, outcome and reason. `input.unavailable` includes the input source and call ID if known |
 | `ChildSessionChanged`, `ChildViewRequested` | `child.changed`, `child.view` |
+
+Clients reading directory listings from `note` should switch to `report.access`.
+Each successful `/access` or `/access default` query emits one report.
+Its `data.scope` is `session` or `default`, and `data.rules` is an ordered
+array of objects with `path` and `mode` (`read` or `write`). Session listings
+also include `workspace` with the same fields and a `description` explaining
+the limits of directory access. An empty `rules` array is valid.
 
 When `/status full` has provider request diagnostics, `report.status` includes
 `status.requestUsage`. Each entry carries `scope`, `provider`, `model`,

@@ -10303,11 +10303,7 @@ public sealed class CodingSession : ITurnObserver
 
         public void Note(string text) => session.Note(text);
 
-        public void ReportAccess(AccessListing listing)
-        {
-            session.CloseRecallWindow();
-            session.Publish(new NoteWritten(listing.Format()) { Access = listing });
-        }
+        public void ReportAccess(AccessListing listing) => session.Publish(new AccessReported(listing));
 
         public void Error(string text) => session.Error(text);
 
@@ -11075,6 +11071,7 @@ public sealed class CodingSession : ITurnObserver
         if (sessionEvent is NoteWritten
             or ErrorWritten
             or HelpRequested
+            or AccessReported
             or StatusReported
             or StatsReported
             or TodosListed

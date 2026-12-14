@@ -26,6 +26,26 @@ namespace CrystalCode.Server.Tests;
 /// </summary>
 public sealed class ServerParityTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AccessReports_CarryRulesDirectly(bool defaults)
+    {
+        var listing = new AccessListing(defaults ? null : new("/work", "write"), [new("/docs", "read", "/alias")]);
+        var report = new AccessReported(listing);
+        Assert.Equal("report.access", WireEvents.Type(report));
+        Assert.True(WireEvents.IsReply(report));
+        using var document = JsonDocument.Parse(Json.Write(writer => WireEvents.Data(writer, report)));
+        var access = document.RootElement.GetProperty("data");
+        Assert.False(access.TryGetProperty("text", out _));
+        Assert.Equal(defaults ? "default" : "session", access.GetProperty("scope").GetString());
+        Assert.Equal(!defaults, access.TryGetProperty("workspace", out _));
+        var rule = Assert.Single(access.GetProperty("rules").EnumerateArray());
+        Assert.Equal("/docs", rule.GetProperty("path").GetString());
+        Assert.Equal("read", rule.GetProperty("mode").GetString());
+        Assert.False(rule.TryGetProperty("sourcePath", out _));
+    }
+
     [Fact]
     public void TurnFailure_WireCarriesStructuredProviderFacts()
     {

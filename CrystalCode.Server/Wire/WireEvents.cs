@@ -53,6 +53,7 @@ public static class WireEvents
         [typeof(NoteWritten)] = "note",
         [typeof(ErrorWritten)] = "error",
         [typeof(HelpRequested)] = "report.help",
+        [typeof(AccessReported)] = "report.access",
         [typeof(StatusReported)] = "report.status",
         [typeof(StatsReported)] = "report.stats",
         [typeof(ToolsListed)] = "report.tools",
@@ -84,6 +85,7 @@ public static class WireEvents
     public static bool IsReply(SessionEvent sessionEvent) => sessionEvent is NoteWritten
         or ErrorWritten { TurnFailure: false }
         or HelpRequested
+        or AccessReported
         or StatusReported
         or StatsReported
         or ToolsListed
@@ -269,6 +271,9 @@ public static class WireEvents
                 break;
             case NoteWritten note:
                 writer.WriteString("text", note.Text);
+                break;
+            case AccessReported access:
+                WireWriter.AccessFields(writer, access.Listing);
                 break;
             case ErrorWritten error:
                 writer.WriteString("text", error.Failure?.ToDisplayText() ?? error.Text);

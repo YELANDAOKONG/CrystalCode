@@ -10,7 +10,7 @@ public sealed record AccessListing(DirectoryAccess? Workspace, ImmutableArray<Di
     public const string Scope = "Directory access applies to built-in file tools, not shell or extension process isolation.";
     public const string EmptyDefaults = "No default directories for this workspace.";
 
-    internal string Format()
+    public string Format()
     {
         if (Workspace is null && Rules.IsEmpty)
         {
