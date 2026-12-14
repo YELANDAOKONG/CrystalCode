@@ -45,7 +45,7 @@ public sealed class SessionAccessTests
         await headless.Session.SubmitAsync("/access", CancellationToken.None);
 
         Assert.Contains(headless.Observer.Events.OfType<NoteWritten>(), note =>
-            note.Text == "Workspace  read  " + new Workspace(headless.WorkspacePath).Root);
+            note.Access?.Workspace == new DirectoryAccess(new Workspace(headless.WorkspacePath).Root, "read"));
     }
 
     [Fact]

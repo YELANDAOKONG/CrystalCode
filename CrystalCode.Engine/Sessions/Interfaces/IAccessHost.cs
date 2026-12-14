@@ -15,6 +15,8 @@ internal interface IAccessHost
 
     void Note(string text);
 
+    void ReportAccess(AccessListing listing);
+
     void Error(string text);
 
     /// <summary>Adds or replaces a session directory rule.</summary>

@@ -92,6 +92,9 @@ internal sealed class SessionProjection : ISessionObserver
             case PromptHistoryLoaded history:
                 _renderer.SeedPromptHistory(history.Entries);
                 break;
+            case NoteWritten { Access: { } listing } note:
+                _renderer.WriteNote(AccessWidget.Create(listing), note.Text);
+                break;
             case NoteWritten note when TryCompactionSummary(note.Text, out var summary):
                 _renderer.WriteSummary(summary);
                 break;

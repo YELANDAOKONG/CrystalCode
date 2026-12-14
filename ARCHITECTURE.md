@@ -1976,6 +1976,11 @@ including an explicit read-only rule for the workspace or one of its children.
 Matching uses directory boundaries and Windows case-insensitivity, resolves tool
 paths through symlinks, and checks credential paths independently.
 
+The terminal renders each successful `/access` or `/access default` query as
+one transcript card. The engine emits a single `NoteWritten` with an immutable
+`AccessListing` and multiline plain text for other front ends. Changes keep
+their single-line feedback.
+
 `/access` lists the primary workspace and session rules. `/access add <path>
 read|write` validates an existing directory and adds or replaces its canonical
 rule; `/access remove <path>` first matches the recorded entry path, then the

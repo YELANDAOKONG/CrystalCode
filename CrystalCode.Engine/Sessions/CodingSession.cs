@@ -10303,6 +10303,12 @@ public sealed class CodingSession : ITurnObserver
 
         public void Note(string text) => session.Note(text);
 
+        public void ReportAccess(AccessListing listing)
+        {
+            session.CloseRecallWindow();
+            session.Publish(new NoteWritten(listing.Format()) { Access = listing });
+        }
+
         public void Error(string text) => session.Error(text);
 
         public void Deferred(string note) => session.Deferred(note);

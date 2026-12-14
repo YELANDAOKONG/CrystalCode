@@ -240,7 +240,7 @@ internal static class StatusWidget
         IReadOnlyList<(string Field, string Value)> fields) =>
         Card(title, FieldGrid(fields));
 
-    private static Panel Card(string title, IRenderable content) =>
+    internal static Panel Card(string title, IRenderable content) =>
         new(content)
         {
             Header = new PanelHeader($"[{Theme.Accent}]{MarkupText.Escape(title)}[/]"),

@@ -1,5 +1,6 @@
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions.Interfaces;
+using CrystalCode.Engine.Tools;
 
 namespace CrystalCode.Engine.Sessions;
 
@@ -18,13 +19,9 @@ internal sealed class AccessCommands(IAccessHost host)
         var text = argument.Trim();
         if (text.Length == 0)
         {
-            host.Note("Workspace  " + host.Workspace.Access.ModeFor(host.Workspace.Root, host.Workspace.Root) + "  " + host.Workspace.Root);
-            foreach (var rule in host.Workspace.Access.Snapshot())
-            {
-                host.Note("Access  " + rule.Mode + "  " + rule.Path);
-            }
-
-            host.Note("Directory access applies to built-in file tools, not shell or extension process isolation.");
+            var root = host.Workspace.Root;
+            var workspace = new DirectoryAccess(root, host.Workspace.Access.ModeFor(root, root)!);
+            host.ReportAccess(new AccessListing(workspace, [.. host.Workspace.Access.Snapshot()]));
             return;
         }
 
@@ -108,17 +105,7 @@ internal sealed class AccessCommands(IAccessHost host)
                 return;
             }
 
-            if (rules.Count == 0)
-            {
-                host.Note("No default directories for this workspace.");
-                return;
-            }
-
-            foreach (var rule in rules)
-            {
-                host.Note("Default  " + rule.Mode + "  " + rule.Path);
-            }
-
+            host.ReportAccess(new AccessListing(null, [.. rules]));
             return;
         }
 
