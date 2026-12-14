@@ -1660,7 +1660,8 @@ public sealed class CodingSession : ITurnObserver
             _thinkingEffort,
             _approval,
             _promptResolution.PromptSet,
-            [PromptSetNames.Default, .. _promptResolution.AvailableSets.Where(static name => name != PromptSetNames.Default)]);
+            [PromptSetNames.Default, .. _promptResolution.AvailableSets.Where(static name => name != PromptSetNames.Default)],
+            !Volatile.Read(ref _disabledNativeTools).Contains(_settings.Provider));
 
     /// <summary>The child Agent settings and definitions <c>/agents</c> lists.</summary>
     public AgentCatalogReport ListAgents()
@@ -5832,6 +5833,7 @@ public sealed class CodingSession : ITurnObserver
                 return;
         }
 
+        PublishOptions();
         var enabled = !Volatile.Read(ref _disabledNativeTools).Contains(provider);
         var count = _settings.EffectiveNativeTools?.GetArrayLength() ?? 0;
         var active = SelectNativeTools(_settings, PluginHttpPurpose.Turn, false)?.GetArrayLength() ?? 0;

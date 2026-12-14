@@ -1204,6 +1204,7 @@ explicit scope. The operator may restrict or expand these defaults with
 a global `nativeToolScopes` list in `config.json`, disable native tools for
 a custom Agent, and switch each provider independently during a session
 with `/native`. All modes share the same policy.
+Server and Bridge clients can use the `native_tools` session option.
 Configuration authorizes remote execution in advance. Local tool approval,
 directory limits and disabled tool lists cannot constrain a provider's
 execution.

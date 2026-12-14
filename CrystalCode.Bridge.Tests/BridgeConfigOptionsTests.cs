@@ -93,6 +93,20 @@ public sealed class BridgeConfigOptionsTests
     }
 
     [Fact]
+    public async Task NativeTools_UsesTheProviderSwitch()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false), configOptions: ["native_tools"]);
+        var sessionId = await fixture.OpenAsync();
+        foreach (var value in new[] { "off", "on" })
+        {
+            var reply = await fixture.RequestAsync("session/set_config_option",
+                new { sessionId, configId = "native_tools", value });
+            var option = Assert.Single(reply.GetProperty("result").GetProperty("configOptions").EnumerateArray());
+            Assert.Equal(value, option.GetProperty("currentValue").GetString());
+        }
+    }
+
+    [Fact]
     public async Task WithoutMode_TheLegacyModesFieldIsOmitted()
     {
         await using var fixture = await BridgeFixture.StartAsync(

@@ -39,14 +39,14 @@ public sealed class BridgeHostSettingsTests
         var settings = new BridgeHostSettings(true, ["all"]);
 
         Assert.Equal(BridgeHostSettings.AvailableOptions, settings.Effective);
-        Assert.Equal(69, settings.Effective.Count);
+        Assert.Equal(70, settings.Effective.Count);
     }
 
     [Fact]
     public void AvailableOptions_AreTheEngineCatalogIds()
     {
         Assert.Equal(
-            ["mode", "model", "thinking", "context", "tier", "speed", "approval", "approval_model_enabled", "approval_model",
+            ["mode", "model", "native_tools", "thinking", "context", "tier", "speed", "approval", "approval_model_enabled", "approval_model",
                 "approval_thinking", "approval_tier", "approval_speed", "approval_context", "extended_approval", "extended_model",
                 "extended_thinking", "extended_tier", "extended_speed", "extended_context", "prompt_set", "agents",
                 "compaction_model_enabled", "compaction_model", "compaction_thinking", "compaction_tier", "compaction_speed", "compaction_context",

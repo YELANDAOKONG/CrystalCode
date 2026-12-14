@@ -3140,6 +3140,9 @@ purpose. CodingSession evaluates the actual request provider and model
 at capture time, including for shared child clients. A per-provider
 `/native off` in the live CodingSession or an
 async-local child Agent opt-out takes precedence over scope selection.
+The shared `native_tools` session switch exposes the current provider's
+enabled state to Server and to Bridge when offered. Changing the switch
+publishes the updated options without changing the provider catalog.
 The host passes the selected declarations through
 `ProviderRequestContext.NativeTools`. Built-in text and multimodal clients
 append those objects in order to the codec's top-level `tools` array,

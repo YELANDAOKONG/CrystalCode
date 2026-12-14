@@ -21,6 +21,7 @@ public sealed record BridgeHostSettings
         [
             "mode",
             "model",
+            "native_tools",
             "thinking",
             "context",
             "tier",

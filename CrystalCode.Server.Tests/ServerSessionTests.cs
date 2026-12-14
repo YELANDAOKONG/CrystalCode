@@ -389,6 +389,18 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
+    public async Task NativeTools_UsesTheProviderSwitch()
+    {
+        await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false));
+        await fixture.WaitReadyAsync();
+        foreach (var enabled in new[] { false, true })
+        {
+            var result = await PutAsync(fixture, fixture.Http, "/options/native_tools", new { value = enabled });
+            Assert.Equal(enabled ? "on" : "off", Option(result, "native_tools").GetProperty("current").GetString());
+        }
+    }
+
+    [Fact]
     public async Task PutOption_RunsTheOptionCommandAndAppliesNextTurnWhileBusy()
     {
         var model = new ScriptedModel(true);

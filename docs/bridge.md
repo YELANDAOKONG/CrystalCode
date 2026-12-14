@@ -646,10 +646,16 @@ The choice is made in this order, and the first rule that applies wins:
 A process flag does not change `config.json`. Hiding an option does not change
 its value: a hidden option keeps whatever the terminal or `config.json` set.
 
+Include `native_tools` in the offered ids to control the current provider
+through `session/set_config_option`. Send `configId` equal to `native_tools`
+and `value` equal to `on` or `off` with the session id. The switch permits
+configured declarations and does not add tools to a model.
+
 | id | category | Values | Command |
 | :--- | :--- | :--- | :--- |
 | `mode` | `mode` | Plan, Work, enabled custom modes | `/mode` |
 | `model` | `model` | grouped by provider; value `provider/model` | `/model <provider> <model>` |
+| `native_tools` | `model_config` | switch for the current provider in this session | `/native on\|off` |
 | `thinking` | `thought_level` | the model's gears plus default and off when allowed | `/thinking` |
 | `context` | `model_config` | declared budgets | `/context` |
 | `tier` | `model_config` | declared tiers plus unset | `/tier` |

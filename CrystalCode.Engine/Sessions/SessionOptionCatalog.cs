@@ -32,7 +32,8 @@ internal static class SessionOptionCatalog
         ThinkingSelection thinking,
         ApprovalMode approval,
         string promptSet,
-        IReadOnlyList<string> promptSets)
+        IReadOnlyList<string> promptSets,
+        bool nativeToolsEnabled = true)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var model = settings.ActiveModel;
@@ -40,6 +41,7 @@ internal static class SessionOptionCatalog
         {
             Mode(currentMode, customModes),
             Model(settings),
+            Switch("native_tools", "Native tools", "model_config", nativeToolsEnabled, "/native"),
         };
 
         if (Thinking(model, thinking, "thinking", "Thinking", "thought_level", "/thinking") is { } thinkingOption)

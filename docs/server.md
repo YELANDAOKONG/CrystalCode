@@ -430,6 +430,11 @@ switch, and clients that picked a model through `extended_approval` now use
 
 ## Pursue configuration
 
+The `native_tools` switch in `GET /options` reports the current provider's
+session setting. An admin can send `{"value":false}` or `{"value":true}` to
+`PUT /options/native_tools`. Enabling the switch leaves declarations and
+global scope restrictions intact. No settings file changes.
+
 Pursue model settings are offered by `GET /options` and set with
 `PUT /options/{id}`: `pursue_model`, `pursue_thinking`, `pursue_tier`,
 `pursue_speed`, `pursue_context`, and the same suffixes under
