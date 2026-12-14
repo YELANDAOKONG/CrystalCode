@@ -4093,8 +4093,9 @@ session frame loop, so transcript scroll and resize still work while a
 prompt is up. Ask overlays use the same card; `Y` / `S` / `A` / `N` map
 Once / Session / Always / Deny for ordinary workspace calls. Calls that cannot
 reuse grants offer only `Y` / `N` (Once / Deny) and ignore Session/Always keys.
-The follow-up queue is a `Queued` panel
-above the composer.
+The follow-up queue is a full-width `Queued` panel above the composer.
+When the panel exceeds its row budget, show the total and single-line
+previews of up to four items.
 
 Composer keys: Enter submits when idle and queues while a turn is
 running. Queued text stays above the composer and is sent when the

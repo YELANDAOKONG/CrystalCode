@@ -11,6 +11,26 @@ public static class QueueCard
 {
     public const int MaximumVisible = 4;
 
+    public static IReadOnlyList<PaintLine> Compact(IReadOnlyList<string> items, int width, int rows)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (rows <= 0 || items.Count == 0)
+        {
+            return [];
+        }
+
+        var visible = Math.Min(items.Count, Math.Min(MaximumVisible, rows));
+        var lines = new List<PaintLine>(visible);
+        for (var i = 0; i < visible; i++)
+        {
+            var prefix = i == 0 ? $"  Queued ({items.Count})  " : "  ";
+            var text = TerminalText.SanitizeLine(items[i]);
+            lines.Add(PaintLine.Colored(Theme.User, TextWidth.Truncate($"{prefix}{i + 1}.  {text}", width)));
+        }
+
+        return lines;
+    }
+
     public static IRenderable? TryCreate(IReadOnlyList<string> items)
     {
         ArgumentNullException.ThrowIfNull(items);

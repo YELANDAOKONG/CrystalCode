@@ -2989,6 +2989,11 @@ public sealed partial class SessionRenderer : IDisposable
                 : WindowLines(overlay, regions.OverlayRows, ref _overlayScroll);
         }
 
+        if (queue.Count > regions.QueueRows)
+        {
+            queue = QueueCard.Compact(_queueItems, width, regions.QueueRows);
+        }
+
         _paintedRegions = regions;
         var sidebarWidth = regions.SidebarWidth;
         _sidebarWidth = sidebarWidth;
@@ -3459,7 +3464,10 @@ public sealed partial class SessionRenderer : IDisposable
     private IReadOnlyList<PaintLine> QueueLines(int width)
     {
         var card = QueueCard.TryCreate(_queueItems);
-        return card is null ? [] : WidgetPaint.Lines(card, width);
+        var lines = card is null ? [] : WidgetPaint.Lines(card, width);
+        return lines.Count > ShellLayout.MaxQueueRows
+            ? QueueCard.Compact(_queueItems, width, ShellLayout.MaxQueueRows)
+            : lines;
     }
 
     internal IReadOnlyList<PaintLine> TodoLines(int width) =>
