@@ -53,6 +53,7 @@ public static class WireEvents
         [typeof(NoteWritten)] = "note",
         [typeof(ErrorWritten)] = "error",
         [typeof(HelpRequested)] = "report.help",
+        [typeof(ModelsReported)] = "report.models",
         [typeof(AccessReported)] = "report.access",
         [typeof(StatusReported)] = "report.status",
         [typeof(StatsReported)] = "report.stats",
@@ -86,6 +87,7 @@ public static class WireEvents
         or ErrorWritten { TurnFailure: false }
         or HelpRequested
         or AccessReported
+        or ModelsReported
         or StatusReported
         or StatsReported
         or ToolsListed
@@ -271,6 +273,19 @@ public static class WireEvents
                 break;
             case NoteWritten note:
                 writer.WriteString("text", note.Text);
+                break;
+            case ModelsReported catalog:
+                writer.WriteStartArray("models");
+                foreach (var entry in catalog.Models)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("provider", entry.Provider.Value);
+                    writer.WriteString("model", entry.Model);
+                    writer.WriteBoolean("current", entry == catalog.Current);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
                 break;
             case AccessReported access:
                 WireWriter.AccessFields(writer, access.Listing);

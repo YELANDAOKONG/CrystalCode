@@ -1976,6 +1976,12 @@ including an explicit read-only rule for the workspace or one of its children.
 Matching uses directory boundaries and Windows case-insensitivity, resolves tool
 paths through symlinks, and checks credential paths independently.
 
+A bare `/model` emits one `ModelsReported` snapshot. The terminal groups
+models by provider in one card. Server sends `report.models` to the requester.
+Bridge sends the plain catalog and includes the ordered choices in the
+structured report for subscribed clients. Selection commands keep their
+existing acknowledgements.
+
 The terminal renders each successful `/access` or `/access default` query as
 one transcript card. The engine emits one `AccessReported` event with an
 immutable `AccessListing`. Server maps it to `report.access`. Bridge sends

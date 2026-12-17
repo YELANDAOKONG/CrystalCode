@@ -490,6 +490,7 @@ unwrapped, so a child's text arrives as `stream.text` with a `source`. Every
 | `HistoryReplayed`, `ConversationCleared` | `conversation.replayed`, `conversation.cleared` |
 | `CompactionStarted`, `CompactionFinished` | `compaction.started` (`id`, `manual`), `compaction.finished` (`id`, `status`: `completed`, `unchanged`, `failed`, or `cancelled`; `summary`, the stored summary of a completed compaction or null; `shown`, whether the operator's summary display setting draws it) |
 | `NoteWritten`, `ErrorWritten` | `note` (`text`), `error` (`text`, `turnFailure`, and `failure` for failed turns: `summary`, optional `httpStatusCode`, optional `errorCode`, `message`, optional `providerMessage`) |
+| `ModelsReported` | `report.models` replaces the bare `/model` note. Its `models` array contains ordered `provider` and `model` strings and a `current` boolean per entry. |
 | `AccessReported` | `report.access` (`scope`, `rules`, and for session listings `workspace` and `description`) |
 | `HelpRequested`, `StatusReported`, `StatsReported`, `ToolsListed`, `TodosListed`, `DocumentWritten` | `report.help`, `report.status`, `report.stats`, `report.tools`, `report.todos`, `report.document` (`document`: `title` and `blocks`, each with `type` of `paragraph`, `keyValues`, `table`, or `list`, plus `columns`, `rows`, `lines`, and `omitted`) |
 | `SideQuestionSnapshot` | `side.changed` |

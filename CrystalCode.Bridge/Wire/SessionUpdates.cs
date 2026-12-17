@@ -60,6 +60,7 @@ internal sealed class SessionUpdates
         typeof(ConversationCleared),
         typeof(HelpRequested),
         typeof(AccessReported),
+        typeof(ModelsReported),
         typeof(StatusReported),
         typeof(StatsReported),
         typeof(ToolsListed),
@@ -390,6 +391,22 @@ internal sealed class SessionUpdates
                 case DocumentWritten written:
                     Report("document", "DocumentWritten", written.Document.ToText(),
                         writer => CrystalWire.Document(writer, "document", written.Document));
+                    break;
+                case ModelsReported models:
+                    Report("models", "ModelsReported", models.Text, writer =>
+                    {
+                        writer.WriteStartArray("models");
+                        foreach (var entry in models.Models)
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteString("provider", entry.Provider.Value);
+                            writer.WriteString("model", entry.Model);
+                            writer.WriteBoolean("current", entry == models.Current);
+                            writer.WriteEndObject();
+                        }
+
+                        writer.WriteEndArray();
+                    });
                     break;
                 case AccessReported access:
                     Report("access", "AccessReported", access.Listing.Format(),

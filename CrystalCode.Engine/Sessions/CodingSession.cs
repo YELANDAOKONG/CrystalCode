@@ -4061,11 +4061,16 @@ public sealed class CodingSession : ITurnObserver
     {
         if (string.IsNullOrWhiteSpace(argument))
         {
-            Note(
-                ModelSelection.FormatCatalog(
-                    _settings.Catalog,
-                    _settings.Provider,
-                    _settings.Model));
+            var catalog = _settings.Catalog;
+            var current = new ModelSelection(_settings.Provider, _settings.Model);
+            var models = catalog.Providers.Keys
+                .Select(name => new ProviderName(name))
+                .SelectMany(provider => catalog.GetModelNames(provider)
+                    .Select(model => new ModelSelection(provider, model)));
+            Publish(new ModelsReported(
+                [.. models],
+                current,
+                ModelSelection.FormatCatalog(catalog, current.Provider, current.Model)));
             return;
         }
 
@@ -11072,6 +11077,7 @@ public sealed class CodingSession : ITurnObserver
             or ErrorWritten
             or HelpRequested
             or AccessReported
+            or ModelsReported
             or StatusReported
             or StatsReported
             or TodosListed

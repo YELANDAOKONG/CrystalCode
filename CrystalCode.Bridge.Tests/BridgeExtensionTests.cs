@@ -452,6 +452,21 @@ public sealed class BridgeExtensionTests
         }
     }
 
+    [Fact]
+    public async Task ModelsReport_IdentifiesCurrentSelection()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var id = await fixture.OpenAsync(Notified);
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "/model" } } });
+
+        var report = await fixture.WaitForAsync(static message => Method(message) == "_crystal/report"
+            && message.GetProperty("params").GetProperty("kind").GetString() == "models");
+        var models = report.GetProperty("params").GetProperty("models");
+        var current = Assert.Single(models.EnumerateArray(), item => item.GetProperty("current").GetBoolean());
+        Assert.False(string.IsNullOrEmpty(current.GetProperty("provider").GetString()));
+        Assert.False(string.IsNullOrEmpty(current.GetProperty("model").GetString()));
+    }
+
     [Theory]
     [InlineData("/access", "session")]
     [InlineData("/access default", "default")]

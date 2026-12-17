@@ -26,6 +26,21 @@ namespace CrystalCode.Server.Tests;
 /// </summary>
 public sealed class ServerParityTests
 {
+    [Fact]
+    public void ModelsReport_IdentifiesCurrentProviderForSharedNames()
+    {
+        var current = new ModelSelection(new ProviderName("a"), "shared");
+        var report = new ModelsReported([current, new(new ProviderName("b"), "shared")], current, "fallback");
+        Assert.Equal("report.models", WireEvents.Type(report));
+        Assert.True(WireEvents.IsReply(report));
+        using var document = JsonDocument.Parse(Json.Write(writer => WireEvents.Data(writer, report)));
+        var models = document.RootElement.GetProperty("data").GetProperty("models");
+        Assert.True(models[0].GetProperty("current").GetBoolean());
+        Assert.False(models[1].GetProperty("current").GetBoolean());
+        Assert.Equal("b", models[1].GetProperty("provider").GetString());
+        Assert.Equal("shared", models[1].GetProperty("model").GetString());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -258,6 +273,7 @@ public sealed class ServerParityTests
         }
 
         await events.WaitForAsync("report.help");
+        await events.WaitForAsync("report.models");
         var snapshot = await fixture.Http.GetStringAsync("/snapshot");
         var info = await fixture.Http.GetStringAsync("/info");
         foreach (var route in new[] { "/models", "/options", "/agents", "/skills", "/mcp", "/plugins", "/sessions", "/tasks" })

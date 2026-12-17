@@ -92,6 +92,9 @@ internal sealed class SessionProjection : ISessionObserver
             case PromptHistoryLoaded history:
                 _renderer.SeedPromptHistory(history.Entries);
                 break;
+            case ModelsReported models:
+                _renderer.WriteNote(ModelsWidget.Create(models), models.Text);
+                break;
             case AccessReported access:
                 _renderer.WriteNote(AccessWidget.Create(access.Listing), access.Listing.Format());
                 break;

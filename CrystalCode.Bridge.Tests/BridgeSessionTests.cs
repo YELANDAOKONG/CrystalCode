@@ -234,6 +234,7 @@ public sealed class BridgeSessionTests
     }
 
     [Theory]
+    [InlineData("/model", "models", "ollama")]
     [InlineData("/help", "help", "/model")]
     [InlineData("/status", "status", "Model")]
     [InlineData("/tools", "tools", "read")]

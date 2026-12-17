@@ -69,7 +69,6 @@ public sealed class BridgeCommandTests
     }
 
     [Theory]
-    [InlineData("/model", "ollama")]
     [InlineData("/sessions", "session")]
     public async Task QueryNotes_ArePlainAgentText(string command, string expected)
     {
