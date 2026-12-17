@@ -868,6 +868,23 @@ tool catalogs, approval, compaction, persistence, and terminal projection.
 
 ### Child invocation ownership
 
+`ChildModels` resolves model settings, filters definitions against the Plan
+tool set and credentials, and reports each configuration problem once.
+`AgentPrompt` composes the child system text. `ChildAgent` and
+`MultimodalChildAgent` run the prepared streaming turns through Harness.
+Each invocation has its own `ChildTurnObserver` for its conversation,
+call counts, compaction anchor, usage, notes, todos, and final record.
+`SessionEvents` routes tool and approval events through the observer in
+the current async flow. Parent events retain the request origin and
+history replay emits the saved child records under the same event lock.
+
+`SessionUsage` replaces live estimates by invocation id and adds completed
+child and summary usage to the parent turn report. A checkpoint counts
+settled children through the session ledger. `SessionCheckpoint` completes
+open tool calls in the saved transcript and archive using the same child
+snapshot that the document stores. `PursuePersistence` maps saved objectives
+and pauses active objectives on recovery.
+
 An Agent definition, a persisted child session, and a Harness invocation are
 three identities. Every `task` without `sessionId` creates a child; continuation
 uses that child id and a fresh invocation id. Concurrent continuation of the

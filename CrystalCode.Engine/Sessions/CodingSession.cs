@@ -6,13 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Crystal;
-using Crystal.Agents;
 using Crystal.Chat;
-using Crystal.Harness;
 using Crystal.Multimodal;
-using Crystal.Multimodal.Agents;
 using Crystal.Multimodal.Chat;
-using Crystal.Multimodal.Harness;
 using Crystal.Multimodal.Tools;
 using Crystal.Reasoning;
 using Crystal.Tools;
@@ -69,21 +65,15 @@ namespace CrystalCode.Engine.Sessions;
 public sealed class CodingSession : ITurnObserver
 {
     private ToolInvocationPolicy _childPolicy = null!;
-    private readonly HashSet<string> _agentNotes = new(StringComparer.Ordinal);
+    private readonly ChildModels _childModels;
     private readonly SemaphoreSlim _approvalQueue = new(1, 1);
     private readonly SemaphoreSlim _operatorGate = new(1, 1);
-    private readonly AsyncLocal<string?> _childOrigin = new();
     private ImmutableHashSet<ProviderName> _disabledNativeTools = [];
-    private readonly AsyncLocal<bool> _childNativeToolsDisabled = new();
-    private readonly AsyncLocal<string?> _childRequestId = new();
     private readonly AsyncLocal<bool> _insideApprovalPolicy = new();
-    private readonly AsyncLocal<string?> _requestOrigin = new();
-    private readonly AsyncLocal<Action<SessionEvent>?> _childPublish = new();
-    private readonly AsyncLocal<Func<IReadOnlyList<ChatItem>>?> _childConversation = new();
+    private readonly SessionEvents _events;
     private readonly object _childGate = new();
     private readonly HashSet<string> _runningChildren = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ChildClients> _childClients = new(StringComparer.Ordinal);
-    private readonly object _eventGate = new();
     private SemaphoreSlim _childSlots = new(4, 4);
     private IReadOnlyList<ChatItem>? _parentModelContext;
     private int _turnModelCallsBaseline;
@@ -98,13 +88,7 @@ public sealed class CodingSession : ITurnObserver
     private SharedTurnBudget? _sharedBudget;
     private PursueState? _pursue;
     private bool _pursueResume;
-    private TokenUsage? _childTurnUsage;
-    private bool _childUsageComplete = true;
-    private TokenUsage? _parentTurnUsage;
-    private long? _reportedReasoningTokens;
-    private readonly Dictionary<string, TokenUsage?> _childLiveUsage = new(StringComparer.Ordinal);
-    private int _childModelCalls;
-    private int _childToolCalls;
+    private readonly SessionUsage _usage;
 
     private ToolCatalog WithTask(
         ToolCatalog catalog,
@@ -129,25 +113,9 @@ public sealed class CodingSession : ITurnObserver
                 planMode ? HostToolCatalog.Plan : HostToolCatalog.Work)));
     }
 
-    private void AgentNote(string text)
-    {
-        lock (_childGate)
-        {
-            if (!_agentNotes.Add(text))
-            {
-                return;
-            }
-        }
-        Note(text);
-    }
-
     private IEnumerable<AgentDefinition> AvailableAgents(bool? planMode = null)
     {
         var catalog = AgentCatalog.Load(_home, _workspace.Root, _settings.Agents);
-        foreach (var note in catalog.Notes)
-        {
-            AgentNote(note);
-        }
         var plan = planMode ?? (_turnActive ? EffectiveChildPlanMode : _planMode);
         var planNames = plan
             ? WorkspaceCatalog.CreatePlan(_workspace, new TodoList(), _questions, _plugins, _skills, _external,
@@ -155,116 +123,8 @@ public sealed class CodingSession : ITurnObserver
                 McpPlanTools(), CreateResourceDescribers(), WebTools()).Definitions.Select(tool => tool.Name)
                 .Concat(ViewResourceTool.Names).ToHashSet(StringComparer.Ordinal)
             : null;
-        foreach (var definition in catalog.Definitions)
-        {
-            if (plan && (definition.Name == "work" || definition.ManifestPath is not null && definition.Tools?.Any(name =>
-                !planNames!.Contains(name)) == true))
-            {
-                continue;
-            }
-            HarnessSettings selected;
-            try
-            {
-                selected = ResolveAgentModel(definition.Model);
-            }
-            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or InvalidOperationException)
-            {
-                AgentNote($"Agent '{definition.Name}' unavailable: {exception.Message}");
-                continue;
-            }
-            if (!_credentials.TryResolve(selected.ActiveProvider, out _, out var error))
-            {
-                AgentNote($"Agent '{definition.Name}' unavailable: {error}");
-                continue;
-            }
-            yield return definition;
-        }
+        return _childModels.Available(catalog, _settings, _thinkingEffort, planNames);
     }
-
-    private HarnessSettings ResolveAgentModel(AgentModelSettings model)
-    {
-        if (model.Provider is null && model.Model is null)
-        {
-            if (model.Thinking is not null || model.Context is not null || model.Tier is not null || model.Speed is not null)
-            {
-                AgentNote("Agent model options ignored while inheriting the parent model.");
-            }
-            return _settings.WithThinkingEffort(_thinkingEffort);
-        }
-        if (string.IsNullOrWhiteSpace(model.Provider) || string.IsNullOrWhiteSpace(model.Model))
-        {
-            throw new ArgumentException("Agent provider and model must be specified together.", nameof(model));
-        }
-        // An Agent with its own model is configured on its own: unset tier and
-        // speed are not sent, and unset context is the model's first budget,
-        // whatever the session chose for the same model.
-        var provider = new ProviderName(model.Provider);
-        var selected = _settings.WithSelection(provider, model.Model)
-            .WithThinkingEffort(ThinkingSelection.Default)
-            .WithTier(provider, model.Model, null)
-            .WithSpeed(provider, model.Model, null);
-        selected = selected.WithContextWindow(provider, model.Model, selected.ActiveModel.ContextWindows[0]);
-        if (model.Thinking is string thinking)
-        {
-            try
-            {
-                var gear = ThinkingSelection.Parse(thinking);
-                if (gear == ThinkingSelection.Default || gear == ThinkingSelection.Off && selected.ActiveModel.ThinkingCanDisable
-                    || selected.ActiveModel.Thinking && selected.ActiveModel.AllowsEffort(gear.Value))
-                {
-                    selected = selected.WithThinkingEffort(gear);
-                }
-                else
-                {
-                    AgentNote($"Agent thinking '{thinking}' is unavailable; using the model default.");
-                }
-            }
-            catch (ArgumentException)
-            {
-                AgentNote("Invalid Agent thinking gear ignored; using the model default.");
-            }
-        }
-        if (model.Context is int context)
-        {
-            if (selected.ActiveModel.ContextWindows.Contains(context))
-            {
-                selected = selected.WithContextWindow(selected.Provider, selected.Model, context);
-            }
-            else
-            {
-                AgentNote("Unavailable Agent context window ignored.");
-            }
-        }
-        if (model.Tier is string tier)
-        {
-            if (selected.ActiveModel.ServiceTiers.Contains(tier))
-            {
-                selected = selected.WithTier(selected.Provider, selected.Model, tier);
-            }
-            else
-            {
-                AgentNote("Unavailable Agent service tier ignored.");
-            }
-        }
-        if (model.Speed is string speed)
-        {
-            if (selected.ActiveModel.Speeds.Contains(speed))
-            {
-                selected = selected.WithSpeed(selected.Provider, selected.Model, speed);
-            }
-            else
-            {
-                AgentNote("Unavailable Agent speed ignored.");
-            }
-        }
-        return selected;
-    }
-
-    private static AgentModelSettings AgentSnapshot(HarnessSettings model) => new()
-    {
-        Provider = model.Provider.Value, Model = model.Model, Thinking = model.ThinkingEffort.Value,
-        Context = model.ContextWindow, Tier = model.ServiceTier, Speed = model.Speed
-    };
 
     private ChildClients GetChildClients(HarnessSettings selected)
     {
@@ -350,7 +210,7 @@ public sealed class CodingSession : ITurnObserver
             }
             else
             {
-                var selected = ResolveAgentModel(definition.Model);
+                var selected = _childModels.Resolve(definition.Model, _settings, _thinkingEffort);
                 var client = ResourceKinds.All.Any(kind => ResourceKinds.Accepts(selected.ActiveModel, kind))
                     ? GetChildClients(selected).Multimodal
                     : null;
@@ -360,7 +220,7 @@ public sealed class CodingSession : ITurnObserver
                     .Distinct(StringComparer.Ordinal).ToArray();
                 child = new ChildSessionDocument
                 {
-                    Id = SessionStore.NewId(), Agent = agent, Label = label, Model = AgentSnapshot(selected) with { Compaction = definition.Model.Compaction },
+                    Id = SessionStore.NewId(), Agent = agent, Label = label, Model = ChildModels.Snapshot(selected) with { Compaction = definition.Model.Compaction },
                     SystemPrompt = definition.Prompt, Tools = tools
                 };
             }
@@ -372,70 +232,23 @@ public sealed class CodingSession : ITurnObserver
             _children.Set(child);
         }
         var entered = false;
-        TokenUsage? settledUsage = null;
+        var observer = new ChildTurnObserver(child, invocation, definition.NativeTools, todos, _children, _events, _usage);
         todos.Replace(SessionMapper.ReadTodos(child.Todos));
-        TurnResult? result = null;
         var archive = TranscriptCodec.Read(child.Archive.ToList());
-        var notes = child.Notes.ToList();
         var images = _sessionStore.ReadAttachments(child.Attachments).Images;
-        var extraUsage = new UsageAccumulator();
-        var extraModelCalls = 0;
-        var modelCallsBaseline = child.ModelCalls;
-        var toolCallsBaseline = child.ToolCalls;
-        var runModelCalls = 0;
-        var runToolCalls = 0;
-        var latestUsage = SessionMapper.ReadUsage(child.Usage);
-        var usageAfterCompaction = latestUsage;
-        void UpdateCallCounts(int modelCalls, int toolCalls)
-        {
-            runModelCalls = modelCalls;
-            runToolCalls = toolCalls;
-            child = child with
-            {
-                ModelCalls = checked(modelCallsBaseline + runModelCalls + extraModelCalls),
-                ToolCalls = checked(toolCallsBaseline + runToolCalls)
-            };
-            _children.Set(child);
-            Publish(new ChildSessionChanged(child, invocation));
-        }
-        void Emit(SessionEvent value)
-        {
-            if (value is ContextEstimated estimate)
-            {
-                notes.Add($"Estimated context: ~{estimate.Tokens} tokens");
-            }
-            if (value is ErrorWritten error)
-            {
-                notes.Add(error.Text);
-            }
-            if (value is RetryScheduled retry)
-            {
-                notes.Add($"Retry {retry.Attempt.Attempt}: {retry.Attempt.Message}");
-            }
-            if (value is TodosChanged changed)
-            {
-                child = child with { Todos = SessionMapper.WriteTodos(changed.Items).ToArray() };
-                _children.Set(child);
-            }
-            Publish(new ChildEventReceived(child.Id, invocation, value));
-        }
         try
         {
             Publish(new ChildSessionChanged(child, invocation));
             await _childSlots.WaitAsync(cancellationToken);
             entered = true;
-            _childOrigin.Value = $"{agent} / {child.Label} / {child.Id}";
-            _childRequestId.Value = child.Id;
-            _childNativeToolsDisabled.Value = !definition.NativeTools;
-            _childPublish.Value = Emit;
-            child = child with { Status = "running", PromptClock = child.PromptClock ?? DateTimeOffset.Now };
-            _children.Set(child);
-            Publish(new ChildSessionChanged(child, invocation));
+            _events.EnterChild(observer);
+            observer.Start();
+            child = observer.Document;
             if (child.Model.Provider is null || child.Model.Model is null)
             {
                 throw new InvalidDataException("The saved child model snapshot is incomplete; the parent model will not be substituted.");
             }
-            var selectedModel = ResolveAgentModel(child.Model)
+            var selectedModel = _childModels.Resolve(child.Model, _settings, _thinkingEffort)
                 .WithTier(new ProviderName(child.Model.Provider!), child.Model.Model!, child.Model.Tier)
                 .WithSpeed(new ProviderName(child.Model.Provider!), child.Model.Model!, child.Model.Speed);
             var clients = GetChildClients(selectedModel);
@@ -452,31 +265,8 @@ public sealed class CodingSession : ITurnObserver
                 disabledTools: BuiltInToolSelection.Format(
                     _settings.DisabledBuiltInTools.For(childPlan)))
                 .WithSkillCatalog(skillCatalog);
-            var system = string.Empty;
-            var usesSeparateSkills = UsesSeparateSkillSlots(child.SystemPrompt);
-            if (definition.ManifestPath is null)
-            {
-                var (body, attachments) = childPlan
-                    ? (_prompts.AgentPlan, _prompts.AgentPlanAttachments)
-                    : agent == "work"
-                        ? (_prompts.AgentWork, _prompts.AgentWorkAttachments)
-                        : (_prompts.AgentGeneral, _prompts.AgentGeneralAttachments);
-                system = PromptSet.ComposeWithAttachments(body, attachments, CurrentPromptBinding(facts));
-                usesSeparateSkills |= UsesSeparateSkillSlots(body) || attachments.Any(UsesSeparateSkillSlots);
-            }
-
-            system += "\n\n" + AgentPrompt.Rules + "\n\n" + PromptBinder.Apply(child.SystemPrompt, facts, _placeholders);
-            // An overridden or manifest template may omit a slot the built-in templates declare. Add only what is missing.
-            system = AppendMissing(system, facts.EnvironmentBlock);
-            system = AppendMissing(system, facts.ClockBlock);
-            system = AppendMissing(system, facts.ApprovalBlock);
-            system += "\n\nParent mode: " + (EffectiveChildPlanMode ? "Plan. Inspect and report only." : "Work.");
-            system = AppendMissing(system, _prompts.Instructions);
-            system = AppendMissing(system, directories);
-            if (!usesSeparateSkills)
-            {
-                system = AppendMissing(system, facts.Skills);
-            }
+            var system = AgentPrompt.Compose(_prompts, facts, _placeholders, child,
+                definition.ManifestPath is null, EffectiveChildPlanMode, directories);
 
             if (items.FirstOrDefault() is ChatMessage { Role: var role } && role == ChatRole.System)
             {
@@ -489,9 +279,7 @@ public sealed class CodingSession : ITurnObserver
             var user = new ChatMessage(ChatRole.User, prompt);
             items.Add(user);
             archive.Add(user);
-            child = child with { Items = TranscriptCodec.Write(items).ToArray(), Archive = TranscriptCodec.Write(archive).ToArray() };
-            _children.Set(child);
-            Publish(new ChildSessionChanged(child, invocation));
+            observer.BeginConversation(items, archive);
             var allowed = child.Tools.Where(ChildToolAllowed).ToHashSet(StringComparer.Ordinal);
             catalog = ChildCatalog(todos);
             var filtered = new ToolCatalog(catalog.Definitions.Where(tool => allowed.Contains(tool.Name))
@@ -499,30 +287,13 @@ public sealed class CodingSession : ITurnObserver
             var executor = new CallScreeningExecutor(new ToolExecutor(filtered,
                 new ToolExecutionOptions(ToolExecutionMode.Serial, 1),
                 _childPolicy, HarnessExceptionMapper.MapAsync));
-            ContextAnchor? childAnchor = null;
-            var observer = new ChildTurnObserver(Emit, (context, usage) =>
-            {
-                // A null context is a mid-stream update; keep the last finished figure.
-                if (context is not null)
-                {
-                    latestUsage = context;
-                    usageAfterCompaction = context;
-                }
-                UpdateChildUsage(invocation.ToString("N"), usage);
-                Emit(new UsageChanged(latestUsage, usage is null ? null : SessionLedger.Add(SessionMapper.ReadUsage(child.CumulativeUsage), usage),
-                    selectedModel.ContextWindow, true));
-            }, _ => usageAfterCompaction = null,
-                () => Emit(new TodosChanged(todos.Snapshot())),
-                anchor => childAnchor = anchor,
-                UpdateCallCounts,
-                tokens => RecordReasoning(tokens));
+            observer.ContextWindow = selectedModel.ContextWindow;
             var limits = _settings.Agents.Limits.ToTurnLimits();
-            IReadOnlyList<ChatItem> reviewItems = items;
             async Task<CompactionOutcome> CompactAsync(IReadOnlyList<ChatItem> context, CancellationToken token)
             {
-                reviewItems = context;
+                observer.Conversation = context;
                 var compactionLimits = LimitsFor(selectedModel);
-                if (!ContextAccountant.ShouldCompact(context, childAnchor, usageAfterCompaction, compactionLimits))
+                if (!ContextAccountant.ShouldCompact(context, observer.Anchor, observer.UsageAfterCompaction, compactionLimits))
                 {
                     return new CompactionOutcome(context, CompactionKind.Unchanged);
                 }
@@ -531,11 +302,11 @@ public sealed class CodingSession : ITurnObserver
                 {
                     try
                     {
-                        summarySelection = ResolveAgentModel(ownCompaction);
+                        summarySelection = _childModels.Resolve(ownCompaction, _settings, _thinkingEffort);
                     }
                     catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or InvalidOperationException)
                     {
-                        Emit(new ErrorWritten("Agent compaction model unavailable: " + exception.Message));
+                        observer.Emit(new ErrorWritten("Agent compaction model unavailable: " + exception.Message));
                         return new CompactionOutcome(context, CompactionKind.Exhausted);
                     }
 
@@ -551,19 +322,14 @@ public sealed class CodingSession : ITurnObserver
                 var summaryClient = CreateClient(summarySelection.WithOutputTokenCap(compactionLimits.SummaryOutputCap()), PluginHttpPurpose.Compaction);
                 try
                 {
-                    var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget, () =>
-                    {
-                        extraModelCalls++;
-                        UpdateCallCounts(runModelCalls, runToolCalls);
-                    });
+                    var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget, observer);
                     var compactor = new ContextCompactor(budgeted, _settings.Retry.ToOptions(),
-                        attempt => Emit(new RetryScheduled(attempt)),
+                        observer.OnRetry,
                         systemText: () => CompactionPrompt.ComposeSystem(facts.WithMode("compaction"),
                             _placeholders, _prompts.CompactionSystem),
                         reportResponse: (response, _) =>
                         {
-                            extraUsage.Add(response.Usage);
-                            RecordReasoning(response.Usage?.ReasoningTokenCount);
+                            observer.RecordSummary(response.Usage);
                             return Task.CompletedTask;
                         },
                         userText: (conversation, todoText, prior) => CompactionPrompt.UserText(conversation, todoText, prior,
@@ -575,8 +341,6 @@ public sealed class CodingSession : ITurnObserver
                     {
                         return new CompactionOutcome(context, CompactionKind.Exhausted);
                     }
-                    usageAfterCompaction = null;
-                    childAnchor = null;
                     if (!string.IsNullOrWhiteSpace(compacted.Summary))
                     {
                         // The turn commits only new conversation items, so the
@@ -584,7 +348,7 @@ public sealed class CodingSession : ITurnObserver
                         archive.Add(new ChatMessage(ChatRole.System, compacted.Summary));
                     }
 
-                    Emit(new NoteWritten("Compacted child context"));
+                    observer.Compacted();
                     return compacted;
                 }
                 finally
@@ -592,7 +356,6 @@ public sealed class CodingSession : ITurnObserver
                     DisposeClient(summaryClient);
                 }
             }
-            _childConversation.Value = () => reviewItems;
             var reasoning = selectedModel.ThinkingEffort.ToReasoningOptions(selectedModel.ActiveModel);
             var acceptsImages = SupportsImageInput(selectedModel, clients.Multimodal);
             var purpose = EffectiveChildPlanMode ? CrystalCode.Plugins.Hooks.PluginModelPurpose.Plan : CrystalCode.Plugins.Hooks.PluginModelPurpose.Work;
@@ -608,38 +371,23 @@ public sealed class CodingSession : ITurnObserver
                 var multimodalExecutor = new PluginMultimodalExecutor(new HybridMultimodalToolExecutor(executor,
                     ChildMultimodalTools(todos, selectedModel, clients.Multimodal)
                         .Where(tool => allowed.Contains(tool.Definition.Name)), _childPolicy), _hooks);
-                var adapter = new MultimodalChildAgent(clients.Multimodal.Capabilities, async token =>
-                {
-                    var turn = new MultimodalStreamingTurn(clients.Multimodal, multimodalExecutor, limits, childResources, observer,
-                        reasoning, CompactAsync, _settings.Retry.ToOptions(), archive.AddRange,
-                        PrepareAsync, ReportAsync, _sharedBudget);
-                    result = await turn.RunAsync(items, token);
-                    return result;
-                }, completed => MultimodalTranscript.Convert(completed.Transcript,
-                    acceptsImages ? images : new Dictionary<int, ImageAttachment>()));
-                var name = new MultimodalAgentName(agent);
-                var harness = new MultimodalAgentHarness([new MultimodalAgentRegistration(name, adapter)])
-                    .CreateSession(Guid.NewGuid(), new MultimodalHarnessLimits(0, null, null, null), cancellationToken);
-                await harness.InvokeAsync(new MultimodalAgentInvocationRequest(invocation, name,
-                    MultimodalTranscript.Convert(items, acceptsImages ? images : new Dictionary<int, ImageAttachment>()),
-                    MultimodalAgentRunLimits.Unlimited), cancellationToken);
+                var turn = new MultimodalStreamingTurn(clients.Multimodal, multimodalExecutor, limits, childResources,
+                    observer, reasoning, CompactAsync, _settings.Retry.ToOptions(), archive.AddRange,
+                    PrepareAsync, ReportAsync, _sharedBudget);
+                var adapter = new MultimodalChildAgent(clients.Multimodal.Capabilities, turn, observer, items,
+                    acceptsImages ? images : new Dictionary<int, ImageAttachment>());
+                await adapter.InvokeAsync(agent, invocation, cancellationToken);
             }
             else
             {
                 var permitted = new ChildToolExecutor(executor, allowed);
-                var adapter = new ChildAgent(async (request, token) =>
-                {
-                    var turn = new StreamingTurn(clients.Text, new PluginToolExecutor(permitted, _hooks), limits,
-                        observer, reasoning, CompactAsync, _settings.Retry.ToOptions(), archive.AddRange,
-                        PrepareAsync, ReportAsync, _sharedBudget);
-                    result = await turn.RunAsync(request.Items, token);
-                    return result;
-                });
-                var harness = new AgentHarness([new AgentRegistration(new AgentName(agent), adapter)])
-                    .CreateSession(Guid.NewGuid(), new HarnessLimits(0, null, null, null), cancellationToken);
-                await harness.InvokeAsync(new AgentInvocationRequest(invocation, new AgentName(agent), items,
-                    AgentRunLimits.Unlimited), cancellationToken);
+                var turn = new StreamingTurn(clients.Text, new PluginToolExecutor(permitted, _hooks), limits,
+                    observer, reasoning, CompactAsync, _settings.Retry.ToOptions(), archive.AddRange,
+                    PrepareAsync, ReportAsync, _sharedBudget);
+                await new ChildAgent(turn, observer).InvokeAsync(agent, invocation, items, cancellationToken);
             }
+
+            var result = observer.Result;
             return JsonSerializer.Serialize(new
             {
                 sessionId = child.Id, status = result?.StopReason.Value ?? "failed",
@@ -651,76 +399,22 @@ public sealed class CodingSession : ITurnObserver
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            notes.Add("Child execution failed.");
-            Emit(new ErrorWritten(exception.Message));
+            observer.Failed(exception);
             return JsonSerializer.Serialize(new { sessionId = child.Id, status = "failed", output = "Child execution failed; inspect its record." });
         }
         finally
         {
-            if (result is not null)
-            {
-                var ledger = new SessionLedger();
-                ledger.Restore(0, modelCallsBaseline, toolCallsBaseline, SessionMapper.ReadUsage(child.Usage),
-                    SessionMapper.ReadUsage(child.CumulativeUsage));
-                ledger.Record(result);
-                if (extraModelCalls > 0)
-                {
-                    ledger.RecordChildUsage(extraModelCalls, 0, extraUsage.Build());
-                }
-                child = child with
-                {
-                    Items = TranscriptCodec.Write(result.Transcript).ToArray(),
-                    Usage = SessionMapper.WriteUsage(latestUsage ?? result.Usage),
-                    CumulativeUsage = SessionMapper.WriteUsage(ledger.CumulativeUsage),
-                    ModelCalls = ledger.ModelCalls, ToolCalls = ledger.ToolCalls
-                };
-                lock (_usageGate)
-                {
-                    _childModelCalls += result.ModelCallCount + extraModelCalls;
-                    _childToolCalls += result.ToolCallCount;
-                    if (result.ModelCallCount > 0 && result.AccumulatedUsage is null
-                        || extraModelCalls > 0 && extraUsage.Build() is null)
-                    {
-                        _childUsageComplete = false;
-                    }
-                    if (result.AccumulatedUsage is not null)
-                    {
-                        _childTurnUsage = SessionLedger.Add(_childTurnUsage, result.AccumulatedUsage);
-                    }
-                    if (extraUsage.Build() is { } summaryUsage)
-                    {
-                        _childTurnUsage = SessionLedger.Add(_childTurnUsage, summaryUsage);
-                    }
-                }
-            }
-            child = child with
-            {
-                Archive = TranscriptCodec.Write(archive).ToArray(), Notes = notes.ToArray(),
-                Todos = SessionMapper.WriteTodos(todos.Snapshot()).ToArray(),
-                Attachments =
-                [
-                    .. SessionMapper.WriteAttachments(images.Values),
-                    .. child.Attachments.Where(attachment => attachment.Kind != ResourceKind.Image
-                        || !images.ContainsKey(attachment.Number))
-                ],
-                Status = result?.StopReason.Value ?? (cancellationToken.IsCancellationRequested ? "interrupted" : "failed"),
-                StopReason = result?.StopReason.Value
-            };
+            var result = observer.Result;
+            var settledUsage = observer.Finish(archive, images, cancellationToken.IsCancellationRequested);
+            child = observer.Document;
             lock (_childGate)
             {
                 _children.Set(child);
                 if (result is not null)
                 {
-                    var reported = result.AccumulatedUsage;
-                    if (extraModelCalls > 0)
-                    {
-                        reported = reported is not null && extraUsage.Build() is { } extra
-                            ? SessionLedger.Add(reported, extra) : null;
-                    }
-                    settledUsage = reported;
                     lock (_usageGate)
                     {
-                        _ledger.RecordChildUsage(result.ModelCallCount + extraModelCalls, result.ToolCallCount, reported);
+                        _ledger.RecordChildUsage(result.ModelCallCount + observer.SummaryCalls, result.ToolCallCount, settledUsage);
                     }
                 }
                 _runningChildren.Remove(child.Id);
@@ -729,7 +423,7 @@ public sealed class CodingSession : ITurnObserver
             {
                 if (result is not null)
                 {
-                    UpdateChildUsage(invocation.ToString("N"), settledUsage);
+                    _usage.UpdateChildUsage(invocation, settledUsage);
                 }
                 Publish(new ChildSessionChanged(child, invocation));
                 SaveSession();
@@ -742,64 +436,6 @@ public sealed class CodingSession : ITurnObserver
                 }
             }
         }
-    }
-
-    private IReadOnlyList<ChatItem> CheckpointItems(IEnumerable<ChatItem> source)
-    {
-        var items = source.ToList();
-        var completed = items.OfType<ToolResult>().Select(result => result.CallId).ToHashSet(StringComparer.Ordinal);
-        var children = _children.Snapshot();
-        foreach (var call in items.OfType<ToolCall>().ToArray())
-        {
-            if (completed.Contains(call.CallId))
-            {
-                continue;
-            }
-            var child = call.Name == TaskTool.ToolName ? children.LastOrDefault(value => value.ParentCallId == call.CallId) : null;
-            var output = child is null
-                ? "Tool execution did not complete before this checkpoint. Inspect existing effects before retrying."
-                : JsonSerializer.Serialize(new
-                {
-                    sessionId = child.Id, status = child.Status,
-                    output = child.Status == "completed"
-                        ? TranscriptCodec.Read(child.Archive.ToList()).OfType<ChatMessage>()
-                            .LastOrDefault(message => message.Role == ChatRole.Assistant)?.Text
-                        : "The child did not finish before this checkpoint. Inspect it and continue using sessionId; do not duplicate its work."
-                });
-            items.Add(new ToolResult(call.CallId, output, child?.Status == "completed" ? ToolResultStatus.Success : ToolResultStatus.Failure));
-        }
-        return items;
-    }
-
-    private TokenUsage? LiveCumulativeUsage()
-    {
-        var cumulative = _turnCumulativeBaseline;
-        if (_parentTurnUsage is not null)
-        {
-            cumulative = SessionLedger.Add(cumulative, _parentTurnUsage);
-        }
-        foreach (var usage in _childLiveUsage.Values)
-        {
-            if (usage is null)
-            {
-                return null;
-            }
-            cumulative = SessionLedger.Add(cumulative, usage);
-        }
-        return cumulative;
-    }
-
-    private void UpdateChildUsage(string id, TokenUsage? usage)
-    {
-        TokenUsage? cumulative;
-        TokenUsage? context;
-        lock (_usageGate)
-        {
-            _childLiveUsage[id] = usage;
-            cumulative = LiveCumulativeUsage();
-            context = _shownUsage;
-        }
-        ShowUsage(context, cumulative, interim: true);
     }
 
     private void ReleaseChildClients()
@@ -912,7 +548,7 @@ public sealed class CodingSession : ITurnObserver
                 IReadOnlyList<SlashCompletion> choices = [];
                 try
                 {
-                    var selected = ResolveAgentModel(definition.Model);
+                    var selected = _childModels.Resolve(definition.Model, _settings, _thinkingEffort);
                     choices = command switch
                     {
                         "model" => _settings.Catalog.Providers.Keys.Select(provider => new SlashCompletion(provider,
@@ -1039,7 +675,7 @@ public sealed class CodingSession : ITurnObserver
             HarnessSettings resolved;
             try
             {
-                resolved = ResolveAgentModel(next);
+                resolved = _childModels.Resolve(next, _settings, _thinkingEffort);
             }
             catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or InvalidOperationException)
             {
@@ -1162,7 +798,7 @@ public sealed class CodingSession : ITurnObserver
                 "speed" => model with { Speed = value },
                 _ => throw new ArgumentException("Unknown Agent setting.", nameof(argument))
             };
-            var resolved = ResolveAgentModel(model);
+            var resolved = _childModels.Resolve(model, _settings, _thinkingEffort);
             if (parts[0] == "thinking" && value is not null && value != "default"
                 && !ThinkingSelection.ChoicesFor(resolved.ActiveModel).Any(gear => gear.Value == model.Thinking))
             {
@@ -1242,7 +878,6 @@ public sealed class CodingSession : ITurnObserver
     private readonly object _usageGate = new();
     private ProviderUsageLedger _providerUsage;
     private SessionCacheUsage? _savedCacheUsage;
-    private SessionCacheUsage? _publishedCacheUsage;
     private readonly SessionReviewContext _reviewContext = new();
     private readonly SessionLedger _ledger = new();
     private ChildSessionStore _children = new();
@@ -1340,9 +975,6 @@ public sealed class CodingSession : ITurnObserver
     private readonly SessionRecall _recall = new();
     private readonly TopicNaming _topicNaming;
     private readonly SideQuestionThread _sideQuestions = new();
-    private TokenUsage? _shownUsage;
-    private TokenUsage? _shownCumulative;
-    private TokenUsage? _turnCumulativeBaseline;
     private bool _checkpointFailed;
 
     private CodingSession(
@@ -1393,6 +1025,9 @@ public sealed class CodingSession : ITurnObserver
         _plugins = plugins;
         _builtInSearchBackends = builtInSearchBackends;
         _frontEnd = frontEnd;
+        _events = new SessionEvents(frontEnd.Observer, _recall);
+        _usage = new SessionUsage(_events);
+        _childModels = new ChildModels(credentials, _events);
         _notifier = new OperatorNotifier(
             () => _settings.OperatorNotify,
             () => _workspace.Root,
@@ -2181,20 +1816,10 @@ public sealed class CodingSession : ITurnObserver
     /// follow-up turn never inherit the origin; their events have none.
     /// A queued item retains the origin for retracting its submitted text.
     /// </summary>
-    public IDisposable BeginOrigin(string? origin)
-    {
-        var previous = _requestOrigin.Value;
-        _requestOrigin.Value = string.IsNullOrWhiteSpace(origin) ? null : origin;
-        return new OriginScope(this, previous);
-    }
+    public IDisposable BeginOrigin(string? origin) => _events.BeginOrigin(origin);
 
     /// <summary>The origin of the current async flow, or null.</summary>
-    public string? CurrentOrigin => _requestOrigin.Value;
-
-    private sealed class OriginScope(CodingSession session, string? previous) : IDisposable
-    {
-        public void Dispose() => session._requestOrigin.Value = previous;
-    }
+    public string? CurrentOrigin => _events.CurrentOrigin;
 
     /// <summary>
     /// Cancels the running turn, compaction, or a plain tool or plugin
@@ -3438,7 +3063,7 @@ public sealed class CodingSession : ITurnObserver
         RebuildExecutors();
 
         RefreshChrome();
-        ShowUsage(ShownUsage(), ShownCumulative());
+        ShowUsage(_usage.ShownUsage(), _usage.ShownCumulative());
         Note("Context  " + ContextWindowSelection.Format(selected));
     }
 
@@ -3809,7 +3434,7 @@ public sealed class CodingSession : ITurnObserver
         RebuildExecutors();
         RefreshSlashCommands();
         RefreshChrome();
-        ShowUsage(ShownUsage(), ShownCumulative());
+        ShowUsage(_usage.ShownUsage(), _usage.ShownCumulative());
         Note("Model  " + selection);
     }
 
@@ -4901,11 +4526,7 @@ public sealed class CodingSession : ITurnObserver
         var workToolCount = _models.Multimodal is null
             ? _workExecutor.Definitions.Count
             : _workMultimodalExecutor.Definitions.Count;
-        lock (_usageGate)
-        {
-            _shownUsage = _ledger.Usage;
-            _shownCumulative = _ledger.CumulativeUsage;
-        }
+        _usage.SetShown(_ledger.Usage, _ledger.CumulativeUsage);
 
         Publish(new StatusReported(
             new SessionStatus(
@@ -5257,7 +4878,7 @@ public sealed class CodingSession : ITurnObserver
     {
         if (settings.EffectiveNativeTools is not { } tools || tools.GetArrayLength() == 0 ||
             Volatile.Read(ref _disabledNativeTools).Contains(settings.Provider) ||
-            _childNativeToolsDisabled.Value)
+            _events.Child?.NativeToolsDisabled == true)
         {
             return null;
         }
@@ -5275,7 +4896,7 @@ public sealed class CodingSession : ITurnObserver
         var auxiliary = purpose != PluginHttpPurpose.Turn;
         var ledger = Volatile.Read(ref _providerUsage);
         var parent = ledger.SessionId;
-        var child = _childRequestId.Value;
+        var child = _events.Child?.Document.Id;
         var scope = auxiliary ? "Auxiliary" : child is null ? "Main" : "Child";
         var startedUtc = DateTimeOffset.UtcNow;
         return new ProviderRequestContext(
@@ -5385,7 +5006,7 @@ public sealed class CodingSession : ITurnObserver
         HarnessSettings settings, PluginHttpPurpose purpose, ResourceKind? resource)
     {
         var sessionId = Volatile.Read(ref _providerUsage).SessionId;
-        var child = _childRequestId.Value;
+        var child = _events.Child?.Document.Id;
         if (purpose == PluginHttpPurpose.Turn && _insideApprovalPolicy.Value)
         {
             purpose = PluginHttpPurpose.Review;
@@ -5964,7 +5585,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (!NeedsCompaction(
                 current,
-                changed || _parentContextEstimated ? null : ShownUsage(),
+                changed || _parentContextEstimated ? null : _usage.ShownUsage(),
                 _contextAnchor))
         {
             return changed
@@ -6068,7 +5689,7 @@ public sealed class CodingSession : ITurnObserver
             else
             {
                 var input = TokenEstimator.Items(outcome.Transcript);
-                ShowUsage(new TokenUsage(input, 0), ShownCumulative());
+                ShowUsage(new TokenUsage(input, 0), _usage.ShownCumulative());
             }
 
             Note("Compacted context");
@@ -6175,6 +5796,7 @@ public sealed class CodingSession : ITurnObserver
         var (archiveSnapshot, referencedMarkers) = _archive.SnapshotWithReferences(_transcript);
         var cache = Volatile.Read(ref _providerUsage).CacheSnapshot();
         var (topic, topicSource) = _topicNaming.Snapshot();
+        var children = _children.Snapshot().ToList();
         return new SessionDocument
         {
             Id = _sessionId,
@@ -6184,8 +5806,8 @@ public sealed class CodingSession : ITurnObserver
             Access = _workspace.Access.Snapshot(),
             DisabledBuiltInTools = SessionMapper.WriteDisabledBuiltInTools(_settings.SessionDisabledBuiltInTools),
             CreatedUtc = _sessionCreatedUtc,
-            Items = TranscriptCodec.Write(_turnActive ? CheckpointItems(_parentModelContext ?? _transcript) : _transcript),
-            Archive = TranscriptCodec.Write(_turnActive ? CheckpointItems(archiveSnapshot) : archiveSnapshot),
+            Items = TranscriptCodec.Write(_turnActive ? SessionCheckpoint.CompleteCalls(_parentModelContext ?? _transcript, children) : _transcript),
+            Archive = TranscriptCodec.Write(_turnActive ? SessionCheckpoint.CompleteCalls(archiveSnapshot, children) : archiveSnapshot),
             AttachmentMarkersTagged = true,
             Attachments =
             [
@@ -6199,20 +5821,19 @@ public sealed class CodingSession : ITurnObserver
             UserTurns = _ledger.UserTurns + (_turnActive ? 1 : 0),
             ModelCalls = _turnActive && _sharedBudget is not null ? _turnModelCallsBaseline + _sharedBudget.ModelCalls : _ledger.ModelCalls,
             ToolCalls = _turnActive && _sharedBudget is not null ? _turnToolCallsBaseline + _sharedBudget.ToolCalls : _ledger.ToolCalls,
-            Usage = SessionMapper.WriteUsage(_turnActive ? ShownUsage() : _ledger.Usage),
+            Usage = SessionMapper.WriteUsage(_turnActive ? _usage.ShownUsage() : _ledger.Usage),
             CumulativeUsage = SessionMapper.WriteUsage(_turnActive
-                ? _parentTurnUsage is not null && (_ledger.ModelCalls == 0 || _ledger.CumulativeUsage is not null)
-                    ? SessionLedger.Add(_ledger.CumulativeUsage, _parentTurnUsage) : null
+                ? _usage.CheckpointTotal(_ledger)
                 : _ledger.CumulativeUsage),
-            ReasoningStats = new SessionReasoningStats(_reportedReasoningTokens),
+            ReasoningStats = new SessionReasoningStats(_usage.ReasoningTokens),
             CacheUsage = cache.Usage,
             CacheUsageSamples = cache.Samples,
-            Children = _children.Snapshot().ToList(),
+            Children = children,
             Topic = topic,
             Source = _sessionSource,
             Category = _category,
             TopicSource = topicSource,
-            Pursue = WritePursue()
+            Pursue = PursuePersistence.Write(_pursue)
         };
     }
 
@@ -6241,7 +5862,7 @@ public sealed class CodingSession : ITurnObserver
         _children.Clear();
         ReleaseChildClients();
         _ledger.Clear();
-        _reportedReasoningTokens = null;
+        _usage.ReasoningTokens = null;
         _todos.Clear();
         _pursue = null;
         BindReviewConversation();
@@ -6592,7 +6213,7 @@ public sealed class CodingSession : ITurnObserver
                 RefreshChrome();
                 ShowUsage(_ledger.Usage, _ledger.CumulativeUsage);
                 Publish(new HistoryReplayed(_archive.Snapshot()));
-                _publishedCacheUsage = null;
+                _events.ResetCache();
                 PublishCacheUsage();
                 ShowTodos();
                 ShowPursue();
@@ -6632,7 +6253,7 @@ public sealed class CodingSession : ITurnObserver
         SessionReasoningStats reasoning;
         lock (_usageGate)
         {
-            reasoning = new SessionReasoningStats(_reportedReasoningTokens);
+            reasoning = new SessionReasoningStats(_usage.ReasoningTokens);
         }
 
         var workspaceRoot = options.IncludeAllWorkspaces ? null : _workspace.Root;
@@ -6747,7 +6368,7 @@ public sealed class CodingSession : ITurnObserver
 
         _todos.Clear();
         _todos.Replace(SessionMapper.ReadTodos(document.Todos));
-        _pursue = ReadPursue(document.Pursue);
+        _pursue = PursuePersistence.Read(document.Pursue);
         _children = new ChildSessionStore(document.Children);
         _ledger.Restore(
             Math.Max(0, document.UserTurns),
@@ -6755,7 +6376,7 @@ public sealed class CodingSession : ITurnObserver
             Math.Max(0, document.ToolCalls),
             SessionMapper.ReadUsage(document.Usage),
             SessionMapper.ReadUsage(document.CumulativeUsage));
-        _reportedReasoningTokens = SessionMapper.ReadReasoningStats(document);
+        _usage.ReasoningTokens = SessionMapper.ReadReasoningStats(document);
         _queue.Clear();
         BindReviewConversation();
         RebuildExecutors();
@@ -6766,7 +6387,7 @@ public sealed class CodingSession : ITurnObserver
         RefreshChrome();
         ShowUsage(_ledger.Usage, _ledger.CumulativeUsage);
         Publish(new HistoryReplayed(_archive.Snapshot()));
-        _publishedCacheUsage = null;
+        _events.ResetCache();
         PublishCacheUsage();
         Note("Resumed  " + _sessionId);
         FlushModeNote();
@@ -6811,13 +6432,12 @@ public sealed class CodingSession : ITurnObserver
         TranscriptCodec.HasConversation(_transcript)
         || TranscriptCodec.HasConversation(_archive.Snapshot());
 
-    private void PublishToolEvent(SessionEvent value) => (_childPublish.Value ?? Publish)(value);
+    private void PublishToolEvent(SessionEvent value) => _events.PublishToolEvent(value);
 
     private void RebuildExecutors()
     {
         ClearFailedRequestRetry();
-        var approvalPrompt = new ChildApprovalPrompt(_approvals, () => _childOrigin.Value,
-            PublishToolEvent, _operatorGate);
+        var approvalPrompt = new ChildApprovalPrompt(_approvals, _events, _operatorGate);
         var question = _questions;
         var reviewer = new ModelApprovalReviewer(
             ReviewerClient(),
@@ -6857,14 +6477,14 @@ public sealed class CodingSession : ITurnObserver
             try
             {
                 token.ThrowIfCancellationRequested();
-                if (_childOrigin.Value is not null && EffectiveChildPlanMode && !childPlanTools.Contains(call.Name))
+                if (_events.Child is not null && EffectiveChildPlanMode && !childPlanTools.Contains(call.Name))
                 {
                     PublishToolEvent(new ApprovalDecisionReported(call.CallId, "policy", "deny", "parent_plan"));
                     return ToolInvocationDecision.Reject(new ToolOutput("This tool is outside the parent Plan ceiling.", ToolResultStatus.Failure));
                 }
-                if (_childConversation.Value is { } conversation)
+                if (_events.Child?.Conversation is { } conversation)
                 {
-                    _reviewContext.Conversation = conversation();
+                    _reviewContext.Conversation = conversation;
                 }
                 // The default reviewer reuses the session client.
                 _insideApprovalPolicy.Value = true;
@@ -8971,10 +8591,7 @@ public sealed class CodingSession : ITurnObserver
         _turnSource = turnSource;
         _turnActive = true;
         Volatile.Write(ref _providerUsage, Volatile.Read(ref _providerUsage).NextTurn());
-        lock (_usageGate)
-        {
-            _turnCumulativeBaseline = _shownCumulative;
-        }
+        _usage.StartTurn(_settings.ContextWindow);
 
         _turnUserText = content.Text;
         _turnFault = null;
@@ -8988,12 +8605,6 @@ public sealed class CodingSession : ITurnObserver
         _childSlots = new SemaphoreSlim(_settings.Agents.MaxConcurrent, _settings.Agents.MaxConcurrent);
         _sharedBudget = new SharedTurnBudget(
             _pursue is { Status: PursueStatus.Active } ? _settings.PursueLimits.ToTurnLimits() : _settings.ExecutionBudget);
-        _childModelCalls = 0;
-        _childToolCalls = 0;
-        _childTurnUsage = null;
-        _childUsageComplete = true;
-        _parentTurnUsage = null;
-        _childLiveUsage.Clear();
         try
         {
             await _hooks.OnTurnStartedAsync(
@@ -9103,63 +8714,6 @@ public sealed class CodingSession : ITurnObserver
                 Note("Pursuit state could not be saved: " + exception.Message);
             }
         }
-    }
-
-    private PursueDocument? WritePursue() =>
-        _pursue is { } state
-            ? new PursueDocument
-            {
-                Id = state.Id,
-                RunId = state.RunId,
-                History = state.History,
-                Objective = state.Objective,
-                Status = PursueState.StatusToken(state.Status),
-                ReasonCode = state.ReasonCode,
-                Reason = state.Reason,
-                Checks = state.Checks,
-                Continuations = state.Continuations,
-                Stalls = state.Stalls,
-                NextStep = state.NextStep
-            }
-            : null;
-
-    /// <summary>
-    /// A pursuit never resumes on its own: one saved as active was running when
-    /// the process ended, so it comes back paused.
-    /// </summary>
-    private static PursueState? ReadPursue(PursueDocument? document)
-    {
-        if (document is null
-            || string.IsNullOrWhiteSpace(document.Objective)
-            || document.Objective.Length > PursueState.MaximumObjectiveCharacters)
-        {
-            return null;
-        }
-
-        var history = document.History ?? [];
-        var lastCheck = history.LastOrDefault(check => check.RunId == document.RunId);
-        var lastNextStep = history.LastOrDefault(check =>
-            check.RunId == document.RunId && check.NextStep.Length > 0)?.NextStep;
-        var state = PursueState.Start(document.Objective) with
-        {
-            Id = document.Id ?? Guid.NewGuid().ToString("N"),
-            RunId = document.RunId ?? string.Empty,
-            History = history,
-            Checks = Math.Max(0, document.Checks ?? lastCheck?.Index ?? 0),
-            Continuations = Math.Max(0, document.Continuations ?? 0),
-            Stalls = Math.Max(0, document.Stalls ?? 0),
-            NextStep = document.NextStep ?? lastNextStep ?? string.Empty
-        };
-        var reasonCode = document.ReasonCode ?? string.Empty;
-        var reason = document.Reason ?? string.Empty;
-        return document.Status switch
-        {
-            "paused" => state.Stopped(PursueStatus.Paused, reasonCode, reason),
-            "blocked" => state.Stopped(PursueStatus.Blocked, reasonCode, reason),
-            "complete" => state.Stopped(PursueStatus.Complete, reasonCode, reason),
-            "active" => state.Stopped(PursueStatus.Paused, PursueReasonCodes.Restarted, "The session was restarted while the objective was running."),
-            _ => state.Stopped(PursueStatus.Paused, PursueReasonCodes.Restarted, "The saved objective status was not recognized.")
-        };
     }
 
     private async Task ChangePursueAsync(string argument, CancellationToken cancellationToken)
@@ -9448,7 +9002,7 @@ public sealed class CodingSession : ITurnObserver
         lock (_usageGate)
         {
             _ledger.RecordChildUsage(1, 0, response.Usage);
-            RecordReasoning(response.Usage?.ReasoningTokenCount);
+            _usage.RecordReasoning(response.Usage?.ReasoningTokenCount);
         }
 
         if (!SideQuestion.TryReadAnswer(response, out var answer, out var ignoredToolCall))
@@ -9503,7 +9057,7 @@ public sealed class CodingSession : ITurnObserver
         try
         {
             summaryClient = CreateClient(summarySelection.WithOutputTokenCap(limits.SummaryOutputCap()), PluginHttpPurpose.PursueCompaction);
-            var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget, () => { });
+            var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget);
             var compactor = new ContextCompactor(
                 budgeted,
                 _settings.Retry.ToOptions(),
@@ -9514,7 +9068,7 @@ public sealed class CodingSession : ITurnObserver
                     lock (_usageGate)
                     {
                         _ledger.RecordChildUsage(1, 0, response.Usage);
-                        RecordReasoning(response.Usage?.ReasoningTokenCount);
+                        _usage.RecordReasoning(response.Usage?.ReasoningTokenCount);
                     }
 
                     return Task.CompletedTask;
@@ -10110,20 +9664,8 @@ public sealed class CodingSession : ITurnObserver
 
         SaveSession();
         var usage = _ledger.Usage ?? result.Usage;
-        lock (_usageGate)
-        {
-            _shownUsage = usage;
-            _shownCumulative = _ledger.CumulativeUsage;
-        }
-
-        var reported = result;
-        if (_childModelCalls > 0)
-        {
-            var accumulated = _childUsageComplete && result.AccumulatedUsage is not null && _childTurnUsage is not null
-                ? SessionLedger.Add(result.AccumulatedUsage, _childTurnUsage) : null;
-            reported = new TurnResult(result.StopReason, checked(result.ModelCallCount + _childModelCalls),
-                checked(result.ToolCallCount + _childToolCalls), result.Usage, result.Transcript, accumulated);
-        }
+        _usage.SetShown(usage, _ledger.CumulativeUsage);
+        var reported = _usage.IncludeChildren(result);
         Publish(new TurnFinished(
             reported,
             usage,
@@ -10140,54 +9682,9 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private void PublishCacheUsage()
-    {
-        // Reports can finish concurrently. Read the active ledger in event order
-        // so a slow child or auxiliary call cannot publish an older snapshot.
-        lock (_eventGate)
-        {
-            var usage = Volatile.Read(ref _providerUsage).CacheSnapshot().Usage;
-            if (!ReferenceEquals(usage, _publishedCacheUsage))
-            {
-                _publishedCacheUsage = usage;
-                Publish(new CacheUsageChanged(usage));
-            }
-        }
-    }
+    private void PublishCacheUsage() => _events.PublishCacheUsage(ref _providerUsage);
 
-    private void Publish(SessionEvent sessionEvent)
-    {
-        if (sessionEvent is NoteWritten
-            or ErrorWritten
-            or HelpRequested
-            or AccessReported
-            or ModelsReported
-            or StatusReported
-            or StatsReported
-            or TodosListed
-            or ToolsListed
-            or DocumentWritten)
-        {
-            _recall.Close();
-        }
-
-        if (sessionEvent.Origin is null && _requestOrigin.Value is { } origin)
-        {
-            sessionEvent = sessionEvent with { Origin = origin };
-        }
-
-        lock (_eventGate)
-        {
-            _frontEnd.Observer.OnEvent(sessionEvent);
-            if (sessionEvent is HistoryReplayed)
-            {
-                foreach (var child in _children.Snapshot())
-                {
-                    _frontEnd.Observer.OnEvent(new ChildSessionChanged(child, Guid.Empty));
-                }
-            }
-        }
-    }
+    private void Publish(SessionEvent sessionEvent) => _events.Publish(sessionEvent, _children);
 
     private void Note(string text)
     {
@@ -10209,36 +9706,8 @@ public sealed class CodingSession : ITurnObserver
         Publish(new ActivityChanged(activity));
     }
 
-    private TokenUsage? ShownUsage()
-    {
-        lock (_usageGate)
-        {
-            return _shownUsage;
-        }
-    }
-
-    private TokenUsage? ShownCumulative()
-    {
-        lock (_usageGate)
-        {
-            return _shownCumulative;
-        }
-    }
-
-    private void ShowUsage(TokenUsage? usage, TokenUsage? cumulativeUsage, bool interim = false)
-    {
-        lock (_usageGate)
-        {
-            _shownUsage = usage;
-            _shownCumulative = cumulativeUsage;
-        }
-
-        Publish(new UsageChanged(
-            usage,
-            cumulativeUsage,
-            _settings.ContextWindow,
-            interim));
-    }
+    private void ShowUsage(TokenUsage? usage, TokenUsage? cumulativeUsage) =>
+        _usage.ShowUsage(usage, cumulativeUsage, _settings.ContextWindow);
 
     void ITurnObserver.OnStreamEvent(ChatStreamEvent streamEvent)
     {
@@ -10314,18 +9783,7 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    void ITurnObserver.OnReasoningUsed(long tokens) => RecordReasoning(tokens);
-
-    private void RecordReasoning(long? tokens)
-    {
-        if (tokens is { } count)
-        {
-            lock (_usageGate)
-            {
-                _reportedReasoningTokens = checked(_reportedReasoningTokens.GetValueOrDefault() + count);
-            }
-        }
-    }
+    void ITurnObserver.OnReasoningUsed(long tokens) => _usage.RecordReasoning(tokens);
 
     void ITurnObserver.OnUsageUpdated(TokenUsage? contextUsage, TokenUsage? turnCumulativeUsage)
     {
@@ -10335,16 +9793,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         _parentContextEstimated = false;
-        TokenUsage? usage;
-        TokenUsage? cumulative;
-        lock (_usageGate)
-        {
-            usage = contextUsage ?? _shownUsage;
-            _parentTurnUsage = turnCumulativeUsage;
-            cumulative = LiveCumulativeUsage();
-        }
-
-        ShowUsage(usage, cumulative, interim: true);
+        _usage.UpdateParent(contextUsage, turnCumulativeUsage);
     }
 
     private void OnSideQuestionChanged(object? sender, SideQuestionSnapshot snapshot) => Publish(snapshot);
@@ -10508,17 +9957,6 @@ public sealed class CodingSession : ITurnObserver
         command.Verb == SessionVerb.Pursue
         && PursueArguments.TryParse(command.Argument, out var request, out _)
         && request.Action is PursueArguments.Action.Pause or PursueArguments.Action.Clear;
-
-    private static string AppendMissing(string system, string block) =>
-        block.Length == 0 || system.Contains(block, StringComparison.Ordinal)
-            ? system
-            : system + "\n\n" + block;
-
-    private static bool UsesSeparateSkillSlots(string template)
-    {
-        var names = PromptBinder.GetPlaceholderNames(template);
-        return names.Contains(PromptPlaceholder.SkillGuidance) || names.Contains(PromptPlaceholder.AvailableSkills);
-    }
 
     private static bool StopsBusyTurn(SessionVerb verb) =>
         verb is SessionVerb.Quit

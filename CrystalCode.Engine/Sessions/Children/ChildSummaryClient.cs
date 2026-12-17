@@ -3,7 +3,7 @@ using Crystal.Chat;
 namespace CrystalCode.Engine.Sessions.Children;
 
 /// <summary>Reserves one logical compaction call; its retries retain the reservation.</summary>
-internal sealed class ChildSummaryClient(IChatClient inner, SharedTurnBudget? budget, Action started) : IChatClient
+internal sealed class ChildSummaryClient(IChatClient inner, SharedTurnBudget? budget, ChildTurnObserver? observer = null) : IChatClient
 {
     private bool _reserved;
 
@@ -16,7 +16,7 @@ internal sealed class ChildSummaryClient(IChatClient inner, SharedTurnBudget? bu
                 throw new InvalidOperationException("The shared model-call budget is exhausted.");
             }
             _reserved = true;
-            started();
+            observer?.SummaryStarted();
         }
         return inner.CompleteAsync(request, cancellationToken);
     }

@@ -2,6 +2,7 @@ using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals.Interfaces;
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Sessions;
 
 namespace CrystalCode.Engine.Approvals;
 
@@ -11,11 +12,10 @@ namespace CrystalCode.Engine.Approvals;
 /// </summary>
 internal sealed class ChildApprovalPrompt(
     IApprovalPrompt inner,
-    Func<string?> source,
-    Action<SessionEvent> publish,
+    SessionEvents events,
     SemaphoreSlim operatorGate) : IApprovalPrompt
 {
-    private ToolClassification Label(ToolClassification classification) => source() is string label
+    private ToolClassification Label(ToolClassification classification) => events.Child?.Origin is string label
         ? classification with { Summary = $"Child {label}: {classification.Summary}" }
         : classification;
 
@@ -38,13 +38,13 @@ internal sealed class ChildApprovalPrompt(
         ApprovalReviewVerdict? review = null, ApprovalReviewVerdict? extendedReview = null)
     {
         var labeled = Label(classification);
-        publish(new ApprovalPassed(call, labeled, reason, review, extendedReview));
+        events.PublishToolEvent(new ApprovalPassed(call, labeled, reason, review, extendedReview));
         inner.NotifyPassed(call, labeled, reason, review, extendedReview);
     }
 
     public void NotifyReviewing(ToolCall call, ApprovalReviewStage stage)
     {
-        publish(new ApprovalReviewing(call, stage));
+        events.PublishToolEvent(new ApprovalReviewing(call, stage));
         inner.NotifyReviewing(call, stage);
     }
 }

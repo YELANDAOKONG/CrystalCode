@@ -3,6 +3,7 @@ using Crystal.Chat;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
 
 using Xunit;
@@ -16,6 +17,22 @@ namespace CrystalCode.Engine.Tests.Sessions;
 /// </summary>
 public sealed class SessionCheckpointTests
 {
+    [Fact]
+    public void CheckpointUsesTheLatestMatchingChildAndKeepsExistingResults()
+    {
+        var call = new ToolCall("one", "task", "{}", ToolInputKind.Json);
+        var old = new ChildSessionDocument { Id = "old", ParentCallId = "one" };
+        var latest = old with { Id = "latest", Status = "completed" };
+        var checkpoint = SessionCheckpoint.CompleteCalls([call], [old, latest]);
+
+        var result = Assert.IsType<ToolResult>(checkpoint[1]);
+        Assert.Contains("latest", result.Text);
+        Assert.Equal(ToolResultStatus.Success, result.Status);
+        var repeated = SessionCheckpoint.CompleteCalls(checkpoint, []);
+        Assert.Equal(2, repeated.Count);
+        Assert.Same(result, repeated[1]);
+    }
+
     [Fact]
     public async Task RunningTurn_SavesTheUserMessageBeforeTheFirstModelRound()
     {
