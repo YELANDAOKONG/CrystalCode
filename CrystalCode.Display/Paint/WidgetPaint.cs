@@ -44,6 +44,14 @@ public static class WidgetPaint
         return lines;
     }
 
+    internal static IReadOnlyList<PaintLine> CardLines(IRenderable renderable, int width)
+    {
+        var lines = Lines(renderable, width);
+        return Theme.CardBg == Theme.Bg
+            ? lines
+            : lines.Select(line => line.WithBackground(Theme.CardBg)).ToArray();
+    }
+
     public static IReadOnlyList<string> Plain(IRenderable renderable, int width)
     {
         var lines = new List<string>();

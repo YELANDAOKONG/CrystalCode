@@ -67,7 +67,7 @@ internal static class SessionSidebar
         for (var i = 0; i < result.Length; i++)
         {
             var body = i < rows.Count ? rows[i] : PaintLine.Blank;
-            result[i] = Join(result[i], Join(border, body.Fit(content)));
+            result[i] = Join(result[i], Join(border, body.Fit(content)).WithBackground(Theme.SidebarBg, width));
         }
         return result;
 

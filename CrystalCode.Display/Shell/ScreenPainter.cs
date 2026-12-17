@@ -12,6 +12,7 @@ public sealed class ScreenPainter
 {
     private const string BeginSynchronizedUpdate = "\u001b[?2026h";
     private const string EndSynchronizedUpdate = "\u001b[?2026l";
+    private Color _background = Color.Default;
     private PaintLine[]? _previous;
     private IAnsiConsole? _raster;
 
@@ -112,7 +113,9 @@ public sealed class ScreenPainter
 
     private void WriteFrame(IReadOnlyList<PaintLine> frame, int width, int height, bool resetFrame)
     {
-        var rewriteAll = resetFrame || _previous is null || _previous.Length != frame.Count;
+        var background = Style.Parse(Theme.Background).Foreground;
+        var rewriteAll = background != _background || resetFrame || _previous is null || _previous.Length != frame.Count;
+        _background = background;
         var dirty = rewriteAll ? null : FrameRows.Dirty(_previous, frame);
         AnsiConsole.Cursor.Hide();
         if (rewriteAll)
@@ -157,7 +160,7 @@ public sealed class ScreenPainter
         }
 
         AnsiConsole.Write(new ControlCode($"\u001b[{row + 1};1H\u001b[2K"));
-        var rendered = FrameRow.Create(line, width, _raster ??= FrameRow.CreateRaster());
+        var rendered = FrameRow.Create(line, width, _raster ??= FrameRow.CreateRaster(), _background);
         if (!rendered.IsEmpty)
         {
             AnsiConsole.Write(rendered);

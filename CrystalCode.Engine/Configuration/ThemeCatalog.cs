@@ -124,7 +124,7 @@ public static partial class ThemeCatalog
                 return false;
             }
 
-            var read = new Dictionary<string, string>();
+            var read = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (!TryReadColors(name, document.RootElement, read, skipFallback: true, out error))
             {
                 return false;
@@ -202,7 +202,8 @@ public static partial class ThemeCatalog
                 return false;
             }
 
-            read[property.Name] = property.Value.GetString()!;
+            var token = property.Name.Equals("background", StringComparison.OrdinalIgnoreCase) ? "bg" : property.Name;
+            read[token] = property.Value.GetString()!;
         }
 
         return true;

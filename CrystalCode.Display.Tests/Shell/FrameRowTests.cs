@@ -65,6 +65,18 @@ public sealed class FrameRowTests
     }
 
     [Fact]
+    public void Create_FillsBlankCellsAndPreservesLocalBackgrounds()
+    {
+        var blank = FrameRow.Create(PaintLine.Blank, 5, Raster, Color.Blue);
+        Assert.Equal(5, blank.CellCount());
+        var line = new PaintLine("a[white on red]b[/]", "ab");
+        var row = FrameRow.Create(line, 5, Raster, Color.Blue);
+        Assert.Equal(5, row.CellCount());
+        Assert.Equal(new[] { Color.Blue, Color.Red, Color.Blue },
+            row.Render(default!, 5).Select(segment => segment.Style.Background));
+    }
+
+    [Fact]
     public void Create_IsEmptyForBlankRows()
     {
         Assert.True(FrameRow.Create(PaintLine.Blank, 10, Raster).IsEmpty);

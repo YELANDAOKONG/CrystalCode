@@ -1546,6 +1546,42 @@ chrome are Title Case. Approval cards for edit and write show a short
 `+` / `-` preview of the change. A patch card names each file, then lists its
 removed and added lines; the 12-line cap covers the whole card.
 
+### TUI theme backgrounds
+
+All three built-in themes leave the terminal background visible. A custom
+theme can fill the screen with `bg` (also accepted as `background`). Each
+omitted background key inherits `bg`. Set a key to `"default"` to show the
+terminal background even when the surrounding area has a color.
+
+Save this example as `~/.crystal/themes/night.json` and run `/theme night`
+or start with `crystal --theme night`.
+
+```json
+{
+  "bg": "#1e1e2e",
+  "cardBg": "#242438",
+  "statusBg": "#181825",
+  "composerBg": "#313244",
+  "sidebarBg": "#181825",
+  "selectedBg": "#45475a",
+  "codeBg": "default",
+  "fallback256": {
+    "bg": "grey11",
+    "cardBg": "grey15",
+    "statusBg": "grey7",
+    "composerBg": "grey19",
+    "sidebarBg": "grey7",
+    "selectedBg": "grey30"
+  }
+}
+```
+
+Each background takes one Spectre color. `selectedBg` colors text using
+the selected style and overrides its inline background. `diffAddedBg`,
+`diffRemovedBg`, `diffAddedWord` and `diffRemovedWord` independently control
+line and changed-word backgrounds. On terminals without true color,
+`fallback256` overrides named keys before missing keys inherit `bg`.
+
 ### Syntax highlighting
 
 The terminal can color tokens in assistant Markdown fences when an installed
@@ -2198,7 +2234,7 @@ Submitting returns the transcript viewport to the latest output.
 | `/space` | | Switch to the operator space. Creates `{home}/space` when it is missing. Takes no path. Refused while a turn is running |
 | `/trust` | | Show workspace trust, or `on` / `off` / `forget`. `on` asks immediately when this root is not trusted; No exits. `forget` drops this root and takes effect on the next entry. `forget` leaves the operator space trusted |
 | `/rules` | | Show global and project rule files, set both with `on` / `off`, or set one side with `global` or `project` and `on` / `off`. Writes `config.json`. Does not change `instructions.md` or `.crystal.md`. Refused during a turn or compaction |
-| `/theme` | | In the terminal, open a picker: moving the selection applies that theme to the screen at once and shows a sample of every text color and a diff, Enter saves it, and Esc restores the saved theme. Other front ends list the theme and the available names. `/theme <name>` writes `theme` to `config.json` and repaints. Built-in themes are `default`, `dark` (identical to `default`), and `light`. Other themes live only in `~/.crystal/themes/<name>.json`, never in a workspace, and a file named like a built-in is ignored. A file overrides the `dark` palette. Each file is an object of color names to Spectre styles. The `status` object accepts `session-cache-input`, `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`, `session-cache-miss`, and `session-cache-miss-rate` to color the cache fields on a custom status line. These values are the active session's reported cache input, token-weighted hit rate, cache reads, writes, uncached input, and miss rate. A fixed `status.session-cache-hit-rate` color is its fallback; `gauges.session-cache-hit-rate` and `gauges.session-cache-miss-rate` color their percentages by inclusive ranges, with first match winning. For example, `{"status": {"session-cache-read": "teal"}, "gauges": {"session-cache-hit-rate": [{"to": 20, "color": "red"}, {"from": 80, "color": "green"}]}}`. The hit rate uses only requests with both a valid input total and cache-read count. Unset metric colors keep the usual `chrome` color. A list may hold 16 gauge rules.
+| `/theme` | | In the terminal, open a picker: moving the selection applies that theme to the screen at once and shows a sample of every text color and a diff, Enter saves it, and Esc restores the saved theme. Other front ends list the theme and the available names. `/theme <name>` writes `theme` to `config.json` and repaints. Built-in themes are `default`, `dark` (identical to `default`), and `light`. Other themes live only in `~/.crystal/themes/<name>.json`, never in a workspace, and a file named like a built-in is ignored. A file overrides the `default` palette. Each file is an object of color names to Spectre styles. The `status` object accepts `session-cache-input`, `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`, `session-cache-miss`, and `session-cache-miss-rate` to color the cache fields on a custom status line. These values are the active session's reported cache input, token-weighted hit rate, cache reads, writes, uncached input, and miss rate. A fixed `status.session-cache-hit-rate` color is its fallback; `gauges.session-cache-hit-rate` and `gauges.session-cache-miss-rate` color their percentages by inclusive ranges, with first match winning. For example, `{"status": {"session-cache-read": "teal"}, "gauges": {"session-cache-hit-rate": [{"to": 20, "color": "red"}, {"from": 80, "color": "green"}]}}`. The hit rate uses only requests with both a valid input total and cache-read count. Unset metric colors keep the usual `chrome` color. A list may hold 16 gauge rules.
 
 `gauges.context-window` also takes `from` and `to` as numbers of tokens, both ends inclusive and either one optional, as in `{"gauges": {"context-window": [{"from": 1000000, "color": "gold1"}, {"from": 200000, "to": 999999, "color": "yellow"}]}}`. A window may use `match` or `regex` rules too. A from/to rule never holds when the window is unknown.
 

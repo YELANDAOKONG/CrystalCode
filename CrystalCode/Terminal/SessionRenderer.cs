@@ -3037,13 +3037,13 @@ public sealed partial class SessionRenderer : IDisposable
     {
         var body = _overlayWidget is null
             ? []
-            : WidgetPaint.Lines(_overlayWidget, width);
+            : WidgetPaint.CardLines(_overlayWidget, width);
         var barred = body.Count > height;
         if (barred)
         {
             // Rendered again one gap and one bar column narrower, so the page
             // reflows only when it needs a bar.
-            body = WidgetPaint.Lines(_overlayWidget!, Math.Max(1, width - TranscriptScrollbar.Columns));
+            body = WidgetPaint.CardLines(_overlayWidget!, Math.Max(1, width - TranscriptScrollbar.Columns));
         }
 
         var frame = new PaintLine[height];
@@ -3240,7 +3240,7 @@ public sealed partial class SessionRenderer : IDisposable
             return [];
         }
 
-        var lines = WidgetPaint.Lines(
+        var lines = WidgetPaint.CardLines(
             SideQuestionWidget.Create(_side, _sideIndex, _sideSpinnerFrame),
             width);
         var max = Math.Max(0, lines.Count - MaxSideRows);
@@ -3444,7 +3444,7 @@ public sealed partial class SessionRenderer : IDisposable
 
         if (_overlayWidget is not null)
         {
-            return WidgetPaint.Lines(_overlayWidget, width);
+            return WidgetPaint.CardLines(_overlayWidget, width);
         }
 
         if (_modalOverlay.Count > 0)
@@ -3464,7 +3464,7 @@ public sealed partial class SessionRenderer : IDisposable
     private IReadOnlyList<PaintLine> QueueLines(int width)
     {
         var card = QueueCard.TryCreate(_queueItems);
-        var lines = card is null ? [] : WidgetPaint.Lines(card, width);
+        var lines = card is null ? [] : WidgetPaint.CardLines(card, width);
         return lines.Count > ShellLayout.MaxQueueRows
             ? QueueCard.Compact(_queueItems, width, ShellLayout.MaxQueueRows)
             : lines;

@@ -11,28 +11,28 @@ namespace CrystalCode.Display.Paint;
 /// </summary>
 public static class Theme
 {
-    // Default and dark are separate palettes so either can change without the other.
-    // Default leaves the terminal background visible; dark keeps its explicit fills.
-    private static readonly IReadOnlyDictionary<string, string> DefaultPalette = CreateDefault();
+    public static string Background => Bg;
 
-    private static readonly IReadOnlyDictionary<string, string> DarkPalette = CreateDark();
+    internal static Color? TransparencyMarker { get; private set; }
 
-    private static IReadOnlyDictionary<string, string> CreateDefault()
-    {
-        var palette = new Dictionary<string, string>(CreateDark(), StringComparer.OrdinalIgnoreCase)
-        {
-            ["codeBg"] = "default",
-            ["diffAddedBg"] = "default",
-            ["diffRemovedBg"] = "default",
-            ["diffAddedWord"] = "default",
-            ["diffRemovedWord"] = "default"
-        };
-        return palette;
-    }
+    public static string Bg => Get("bg");
+    public static string CardBg => Get("cardBg");
+    public static string StatusBg => Get("statusBg");
+    public static string ComposerBg => Get("composerBg");
+    public static string SidebarBg => Get("sidebarBg");
+    public static string SelectedBg => Get("selectedBg");
+
+    private static readonly IReadOnlyDictionary<string, string> DefaultPalette = CreateDark();
 
     private static IReadOnlyDictionary<string, string> CreateDark() =>
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["bg"] = "default",
+            ["cardBg"] = "default",
+            ["statusBg"] = "default",
+            ["composerBg"] = "default",
+            ["sidebarBg"] = "default",
+            ["selectedBg"] = "default",
             ["chrome"] = "grey50",
             ["rule"] = "grey27",
             ["user"] = "grey84",
@@ -48,7 +48,7 @@ public static class Theme
             ["selected"] = "bold lightsteelblue",
             ["heading"] = "bold lightsteelblue",
             ["code"] = "grey74",
-            ["codeBg"] = "grey23",
+            ["codeBg"] = "default",
             ["syntax.keyword"] = "lightsteelblue",
             ["syntax.string"] = "darkseagreen",
             ["syntax.number"] = "tan",
@@ -59,10 +59,10 @@ public static class Theme
             ["syntax.punctuation"] = "grey74",
             ["diffAdded"] = "darkseagreen",
             ["diffRemoved"] = "indianred",
-            ["diffAddedBg"] = "#1f3a2a",
-            ["diffRemovedBg"] = "#3d2123",
-            ["diffAddedWord"] = "#2f6b47",
-            ["diffRemovedWord"] = "#7a3238",
+            ["diffAddedBg"] = "default",
+            ["diffRemovedBg"] = "default",
+            ["diffAddedWord"] = "default",
+            ["diffRemovedWord"] = "default",
             ["warning"] = "tan",
             ["approval.plan"] = "grey50",
             ["approval.default"] = "grey50",
@@ -77,6 +77,12 @@ public static class Theme
     private static readonly IReadOnlyDictionary<string, string> LightPalette =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["bg"] = "default",
+            ["cardBg"] = "default",
+            ["statusBg"] = "default",
+            ["composerBg"] = "default",
+            ["sidebarBg"] = "default",
+            ["selectedBg"] = "default",
             ["chrome"] = "#6b7280",
             ["rule"] = "#d1d5db",
             ["user"] = "#1f2937",
@@ -92,7 +98,7 @@ public static class Theme
             ["selected"] = "bold #4a6a94",
             ["heading"] = "bold #4a6a94",
             ["code"] = "#374151",
-            ["codeBg"] = "#eceef1",
+            ["codeBg"] = "default",
             ["syntax.keyword"] = "#355880",
             ["syntax.string"] = "#356443",
             ["syntax.number"] = "#805323",
@@ -103,10 +109,10 @@ public static class Theme
             ["syntax.punctuation"] = "#4b5563",
             ["diffAdded"] = "#4d7c5f",
             ["diffRemoved"] = "#b4534f",
-            ["diffAddedBg"] = "#e3f0e7",
-            ["diffRemovedBg"] = "#f6e2e1",
-            ["diffAddedWord"] = "#b9dcc4",
-            ["diffRemovedWord"] = "#eab8b5",
+            ["diffAddedBg"] = "default",
+            ["diffRemovedBg"] = "default",
+            ["diffAddedWord"] = "default",
+            ["diffRemovedWord"] = "default",
             ["warning"] = "#a9753a",
             ["approval.plan"] = "#6b7280",
             ["approval.default"] = "#6b7280",
@@ -139,8 +145,7 @@ public static class Theme
     private static IReadOnlyDictionary<string, string> _status = NoStatus;
 
     /// <summary>
-    /// Selects a built-in palette: <c>default</c> leaves backgrounds unset,
-    /// <c>dark</c> and <c>light</c> include fills suited to their terminal background.
+    /// Selects a built-in palette with transparent backgrounds.
     /// </summary>
     public static bool TryUseBuiltIn(string name)
     {
@@ -148,16 +153,14 @@ public static class Theme
         switch (name.ToLowerInvariant())
         {
             case "default":
+            case "dark":
+                TransparencyMarker = null;
                 _current = DefaultPalette;
                 _gauges = NoGauges;
                 _status = NoStatus;
                 return true;
-            case "dark":
-                _current = DarkPalette;
-                _gauges = NoGauges;
-                _status = NoStatus;
-                return true;
             case "light":
+                TransparencyMarker = null;
                 _current = LightPalette;
                 _gauges = NoGauges;
                 _status = NoStatus;
@@ -170,7 +173,7 @@ public static class Theme
     /// <summary>
     /// Token names a theme file may set.
     /// </summary>
-    public static IReadOnlyCollection<string> TokenNames => DarkPalette.Keys.ToArray();
+    public static IReadOnlyCollection<string> TokenNames => DefaultPalette.Keys.ToArray();
 
     /// <summary>
     /// Status-bar items a theme file may color one by one, as members of its <c>status</c> object.
@@ -407,8 +410,11 @@ public static class Theme
         error = string.Empty;
         var next = new Dictionary<string, string>(DefaultPalette, StringComparer.OrdinalIgnoreCase);
         var nextStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, value) in colors)
+        var supplied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (token, value) in colors)
         {
+            var name = token.Equals("background", StringComparison.OrdinalIgnoreCase) ? "bg" : token;
+            supplied.Add(name);
             if (name.StartsWith(StatusPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 var item = name[StatusPrefix.Length..];
@@ -428,7 +434,7 @@ public static class Theme
                 continue;
             }
 
-            if (!DarkPalette.ContainsKey(name))
+            if (!DefaultPalette.ContainsKey(name))
             {
                 error = "Unknown theme color  " + name;
                 return false;
@@ -441,6 +447,11 @@ public static class Theme
             }
 
             next[name] = value.Trim();
+        }
+
+        if (!ThemeBackgrounds.Resolve(next, supplied, out error))
+        {
+            return false;
         }
 
         // Code blocks are drawn as "[code on codeBg]". Neither token can carry
@@ -472,6 +483,20 @@ public static class Theme
             return false;
         }
 
+        var marker = ThemeBackgrounds.TransparencyMarker(next, nextStatus.Values, gauges.Values.SelectMany(rules => rules));
+        var fill = PaintColor(next["selectedBg"], marker);
+        if (supplied.Contains("selectedBg"))
+        {
+            var selected = Style.Parse(next["selected"]);
+            var foreground = WidgetPaint.StyleToken(new Style(selected.Foreground, decoration: selected.Decoration));
+            next["selected"] = (foreground + " on " + fill).Trim();
+        }
+        else if (fill != "default" && !HasBackground(next["selected"]))
+        {
+            next["selected"] += " on " + fill;
+        }
+
+        TransparencyMarker = marker;
         _current = next;
         _gauges = nextGauges;
         _status = nextStatus;
@@ -480,6 +505,7 @@ public static class Theme
 
     public static void Reset()
     {
+        TransparencyMarker = null;
         _current = DefaultPalette;
         _gauges = NoGauges;
         _status = NoStatus;
@@ -599,6 +625,16 @@ public static class Theme
     }
 
     internal static string Get(string name) => _current[name];
+
+    internal static string PaintColor(string color) => PaintColor(color, TransparencyMarker);
+
+    private static string PaintColor(string color, Color? transparency) =>
+        transparency is { } marker && color.Equals("default", StringComparison.OrdinalIgnoreCase)
+            ? marker.ToMarkup()
+            : color;
+
+    internal static string PaintStyle(string name) =>
+        ThemeBackgrounds.IsLocal(name) ? PaintColor(Get(name)) : Get(name);
 
     internal static string GetBuiltIn(string name) => DefaultPalette[name];
 

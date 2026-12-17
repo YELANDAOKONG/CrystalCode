@@ -81,6 +81,6 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             BorderStyle = Style.Parse(Theme.Accent),
             Expand = true
         };
-        return WidgetPaint.Lines(panel, width).Take(height).ToArray();
+        return WidgetPaint.CardLines(panel, width).Take(height).ToArray();
     }
 }

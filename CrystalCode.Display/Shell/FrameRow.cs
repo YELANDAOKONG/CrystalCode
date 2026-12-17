@@ -44,11 +44,11 @@ internal sealed class FrameRow : IRenderable
         return TerminalText.StripControls(markup);
     }
 
-    public static FrameRow Create(PaintLine line, int width, IAnsiConsole raster)
+    public static FrameRow Create(PaintLine line, int width, IAnsiConsole raster, Color? background = null)
     {
         ArgumentNullException.ThrowIfNull(raster);
         var markup = SafeMarkup(line);
-        if (markup.Length == 0 || width < 1)
+        if (width < 1 || (markup.Length == 0 && (background is null || background == Color.Default)))
         {
             return new FrameRow([]);
         }
@@ -74,9 +74,34 @@ internal sealed class FrameRow : IRenderable
             if (cropped is not null)
             {
                 segments.Add(cropped);
+                used += cropped.CellCount();
             }
 
             break;
+        }
+
+        var color = background ?? Color.Default;
+        if (color != Color.Default || Theme.TransparencyMarker is not null)
+        {
+            var fill = new Style(background: color);
+            for (var index = 0; index < segments.Count; index++)
+            {
+                var segment = segments[index];
+                if (Theme.TransparencyMarker is { } marker && segment.Style.Background == marker)
+                {
+                    var style = new Style(segment.Style.Foreground, Color.Default, segment.Style.Decoration);
+                    segments[index] = new Segment(segment.Text, style);
+                }
+                else if (segment.Style.Background == Color.Default)
+                {
+                    segments[index] = new Segment(segment.Text, fill.Combine(segment.Style));
+                }
+            }
+
+            if (color != Color.Default && used < width)
+            {
+                segments.Add(new Segment(new string(' ', width - used), fill));
+            }
         }
 
         return new FrameRow(segments);

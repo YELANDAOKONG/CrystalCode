@@ -121,12 +121,14 @@ separate library with no terminal code. The product can:
   single or multiple selection, optional custom answers, and confirmation;
 - select a color theme for the terminal. `config.json` `theme` is a built-in
   (`default`, `dark`, or `light`) or the name of a file in `~/.crystal/themes/<name>.json`, which maps color names
-  to Spectre styles and overrides the default palette. The default theme sets
+  to Spectre styles and overrides the default palette. Every built-in theme sets
   no background colors, including code blocks, diff lines, and changed words.
   Diff additions and removals use foreground colors and `+` / `-` markers;
-  changed words are bold. `dark` and `light` retain their background fills.
-  Custom themes may set the existing background tokens explicitly; `default`
-  as a background token value leaves the terminal background visible. `/theme` lists and
+  changed words are bold. Custom themes may set `bg` (alias `background`) for
+  the whole frame and `cardBg`, `statusBg`, `composerBg`, `sidebarBg` and
+  `selectedBg` for individual areas. Omitted background tokens, including
+  code and diff colors, inherit `bg`. An explicit `default` shows the terminal
+  background even inside a colored area. `/theme` lists and
   selects it and writes `config.json`; `--theme <name>` on `crystal`,
   `crystal space`, and `crystal run` affects that process only. Themes are
   Home-only so a repository cannot change the interface. `crystal run --format rich`

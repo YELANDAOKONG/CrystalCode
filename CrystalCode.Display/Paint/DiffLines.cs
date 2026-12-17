@@ -77,7 +77,7 @@ public static class DiffLines
             return;
         }
 
-        markup.Append('[').Append(foreground).Append(" on ").Append(background).Append(']')
+        markup.Append('[').Append(foreground).Append(" on ").Append(Theme.PaintColor(background)).Append(']')
             .Append(MarkupText.Escape(text)).Append("[/]");
     }
 }

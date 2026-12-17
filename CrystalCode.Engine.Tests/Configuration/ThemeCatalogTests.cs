@@ -84,13 +84,17 @@ public sealed class ThemeCatalogTests : IDisposable
         File.WriteAllText(
             Path.Combine(home.ThemesDirectory, "night.json"),
             """
-            { "accent": "#7aa2f7", "status": { "path": "#7a9cc6", "tools": "#9ece6a" },
-              "fallback256": { "accent": "blue", "status": { "path": "teal" } } }
+            { "background": "#123456", "composerBg": "default", "accent": "#7aa2f7", "status": { "path": "#7a9cc6", "tools": "#9ece6a" },
+              "fallback256": { "bg": "navy", "statusBg": "green", "accent": "blue", "status": { "path": "teal" } } }
             """);
 
         Assert.True(ThemeCatalog.TryRead(home, "night", trueColor: true, out var rich, out _));
         Assert.True(ThemeCatalog.TryRead(home, "night", trueColor: false, out var plain, out _));
 
+        Assert.Equal("#123456", rich["bg"]);
+        Assert.Equal("navy", plain["bg"]);
+        Assert.Equal("default", plain["composerBg"]);
+        Assert.Equal("green", plain["statusBg"]);
         Assert.Equal("#7aa2f7", rich["accent"]);
         Assert.Equal("#7a9cc6", rich["status.path"]);
         Assert.DoesNotContain(rich.Keys, key => key.StartsWith("fallback256", StringComparison.Ordinal));

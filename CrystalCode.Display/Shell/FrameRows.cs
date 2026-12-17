@@ -45,12 +45,12 @@ public static class FrameRows
 
         if (row >= 0 && row < regions.Height)
         {
-            lines[row] = status.Fit(regions.Width);
+            lines[row] = status.Fit(regions.Width).WithBackground(Theme.StatusBg, regions.Width);
         }
 
         row++;
         row = CopyBlock(lines, queue, regions.QueueRows, regions.Width, row, regions.Height);
-        CopyBlock(lines, composer.Lines, regions.ComposerRows, regions.Width, row, regions.Height);
+        CopyBlock(lines, composer.Lines, regions.ComposerRows, regions.Width, row, regions.Height, Theme.ComposerBg);
         return lines;
     }
 
@@ -108,14 +108,16 @@ public static class FrameRows
         int rows,
         int width,
         int row,
-        int height)
+        int height,
+        string? background = null)
     {
         for (var i = 0; i < rows; i++)
         {
             if (row >= 0 && row < height)
             {
                 var line = i < source.Count ? source[i] : PaintLine.Blank;
-                lines[row] = line.Fit(width);
+                var fitted = line.Fit(width);
+                lines[row] = background is null ? fitted : fitted.WithBackground(background, width);
             }
 
             row++;

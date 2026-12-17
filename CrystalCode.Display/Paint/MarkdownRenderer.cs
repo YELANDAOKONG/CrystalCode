@@ -15,7 +15,7 @@ public sealed partial class MarkdownRenderer
     private const string TableGap = "  ";
     private const int TableMinColumnWidth = 4;
 
-    private static readonly MarkdownRenderer _themed = new(Theme.Get);
+    private static readonly MarkdownRenderer _themed = new(Theme.PaintStyle);
     private static readonly MarkdownRenderer _builtIn = new(Theme.GetBuiltIn);
 
     private readonly Func<string, string> _style;

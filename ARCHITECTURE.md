@@ -4034,7 +4034,21 @@ terminal draws the full untruncated list in a rounded `Todos` card.
 `/todos bar [on|off]` and `/todos rows [3-10]` write `todoBar` and `todoBarRows`
 to `config.json` (defaults on and 4; each omitted when default) and publish
 `PreferencesChanged`. A `todoBarRows` outside 3 to 10 refuses startup.
-Themes: `config.json` `theme` names a built-in (`default`, `dark`, `light`; palettes live in `Theme`). The default palette leaves every background at the terminal default, including `codeBg`, `diffAddedBg`, `diffRemovedBg`, `diffAddedWord`, and `diffRemovedWord` (each uses the Spectre color `default`). Diff foreground colors and `+` / `-` markers distinguish lines; changed words remain bold. `dark` and `light` retain their fills. Custom theme files overlay the default palette and may explicitly set those background tokens, including `default` to remove a fill. The theme picker sample and code/diff renderers use those same tokens. A theme name may also select `~/.crystal/themes/<name>.json`
+Themes: `config.json` `theme` names a built-in (`default`, `dark`, `light`; palettes live in `Theme`). Each built-in palette leaves every background at the terminal default, including `codeBg`, `diffAddedBg`, `diffRemovedBg`, `diffAddedWord`, and `diffRemovedWord` (each uses the Spectre color `default`). Diff foreground colors and `+` / `-` markers distinguish lines; changed words remain bold.
+
+`ThemeCatalog` maps the legacy `background` spelling to `bg` before merging
+`fallback256`. `ThemeBackgrounds` validates single colors and resolves missing
+local background keys against `bg`. `FrameRows` fills the status and composer
+rows, `SessionSidebar` fills its own columns, and `PanelLines` and
+`WidgetPaint.CardLines` fill cards. `selectedBg` overrides a background in
+the selected style. Code and diff renderers use the same inheritance rules.
+Spectre merges a default background with its parent, so mixed themes carry
+terminal transparency through nested markup using an RGB value unused by
+the palette, status styles and gauges. `FrameRow` converts that value back to
+the terminal default and fills remaining unstyled cells and row tails with
+`bg`. `ScreenPainter` redraws all rows when the global background changes.
+
+A theme name may also select `~/.crystal/themes/<name>.json`
 (Home only; a workspace file is never read). `ThemeCatalog` in the engine lists
 and reads names and files and touches no console. `SessionPreferences.Theme`
 carries the name; the terminal `SessionProjection` loads the file and calls

@@ -143,14 +143,14 @@ internal static class PanelLines
 
         markup.Append(' ', gap + 1);
         markup.Append('[').Append(border).Append("]│[/]");
-        return new PaintLine(markup.ToString(), plain);
+        return new PaintLine(markup.ToString(), plain).WithBackground(Theme.CardBg, margin: OuterPad);
     }
 
     private static PaintLine Rule(string border, string rule)
     {
         var plain = new string(' ', OuterPad) + rule;
         var markup = new string(' ', OuterPad) + "[" + border + "]" + rule + "[/]";
-        return new PaintLine(markup, plain);
+        return new PaintLine(markup, plain).WithBackground(Theme.CardBg, margin: OuterPad);
     }
 
     private static void WrapParagraph(

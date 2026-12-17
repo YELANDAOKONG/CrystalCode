@@ -311,6 +311,16 @@ public sealed class ThemeTests : IDisposable
     }
 
     [Theory]
+    [InlineData("bold")]
+    [InlineData("red on blue")]
+    public void TryApply_RejectsBackgroundStyles(string value)
+    {
+        Assert.False(Theme.TryApply(new Dictionary<string, string> { ["background"] = value }, out var error));
+        Assert.Contains("background", error, StringComparison.Ordinal);
+        Assert.Equal("default", Theme.Background);
+    }
+
+    [Theory]
     [InlineData("code", "red on blue")]
     [InlineData("codeBg", "red on blue")]
     public void TryApply_RejectsCodeColorsThatBreakTheCodeBlockMarkup(string token, string value)
@@ -401,7 +411,9 @@ public sealed class ThemeTests : IDisposable
     public void DefaultPalette_LeavesEveryBackgroundUnsetIncludingAfterAnOverride()
     {
         Assert.True(Theme.TryUseBuiltIn("dark"));
-        Assert.NotEqual("default", Theme.CodeBg);
+        AssertBackgroundsUnset();
+        Assert.True(Theme.TryUseBuiltIn("light"));
+        AssertBackgroundsUnset();
         Assert.True(Theme.TryUseBuiltIn("default"));
         AssertBackgroundsUnset();
 
@@ -414,10 +426,12 @@ public sealed class ThemeTests : IDisposable
     {
         Assert.True(Theme.TryApply(new Dictionary<string, string>
         {
+            ["background"] = "blue",
             ["codeBg"] = "grey23",
             ["diffRemovedBg"] = "red",
             ["diffRemovedWord"] = "maroon"
         }, out var error), error);
+        Assert.Equal("blue", Theme.Background);
         Assert.Equal("grey23", Theme.CodeBg);
         Assert.Equal("red", Theme.DiffRemovedBg);
         Assert.Equal("maroon", Theme.DiffRemovedWord);
@@ -441,6 +455,7 @@ public sealed class ThemeTests : IDisposable
 
     private static void AssertBackgroundsUnset()
     {
+        Assert.Equal("default", Theme.Background);
         foreach (var name in Theme.TokenNames)
         {
             var value = (string)typeof(Theme).GetProperty(PropertyName(name))!.GetValue(null)!;

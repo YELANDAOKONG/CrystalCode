@@ -22,7 +22,7 @@ public sealed partial class MarkdownRenderer
                 starts.Add(i + 1);
             }
         }
-        var renderer = new MarkdownRenderer(Theme.Get) { _map = selection, _starts = starts.ToArray() };
+        var renderer = new MarkdownRenderer(Theme.PaintStyle) { _map = selection, _starts = starts.ToArray() };
         renderer.RenderLines(text, width, null);
     }
 

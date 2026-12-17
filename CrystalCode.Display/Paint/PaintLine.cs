@@ -8,6 +8,18 @@ public readonly record struct PaintLine(string Markup, string Plain)
 {
     public static PaintLine Blank { get; } = new(string.Empty, string.Empty);
 
+    internal PaintLine WithBackground(string color, int width = 0, int margin = 0)
+    {
+        if (color.Equals(Theme.Bg, StringComparison.OrdinalIgnoreCase))
+        {
+            return this;
+        }
+
+        var pad = width > 0 ? new string(' ', Math.Max(0, width - TextWidth.Measure(Plain))) : string.Empty;
+        var fill = Theme.PaintColor(color);
+        return new PaintLine($"{Markup[..margin]}[on {fill}]{Markup[margin..]}{pad}[/]", Plain + pad);
+    }
+
     internal PaintLine WithGutterMarker(int column, string marker, string style)
     {
         if (Plain.Length == 0)

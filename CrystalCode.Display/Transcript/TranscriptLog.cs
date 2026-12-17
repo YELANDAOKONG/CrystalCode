@@ -745,7 +745,7 @@ public sealed partial class TranscriptLog
 
         if (entry.Widget is not null)
         {
-            lines.AddRange(WidgetPaint.Lines(entry.Widget, width));
+            lines.AddRange(WidgetPaint.CardLines(entry.Widget, width));
             return lines;
         }
 
@@ -771,7 +771,7 @@ public sealed partial class TranscriptLog
             var resultCard = TranscriptCard.TryCreate(entry.Kind, displayText);
             if (resultCard is not null)
             {
-                lines.AddRange(WidgetPaint.Lines(resultCard, width));
+                lines.AddRange(WidgetPaint.CardLines(resultCard, width));
                 return lines;
             }
         }

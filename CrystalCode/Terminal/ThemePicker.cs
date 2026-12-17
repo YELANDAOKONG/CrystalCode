@@ -157,7 +157,7 @@ internal sealed class ThemePicker
         yield return new Markup(
             $"[{Theme.Ok}]ok[/]  [{Theme.Warning}]warning[/]  [{Theme.Fail}]fail[/]  "
             + $"[{Theme.Work}]work[/]  [{Theme.Plan}]plan[/]  [{Theme.Custom}]custom[/]  [{Theme.Accent}]accent[/]");
-        yield return new Markup($"[{Theme.Code} on {Theme.CodeBg}]  let total = count + 1;  [/]");
+        yield return new Markup($"[{Theme.Code} on {Theme.PaintColor(Theme.CodeBg)}]  let total = count + 1;  [/]");
         foreach (var line in DiffLines.Hunk(["let count = 1;"], ["let total = 1;"]))
         {
             yield return new Markup(line.Markup);
