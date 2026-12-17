@@ -604,20 +604,15 @@ public sealed class CodingSession : ITurnObserver
                 images.ToDictionary(pair => pair.Key, pair => pair.Value.MimeType), token).AsTask();
             if (clients.Multimodal is not null)
             {
-                var childTrimmer = new ResourceTrimmer();
+                var childResources = new TurnResources(_media, images, selectedModel.EffectiveResourceTrim, acceptsImages);
                 var multimodalExecutor = new PluginMultimodalExecutor(new HybridMultimodalToolExecutor(executor,
                     ChildMultimodalTools(todos, selectedModel, clients.Multimodal)
                         .Where(tool => allowed.Contains(tool.Definition.Name)), _childPolicy), _hooks);
                 var adapter = new MultimodalChildAgent(clients.Multimodal.Capabilities, async token =>
                 {
-                    var turn = new MultimodalStreamingTurn(clients.Multimodal, multimodalExecutor, limits, images, observer,
-                        reasoning, CompactAsync, _settings.Retry.ToOptions(), ReserveImageNumber,
-                        image => { images.Add(image.Number, image); AddImage(image); },
-                        () => new Dictionary<int, ImageAttachment>(images), archive.AddRange,
-                        PrepareAsync, ReportAsync, _sharedBudget,
-                        (context, held) => new RequestAttachments(acceptsImages
-                            ? childTrimmer.Apply(context, held, selectedModel.EffectiveResourceTrim)
-                            : new Dictionary<int, ImageAttachment>()));
+                    var turn = new MultimodalStreamingTurn(clients.Multimodal, multimodalExecutor, limits, childResources, observer,
+                        reasoning, CompactAsync, _settings.Retry.ToOptions(), archive.AddRange,
+                        PrepareAsync, ReportAsync, _sharedBudget);
                     result = await turn.RunAsync(items, token);
                     return result;
                 }, completed => MultimodalTranscript.Convert(completed.Transcript,
@@ -1218,15 +1213,7 @@ public sealed class CodingSession : ITurnObserver
         Note("Agent settings updated.");
     }
 
-    private IStreamingChatClient _client;
-    private IStreamingChatClient? _approvalClient;
-    private string? _approvalClientKey;
-    private IStreamingChatClient? _extendedClient;
-    private string? _extendedClientKey;
-    private IStreamingChatClient? _compactionClient;
-    private string? _compactionClientKey;
-    private IStreamingMultimodalChatClient? _multimodalClient;
-    private readonly Dictionary<ResourceKind, IStreamingMultimodalChatClient> _descriptionClients = [];
+    private readonly SessionModelClients _models;
     private HarnessSettings _settings;
 
     // Disk snapshot plus operator edits. Launch overrides stay on _settings
@@ -1238,7 +1225,8 @@ public sealed class CodingSession : ITurnObserver
     private readonly PromptStore _promptStore;
     private readonly SessionStore _sessionStore;
     private readonly SessionExporter _exporter;
-    private readonly PromptHistoryStore _promptHistoryStore;
+    private readonly SessionPromptHistory _history;
+    private Task _historyNotifications = Task.CompletedTask;
     private ContextCompactor _compactor;
     private readonly PluginRegistry _plugins;
     private readonly IReadOnlyList<IWebSearchBackend> _builtInSearchBackends;
@@ -1260,7 +1248,6 @@ public sealed class CodingSession : ITurnObserver
     private ChildSessionStore _children = new();
     private readonly TodoList _todos = new();
     private readonly MessageQueue _queue = new();
-    private Task _promptHistoryTail = Task.CompletedTask;
     private bool _quitRequested;
     private readonly List<string> _deferredStops = [];
     private readonly GrantStore _grants;
@@ -1322,17 +1309,9 @@ public sealed class CodingSession : ITurnObserver
     private readonly AccessCommands _access;
     private readonly AsyncLocal<SessionInputCapture?> _inputCapture = new();
     private List<ChatItem> _transcript;
-    private readonly object _archiveGate = new();
-    private List<ChatItem> _archive = [];
-    private Dictionary<int, ImageAttachment> _images = [];
+    private readonly SessionArchive _archive = new();
     private readonly ResourceTrimmer _resourceTrimmer = new();
-    private readonly object _attachmentsGate = new();
-    private List<SessionAttachmentDocument> _unavailableAttachments = [];
-    private readonly List<(int Number, string? Origin)> _pendingImages = [];
-    private readonly ResourceDrafts _resourceDrafts = new();
-    private Dictionary<(ResourceKind Kind, int Number), MultimodalContent> _resources = [];
-    private readonly Dictionary<int, string?> _draftImages = [];
-    private int _nextImageNumber = 1;
+    private readonly SessionResources _media = new();
     private readonly string _entrySource;
     private string? _sessionSource;
     private string? _category;
@@ -1358,21 +1337,12 @@ public sealed class CodingSession : ITurnObserver
     private string? _turnFault;
     private string? _turnFailureSummary;
     private TurnFailureDetails? _turnFailureDetails;
-    private readonly object _recallGate = new();
-    private bool _recallOpen;
-    private bool _recallPending;
-    private bool _recallSpoiled;
-    private SessionContent? _recallContent;
-    private ChatMessage? _recallMessage;
-    private string? _recallOrigin;
-    private string? _recallDraftOrigin;
-    private int _recallBaseline;
+    private readonly SessionRecall _recall = new();
     private readonly TopicNaming _topicNaming;
     private readonly SideQuestionThread _sideQuestions = new();
     private TokenUsage? _shownUsage;
     private TokenUsage? _shownCumulative;
     private TokenUsage? _turnCumulativeBaseline;
-    private bool _promptHistoryAvailable = true;
     private bool _checkpointFailed;
 
     private CodingSession(
@@ -1416,7 +1386,7 @@ public sealed class CodingSession : ITurnObserver
         _access = new AccessCommands(_settingsHost);
         _topicNaming.ActivityChanged += OnTopicActivityChanged;
         _topicNaming.Completed += OnTopicCompleted;
-        _promptHistoryStore = new PromptHistoryStore(home, workspace.Root);
+        _history = new SessionPromptHistory(new PromptHistoryStore(home, workspace.Root));
         _workspace = workspace;
         _formatter = new FileFormatter(workspace, () => _settings.Formatter, Note);
         workspace.Formatter = _formatter;
@@ -1457,8 +1427,17 @@ public sealed class CodingSession : ITurnObserver
             CreateSideImageClient,
             CreateSideReviewClient);
         ApplyPlugins(PluginCatalog.Load(_home, _workspace, _settings.Plugins, _toolHost));
-        _client = CreateClient(settings);
-        _multimodalClient = CreateMultimodalClient(settings);
+        var workClient = CreateClient(settings);
+        try
+        {
+            _models = new SessionModelClients(workClient, CreateMultimodalClient(settings));
+        }
+        catch
+        {
+            DisposeClient(workClient);
+            throw;
+        }
+
         BindCompactor();
         _promptResolution = ResolvePrompts();
         _prompts = _promptResolution.Prompts;
@@ -1820,7 +1799,7 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await LoadPromptHistoryAsync(cancellationToken);
+        Publish(await _history.LoadAsync(cancellationToken));
         PublishPreferences();
         RefreshSlashCommands();
         Publish(new SessionStarted(CurrentChrome()));
@@ -2073,7 +2052,7 @@ public sealed class CodingSession : ITurnObserver
 
     private async Task HandleQuickAsync(string argument, bool queueOnly, CancellationToken cancellationToken)
     {
-        CloseRecallWindow();
+        _recall.Close();
         var space = argument.IndexOf(' ');
         var action = space < 0 ? argument : argument[..space];
         var name = space < 0 ? string.Empty : argument[(space + 1)..].Trim();
@@ -2261,16 +2240,7 @@ public sealed class CodingSession : ITurnObserver
     /// True after <see cref="TryRecall"/> accepts a message and before that
     /// turn has been collected. A second Ctrl+C in that gap must not exit.
     /// </summary>
-    public bool RecallPending
-    {
-        get
-        {
-            lock (_recallGate)
-            {
-                return _recallPending;
-            }
-        }
-    }
+    public bool RecallPending => _recall.Pending;
 
     /// <summary>
     /// Cancels a turn that has not shown model output and, when the turn is
@@ -2278,50 +2248,7 @@ public sealed class CodingSession : ITurnObserver
     /// must stay: the model has already produced output, a follow-up is
     /// queued, or a trusted attachment is no longer held.
     /// </summary>
-    public bool TryRecall(string? draftOrigin = null)
-    {
-        CancellationTokenSource? source;
-        lock (_recallGate)
-        {
-            if (!_recallOpen
-                || _recallContent is null
-                || !_turnActive
-                || _turnSource is null
-                || _queue.Count > 0
-                || !TryImageNumbers(_recallContent, out _)
-                || !HoldsResources(ResourceDrafts.Keys(_recallContent)))
-            {
-                return false;
-            }
-
-            source = _turnSource;
-            _recallOpen = false;
-            _recallPending = true;
-            _recallDraftOrigin = draftOrigin ?? _recallOrigin;
-        }
-
-        try
-        {
-            source.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // FinishTurn already took the source. Leave a pending recall for
-            // it to collect. Returning false here would clear the composer
-            // or count as an exit press.
-            lock (_recallGate)
-            {
-                if (_recallContent is null)
-                {
-                    _recallPending = false;
-                }
-            }
-
-            return true;
-        }
-
-        return true;
-    }
+    public bool TryRecall(string? draftOrigin = null) => _recall.TryCancel(_queue, _media, draftOrigin);
 
     /// <summary>
     /// Takes the most recently queued follow-up back out of the queue so the
@@ -2352,7 +2279,7 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        _resourceDrafts.Unqueue(content);
+        _media.Unqueue(content);
         if (transferToCurrentOrigin && origin != CurrentOrigin)
         {
             TryTransferDraftAttachments(content, origin);
@@ -2362,141 +2289,12 @@ public sealed class CodingSession : ITurnObserver
         return true;
     }
 
-    private void OpenRecallWindow(ChatMessage message, SessionContent content)
-    {
-        lock (_recallGate)
-        {
-            _recallContent = content;
-            _recallMessage = message;
-            _recallOrigin = CurrentOrigin;
-            _recallBaseline = _transcript.Count;
-            _recallOpen = true;
-            _recallPending = false;
-            _recallSpoiled = false;
-        }
-    }
-
-    /// <summary>
-    /// Closes the recall window. A recall already accepted is dropped when
-    /// output arrives before the turn is collected.
-    /// </summary>
-    private void CloseRecallWindow()
-    {
-        lock (_recallGate)
-        {
-            _recallOpen = false;
-            if (_recallPending)
-            {
-                _recallSpoiled = true;
-            }
-        }
-    }
-
-    private (ChatMessage Message, SessionContent Content)? AcceptedRecall()
-    {
-        lock (_recallGate)
-        {
-            var recalled = _recallPending && !_recallSpoiled && _recallMessage is { } message && _recallContent is { } content
-                ? (message, content) : ((ChatMessage, SessionContent)?)null;
-            _recallPending = false;
-            _recallOpen = false;
-            _recallSpoiled = false;
-            _recallContent = null;
-            _recallMessage = null;
-            return recalled;
-        }
-    }
-
     private void PublishRecallIfStripped()
     {
-        var recalled = AcceptedRecall();
-        if (recalled is not { } draft || !TryStripRecalledMessage(draft.Message, draft.Content))
+        if (_recall.Collect(_transcript, _archive, _media) is { } recalled)
         {
-            return;
+            Publish(recalled);
         }
-
-        // The message returns to the composer of the client that sent it.
-        Publish(new UserMessageRecalled(draft.Content.ToLegacyText()) { Origin = _recallOrigin, Content = draft.Content });
-    }
-
-    private bool TryStripRecalledMessage(ChatMessage message, SessionContent content)
-    {
-        if (_transcript.Count != _recallBaseline
-            || _transcript.Count == 0
-            || !ReferenceEquals(_transcript[^1], message)
-            || !TryImageNumbers(content, out var numbers))
-        {
-            return false;
-        }
-
-        var resources = ResourceDrafts.Keys(content).ToArray();
-        if (!HoldsResources(resources))
-        {
-            return false;
-        }
-
-        lock (_archiveGate)
-        {
-            if (_archive.Count == 0
-                || !ReferenceEquals(_archive[^1], message))
-            {
-                return false;
-            }
-
-            _archive.RemoveAt(_archive.Count - 1);
-        }
-
-        _transcript.RemoveAt(_transcript.Count - 1);
-        foreach (var number in numbers)
-        {
-            _draftImages[number] = _recallDraftOrigin;
-        }
-
-        lock (_attachmentsGate)
-        {
-            foreach (var key in resources)
-            {
-                var resource = _resources[key];
-                var (_, _, source) = ResourceFile.InlineDetails(resource);
-                _resourceDrafts.Restore(key, resource, _recallDraftOrigin, checked((int)source.Length!.Value));
-                _resources.Remove(key);
-            }
-        }
-
-        return true;
-    }
-
-    private bool HoldsResources(IEnumerable<(ResourceKind Kind, int Number)> resources)
-    {
-        lock (_attachmentsGate)
-        {
-            return resources.All(_resources.ContainsKey);
-        }
-    }
-
-    private bool TryImageNumbers(SessionContent content, out List<int> numbers)
-    {
-        numbers = [];
-        var images = ImageSnapshot();
-        foreach (var attachment in content.Attachments)
-        {
-            if (attachment.Kind != ResourceKind.Image)
-            {
-                continue;
-            }
-
-            if (!images.ContainsKey(attachment.Number))
-            {
-                return false;
-            }
-
-            if (!numbers.Contains(attachment.Number))
-            {
-                numbers.Add(attachment.Number);
-            }
-        }
-
-        return true;
     }
 
     private static bool IsVisibleModelOutput(ChatStreamEvent streamEvent) =>
@@ -2944,43 +2742,14 @@ public sealed class CodingSession : ITurnObserver
     public void NotifyDraftChanged(string draft) => NotifyDraftChanged(SessionContent.Legacy(draft));
 
     /// <summary>Moves available attachments from another draft to the current origin.</summary>
-    public bool TryTransferDraftAttachments(SessionContent draft, string? previousOrigin)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-        var images = draft.Attachments.Where(part => part.Kind == ResourceKind.Image)
-            .Select(part => part.Number).Distinct().ToArray();
-        var queuedImages = _queue.Contents().SelectMany(item => item.Attachments)
-            .Where(part => part.Kind == ResourceKind.Image).Select(part => part.Number).ToHashSet();
-        var resources = ResourceDrafts.Keys(draft).ToArray();
-        if (images.Any(number => queuedImages.Contains(number)
-                || !_draftImages.TryGetValue(number, out var owner) || owner != previousOrigin)
-            || resources.Any(key => _resourceDrafts.GetOwnedDraft(key, previousOrigin) is null))
-        {
-            return false;
-        }
-
-        foreach (var number in images)
-        {
-            _draftImages[number] = CurrentOrigin;
-        }
-
-        foreach (var key in resources)
-        {
-            _resourceDrafts.Transfer(key, CurrentOrigin);
-        }
-
-        return true;
-    }
+    public bool TryTransferDraftAttachments(SessionContent draft, string? previousOrigin) =>
+        _media.TryTransferDraftAttachments(draft, previousOrigin, CurrentOrigin, _queue.Contents());
 
     /// <summary>Releases owned draft media that the composer no longer references.</summary>
     public void NotifyDraftChanged(SessionContent draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        _resourceDrafts.Prune(draft, CurrentOrigin, _queue.Contents());
-        if (!_turnActive)
-        {
-            PruneDraftImages(draft);
-        }
+        _media.PruneDrafts(draft, CurrentOrigin, _queue.Contents(), _archive, _transcript, _turnActive);
     }
 
     /// <summary>
@@ -3010,8 +2779,7 @@ public sealed class CodingSession : ITurnObserver
         _topicNaming.Cancel();
         try
         {
-            PruneDraftImages(SessionContent.Literal(string.Empty), includeQueue: false, allOrigins: true);
-            _resourceDrafts.Clear();
+            _media.DiscardDrafts(_archive, _transcript);
             if (HasConversation())
             {
                 SaveSession();
@@ -3030,90 +2798,33 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private async Task LoadPromptHistoryAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            Publish(new PromptHistoryLoaded(await _promptHistoryStore.LoadAsync(cancellationToken)));
-        }
-        catch (IOException)
-        {
-            _promptHistoryAvailable = false;
-            Note("Prompt history is unavailable");
-        }
-        catch (UnauthorizedAccessException)
-        {
-            _promptHistoryAvailable = false;
-            Note("Prompt history is unavailable");
-        }
-    }
-
     private async Task SavePromptHistoryAsync(string text, CancellationToken cancellationToken)
     {
-        if (!_promptHistoryAvailable)
+        if (await _history.SaveAsync(text, cancellationToken) is { } notice)
         {
-            return;
-        }
-
-        try
-        {
-            await _promptHistoryStore.AppendAsync(text, cancellationToken);
-        }
-        catch (IOException)
-        {
-            _promptHistoryAvailable = false;
-            Note("Prompt history could not be saved");
-        }
-        catch (UnauthorizedAccessException)
-        {
-            _promptHistoryAvailable = false;
-            Note("Prompt history could not be saved");
+            Publish(notice);
         }
     }
 
     private void RememberPrompt(string text)
     {
-        if (!_promptHistoryAvailable || string.IsNullOrWhiteSpace(text))
-        {
-            return;
-        }
-
-        var previous = _promptHistoryTail;
-        _promptHistoryTail = RememberPromptAfterAsync(previous, text);
-    }
-
-    private async Task RememberPromptAfterAsync(Task previous, string text)
-    {
-        try
-        {
-            await previous;
-        }
-        catch (Exception)
-        {
-            // The earlier write already reported the failure.
-        }
-
-        await SavePromptHistoryAsync(text, CancellationToken.None);
+        var notification = ReportHistoryWriteAsync(_history.Enqueue(text));
+        _historyNotifications = _historyNotifications.IsCompletedSuccessfully
+            ? notification
+            : Task.WhenAll(_historyNotifications, notification);
     }
 
     private async Task FlushPromptHistoryAsync()
     {
-        while (true)
-        {
-            var pending = _promptHistoryTail;
-            try
-            {
-                await pending;
-            }
-            catch (Exception)
-            {
-                // SavePromptHistoryAsync already noted the failure.
-            }
+        await _history.FlushAsync();
+        await _historyNotifications;
+    }
 
-            if (ReferenceEquals(pending, _promptHistoryTail))
-            {
-                return;
-            }
+    private async Task ReportHistoryWriteAsync(Task<NoteWritten?> write)
+    {
+        if (await write is { } notice)
+        {
+            Publish(notice);
         }
     }
 
@@ -3664,25 +3375,12 @@ public sealed class CodingSession : ITurnObserver
     {
         if (extended)
         {
-            ReleaseExtendedClient();
-            if (client is not null)
-            {
-                _extendedClient = client;
-                _extendedClientKey = ApprovalClientKey(settings);
-            }
-
+            _models.SetExtended(client, client is null ? null : ApprovalClientKey(settings));
             return;
         }
 
-        ReleaseApprovalClient();
+        _models.SetApproval(client, client is null ? null : ApprovalClientKey(settings));
         _clientView.ReleaseReview();
-        if (client is null)
-        {
-            return;
-        }
-
-        _approvalClient = client;
-        _approvalClientKey = ApprovalClientKey(settings);
     }
 
     private void ChangeContext(string argument)
@@ -3728,8 +3426,8 @@ public sealed class CodingSession : ITurnObserver
         }
 
         SaveSettings(current => current.WithContextWindow(provider, model, selected));
-        _clientView.ReleaseSession(_client, _multimodalClient);
-        ReleaseDescriptionClients();
+        _clientView.ReleaseSession(_models.Work, _models.Multimodal);
+        _models.ReleaseDescriptions();
         ReleaseFittedApprovalClient();
         if (!RefreshSummaryClient(out var summaryError))
         {
@@ -3810,7 +3508,7 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if ((_pendingImages.Count > 0 || HasReferencedImages()) && !next.ActiveModel.ImageInput)
+        if ((_media.HasPendingImages || HasReferencedImages()) && !next.ActiveModel.ImageInput)
         {
             Error("The selected model cannot continue a session containing images.");
             return;
@@ -3890,7 +3588,7 @@ public sealed class CodingSession : ITurnObserver
             ? current.WithTier(provider, modelName, selected)
             : current.WithSpeed(provider, modelName, selected));
         // Side models set their own slots, so only the session client changes.
-        _clientView.ReleaseSession(_client, _multimodalClient);
+        _clientView.ReleaseSession(_models.Work, _models.Multimodal);
         RebuildExecutors();
         RefreshSlashCommands();
         RefreshChrome();
@@ -3905,41 +3603,26 @@ public sealed class CodingSession : ITurnObserver
         {
             nextClient = CreateClient(next);
             nextMultimodal = CreateMultimodalClient(next);
-            if ((_pendingImages.Count > 0 || HasReferencedImages()) && !SupportsImageInput(next, nextMultimodal))
+            if ((_media.HasPendingImages || HasReferencedImages()) && !SupportsImageInput(next, nextMultimodal))
             {
-                DisposeClient(nextClient);
-                DisposeClient(nextMultimodal);
+                _models.ReleaseUnused(nextClient);
+                _models.ReleaseUnused(nextMultimodal);
                 error = "The selected model cannot continue a session containing images.";
                 return false;
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            DisposeClient(nextClient);
+            _models.ReleaseUnused(nextClient);
             error = exception.Message;
             return false;
         }
 
-        var previous = _client;
-        var previousMultimodal = _multimodalClient;
-        _client = nextClient;
-        _multimodalClient = nextMultimodal;
+        _models.ReplaceWork(nextClient, nextMultimodal);
         if (!next.CompactionModel.Enabled)
         {
-            ReleaseCompactionClient();
+            _models.SetCompaction(null, null);
             _compactor = CreateCompactor();
-        }
-
-        if (!ReferenceEquals(previous, nextClient)
-            && !ReferenceEquals(previous, _approvalClient)
-            && !ReferenceEquals(previous, _compactionClient))
-        {
-            DisposeClient(previous);
-        }
-
-        if (!ReferenceEquals(previousMultimodal, nextMultimodal))
-        {
-            DisposeClient(previousMultimodal);
         }
 
         error = string.Empty;
@@ -3951,7 +3634,7 @@ public sealed class CodingSession : ITurnObserver
         error = string.Empty;
         if (!_settings.CompactionModel.Enabled)
         {
-            ReleaseCompactionClient();
+            _models.SetCompaction(null, null);
             _compactor = CreateCompactor();
             return true;
         }
@@ -3967,27 +3650,6 @@ public sealed class CodingSession : ITurnObserver
 
         ReplaceCompactionClient(_settings.CompactionModel, client);
         return true;
-    }
-
-    private void ReleaseDescriptionClient(ResourceKind kind)
-    {
-        if (!_descriptionClients.Remove(kind, out var client))
-        {
-            return;
-        }
-
-        if (!ReferenceEquals(client, _multimodalClient))
-        {
-            DisposeClient(client);
-        }
-    }
-
-    private void ReleaseDescriptionClients()
-    {
-        foreach (var kind in ResourceKinds.All)
-        {
-            ReleaseDescriptionClient(kind);
-        }
     }
 
     private void ChangeThinking(string argument)
@@ -4116,11 +3778,11 @@ public sealed class CodingSession : ITurnObserver
         {
             nextClient = CreateClient(nextSettings);
             nextMultimodalClient = CreateMultimodalClient(nextSettings);
-            if ((_pendingImages.Count > 0 || HasReferencedImages())
+            if ((_media.HasPendingImages || HasReferencedImages())
                 && !SupportsImageInput(nextSettings, nextMultimodalClient))
             {
-                DisposeClient(nextClient);
-                DisposeClient(nextMultimodalClient);
+                _models.ReleaseUnused(nextClient);
+                _models.ReleaseUnused(nextMultimodalClient);
                 Error(
                     "The selected model cannot continue a session containing images.");
                 return;
@@ -4128,31 +3790,21 @@ public sealed class CodingSession : ITurnObserver
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            DisposeClient(nextClient);
+            _models.ReleaseUnused(nextClient);
             Error(exception.Message);
             return;
         }
 
-        var previous = _client;
-        var previousMultimodal = _multimodalClient;
-        _client = nextClient;
-        _multimodalClient = nextMultimodalClient;
+        _models.ReplaceWork(nextClient, nextMultimodalClient);
         if (!_settings.CompactionModel.Enabled)
         {
-            ReleaseCompactionClient();
+            _models.SetCompaction(null, null);
             _compactor = CreateCompactor();
         }
         _settings = nextSettings;
         _persisted = _persisted.WithSelection(selection.Provider, selection.Model);
         _settingsStore.Save(_persisted);
-        _clientView.ReleaseSession(_client, _multimodalClient);
-        if (!ReferenceEquals(previous, _approvalClient)
-            && !ReferenceEquals(previous, _compactionClient))
-        {
-            DisposeClient(previous);
-        }
-
-        DisposeClient(previousMultimodal);
+        _clientView.ReleaseSession(_models.Work, _models.Multimodal);
         ReplaceLiveSystem();
         RebuildExecutors();
         RefreshSlashCommands();
@@ -4217,7 +3869,7 @@ public sealed class CodingSession : ITurnObserver
     private SessionExportData CreateExportData(SessionExportTarget target) =>
         new(
             CreateExportMetadata(),
-            ArchiveSnapshot(),
+            _archive.Snapshot(),
             _todos.Snapshot(),
             target.IncludeSystem ? CurrentSystemText() : null,
             CreateDocument);
@@ -4834,13 +4486,13 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (!TryLoadImageFile(file, out var image, out var path, out var error))
+        if (!CurrentResourceInput.TryLoadImageFile(file, out var image, out var path, out var error))
         {
             Error(error);
             return;
         }
 
-        _pendingImages.Add((image.Number, CurrentOrigin));
+        _media.QueueImage(image.Number, CurrentOrigin);
         Note($"Attached  {image.Marker}  {Path.GetFileName(path)}");
     }
 
@@ -4855,7 +4507,7 @@ public sealed class CodingSession : ITurnObserver
             return false;
         }
 
-        CloseRecallWindow();
+        _recall.Close();
         if (!TryParseAttachmentPath(command.Argument, out var path, out error))
         {
             return true;
@@ -4908,51 +4560,15 @@ public sealed class CodingSession : ITurnObserver
     /// put the returned trusted marker in the submitted text. Writes nothing
     /// to the transcript.
     /// </summary>
-    public bool TryAttachImageFile(string path, out ImageAttachment? image, out string error)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        image = null;
-        if (!AcceptsSessionImages)
-        {
-            error = "The selected model and provider do not support image input.";
-            return false;
-        }
+    public bool TryAttachImageFile(string path, out ImageAttachment? image, out string error) =>
+        CurrentResourceInput.TryAttachImageFile(path, out image, out error);
 
-        if (!TryLoadImageFile(path, out var loaded, out _, out error))
-        {
-            return false;
-        }
+    private ResourceInput CurrentResourceInput => new(_media, _workspace, CurrentResourceLimits, CurrentOrigin);
 
-        _draftImages[loaded.Number] = CurrentOrigin;
-        image = loaded;
-        return true;
-    }
-
-    private bool AcceptsResourceInput(ResourceKind kind) =>
-        _multimodalClient is { } client && ResourceKinds.AcceptsInline(kind, _settings.ActiveModel, client.Capabilities);
+    private ResourceLimits CurrentResourceLimits => new(_settings, _models.Multimodal, AcceptsSessionImages);
 
     /// <summary>Maximum draft attachment size for the currently selected model and modality.</summary>
-    public int GetMaximumAttachmentBytes(ResourceKind kind)
-    {
-        if (kind == ResourceKind.Image)
-        {
-            return AcceptsSessionImages ? ResourceFile.MaximumBytes : 0;
-        }
-
-        if (!AcceptsResourceInput(kind))
-        {
-            return 0;
-        }
-
-        var uploadLimit = (_multimodalClient as IMultimodalFileUploadClient)?.GetMaximumSessionUploadBytes(ResourceKinds.Modality(kind));
-        return (int)Math.Clamp(uploadLimit ?? ResourceFile.MaximumBytes,
-            ResourceFile.MaximumBytes, ResourceKinds.MaximumSessionUploadBytes);
-    }
-
-    private static string AttachmentTooLarge(ResourceKind kind, int limit) =>
-        limit == ResourceFile.MaximumBytes
-            ? $"The {ResourceKinds.Word(kind)} file exceeds the 20 MiB host limit."
-            : FormattableString.Invariant($"The {ResourceKinds.Word(kind)} file exceeds the attachment limit of {limit} bytes.");
+    public int GetMaximumAttachmentBytes(ResourceKind kind) => CurrentResourceLimits.GetMaximumAttachmentBytes(kind);
 
     /// <summary>Stages validated media bytes for the caller's draft.</summary>
     public bool TryAttachResource(
@@ -4960,100 +4576,12 @@ public sealed class CodingSession : ITurnObserver
         ReadOnlyMemory<byte> bytes,
         string? fileName,
         out (int Number, string MimeType) attachment,
-        out string error)
-    {
-        attachment = default;
-        if (kind == ResourceKind.Image)
-        {
-            if (!TryAttachImage(bytes, out var image, out error) || image is null)
-            {
-                return false;
-            }
-
-            attachment = (image.Number, image.MimeType);
-            return true;
-        }
-
-        var name = ResourceKinds.Word(kind);
-        var limit = GetMaximumAttachmentBytes(kind);
-        if (limit == 0)
-        {
-            error = $"The selected model and provider do not support {name} input through this attachment path.";
-            return false;
-        }
-
-        if (bytes.IsEmpty || bytes.Length > limit)
-        {
-            error = bytes.IsEmpty ? $"The {name} file is empty." : AttachmentTooLarge(kind, limit);
-            return false;
-        }
-
-        try
-        {
-            var content = ResourceFile.FromBytes(kind, bytes, AttachmentFileName(kind, fileName));
-            return StageResource(kind, content, bytes.Length, out attachment, out error);
-        }
-        catch (ResourceInputException exception)
-        {
-            error = exception.Message;
-            return false;
-        }
-    }
+        out string error) =>
+        CurrentResourceInput.TryAttachResource(kind, bytes, fileName, out attachment, out error);
 
     /// <summary>Stages a local audio, video, or document file after applying the workspace path checks.</summary>
-    public (SessionAttachmentPart? Attachment, string Error) TryAttachResourceFile(ResourceKind kind, string path)
-    {
-        var name = ResourceKinds.Word(kind);
-        var limit = GetMaximumAttachmentBytes(kind);
-        if (kind == ResourceKind.Image || limit == 0)
-        {
-            return (null, $"The selected model and provider do not support {name} input through this attachment path.");
-        }
-
-        if (Workspace.IsCredentialPath(path))
-        {
-            return (null, "Reading credential paths is not allowed.");
-        }
-
-        if (!_workspace.TryResolveExistingFile(path, out var fullPath, out var error))
-        {
-            return (null, error);
-        }
-
-        if (Workspace.IsCredentialPath(fullPath))
-        {
-            return (null, "Reading credential paths is not allowed.");
-        }
-
-        try
-        {
-            using var stream = ResourceFile.Open(fullPath);
-            var length = stream.Length;
-            if (length == 0 || length > limit)
-            {
-                return (null, length == 0 ? $"The {name} file is empty." : AttachmentTooLarge(kind, limit));
-            }
-
-            var bytes = new byte[(int)length];
-            stream.ReadExactly(bytes);
-            if (stream.ReadByte() != -1)
-            {
-                return (null, ResourceFile.Changed(kind).Message);
-            }
-
-            var resource = ResourceFile.FromBytes(kind, bytes, AttachmentFileName(kind, fullPath));
-            return StageResource(kind, resource, (int)length, out var attachment, out error)
-                ? (new SessionAttachmentPart(kind, attachment.Number), string.Empty) : (null, error);
-        }
-        catch (ResourceInputException exception)
-        {
-            return (null, exception.Message);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return (null, $"The {name} file could not be read.");
-        }
-    }
+    public (SessionAttachmentPart? Attachment, string Error) TryAttachResourceFile(ResourceKind kind, string path) =>
+        CurrentResourceInput.TryAttachResourceFile(kind, path);
 
     /// <summary>Reads copied local media files, with the existing image paste as the fallback.</summary>
     public async Task<IReadOnlyList<SessionAttachmentPart>> PasteClipboardAttachmentsAsync(CancellationToken cancellationToken)
@@ -5111,57 +4639,6 @@ public sealed class CodingSession : ITurnObserver
         return pastedImage is null ? [] : [pastedImage];
     }
 
-    private bool StageResource(
-        ResourceKind kind,
-        MultimodalContent content,
-        int bytes,
-        out (int Number, string MimeType) attachment,
-        out string error)
-    {
-        if (!_resourceDrafts.TryAdd(kind, content, CurrentOrigin, bytes, out var number))
-        {
-            attachment = default;
-            error = "Too many resource attachments are waiting to be sent.";
-            return false;
-        }
-
-        var (mimeType, _, _) = ResourceFile.InlineDetails(content);
-        attachment = (number, mimeType);
-        error = string.Empty;
-        return true;
-    }
-
-    private static string AttachmentFileName(ResourceKind kind, string? path)
-    {
-        var name = Path.GetFileName(path);
-        return string.IsNullOrWhiteSpace(name) ? ResourceKinds.Word(kind) : name;
-    }
-
-    private bool TryLoadImageFile(string argument, out ImageAttachment image, out string path, out string error)
-    {
-        image = null!;
-        if (!_workspace.TryResolveExistingFile(argument, out path, out error))
-        {
-            return false;
-        }
-
-        try
-        {
-            image = ImageAttachment.Load(path, ReserveImageNumber());
-            AddImage(image);
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException
-            or UnauthorizedAccessException
-            or InvalidDataException
-            or ArgumentException
-            or NotSupportedException)
-        {
-            error = "Image attachment failed  " + exception.Message;
-            return false;
-        }
-    }
-
     /// <summary>
     /// Reads an image from the system clipboard, attaches it to the draft, and
     /// returns its reference, or null when no image was attached.
@@ -5177,7 +4654,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var (image, error) = await ClipboardImageReader.TryReadAsync(
-            ReserveImageNumber(),
+            _media.ReserveImageNumber(),
             cancellationToken);
         if (image is null)
         {
@@ -5185,8 +4662,8 @@ public sealed class CodingSession : ITurnObserver
             return null;
         }
 
-        AddImage(image);
-        _draftImages[image.Number] = CurrentOrigin;
+        _media.AddImage(image);
+        _media.StageImage(image.Number, CurrentOrigin);
         return new SessionAttachmentPart(ResourceKind.Image, image.Number);
     }
 
@@ -5201,96 +4678,24 @@ public sealed class CodingSession : ITurnObserver
     public bool TryAttachImage(
         ReadOnlyMemory<byte> data,
         out ImageAttachment? image,
-        out string error)
-    {
-        image = null;
-        error = string.Empty;
-        if (!AcceptsSessionImages)
-        {
-            error = "The selected model and provider do not support image input.";
-            return false;
-        }
-
-        if (data.IsEmpty)
-        {
-            error = "The image is empty.";
-            return false;
-        }
-
-        if (data.Length > ImageAttachment.MaximumBytes)
-        {
-            error = "The image exceeds the 20 MiB host limit.";
-            return false;
-        }
-
-        var mimeType = ImageFormat.DetectMimeType(data.Span);
-        if (mimeType is null)
-        {
-            error = "The image is not a supported PNG, JPEG, GIF, or WebP image.";
-            return false;
-        }
-
-        image = new ImageAttachment(ReserveImageNumber(), mimeType, data);
-        AddImage(image);
-        _draftImages[image.Number] = CurrentOrigin;
-        return true;
-    }
+        out string error) =>
+        CurrentResourceInput.TryAttachImage(data, out image, out error);
 
     /// <summary>
     /// The image a marker in this session refers to, when the session still
     /// holds it. Child images are not included.
     /// </summary>
-    public bool TryGetImage(int number, out ImageAttachment? image)
-    {
-        lock (_attachmentsGate)
-        {
-            return _images.TryGetValue(number, out image);
-        }
-    }
+    public bool TryGetImage(int number, out ImageAttachment? image) =>
+        _media.TryGetImage(number, out image);
 
     /// <summary>Gets media for a held attachment in the parent session.</summary>
-    public (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)? GetAttachment(ResourceKind kind, int number)
-    {
-        lock (_attachmentsGate)
-        {
-            if (kind == ResourceKind.Image)
-            {
-                return _images.TryGetValue(number, out var image)
-                    ? (image.MimeType, null, image.Data, image.Uri)
-                    : null;
-            }
-
-            if (!_resources.TryGetValue((kind, number), out var content))
-            {
-                return null;
-            }
-
-            var (mimeType, fileName, source) = ResourceFile.InlineDetails(content);
-            return (mimeType, fileName, source.Data, null);
-        }
-    }
+    public (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)? GetAttachment(ResourceKind kind, int number) =>
+        _media.GetAttachment(kind, number);
 
     /// <summary>Gets committed media or the current origin's unqueued draft media.</summary>
     public (string MimeType, string? FileName, ReadOnlyMemory<byte>? Data, Uri? Uri)? GetAttachmentForCurrentOrigin(
-        ResourceKind kind, int number, bool includeDraft)
-    {
-        if (kind == ResourceKind.Image)
-        {
-            if (_draftImages.TryGetValue(number, out var owner)
-                && (!includeDraft || owner != CurrentOrigin || _queue.Contents().Any(content =>
-                    content.Attachments.Any(part => part.Kind == kind && part.Number == number))))
-            {
-                return null;
-            }
-        }
-        else if (includeDraft && _resourceDrafts.GetOwnedDraft((kind, number), CurrentOrigin) is { } draft)
-        {
-            var (mimeType, fileName, source) = ResourceFile.InlineDetails(draft);
-            return (mimeType, fileName, source.Data, null);
-        }
-
-        return GetAttachment(kind, number);
-    }
+        ResourceKind kind, int number, bool includeDraft) =>
+        _media.GetAttachmentForOrigin(kind, number, includeDraft, CurrentOrigin, _queue);
 
     private async Task ChangeToolApprovalAsync(
         string source,
@@ -5472,10 +4877,10 @@ public sealed class CodingSession : ITurnObserver
 
     private void ShowTools()
     {
-        var planDefinitions = _multimodalClient is null
+        var planDefinitions = _models.Multimodal is null
             ? _planExecutor.Definitions
             : _planMultimodalExecutor.Definitions;
-        var workDefinitions = _multimodalClient is null
+        var workDefinitions = _models.Multimodal is null
             ? _workExecutor.Definitions
             : _workMultimodalExecutor.Definitions;
         Publish(new ToolsListed(ToolCatalogReport.Create(planDefinitions, workDefinitions, _external, _settings)));
@@ -5490,10 +4895,10 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var planToolCount = _multimodalClient is null
+        var planToolCount = _models.Multimodal is null
             ? _planExecutor.Definitions.Count
             : _planMultimodalExecutor.Definitions.Count;
-        var workToolCount = _multimodalClient is null
+        var workToolCount = _models.Multimodal is null
             ? _workExecutor.Definitions.Count
             : _workMultimodalExecutor.Definitions.Count;
         lock (_usageGate)
@@ -5710,13 +5115,15 @@ public sealed class CodingSession : ITurnObserver
         }
         catch
         {
-            DisposeClient(next);
+            _models.ReleaseUnused(next);
             throw;
         }
 
-        DisposeClient();
-        _client = next;
-        _multimodalClient = multimodal;
+        ClearFailedRequestRetry();
+        _clientView.ReleaseSession();
+        _clientView.ReleaseReview();
+        _models.ReplaceWork(next, multimodal);
+        _models.ClearSideClients();
         BindCompactor();
     }
 
@@ -5743,7 +5150,7 @@ public sealed class CodingSession : ITurnObserver
     private (IStreamingChatClient Client, IDisposable? Lifetime) OpenTopicClient(HarnessSettings settings)
     {
         var client = CreateClient(settings, PluginHttpPurpose.TopicNaming);
-        return (client, ReferenceEquals(client, _client) ? null : client as IDisposable);
+        return (client, ReferenceEquals(client, _models.Work) ? null : client as IDisposable);
     }
 
     private IStreamingMultimodalChatClient? CreateSideImageClient() =>
@@ -5787,7 +5194,7 @@ public sealed class CodingSession : ITurnObserver
 
     private IStreamingMultimodalChatClient OpenDescriptionClient(ResourceKind kind)
     {
-        if (_descriptionClients.TryGetValue(kind, out var existing))
+        if (_models.Description(kind) is { } existing)
         {
             return existing;
         }
@@ -5798,7 +5205,7 @@ public sealed class CodingSession : ITurnObserver
                 kind)
             ?? throw new InvalidOperationException(
                 $"The {ResourceKinds.Word(kind)} model does not accept {ResourceKinds.Word(kind)} input.");
-        _descriptionClients[kind] = client;
+        _models.AddDescription(kind, client);
         return client;
     }
 
@@ -6002,7 +5409,7 @@ public sealed class CodingSession : ITurnObserver
         };
     }
 
-    private bool AcceptsSessionImages => SupportsImageInput(_settings, _multimodalClient);
+    private bool AcceptsSessionImages => SupportsImageInput(_settings, _models.Multimodal);
 
     private static bool SupportsImageInput(HarnessSettings settings, IStreamingMultimodalChatClient? client) =>
         settings.ActiveModel.ImageInput
@@ -6013,12 +5420,7 @@ public sealed class CodingSession : ITurnObserver
         ClearFailedRequestRetry();
         _clientView.ReleaseSession();
         _clientView.ReleaseReview();
-        ReleaseExtendedClient();
-        ReleaseApprovalClient();
-        ReleaseCompactionClient();
-        DisposeClient(_client);
-        DisposeClient(_multimodalClient);
-        ReleaseDescriptionClients();
+        _models.Dispose();
     }
 
     private static void DisposeClient(IStreamingChatClient? client)
@@ -6557,7 +5959,7 @@ public sealed class CodingSession : ITurnObserver
         if (changed)
         {
             _contextAnchor = null;
-            CloseRecallWindow();
+            _recall.Close();
         }
 
         if (!NeedsCompaction(
@@ -6600,7 +6002,7 @@ public sealed class CodingSession : ITurnObserver
         var compactSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _compactSource = compactSource;
         _compacting = true;
-        CloseRecallWindow();
+        _recall.Close();
         var compactionId = "compaction-" + Interlocked.Increment(ref _compactions).ToString(System.Globalization.CultureInfo.InvariantCulture);
         Publish(new CompactionStarted(compactionId, manual));
         try
@@ -6649,10 +6051,10 @@ public sealed class CodingSession : ITurnObserver
             var printSummary = ShouldPrintSummary(manual) && summary is not null;
             if (summary is not null)
             {
-                // CommitArchive skips system messages, so the summary is
+                // _archive.Commit skips system messages, so the summary is
                 // recorded here for fork, resume, and export to replay it.
                 // The display setting decides only whether it is drawn.
-                RecordSummaryInArchive(summary);
+                _archive.Record(new ChatMessage(ChatRole.System, summary));
             }
 
             if (ReferenceEquals(transcript, _transcript))
@@ -6764,20 +6166,13 @@ public sealed class CodingSession : ITurnObserver
 
     private void CommitTurnItems(IReadOnlyList<ChatItem> items)
     {
-        CommitArchive(items);
+        _archive.Commit(items);
         CheckpointSession();
     }
 
     private SessionDocument CreateDocument()
     {
-        var (archiveSnapshot, archiveCount) = ArchiveSnapshotWithCount();
-        var referencedMarkers = ReferencedAttachmentMarkers(archiveSnapshot);
-        if (ArchiveCount() != archiveCount)
-        {
-            archiveSnapshot = ArchiveSnapshot();
-            referencedMarkers = ReferencedAttachmentMarkers(archiveSnapshot);
-        }
-
+        var (archiveSnapshot, referencedMarkers) = _archive.SnapshotWithReferences(_transcript);
         var cache = Volatile.Read(ref _providerUsage).CacheSnapshot();
         var (topic, topicSource) = _topicNaming.Snapshot();
         return new SessionDocument
@@ -6795,9 +6190,9 @@ public sealed class CodingSession : ITurnObserver
             Attachments =
             [
                 .. SessionMapper.WriteAttachments(
-                    ImageSnapshot().Values.Where(image => referencedMarkers.Contains((ResourceKind.Image, image.Number))),
-                    ResourceSnapshot().Where(pair => referencedMarkers.Contains(pair.Key))),
-                .. _unavailableAttachments.Where(attachment => referencedMarkers.Contains(
+                    _media.ImageSnapshot().Values.Where(image => referencedMarkers.Contains((ResourceKind.Image, image.Number))),
+                    _media.ResourceSnapshot().Where(pair => referencedMarkers.Contains(pair.Key))),
+                .. _media.Unavailable.Where(attachment => referencedMarkers.Contains(
                     (attachment.Kind, attachment.Number)))
             ],
             Todos = SessionMapper.WriteTodos(_todos.Snapshot()),
@@ -6839,22 +6234,10 @@ public sealed class CodingSession : ITurnObserver
         Volatile.Write(ref _savedCacheUsage, null);
         _sessionCreatedUtc = DateTimeOffset.UtcNow;
         _transcript = [new ChatMessage(ChatRole.System, CurrentSystemText())];
-        lock (_archiveGate)
-        {
-            _archive = [];
-        }
+        _archive.Replace([]);
 
-        lock (_attachmentsGate)
-        {
-            _images.Clear();
-            _resources.Clear();
-            _resourceDrafts.Clear();
-            _nextImageNumber = 1;
-        }
+        _media.Clear();
         _resourceTrimmer.Reset();
-        _unavailableAttachments.Clear();
-        _pendingImages.Clear();
-        _draftImages.Clear();
         _children.Clear();
         ReleaseChildClients();
         _ledger.Clear();
@@ -7208,7 +6591,7 @@ public sealed class CodingSession : ITurnObserver
                 SaveSession();
                 RefreshChrome();
                 ShowUsage(_ledger.Usage, _ledger.CumulativeUsage);
-                Publish(new HistoryReplayed(ArchiveSnapshot()));
+                Publish(new HistoryReplayed(_archive.Snapshot()));
                 _publishedCacheUsage = null;
                 PublishCacheUsage();
                 ShowTodos();
@@ -7354,38 +6737,12 @@ public sealed class CodingSession : ITurnObserver
             .Select(static attachment => attachment.Number)
             .ToHashSet();
         _transcript = TranscriptCodec.Read(document.Items, legacyImageNumbers);
-        lock (_archiveGate)
-        {
-            _archive = document.Archive is null
-                ? [.. _transcript]
-                : TranscriptCodec.Read(document.Archive, legacyImageNumbers);
-        }
+        _archive.Replace(document.Archive is null
+            ? _transcript
+            : TranscriptCodec.Read(document.Archive, legacyImageNumbers));
         var (availableImages, availableResources) = _sessionStore.ReadAttachments(document.Attachments);
-        lock (_attachmentsGate)
-        {
-            _images = availableImages;
-            _resources = availableResources;
-        }
-
-        _resourceDrafts.ReserveThrough(document.Attachments
-            .Where(static attachment => attachment is not null && attachment.Kind != ResourceKind.Image)
-            .Select(static attachment => attachment.Number).DefaultIfEmpty(0).Max());
+        _media.Restore(document, availableImages, availableResources);
         _resourceTrimmer.Reset();
-        _unavailableAttachments = document.Attachments
-            .Where(image => image is not null
-                && image.Number > 0
-                && (image.Kind == ResourceKind.Image
-                    ? !availableImages.ContainsKey(image.Number)
-                    : !availableResources.ContainsKey((image.Kind, image.Number))))
-            .ToList();
-        _pendingImages.Clear();
-        _draftImages.Clear();
-        lock (_attachmentsGate)
-        {
-            _nextImageNumber = Math.Max(NextImageNumber(), (document.Children ?? [])
-                .Where(child => child is not null).SelectMany(child => child.Attachments ?? [])
-                .Where(attachment => attachment.Kind == ResourceKind.Image).Select(attachment => attachment.Number).DefaultIfEmpty(0).Max() + 1);
-        }
         ReplaceLiveSystem();
 
         _todos.Clear();
@@ -7400,7 +6757,6 @@ public sealed class CodingSession : ITurnObserver
             SessionMapper.ReadUsage(document.CumulativeUsage));
         _reportedReasoningTokens = SessionMapper.ReadReasoningStats(document);
         _queue.Clear();
-        _resourceDrafts.Clear();
         BindReviewConversation();
         RebuildExecutors();
     }
@@ -7409,15 +6765,15 @@ public sealed class CodingSession : ITurnObserver
     {
         RefreshChrome();
         ShowUsage(_ledger.Usage, _ledger.CumulativeUsage);
-        Publish(new HistoryReplayed(ArchiveSnapshot()));
+        Publish(new HistoryReplayed(_archive.Snapshot()));
         _publishedCacheUsage = null;
         PublishCacheUsage();
         Note("Resumed  " + _sessionId);
         FlushModeNote();
-        if (_unavailableAttachments.Count > 0)
+        if (_media.Unavailable.Count > 0)
         {
             Note(
-                $"{_unavailableAttachments.Count} saved attachment(s) unavailable; "
+                $"{_media.Unavailable.Count} saved attachment(s) unavailable; "
                 + "session text remains available.");
         }
 
@@ -7453,7 +6809,7 @@ public sealed class CodingSession : ITurnObserver
 
     private bool HasConversation() =>
         TranscriptCodec.HasConversation(_transcript)
-        || TranscriptCodec.HasConversation(ArchiveSnapshot());
+        || TranscriptCodec.HasConversation(_archive.Snapshot());
 
     private void PublishToolEvent(SessionEvent value) => (_childPublish.Value ?? Publish)(value);
 
@@ -7625,7 +6981,7 @@ public sealed class CodingSession : ITurnObserver
         HostToolCatalog catalog,
         IReadOnlyList<string>? disabledBuiltInTools = null)
     {
-        if (_multimodalClient is null)
+        if (_models.Multimodal is null)
         {
             return [];
         }
@@ -7650,7 +7006,7 @@ public sealed class CodingSession : ITurnObserver
             }
         }
 
-        tools.AddRange(ViewResourceTool.ForSession(_workspace, _settings.ActiveModel, _multimodalClient.Capabilities));
+        tools.AddRange(ViewResourceTool.ForSession(_workspace, _settings.ActiveModel, _models.Multimodal.Capabilities));
         var replaced = _loadedPlugins.Replacements.Apply(tools, catalog).ToList();
         var disabled = disabledBuiltInTools ?? _settings.DisabledBuiltInTools.For(catalog == HostToolCatalog.Plan);
         if (disabled.Count > 0)
@@ -8444,13 +7800,13 @@ public sealed class CodingSession : ITurnObserver
     {
         if (!_settings.ApprovalModel.Enabled)
         {
-            ReleaseApprovalClient();
+            _models.SetApproval(null, null);
             _clientView.ReleaseReview();
-            return _client;
+            return _models.Work;
         }
 
         EnsureApprovalClient();
-        return _approvalClient!;
+        return _models.Approval!;
     }
 
     private ReasoningOptions? ReviewerReasoning()
@@ -8469,7 +7825,7 @@ public sealed class CodingSession : ITurnObserver
     private void EnsureApprovalClient()
     {
         var key = ApprovalClientKey(_settings.ApprovalModel);
-        if (_approvalClient is not null && _approvalClientKey == key)
+        if (_models.HasApproval(key))
         {
             return;
         }
@@ -8483,26 +7839,8 @@ public sealed class CodingSession : ITurnObserver
                     : error);
         }
 
-        ReleaseApprovalClient();
-        _approvalClient = client;
-        _approvalClientKey = key;
+        _models.SetApproval(client, key);
         _clientView.ReleaseReview();
-    }
-
-    private void ReleaseApprovalClient()
-    {
-        if (_approvalClient is null)
-        {
-            return;
-        }
-
-        if (!ReferenceEquals(_approvalClient, _client))
-        {
-            DisposeClient(_approvalClient);
-        }
-
-        _approvalClient = null;
-        _approvalClientKey = null;
     }
 
     private string ApprovalClientKey(ApprovalModelSettings settings)
@@ -8519,10 +7857,10 @@ public sealed class CodingSession : ITurnObserver
     private void ReleaseFittedApprovalClient()
     {
         if (_settings.ExtendedApproval.Enabled
-            && _extendedClient is not null
-            && _extendedClientKey != ApprovalClientKey(_settings.ExtendedApproval.Reviewer))
+            && _models.Extended is not null
+            && !_models.HasExtended(ApprovalClientKey(_settings.ExtendedApproval.Reviewer)))
         {
-            ReleaseExtendedClient();
+            _models.SetExtended(null, null);
         }
 
         if (!_settings.ApprovalModel.Enabled)
@@ -8531,12 +7869,12 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var key = ApprovalClientKey(_settings.ApprovalModel);
-        if (_approvalClient is not null && _approvalClientKey == key)
+        if (_models.HasApproval(key))
         {
             return;
         }
 
-        ReleaseApprovalClient();
+        _models.SetApproval(null, null);
         _clientView.ReleaseReview();
     }
 
@@ -8550,13 +7888,13 @@ public sealed class CodingSession : ITurnObserver
         var extended = _settings.ExtendedApproval;
         if (!extended.Enabled)
         {
-            ReleaseExtendedClient();
+            _models.SetExtended(null, null);
             return null;
         }
 
         var reviewer = extended.Reviewer;
         var key = ApprovalClientKey(reviewer);
-        if (_extendedClient is null || _extendedClientKey != key)
+        if (!_models.HasExtended(key))
         {
             if (!TryPrepareReviewerClient(reviewer, extended: true, out var client, out var error) || client is null)
             {
@@ -8566,9 +7904,7 @@ public sealed class CodingSession : ITurnObserver
                         : error);
             }
 
-            ReleaseExtendedClient();
-            _extendedClient = client;
-            _extendedClientKey = key;
+            _models.SetExtended(client, key);
         }
 
         var model = _settings.Catalog.GetModel(new ProviderName(reviewer.Provider!), reviewer.Model!);
@@ -8576,7 +7912,7 @@ public sealed class CodingSession : ITurnObserver
         var system = ApplyPluginPrompt(_prompts.ComposeReviewExtended(context, _placeholders), "review");
         return new ExtendedApprovalReviewer(
             new ModelApprovalReviewer(
-                _extendedClient,
+                _models.Extended!,
                 system,
                 reviewer.ThinkingEffort.ToReasoningOptions(model),
                 request => ExtendedApprovalPrompt.UserText(
@@ -8587,23 +7923,6 @@ public sealed class CodingSession : ITurnObserver
                 "The extended approval reviewer"),
             extended.Trigger,
             extended.IncludePrimaryReview);
-    }
-
-    private void ReleaseExtendedClient()
-    {
-        if (_extendedClient is null)
-        {
-            return;
-        }
-
-        if (!ReferenceEquals(_extendedClient, _client)
-            && !ReferenceEquals(_extendedClient, _approvalClient))
-        {
-            DisposeClient(_extendedClient);
-        }
-
-        _extendedClient = null;
-        _extendedClientKey = null;
     }
 
     /// <summary>
@@ -8628,7 +7947,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void StartTopic(bool announce)
     {
-        var conversation = CompactionText.Conversation(TranscriptExport.ConversationItems(ArchiveSnapshot()));
+        var conversation = CompactionText.Conversation(TranscriptExport.ConversationItems(_archive.Snapshot()));
         if (conversation.Length == 0)
         {
             if (announce)
@@ -8775,24 +8094,23 @@ public sealed class CodingSession : ITurnObserver
 
     private void ReplaceCompactionClient(CompactionModelSettings settings, IStreamingChatClient? client)
     {
-        ReleaseCompactionClient();
         if (client is null)
         {
+            _models.SetCompaction(null, null);
             _compactor = CreateCompactor();
             return;
         }
 
-        _compactionClient = client;
-        _compactionClientKey = CompactionClientKey(settings);
+        _models.SetCompaction(client, CompactionClientKey(settings));
         _compactor = CreateCompactor(CompactionReasoning());
     }
 
     [MemberNotNull(nameof(_compactor))]
     private void BindCompactor()
     {
-        ReleaseCompactionClient();
         if (!_settings.CompactionModel.Enabled)
         {
+            _models.SetCompaction(null, null);
             _compactor = CreateCompactor();
             return;
         }
@@ -8806,8 +8124,7 @@ public sealed class CodingSession : ITurnObserver
                     : error);
         }
 
-        _compactionClient = client;
-        _compactionClientKey = CompactionClientKey(_settings.CompactionModel);
+        _models.SetCompaction(client, CompactionClientKey(_settings.CompactionModel));
         _compactor = CreateCompactor(CompactionReasoning());
     }
 
@@ -8820,7 +8137,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var key = CompactionClientKey(_settings.CompactionModel);
-        if (_compactionClient is not null && _compactionClientKey == key)
+        if (_models.HasCompaction(key))
         {
             return;
         }
@@ -8840,15 +8157,13 @@ public sealed class CodingSession : ITurnObserver
     private void EnsureSessionSummaryClient()
     {
         var key = SessionSummaryClientKey();
-        if (_compactionClient is not null && _compactionClientKey == key)
+        if (_models.HasCompaction(key))
         {
             return;
         }
 
         var client = CreateSummaryClient(_settings);
-        ReleaseCompactionClient();
-        _compactionClient = client;
-        _compactionClientKey = key;
+        _models.SetCompaction(client, key);
         _compactor = CreateCompactor();
     }
 
@@ -8860,26 +8175,10 @@ public sealed class CodingSession : ITurnObserver
         + "\n" + _settings.Speed
         + "\n" + CurrentLimits().SummaryOutputCap();
 
-    private void ReleaseCompactionClient()
-    {
-        if (_compactionClient is null)
-        {
-            return;
-        }
-
-        if (!ReferenceEquals(_compactionClient, _client))
-        {
-            DisposeClient(_compactionClient);
-        }
-
-        _compactionClient = null;
-        _compactionClientKey = null;
-    }
-
     private IChatClient ResolveSummaryClient()
     {
         EnsureCompactionClient();
-        return _compactionClient
+        return _models.Compaction
             ?? throw new InvalidOperationException("The summary client could not be created.");
     }
 
@@ -8890,8 +8189,8 @@ public sealed class CodingSession : ITurnObserver
         var client = _settings.CompactionModel.Enabled
             ? CreateCompactionClient(_settings.CompactionModel)
             : CreateSummaryClient(_settings);
-        owned = !ReferenceEquals(client, _client)
-            && !ReferenceEquals(client, _compactionClient)
+        owned = !ReferenceEquals(client, _models.Work)
+            && !ReferenceEquals(client, _models.Compaction)
             && !ReferenceEquals(client, answerClient);
         return client;
     }
@@ -9122,7 +8421,7 @@ public sealed class CodingSession : ITurnObserver
     private void DiscardQueue()
     {
         _queue.Clear();
-        _resourceDrafts.DiscardQueued();
+        _media.DiscardQueued();
         ShowQueue();
     }
 
@@ -9179,7 +8478,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (SessionCommand.TryParse(trimmed, out var command) && command.Verb == SessionVerb.Child)
         {
-            CloseRecallWindow();
+            _recall.Close();
             await HandleCommandAsync(command, cancellationToken);
             return;
         }
@@ -9229,7 +8528,7 @@ public sealed class CodingSession : ITurnObserver
 
             if (AppliesNextTurn(command))
             {
-                CloseRecallWindow();
+                _recall.Close();
                 RunNextTurnSetting(command);
                 return;
             }
@@ -9249,47 +8548,27 @@ public sealed class CodingSession : ITurnObserver
         var content = SessionContent.Legacy(trimmed);
         if (PrepareSubmittedDraft(content, forQueue: true))
         {
-            QueueFollowUp(AttachPendingImages(content));
+            QueueFollowUp(_media.AttachPendingImages(content, CurrentOrigin));
         }
     }
 
     private bool PrepareSubmittedDraft(SessionContent content, bool forQueue = false, bool requireOwnedImages = false)
     {
-        if (!AcceptsSessionImages && ReferencesImage(content, ImageSnapshot()))
-        {
-            Error("The selected model and provider do not support image input. Remove the images or switch to a model that supports them.");
-            return false;
-        }
-
-        if (requireOwnedImages && content.Attachments.Any(part => part.Kind == ResourceKind.Image
-            && (!_draftImages.TryGetValue(part.Number, out var owner) || owner != CurrentOrigin
-                || _queue.Contents().Any(queued => queued.Attachments.Contains(part)))))
-        {
-            Error("The prompt contains an unavailable image attachment.");
-            return false;
-        }
-
-        if (!_resourceDrafts.Validate(content, CurrentOrigin, GetMaximumAttachmentBytes, out var resourceError))
-        {
-            Error(resourceError);
-            return false;
-        }
-
         var queued = _queue.Contents();
-        if (forQueue && _resourceDrafts.QueueBudgetError(content, queued) is { Length: > 0 } budgetError)
+        var error = _media.SubmissionError(content, CurrentOrigin, CurrentResourceLimits, queued, forQueue, requireOwnedImages);
+        if (error.Length > 0)
         {
-            Error(budgetError);
+            Error(error);
             return false;
         }
 
-        PruneDraftImages(content);
-        _resourceDrafts.Prune(content, CurrentOrigin, queued);
+        _media.PruneDrafts(content, CurrentOrigin, queued, _archive, _transcript, retainDraftImages: false);
         return true;
     }
 
     private void QueueFollowUp(SessionContent content, bool quickPrompt = false)
     {
-        _resourceDrafts.MarkQueued(content, CurrentOrigin);
+        _media.MarkQueued(content, CurrentOrigin);
         _queue.Enqueue(content, CurrentOrigin, interruptAfterTools: !quickPrompt);
         _inputCapture.Value?.MarkQueued();
         ShowQueue();
@@ -9462,7 +8741,7 @@ public sealed class CodingSession : ITurnObserver
 
     internal bool TryRunWhileBusy(SessionCommand command)
     {
-        CloseRecallWindow();
+        _recall.Close();
         switch (command.Verb)
         {
             case SessionVerb.Retry:
@@ -9669,36 +8948,22 @@ public sealed class CodingSession : ITurnObserver
         // from the continuation message the run adds.
         if (!resumePursuit && retryFailedRequest is null)
         {
-            content = attachPendingImages ? AttachPendingImages(input) : input;
+            content = attachPendingImages ? _media.AttachPendingImages(input, CurrentOrigin) : input;
             // Queued submissions were validated together before acceptance.
             // The outbound projection can fall back to labels after a model change.
-            if (!fromQueue && !_resourceDrafts.Validate(content, CurrentOrigin, GetMaximumAttachmentBytes, out var resourceError))
+            if (!fromQueue && !_media.Validate(content, CurrentOrigin, CurrentResourceLimits, out var resourceError))
             {
                 Error(resourceError);
                 return;
             }
 
-            var resources = _resourceDrafts.Take(content, fromQueue);
-            foreach (var part in content.Attachments)
-            {
-                if (part.Kind == ResourceKind.Image)
-                {
-                    _draftImages.Remove(part.Number);
-                }
-            }
-
+            var resources = _media.Take(content, fromQueue);
             content = await _hooks.OnUserMessageAsync(content, cancellationToken);
-            lock (_attachmentsGate)
-            {
-                foreach (var (key, resource) in resources)
-                {
-                    _resources.Add(key, resource);
-                }
-            }
+            _media.Commit(resources);
             Publish(new UserMessageSent(content.ToLegacyText()) { Content = content });
             user = content.ToMessage(ChatRole.User);
             _transcript.Add(user);
-            CommitArchive([user]);
+            _archive.Commit([user]);
         }
 
         _pursueResume = resumePursuit;
@@ -9746,7 +9011,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (user is not null)
         {
-            OpenRecallWindow(user, content);
+            _recall.Open(user, content, CurrentOrigin, _transcript.Count, turnSource);
         }
         Publish(new TurnStarted());
         CheckpointSession();
@@ -10037,7 +9302,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void RunPursueWhileBusy(SessionCommand command, string trimmed)
     {
-        CloseRecallWindow();
+        _recall.Close();
         if (!PursueArguments.TryParse(command.Argument, out var request, out _))
         {
             RefuseCommand(trimmed);
@@ -10147,7 +9412,7 @@ public sealed class CodingSession : ITurnObserver
         try
         {
             client = CreateClient(selected, PluginHttpPurpose.Pursue);
-            owned = !ReferenceEquals(client, _client);
+            owned = !ReferenceEquals(client, _models.Work);
             var checkClient = client;
             response = await SessionRetry.RunAsync(
                 async token =>
@@ -10356,7 +9621,7 @@ public sealed class CodingSession : ITurnObserver
         public void ReloadPrompts() => session.ReloadPrompts();
 
         public ResourceTrimResult TrimResources(int keep, bool includeUserResources) =>
-            session._resourceTrimmer.Trim(session._transcript, session.ImageSnapshot(), session.ResourceSnapshot(),
+            session._resourceTrimmer.Trim(session._transcript, session._media.ImageSnapshot(), session._media.ResourceSnapshot(),
                 keep, includeUserResources);
 
         public IReadOnlyList<PluginStatusFieldRegistration> PluginStatusFields => session._loadedPlugins.StatusFields;
@@ -10382,7 +9647,7 @@ public sealed class CodingSession : ITurnObserver
 
         public void EnsureCompactionClient() => session.EnsureCompactionClient();
 
-        void IResourceModelHost.ReleaseDescriptionClient(ResourceKind kind) => session.ReleaseDescriptionClient(kind);
+        void IResourceModelHost.ReleaseDescriptionClient(ResourceKind kind) => session._models.ReleaseDescription(kind);
 
         public void StartNaming(bool announce) => session.StartTopic(announce);
 
@@ -10396,7 +9661,7 @@ public sealed class CodingSession : ITurnObserver
 
         public void DiscardClient(IStreamingChatClient? client)
         {
-            if (client is not null && !ReferenceEquals(client, session._client))
+            if (client is not null && !ReferenceEquals(client, session._models.Work))
             {
                 DisposeClient(client);
             }
@@ -10538,7 +9803,7 @@ public sealed class CodingSession : ITurnObserver
 
     private Dictionary<int, string> ImageMediaTypes()
     {
-        var images = ImageSnapshot();
+        var images = _media.ImageSnapshot();
         var mediaTypes = new Dictionary<int, string>(images.Count);
         foreach (var pair in images)
         {
@@ -10580,17 +9845,14 @@ public sealed class CodingSession : ITurnObserver
         TurnLimits limits,
         CancellationToken cancellationToken)
     {
-        if (_multimodalClient is not null)
+        if (_models.Multimodal is not null)
         {
-            var client = _multimodalClient;
+            var client = _models.Multimodal;
             var executor = CurrentMultimodalExecutor();
             var reasoning = CurrentReasoning();
             var retry = _settings.Retry.ToOptions();
-            var resourceTrim = _settings.EffectiveResourceTrim;
-            var acceptsImages = AcceptsSessionImages;
-            var resources = ResourceSnapshot()
-                .Where(pair => ResourceFile.InlineDetails(pair.Value).Source.Length <= GetMaximumAttachmentBytes(pair.Key.Kind))
-                .ToDictionary();
+            var resources = new TurnResources(_media, _resourceTrimmer, _settings.EffectiveResourceTrim,
+                AcceptsSessionImages, CurrentResourceLimits);
 
             Task<TurnResult> Run(
                 IReadOnlyList<ChatItem> transcript,
@@ -10601,20 +9863,15 @@ public sealed class CodingSession : ITurnObserver
                     client,
                     executor,
                     limits,
-                    ImageSnapshot(),
+                    resources,
                     this,
                     reasoning,
                     CompactRoundAsync,
                     retry,
-                    ReserveImageNumber,
-                    AddImage,
-                    ImageSnapshot,
                     CommitTurnItems,
                     PrepareOutboundAsync,
                     (response, responseToken) => ReportModelResponseAsync(CurrentModelPurpose(), response, responseToken),
                     _sharedBudget,
-                    (context, held) => _resourceTrimmer.Apply(context,
-                        acceptsImages ? held : new Dictionary<int, ImageAttachment>(), resources, resourceTrim),
                     (request, failedTranscript) =>
                     {
                         if (_pursue is { Status: PursueStatus.Active })
@@ -10632,7 +9889,7 @@ public sealed class CodingSession : ITurnObserver
             return Run(input, cancellationToken);
         }
 
-        var textClient = _client;
+        var textClient = _models.Work;
         var textExecutor = CurrentTextExecutor();
         var textReasoning = CurrentReasoning();
         var textRetry = _settings.Retry.ToOptions();
@@ -10671,34 +9928,9 @@ public sealed class CodingSession : ITurnObserver
         return RunText(input, cancellationToken);
     }
 
-    private SessionContent AttachPendingImages(SessionContent input)
-    {
-        var origin = CurrentOrigin;
-        var mine = _pendingImages.Where(pending => pending.Origin == origin).ToArray();
-        if (mine.Length == 0)
-        {
-            return input;
-        }
-
-        var parts = new List<SessionContentPart>();
-        foreach (var pending in mine)
-        {
-            if (parts.Count > 0)
-            {
-                parts.Add(new SessionTextPart(" "));
-            }
-
-            parts.Add(new SessionAttachmentPart(ResourceKind.Image, pending.Number));
-        }
-
-        _pendingImages.RemoveAll(pending => pending.Origin == origin);
-        var attachments = new SessionContent(parts);
-        return input.IsEmpty ? attachments : input.Append(attachments, "\n\n");
-    }
-
     private bool HasReferencedImages()
     {
-        var images = ImageSnapshot();
+        var images = _media.ImageSnapshot();
         return images.Count > 0 && (
             _queue.Contents().Any(content => ReferencesImage(content, images))
             || _transcript.Any(item => item switch
@@ -10712,146 +9944,8 @@ public sealed class CodingSession : ITurnObserver
     private static bool ReferencesImage(SessionContent content, IReadOnlyDictionary<int, ImageAttachment> images) =>
         content.Attachments.Any(part => part.Kind == ResourceKind.Image && images.ContainsKey(part.Number));
 
-    private void CommitArchive(IReadOnlyList<ChatItem> items)
-    {
-        ArgumentNullException.ThrowIfNull(items);
-        lock (_archiveGate)
-        {
-            foreach (var item in items)
-            {
-                if (item is ChatMessage message && message.Role == ChatRole.System)
-                {
-                    continue;
-                }
-
-                _archive.Add(item);
-            }
-        }
-    }
-
-    private void RecordSummaryInArchive(string summary)
-    {
-        lock (_archiveGate)
-        {
-            _archive.Add(new ChatMessage(ChatRole.System, summary));
-        }
-    }
-
     private IReadOnlyList<ChatItem> SideBaseSnapshot() =>
-        _turnActive ? [.. _transcript] : ArchiveSnapshot();
-
-    private List<ChatItem> ArchiveSnapshot()
-    {
-        lock (_archiveGate)
-        {
-            return [.. _archive];
-        }
-    }
-
-    private (List<ChatItem> Snapshot, int Count) ArchiveSnapshotWithCount()
-    {
-        lock (_archiveGate)
-        {
-            return ([.. _archive], _archive.Count);
-        }
-    }
-
-    private int ArchiveCount()
-    {
-        lock (_archiveGate)
-        {
-            return _archive.Count;
-        }
-    }
-
-    private HashSet<(ResourceKind Kind, int Number)> ReferencedAttachmentMarkers(IReadOnlyList<ChatItem> archiveSnapshot) =>
-        _transcript.Concat(archiveSnapshot)
-            .SelectMany(item => item switch
-            {
-                ChatMessage message when message.Role == ChatRole.User => SessionContent.FromMessage(message).Attachments,
-                ToolResult result => SessionContent.FromToolResult(result).Attachments,
-                _ => []
-            }).Select(part => (part.Kind, part.Number)).ToHashSet();
-
-    private int NextImageNumber() =>
-        ImageSnapshot().Keys.Concat(_unavailableAttachments
-            .Where(static attachment => attachment.Kind == ResourceKind.Image)
-            .Select(static attachment => attachment.Number))
-            .DefaultIfEmpty(0)
-            .Max() + 1;
-
-    private int ReserveImageNumber()
-    {
-        lock (_attachmentsGate)
-        {
-            return _nextImageNumber++;
-        }
-    }
-
-    private void AddImage(ImageAttachment image)
-    {
-        lock (_attachmentsGate)
-        {
-            _images.Add(image.Number, image);
-        }
-    }
-
-    private Dictionary<int, ImageAttachment> ImageSnapshot()
-    {
-        lock (_attachmentsGate)
-        {
-            return new Dictionary<int, ImageAttachment>(_images);
-        }
-    }
-
-    private Dictionary<(ResourceKind Kind, int Number), MultimodalContent> ResourceSnapshot()
-    {
-        lock (_attachmentsGate)
-        {
-            return new Dictionary<(ResourceKind Kind, int Number), MultimodalContent>(_resources);
-        }
-    }
-
-    private void PruneDraftImages(SessionContent input, bool includeQueue = true, bool allOrigins = false)
-    {
-        if (_draftImages.Count == 0)
-        {
-            return;
-        }
-
-        IReadOnlyList<SessionContent> queued = includeQueue ? _queue.Contents() : [];
-        var (archiveSnapshot, archiveCount) = ArchiveSnapshotWithCount();
-        if (ArchiveCount() != archiveCount)
-        {
-            archiveSnapshot = ArchiveSnapshot();
-        }
-
-        var referenced = ReferencedAttachmentMarkers(archiveSnapshot);
-        var draftNumbers = queued.Append(input).SelectMany(content => content.Attachments)
-            .Where(part => part.Kind == ResourceKind.Image).Select(part => part.Number).ToHashSet();
-        var origin = CurrentOrigin;
-        foreach (var (number, owner) in _draftImages.ToArray())
-        {
-            if (!allOrigins && owner != origin)
-            {
-                continue;
-            }
-
-            if (draftNumbers.Contains(number))
-            {
-                continue;
-            }
-
-            _draftImages.Remove(number);
-            if (!referenced.Contains((ResourceKind.Image, number)))
-            {
-                lock (_attachmentsGate)
-                {
-                    _images.Remove(number);
-                }
-            }
-        }
-    }
+        _turnActive ? [.. _transcript] : _archive.Snapshot();
 
     private ContextCompactor CreateCompactor(ReasoningOptions? reasoning = null) =>
         CreateCompactor(() => ResolveSummaryClient(), reasoning);
@@ -10914,20 +10008,16 @@ public sealed class CodingSession : ITurnObserver
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             failure = exception.Message;
-            CloseRecallWindow();
+            _recall.Close();
             _turnFailureSummary = "The turn encountered an unexpected error.";
         }
         finally
         {
-            CancellationTokenSource? source;
-            lock (_recallGate)
-            {
-                _turnActive = false;
-                _turnTask = null;
-                source = _turnSource;
-                _turnSource = null;
-            }
-
+            _recall.EndTurn();
+            _turnActive = false;
+            _turnTask = null;
+            var source = _turnSource;
+            _turnSource = null;
             source?.Dispose();
         }
 
@@ -10945,10 +10035,7 @@ public sealed class CodingSession : ITurnObserver
         if (result is not null)
         {
             _transcript = [.. result.Transcript];
-            lock (_attachmentsGate)
-            {
-                _nextImageNumber = Math.Max(_nextImageNumber, NextImageNumber());
-            }
+            _media.AdvanceImageNumber();
             BindReviewConversation();
             lock (_usageGate)
             {
@@ -10973,10 +10060,7 @@ public sealed class CodingSession : ITurnObserver
                 TurnFailure = true,
                 Failure = _turnFailureDetails ?? new TurnFailureDetails(summary, null, null, summary)
             };
-            lock (_archiveGate)
-            {
-                _archive.Add(recorded.ToArchiveMessage());
-            }
+            _archive.Record(recorded.ToArchiveMessage());
 
             Error(recorded);
         }
@@ -11084,7 +10168,7 @@ public sealed class CodingSession : ITurnObserver
             or ToolsListed
             or DocumentWritten)
         {
-            CloseRecallWindow();
+            _recall.Close();
         }
 
         if (sessionEvent.Origin is null && _requestOrigin.Value is { } origin)
@@ -11107,7 +10191,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void Note(string text)
     {
-        CloseRecallWindow();
+        _recall.Close();
         Publish(new NoteWritten(text));
     }
 
@@ -11115,7 +10199,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void Error(ErrorWritten error)
     {
-        CloseRecallWindow();
+        _recall.Close();
         _inputCapture.Value?.Fail(error.Text);
         Publish(error);
     }
@@ -11160,7 +10244,7 @@ public sealed class CodingSession : ITurnObserver
     {
         if (IsVisibleModelOutput(streamEvent))
         {
-            CloseRecallWindow();
+            _recall.Close();
         }
 
         Publish(new StreamReceived(streamEvent));
@@ -11168,7 +10252,7 @@ public sealed class CodingSession : ITurnObserver
 
     void ITurnObserver.OnRetry(SessionRetryAttempt attempt)
     {
-        CloseRecallWindow();
+        _recall.Close();
         Publish(new RetryScheduled(attempt));
     }
 
@@ -11186,7 +10270,7 @@ public sealed class CodingSession : ITurnObserver
     {
         if (calls.Count > 0)
         {
-            CloseRecallWindow();
+            _recall.Close();
         }
 
         Publish(new ToolCallsIssued(calls));
@@ -11220,7 +10304,7 @@ public sealed class CodingSession : ITurnObserver
 
     private void CaptureTurnFault(string message, string summary)
     {
-        CloseRecallWindow();
+        _recall.Close();
         _turnFault = message;
         _turnFailureSummary = summary;
         var rawNote = _hooks.TakeRawNote();
@@ -11332,7 +10416,7 @@ public sealed class CodingSession : ITurnObserver
         try
         {
             client = CreateClient(_settings, PluginHttpPurpose.SideQuestion);
-            owned = !ReferenceEquals(client, _client);
+            owned = !ReferenceEquals(client, _models.Work);
             var compactor = CreateCompactor(
                 () =>
                 {

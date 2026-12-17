@@ -25,14 +25,11 @@ public sealed class MultimodalStreamingTurn
     private readonly Func<IReadOnlyList<ChatItem>, CancellationToken, Task<CompactionOutcome>>?
         _compactBeforeRound;
     private readonly SessionRetryOptions _retry;
-    private readonly Func<int> _reserveImageNumber;
-    private readonly Action<ImageAttachment> _addImage;
-    private readonly Func<IDictionary<int, ImageAttachment>> _imageSnapshot;
+    private readonly TurnResources _resources;
     private readonly Action<IReadOnlyList<ChatItem>>? _commit;
     private readonly Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>?
         _prepareModel;
     private readonly Func<ChatResponse, CancellationToken, Task>? _onModelResponse;
-    private readonly Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, RequestAttachments>? _selectAttachments;
     private readonly Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? _onRequestFailed;
 
     public MultimodalStreamingTurn(
@@ -45,72 +42,41 @@ public sealed class MultimodalStreamingTurn
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<CompactionOutcome>>?
             compactBeforeRound = null,
         SessionRetryOptions? retry = null)
+        : this(client, executor, limits, new TurnResources(images), observer, reasoning, compactBeforeRound, retry)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        ArgumentNullException.ThrowIfNull(executor);
-        ArgumentNullException.ThrowIfNull(limits);
-        ArgumentNullException.ThrowIfNull(images);
-        _client = client;
-        _executor = executor;
-        _limits = limits;
-        var imageGate = new object();
-        var nextImageNumber = images.Keys.DefaultIfEmpty(0).Max() + 1;
-        _reserveImageNumber = () =>
-        {
-            lock (imageGate)
-            {
-                return nextImageNumber++;
-            }
-        };
-        _addImage = image =>
-        {
-            lock (imageGate)
-            {
-                images.Add(image.Number, image);
-            }
-        };
-        _imageSnapshot = () =>
-        {
-            lock (imageGate)
-            {
-                return new Dictionary<int, ImageAttachment>(images);
-            }
-        };
-        _observer = observer;
-        _reasoning = reasoning;
-        _compactBeforeRound = compactBeforeRound;
-        _retry = retry ?? SessionRetryOptions.Default;
     }
 
     internal MultimodalStreamingTurn(
         IStreamingMultimodalChatClient client,
         IMultimodalToolExecutor executor,
         TurnLimits limits,
-        IDictionary<int, ImageAttachment> images,
+        TurnResources resources,
         ITurnObserver? observer,
         ReasoningOptions? reasoning,
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<CompactionOutcome>>?
             compactBeforeRound,
         SessionRetryOptions? retry,
-        Func<int> reserveImageNumber,
-        Action<ImageAttachment> addImage,
-        Func<IDictionary<int, ImageAttachment>> imageSnapshot,
         Action<IReadOnlyList<ChatItem>>? commit = null,
         Func<IReadOnlyList<ChatItem>, CancellationToken, Task<IReadOnlyList<ChatItem>>>? prepareModel = null,
         Func<ChatResponse, CancellationToken, Task>? onModelResponse = null,
         SharedTurnBudget? budget = null,
-        Func<IReadOnlyList<ChatItem>, IDictionary<int, ImageAttachment>, RequestAttachments>? selectAttachments = null,
         Action<MultimodalChatRequest, IReadOnlyList<ChatItem>>? onRequestFailed = null)
-        : this(client, executor, limits, images, observer, reasoning, compactBeforeRound, retry)
     {
-        _reserveImageNumber = reserveImageNumber;
-        _addImage = addImage;
-        _imageSnapshot = imageSnapshot;
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(executor);
+        ArgumentNullException.ThrowIfNull(limits);
+        _client = client;
+        _executor = executor;
+        _limits = limits;
+        _resources = resources;
+        _observer = observer;
+        _reasoning = reasoning;
+        _compactBeforeRound = compactBeforeRound;
+        _retry = retry ?? SessionRetryOptions.Default;
         _commit = commit;
         _prepareModel = prepareModel;
         _budget = budget;
         _onModelResponse = onModelResponse;
-        _selectAttachments = selectAttachments;
         _onRequestFailed = onRequestFailed;
     }
 
@@ -191,8 +157,7 @@ public sealed class MultimodalStreamingTurn
                 if (request is null)
                 {
                     var outbound = await PrepareOutboundAsync(transcript, linked.Token);
-                    var held = _imageSnapshot();
-                    var attachments = _selectAttachments?.Invoke(outbound, held) ?? new RequestAttachments(held);
+                    var attachments = _resources.Select(outbound);
                     var converted = MultimodalTranscript.Convert(
                         outbound, attachments.Images, pendingResources, attachments.Resources);
                     request = new MultimodalChatRequest(
@@ -493,7 +458,7 @@ public sealed class MultimodalStreamingTurn
                         try
                         {
                             var attachment = CreateAttachment(image.Image);
-                            _addImage(attachment);
+                            _resources.AddImage(attachment);
                             blocks.Add(new SessionAttachmentPart(ResourceKind.Image, attachment.Number));
                         }
                         catch (Exception exception) when (exception is ArgumentException
@@ -544,7 +509,7 @@ public sealed class MultimodalStreamingTurn
 
     private ImageAttachment CreateAttachment(ImageMedia image)
     {
-        var number = _reserveImageNumber();
+        var number = _resources.ReserveImageNumber();
         return image.Source switch
         {
             InlineMediaSource inline => new ImageAttachment(

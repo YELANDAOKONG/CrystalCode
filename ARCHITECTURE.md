@@ -1284,6 +1284,27 @@ submit it through the runner, preserving busy refusals and persistence.
 
 ## Session and turn
 
+`CodingSession` coordinates the turn and publishes events. `SessionArchive`
+owns the locked archive and its snapshots. `SessionRecall` owns the recall
+window, releases its lock before cancellation, and checks the last message
+in both the transcript and archive before restoring a draft. Ending the
+turn stops new recalls. Visible output also invalidates a pending recall.
+`SessionPromptHistory` owns ordered background writes and disables history
+on storage failure.
+
+`SessionModelClients` owns the work, multimodal, review, extended review,
+compaction, and resource description clients. Replacing one role releases
+its previous client only when no other role still uses that instance.
+Provider selection and creation stay in `CodingSession`.
+
+`SessionResources` owns images, audio, video, and documents for one session.
+It coordinates draft ownership, transfer, recall, numbering, and restoration.
+`ResourceInput` validates bytes and workspace files against `ResourceLimits`.
+Image markers retain their existing numbering and pending-image behavior.
+`ResourceDrafts` tracks upload budgets and queued audio, video, and documents.
+`TurnResources` selects request content and stores tool images. Children
+share the session's image number allocator but see only their own images.
+
 The launching front end supplies the creation source (terminal, run,
 server, web, or bridge). Resume keeps the stored source and category override.
 A new session, including clear and fork, uses the current entry source and

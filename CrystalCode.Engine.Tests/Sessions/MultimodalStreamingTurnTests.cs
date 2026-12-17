@@ -7,6 +7,7 @@ using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
 using Crystal.Tools;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Interfaces;
 using CrystalCode.Plugins.Clients;
@@ -51,65 +52,22 @@ public sealed class MultimodalStreamingTurnTests
     }
 
     [Fact]
-    public async Task RunAsync_ClipboardReservationDuringToolImageInsertion_UsesDistinctNumber()
+    public async Task RunAsync_ChildToolAndClipboardShareNumbersButNotRequestContents()
     {
-        var client = new ScriptedClient();
-        var images = new Dictionary<int, ImageAttachment>();
-        var imageGate = new object();
-        var nextNumber = 1;
-        var clipboardNumber = 0;
-        int ReserveNumber()
-        {
-            lock (imageGate)
-            {
-                return nextNumber++;
-            }
-        }
+        var session = new SessionResources();
+        var child = new Dictionary<int, ImageAttachment>();
+        var resources = new TurnResources(session, child, ResourceTrimSettings.Default, true);
+        var clipboardNumber = session.ReserveImageNumber();
+        var turn = new MultimodalStreamingTurn(new ScriptedClient(), new ImageToolExecutor(),
+            TurnLimits.Unlimited, resources, null, null, null, null);
 
-        void AddImage(ImageAttachment image)
-        {
-            lock (imageGate)
-            {
-                if (clipboardNumber == 0)
-                {
-                    clipboardNumber = ReserveNumber();
-                    images.Add(clipboardNumber, new ImageAttachment(
-                        clipboardNumber,
-                        "image/png",
-                        new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }));
-                }
-
-                images.Add(image.Number, image);
-            }
-        }
-
-        Dictionary<int, ImageAttachment> Snapshot()
-        {
-            lock (imageGate)
-            {
-                return new Dictionary<int, ImageAttachment>(images);
-            }
-        }
-
-        var turn = new MultimodalStreamingTurn(
-            client,
-            new ImageToolExecutor(),
-            TurnLimits.Unlimited,
-            Snapshot(),
-            null,
-            null,
-            null,
-            null,
-            ReserveNumber,
-            AddImage,
-            Snapshot);
-
-        var result = await turn.RunAsync(
-            [new ChatMessage(ChatRole.User, "render")]);
+        var result = await turn.RunAsync([new ChatMessage(ChatRole.User, "render")]);
+        session.AddImage(new ImageAttachment(clipboardNumber, "image/png",
+            new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a }));
 
         Assert.Equal(TurnStopReason.Completed, result.StopReason);
-        Assert.Equal(2, clipboardNumber);
-        Assert.Equal([1, 2], images.Keys.Order());
+        Assert.Equal([1, 2], session.ImageSnapshot().Keys.Order());
+        Assert.Equal(2, Assert.Single(resources.Select(result.Transcript).Images).Key);
     }
 
     [Fact]

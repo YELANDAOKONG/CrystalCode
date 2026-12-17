@@ -1,8 +1,7 @@
 namespace CrystalCode.Engine.Configuration;
 
 /// <summary>
-/// Limits how many session resources each model request carries. Only images
-/// exist today; audio and video follow the same limits once supported. A
+/// Limits images, audio, video, and documents in each model request. A
 /// resource outside the limits stays in the session and appears to the model
 /// as its marker text only, such as <c>[Image #N]</c>.
 /// </summary>

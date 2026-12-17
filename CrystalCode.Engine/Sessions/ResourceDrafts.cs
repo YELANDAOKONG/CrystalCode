@@ -39,7 +39,7 @@ internal sealed class ResourceDrafts
         _drafts[key] = (draft.Content, owner, draft.Bytes, draft.Queued);
     }
 
-    public bool Validate(SessionContent content, string? owner, Func<ResourceKind, int> maximumBytes, out string error)
+    public bool Validate(SessionContent content, string? owner, ResourceLimits limits, out string error)
     {
         long inlineBytes = 0;
         long uploadBytes = 0;
@@ -53,7 +53,7 @@ internal sealed class ResourceDrafts
                 return false;
             }
 
-            var limit = maximumBytes(marker.Kind);
+            var limit = limits.GetMaximumAttachmentBytes(marker.Kind);
             if (limit == 0)
             {
                 error = $"The selected model and provider do not support {ResourceKinds.Word(marker.Kind)} input.";
