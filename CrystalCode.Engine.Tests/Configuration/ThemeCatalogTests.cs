@@ -283,4 +283,63 @@ public sealed class ThemeCatalogTests : IDisposable
 
         public int GetHashCode(ThemeGaugeRule obj) => obj.Color.GetHashCode(StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Reload_IsReservedEvenWhenAFileExists()
+    {
+        var home = new CrystalHome(_root);
+        Directory.CreateDirectory(home.ThemesDirectory);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "ReLoAd.json"), "{}");
+        Assert.False(ThemeCatalog.Exists(home, "ReLoAd"));
+        Assert.DoesNotContain("ReLoAd", ThemeCatalog.Names(home));
+        Assert.Throws<ArgumentException>(() => HarnessSettings.CreateDefault().WithTheme("reload"));
+    }
+
+    [Theory]
+    [InlineData(true, "red")]
+    [InlineData(false, "blue")]
+    public void Inheritance_ExpandsChildPaletteAfterMergingEachLayersFallback(bool trueColor, string ink)
+    {
+        var home = new CrystalHome(_root);
+        Directory.CreateDirectory(home.ThemesDirectory);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "parent.json"), """
+            {
+              "extends":"Light", "palette":{"base":"green","alias":"$base"},
+              "heading":"bold $alias on $paper", "status":{"path":"$alias","input":"lime"},
+              "gauges":{"context":[{"from":40,"color":"$alias"}]},
+              "fallback256":{"palette":{"base":"yellow"}}
+            }
+            """);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "child.json"), """
+            {
+              "extends":"parent", "palette":{"base":"red","paper":"white"},
+              "status":{"input":"purple"}, "fallback256":{"palette":{"base":"blue"}}
+            }
+            """);
+
+        Assert.True(ThemeCatalog.TryRead(home, "child", trueColor, out var basis, out var colors, out var gauges, out var error), error);
+        Assert.Equal("light", basis);
+        Assert.Equal("bold " + ink + " on white", colors["heading"]);
+        Assert.Equal(ink, colors["status.path"]);
+        Assert.Equal("purple", colors["status.input"]);
+        Assert.Equal(ink, Assert.Single(gauges["context"]).Color);
+    }
+
+    [Theory]
+    [InlineData("""{"extends":"other"}""", "cycle")]
+    [InlineData("""{"extends":"reload"}""", "extends")]
+    [InlineData("""{"extends":"../escape"}""", "extends")]
+    [InlineData("""{"extends":"absent"}""", "not found")]
+    [InlineData("""{"palette":{"a":"$b","b":"$a"}}""", "cycle")]
+    [InlineData("""{"accent":"bold $missing"}""", "$missing")]
+    [InlineData("""{"palette":{"a":42}}""", "palette")]
+    public void Inheritance_RejectsInvalidReferences(string json, string expected)
+    {
+        var home = new CrystalHome(_root);
+        Directory.CreateDirectory(home.ThemesDirectory);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "bad.json"), json);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "other.json"), """{"extends":"bad"}""");
+        Assert.False(ThemeCatalog.TryRead(home, "bad", out _, out var error));
+        Assert.Contains(expected, error, StringComparison.Ordinal);
+    }
 }

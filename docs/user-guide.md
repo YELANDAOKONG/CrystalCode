@@ -1546,6 +1546,53 @@ chrome are Title Case. Approval cards for edit and write show a short
 `+` / `-` preview of the change. A patch card names each file, then lists its
 removed and added lines; the 12-line cap covers the whole card.
 
+### Theme inheritance and palette variables
+
+Save this as `~/.crystal/themes/paper.json` to start from the built-in light theme.
+
+```json
+{
+  "extends": "light",
+  "palette": {
+    "ink": "#243653",
+    "highlight": "#8453a7",
+    "focus": "$highlight"
+  },
+  "user": "$ink",
+  "heading": "bold $focus",
+  "status": { "path": "$ink" },
+  "fallback256": { "palette": { "highlight": "purple" } }
+}
+```
+
+Save a variation as `~/.crystal/themes/ocean.json` and select it with `/theme ocean`.
+
+```json
+{
+  "extends": "paper",
+  "palette": { "highlight": "teal" },
+  "composerBg": "default"
+}
+```
+
+The inherited heading now uses bold teal. Edit either file and run
+`/theme reload` to refresh the current theme, including a process-only
+`--theme` selection. Reload works during a turn, leaves `config.json` alone
+and keeps the last working colors on failure. The name `reload` is reserved
+regardless of case. Rename any existing theme with that name and update its
+references before using it.
+
+- Use a theme name without a path or extension for `extends`. Omitting it
+  selects `default`. A chain can include up to 32 files.
+- Palette names use letters, digits, dots, dashes and underscores. Names are
+  case-insensitive. Each value is a single color or another variable.
+  Use variables as separate words, as in `bold $ink on $highlight`.
+- Child values override parent values. Grouped colors merge by field.
+  Each child gauge replaces the entire list for that gauge. Variables also
+  work in gauge colors. Missing references and cycles produce errors.
+- On a terminal without true color, each file's `fallback256` values apply
+  immediately after its main values, before the next child file.
+
 ### TUI theme backgrounds
 
 All three built-in themes leave the terminal background visible. A custom
@@ -2234,7 +2281,8 @@ Submitting returns the transcript viewport to the latest output.
 | `/space` | | Switch to the operator space. Creates `{home}/space` when it is missing. Takes no path. Refused while a turn is running |
 | `/trust` | | Show workspace trust, or `on` / `off` / `forget`. `on` asks immediately when this root is not trusted; No exits. `forget` drops this root and takes effect on the next entry. `forget` leaves the operator space trusted |
 | `/rules` | | Show global and project rule files, set both with `on` / `off`, or set one side with `global` or `project` and `on` / `off`. Writes `config.json`. Does not change `instructions.md` or `.crystal.md`. Refused during a turn or compaction |
-| `/theme` | | In the terminal, open a picker: moving the selection applies that theme to the screen at once and shows a sample of every text color and a diff, Enter saves it, and Esc restores the saved theme. Other front ends list the theme and the available names. `/theme <name>` writes `theme` to `config.json` and repaints. Built-in themes are `default`, `dark` (identical to `default`), and `light`. Other themes live only in `~/.crystal/themes/<name>.json`, never in a workspace, and a file named like a built-in is ignored. A file overrides the `default` palette. Each file is an object of color names to Spectre styles. The `status` object accepts `session-cache-input`, `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`, `session-cache-miss`, and `session-cache-miss-rate` to color the cache fields on a custom status line. These values are the active session's reported cache input, token-weighted hit rate, cache reads, writes, uncached input, and miss rate. A fixed `status.session-cache-hit-rate` color is its fallback; `gauges.session-cache-hit-rate` and `gauges.session-cache-miss-rate` color their percentages by inclusive ranges, with first match winning. For example, `{"status": {"session-cache-read": "teal"}, "gauges": {"session-cache-hit-rate": [{"to": 20, "color": "red"}, {"from": 80, "color": "green"}]}}`. The hit rate uses only requests with both a valid input total and cache-read count. Unset metric colors keep the usual `chrome` color. A list may hold 16 gauge rules.
+| `/theme reload` | | Reread the current terminal theme and its parents without saving settings. |
+| `/theme` | | In the terminal, open a picker: moving the selection applies that theme to the screen at once and shows a sample of every text color and a diff, Enter saves it, and Esc restores the saved theme. Other front ends list the theme and the available names. `/theme <name>` writes `theme` to `config.json` and repaints. Built-in themes are `default`, `dark` (identical to `default`), and `light`. Other themes live only in `~/.crystal/themes/<name>.json`, never in a workspace, and a file named like a built-in is ignored. A file overrides its `extends` base or the `default` palette. Each file is an object of color names to Spectre styles. The `status` object accepts `session-cache-input`, `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`, `session-cache-miss`, and `session-cache-miss-rate` to color the cache fields on a custom status line. These values are the active session's reported cache input, token-weighted hit rate, cache reads, writes, uncached input, and miss rate. A fixed `status.session-cache-hit-rate` color is its fallback; `gauges.session-cache-hit-rate` and `gauges.session-cache-miss-rate` color their percentages by inclusive ranges, with first match winning. For example, `{"status": {"session-cache-read": "teal"}, "gauges": {"session-cache-hit-rate": [{"to": 20, "color": "red"}, {"from": 80, "color": "green"}]}}`. The hit rate uses only requests with both a valid input total and cache-read count. Unset metric colors keep the usual `chrome` color. A list may hold 16 gauge rules.
 
 `gauges.context-window` also takes `from` and `to` as numbers of tokens, both ends inclusive and either one optional, as in `{"gauges": {"context-window": [{"from": 1000000, "color": "gold1"}, {"from": 200000, "to": 999999, "color": "yellow"}]}}`. A window may use `match` or `regex` rules too. A from/to rule never holds when the window is unknown.
 

@@ -121,7 +121,11 @@ separate library with no terminal code. The product can:
   single or multiple selection, optional custom answers, and confirmation;
 - select a color theme for the terminal. `config.json` `theme` is a built-in
   (`default`, `dark`, or `light`) or the name of a file in `~/.crystal/themes/<name>.json`, which maps color names
-  to Spectre styles and overrides the default palette. Every built-in theme sets
+  to Spectre styles. A file may use `extends` to inherit a built-in or another
+  Home theme and `palette` to define reusable `$name` colors. The base defaults
+  to `default`. The name `reload` is reserved regardless of case. In the terminal,
+  `/theme reload` rereads the active theme and its parents without saving settings.
+  A failed reload leaves the last working colors in place. Every built-in theme sets
   no background colors, including code blocks, diff lines, and changed words.
   Diff additions and removals use foreground colors and `+` / `-` markers;
   changed words are bold. Custom themes may set `bg` (alias `background`) for

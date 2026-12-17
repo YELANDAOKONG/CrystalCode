@@ -270,14 +270,30 @@ internal sealed class SessionProjection : ISessionObserver
             return;
         }
 
-        if (!ThemeApplier.TryApply(_home, name, out var error))
+        if (ReloadTheme(name) is { } error)
         {
-            _renderer.WriteError("Theme not applied  " + error);
-            return;
+            _renderer.WriteError(error);
         }
+    }
 
-        _theme = name;
-        _renderer.RepaintTheme();
+    internal string? ReloadTheme(string name)
+    {
+        lock (_projectionGate)
+        {
+            if (_home is null)
+            {
+                return "Theme reload unavailable.";
+            }
+
+            if (!ThemeApplier.TryApply(_home, name, out var error))
+            {
+                return "Theme not applied  " + error;
+            }
+
+            _theme = name;
+            _renderer.RepaintTheme();
+            return null;
+        }
     }
 
     private static bool TryCompactionSummary(string text, out string body)

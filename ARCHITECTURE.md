@@ -4048,6 +4048,23 @@ the palette, status styles and gauges. `FrameRow` converts that value back to
 the terminal default and fills remaining unstyled cells and row tails with
 `bg`. `ScreenPainter` redraws all rows when the global background changes.
 
+`ThemeCatalog.TryRead` delegates to `ThemeReader`, which reads the selected file and its `extends` parents once
+per application, with a limit of 32 files. It rejects cycles and invalid names,
+including the reserved command name `reload`. The chain ends at a built-in
+palette, implicitly `default`. From parent to child, each file contributes its
+main values followed by its `fallback256` layer on a reduced-color terminal.
+Grouped styles merge by field and palette entries by name. `ThemeGaugeReader`
+reads whole gauge rule lists from the main layer of each file. `ThemePalette` resolves aliases and expands standalone `$name` tokens
+in styles and gauge colors after merging. Only Display interprets Spectre
+styles. `ThemeApplier` passes the built-in base and merged overrides together
+so validation never switches the active theme prematurely.
+
+`/theme reload` uses the optional `SessionFrontEnd.ReloadTheme` callback in
+both normal and busy command paths. The terminal bypasses the projection's
+same-name check, invalidates the transcript cache on success and repaints.
+Failures report an error without replacing the palette. Reload does not
+publish new preferences or write configuration.
+
 A theme name may also select `~/.crystal/themes/<name>.json`
 (Home only; a workspace file is never read). `ThemeCatalog` in the engine lists
 and reads names and files and touches no console. `SessionPreferences.Theme`

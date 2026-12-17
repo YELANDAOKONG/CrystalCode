@@ -36,6 +36,9 @@ public sealed record SessionFrontEnd(
     public Func<IReadOnlyList<string>, string, CancellationToken, Task<string?>>?
         ChooseThemeAsync { get; init; }
 
+    /// <summary>Reapplies the active theme, returning an error message on failure.</summary>
+    public Func<string, string?>? ReloadTheme { get; init; }
+
     /// <summary>
     /// Creates the sign-in surface for one account provider, given its name and
     /// whether a browser may be opened. The terminal draws it as a popup. A

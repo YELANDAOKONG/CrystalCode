@@ -85,4 +85,31 @@ public sealed class ThemeCommandTests
         Assert.False(asked);
         Assert.Equal("dark", new DiskSettingsStore(session.Home).Load().Theme);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Theme not applied")]
+    public async Task Reload_UsesCurrentThemeWithoutSaving(string? failure)
+    {
+        string? requested = null;
+        using var session = new HeadlessSession(new ScriptedStreamingClient(), settings: Settings.WithTheme("light"),
+            prepare: WriteProviders(Settings), reloadTheme: name =>
+            {
+                requested = name;
+                return failure;
+            });
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.Session.SubmitAsync("/theme ReLoad", CancellationToken.None);
+
+        Assert.Equal("light", requested);
+        Assert.False(File.Exists(session.Home.ConfigPath));
+        if (failure is null)
+        {
+            Assert.Contains(session.Observer.Events.OfType<NoteWritten>(), note => note.Text == "Theme reloaded  light");
+        }
+        else
+        {
+            Assert.Contains(session.Observer.Events.OfType<ErrorWritten>(), error => error.Text == failure);
+        }
+    }
 }

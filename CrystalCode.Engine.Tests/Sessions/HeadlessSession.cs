@@ -41,7 +41,8 @@ internal sealed class HeadlessSession : IDisposable
         Func<string, bool, CrystalCode.Engine.Authentication.Interfaces.ILoginInteraction>? createLogin = null,
         Action<PluginRegistry>? configurePlugins = null,
         Action<ProviderRequestContext>? observeRequest = null,
-        IReadOnlyList<IWebSearchBackend>? builtInSearchBackends = null)
+        IReadOnlyList<IWebSearchBackend>? builtInSearchBackends = null,
+        Func<string, string?>? reloadTheme = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         Observer = new RecordingSessionObserver();
@@ -85,6 +86,7 @@ internal sealed class HeadlessSession : IDisposable
             {
                 ChooseChildAsync = chooseChild,
                 ChooseThemeAsync = chooseTheme,
+                ReloadTheme = reloadTheme,
                 CreateLoginInteraction = createLogin,
                 McpServers = mcpServers ?? []
             },

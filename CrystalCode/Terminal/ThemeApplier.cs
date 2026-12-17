@@ -20,9 +20,8 @@ internal static class ThemeApplier
             return true;
         }
 
-        return ThemeCatalog.TryRead(home, name, Theme.TrueColor, out var colors, out error)
-            && ThemeCatalog.TryReadGauges(home, name, out var gauges, out error)
-            && Theme.TryApply(colors, ToGauges(gauges), out error);
+        return ThemeCatalog.TryRead(home, name, Theme.TrueColor, out var builtIn, out var colors, out var gauges, out error)
+            && Theme.TryApply(builtIn, colors, ToGauges(gauges), out error);
     }
 
     private static Dictionary<string, IReadOnlyList<GaugeRule>> ToGauges(

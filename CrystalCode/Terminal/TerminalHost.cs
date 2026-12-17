@@ -65,6 +65,7 @@ internal sealed class TerminalHost
         {
             SyntaxReady = syntaxCache.SetService,
             ChooseChildAsync = new ChildPicker(renderer).ChooseAsync,
+            ReloadTheme = projection.ReloadTheme,
             ChooseThemeAsync = new ThemePicker(renderer, launch.Home).ChooseAsync,
             CreateLoginInteraction = (provider, openBrowser) => new LoginPopup(renderer, provider, openBrowser)
         };

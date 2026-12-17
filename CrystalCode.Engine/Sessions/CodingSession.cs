@@ -506,6 +506,7 @@ public sealed class CodingSession : ITurnObserver
 
     private IReadOnlyList<SlashCompletion> ThemeCompletions() =>
     [
+        new SlashCompletion("reload", "Reload the current theme", ["reload"]),
         .. ThemeCatalog.Names(_home).Select(name => new SlashCompletion(
             name,
             ThemeCatalog.IsBuiltIn(name) ? "Built-in theme" : "Theme from ~/.crystal/themes",
@@ -5390,6 +5391,11 @@ public sealed class CodingSession : ITurnObserver
     private async Task ChangeThemeAsync(string argument, CancellationToken cancellationToken)
     {
         var name = argument.Trim();
+        if (TryReloadTheme(name))
+        {
+            return;
+        }
+
         if (name.Length == 0)
         {
             if (SettingsBusy || _frontEnd.ChooseThemeAsync is null)
@@ -5416,6 +5422,29 @@ public sealed class CodingSession : ITurnObserver
         }
 
         ApplyTheme(name);
+    }
+
+    private bool TryReloadTheme(string argument)
+    {
+        if (!argument.Equals("reload", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (_frontEnd.ReloadTheme is null)
+        {
+            Error("Theme reload requires the terminal.");
+        }
+        else if (_frontEnd.ReloadTheme(_settings.Theme) is { } error)
+        {
+            Error(error);
+        }
+        else
+        {
+            Note("Theme reloaded  " + _settings.Theme);
+        }
+
+        return true;
     }
 
     private void ShowTheme() =>
@@ -8462,7 +8491,7 @@ public sealed class CodingSession : ITurnObserver
                 {
                     ShowTheme();
                 }
-                else
+                else if (!TryReloadTheme(name))
                 {
                     ApplyTheme(name);
                 }

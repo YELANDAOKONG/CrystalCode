@@ -403,12 +403,19 @@ public static class Theme
     public static bool TryApply(
         IReadOnlyDictionary<string, string> colors,
         IReadOnlyDictionary<string, IReadOnlyList<GaugeRule>> gauges,
+        out string error) => TryApply("default", colors, gauges, out error);
+
+    internal static bool TryApply(
+        string builtIn,
+        IReadOnlyDictionary<string, string> colors,
+        IReadOnlyDictionary<string, IReadOnlyList<GaugeRule>> gauges,
         out string error)
     {
         ArgumentNullException.ThrowIfNull(colors);
         ArgumentNullException.ThrowIfNull(gauges);
         error = string.Empty;
-        var next = new Dictionary<string, string>(DefaultPalette, StringComparer.OrdinalIgnoreCase);
+        var basis = builtIn == "light" ? LightPalette : DefaultPalette;
+        var next = new Dictionary<string, string>(basis, StringComparer.OrdinalIgnoreCase);
         var nextStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var supplied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (token, value) in colors)
