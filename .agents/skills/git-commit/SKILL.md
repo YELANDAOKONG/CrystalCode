@@ -11,11 +11,28 @@ description: >
 
 # Git Commit
 
-## Workflow
+## Select the requested action
+
+Choose the row matching the request before running any command.
+
+| Request | Action |
+| --- | --- |
+| Write a message | Use the supplied diff or inspect the requested changes. Return text only. Leave the index and history untouched. |
+| Commit staged changes | Inspect git diff --cached and commit that exact selection. Leave unstaged hunks alone. |
+| Commit this fix | Inspect git status --short, git diff and git diff --cached. Stage only changes belonging to the fix, including its tests and docs. |
+| Split into commits | Group related hunks by independently understandable change. Verify and commit one group at a time. |
+
+For mixed files select hunks. If unrelated changes are staged, isolate the
+requested selection without disturbing the index contents for other work.
+If scope remains genuinely ambiguous, ask which changes belong. Review the exact
+commit diff, run required checks and verify status afterward. Report the hash
+and any remaining changes. Pushing requires a push request.
+
+## Workflow for a requested commit
 
 1. Inspect the change with `git status`, `git diff`, and `git diff --staged`.
    Use `git log` to see recent subjects when the type is unclear.
-2. If staged and unstaged edits belong to the same change, stage the rest and
+2. If both staged and unstaged edits are requested and belong to the same change, stage the relevant hunks and
    make one commit.
 3. If one commit is not enough, create multiple commits, each with a
    compliant subject.

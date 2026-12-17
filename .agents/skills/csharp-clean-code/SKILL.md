@@ -14,6 +14,37 @@ description: >
 Rules are classified as **Mandatory** (must follow; violations should block merge)
 or **Recommended** (strongly encouraged; exceptions need justification).
 
+## Apply the rules to the current project
+
+Check the target framework, language version, nullable settings, analyzers and
+a nearby implementation. Follow project rules first. Apply the relevant rows to
+changed code. In review, prioritize incorrect behavior and give a reproducing case.
+
+| When editing | Do this |
+| --- | --- |
+| Branches | Use clear conditions and guard clauses. Give meaningful limits names. Preserve the difference between absent, empty, false and zero. |
+| Pattern matching | Handle each meaningful case. For unknown inputs use the contract's fallback or explicit error. Keep compiler exhaustiveness checks useful. |
+| Nullable values | Check at the boundary. Model optional results with nullable types. Use a real guard before dereferencing. |
+| Arguments | Use the framework's argument guards when available or pass nameof(parameter) to the appropriate exception. |
+| Expected misses | Follow the existing Try or optional-result pattern. Preserve unexpected failures and their stack traces with a bare throw on rethrow. |
+| Async calls | Await I/O, pass the caller's cancellation token and keep cancellation distinct from failure. Use Task or Task<T> except where an event signature requires async void. |
+| Disposal | Dispose resources you own with using or await using. Keep borrowed streams open as contracted. Await work before disposing its resources. |
+| Public values | Follow the existing immutability contract. A record containing a mutable list still exposes mutations. Copy inputs when a snapshot is required. |
+| Messages | Use the project's UI resources and diagnostic language. Keep sensitive values out of exceptions. |
+
+## Example: keep a stream alive through the read
+
+```csharp
+private static async Task<string> ReadTextAsync(string path, CancellationToken token)
+{
+    using var reader = File.OpenText(path);
+    return await reader.ReadToEndAsync(token);
+}
+```
+
+This example needs the token overload available on .NET 8+. Returning the
+unfinished operation from a synchronous method would dispose the reader too early.
+
 ## Mandatory Rules
 
 ### 1. File-Scoped Namespaces
@@ -31,10 +62,9 @@ namespace Company.Product.Module
 }
 ```
 
-### 2. English for User-Facing Messages
+### 2. Language for Diagnostics and UI
 
-Exception messages, log output, and UI text must be in English. Non-English
-text can break console encoding and is inaccessible to international tooling.
+Default to plain English for exceptions and logs. Follow project localization rules for UI text. The examples below concern developer diagnostics.
 
 ```csharp
 // Correct
@@ -156,7 +186,7 @@ switch (status)
 
 Do not use top-level statements (C# 9+). Always use an explicit `Main` method
 within a `Program` class. Top-level statements obscure the program entry point
-and prevent explicit `async Task Main`.
+and leave the entry point implicit.
 
 ```csharp
 // Correct
@@ -432,7 +462,7 @@ public async Task<Result> ProcessOrderAsync(Order order)
 
 ### 23. ConfigureAwait(false) in Libraries
 
-Use `ConfigureAwait(false)` in library projects to avoid deadlocks. In
+Use `ConfigureAwait(false)` in libraries when continuations need no captured context. In
 application code (ASP.NET controllers, MAUI, etc.) it is usually unnecessary.
 
 ```csharp
@@ -616,7 +646,7 @@ if (isActive)
 Check in order:
 
 1. Namespace is file-scoped?
-2. Messages and exceptions are in English?
+2. Diagnostics use the project language and UI strings follow localization rules?
 3. Types = PascalCase, locals/params = camelCase, private fields = `_camelCase`, interfaces = `I` prefix?
 4. `string` not `String`, `int` not `Int32`?
 5. All `if`/`for`/`while` have braces?

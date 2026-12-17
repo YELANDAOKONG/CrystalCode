@@ -8,8 +8,7 @@ description: >
   C# Clean Code (in-file style). Trigger even if the user does not say
   "structure", "organization", or "clean code". Never invent src/ or tests/
   roots, compound or acronym namespaces (ShopSystem, MyApp, AI), or an .Api
-  host. Ask the user when the root word, project split, or file placement is
-  uncertain — naming and layout are maintainability, not decoration.
+  host. Reuse existing layout and naming. Resolve routine placement by analogy.
 license: MIT
 ---
 
@@ -17,13 +16,55 @@ license: MIT
 
 This skill constrains **where types live and what they are called** in any
 .NET project: class libraries, consoles, workers, WPF, MAUI, ASP.NET, test
-projects. It does not own statement-level style. Pair it with the
-sibling C# Clean Code skill for file-scoped namespaces, braces, async,
-and one-type-per-file at the syntax level.
+projects. It does not own statement-level style. Pair it with C# Clean Code (csharp-clean-code)
+for file-scoped namespaces, braces, async, and one-type-per-file at the
+syntax level.
 
 Solution Explorer is the first reading surface. Names and folders are the
 map of the system. Inventing a clever layout without asking produces code
 people cannot scan.
+
+## Working in an existing solution
+
+1. Identify the behavior and its owner. Read the nearest project file, a sibling
+   type and its test. Check project references before selecting an assembly.
+2. Put the type beside the closest sibling with the same responsibility. Copy
+   its namespace pattern, visibility and file naming. Choose the closest fit
+   directly when several folders work.
+3. Keep existing product names, acronyms and source roots. For a new project use
+   the supplied name, or derive it from the solution or repository. Prefer clear
+   domain words over vague containers such as Misc or Helpers.
+4. Without a local convention, use one named type per matching file, a file-scoped
+   namespace following the project root and folders, and tests mirroring production.
+   Group related files by feature as the group grows.
+
+## Which assembly?
+
+| Code | Place it with |
+| --- | --- |
+| Rule shared by HTTP and terminal callers | Existing shared logic that owns the decision |
+| HTTP JSON field naming | HTTP adapter |
+| Terminal key binding | Terminal input handling |
+| Test double used by one suite | That suite's test support |
+
+For example, in a solution with CrystalCode.Engine and CrystalCode.Server,
+a new HTTP writer belongs beside existing Server writers. Keep the Engine
+independent of Server. A new folder usually needs no new project.
+
+If a reference would create a cycle, check the existing interface or event
+boundary. Ask only if the task needs an unresolved ownership decision or
+project approval. Follow approvals already given.
+
+## After a move
+
+Search for the old qualified name, imports, explicit compile entries, test
+references and configuration strings. Check public consumers before renaming
+a public type. Build affected projects and run their tests. Verify the dependency
+direction and check that the old file was not left behind.
+
+The layout rules, naming examples, checklist and anti-patterns below describe
+the default convention for a new solution. Existing names, domain terminology,
+platform idioms and repository layout take precedence throughout.
 
 ## 1. Confirm the words before any file exists
 
@@ -65,7 +106,7 @@ One-word plurals used as real categories are fine: `Interfaces`,
 `Entities`, `Controllers`, `Orders`, `Tests`, `Hosting`.
 
 If a platform idiom is itself glued (`ViewModels`, `ValueObjects`),
-**ask** rather than creating that namespace silently.
+follow the established platform idiom.
 
 **Applications are not libraries.** In ordinary non-NuGet systems there
 is no collision to prevent. Do not prefix `Company.` or invent
@@ -188,7 +229,7 @@ How to decide, case by case:
 This mapping is an example, not a skeleton to generate every time. A WPF
 project may want `Views/` and `Models/`. A library may only need
 `Interfaces/`. A worker may only need `Program.cs` and a few types.
-**If several placements are reasonable, ask.**
+If several placements work, mirror the nearest analogous type.
 
 ASP.NET-specific: do not name a project or namespace `Api`. The native
 unit is `Controller`. Prefer `Controllers` as the project or folder. If
@@ -234,7 +275,7 @@ then type. Never drop code into whichever directory is open.
 One use case that needs several files: list the paths, then write. Keep
 that use case together if the user is grouping by feature; keep kinds
 together if they are grouping by kind. When you cannot tell which axis
-they want, **ask**.
+they want, follow the closest feature and keep the files together.
 
 ## 7. Agent workflow
 
@@ -246,9 +287,8 @@ they want, **ask**.
    scaffold a clean-architecture tree into a three-file library.
 4. Write the file: one type, name = type, namespace = path,
    file-scoped namespace, English identifiers.
-5. Reviewing existing code: still report layout and naming defects even
-   when the task is "just fix the logic". Do not deepen a wrong `src/`
-   or `AI.*` tree with new files; flag it and ask to flatten / rename.
+5. In a layout review, report concrete costs of naming or placement choices.
+   During a logic fix, keep the existing layout and avoid unrelated moves.
 
 ## 8. Quick check
 
@@ -259,7 +299,7 @@ they want, **ask**.
 5. Does every `.cs` file contain one top-level type named like the file?
 6. Does `namespace` equal the folder path?
 7. Are contracts grouped instead of piled (`Interfaces/IExample.cs`)?
-8. Did we ask instead of inventing a folder, a split, or a root word?
+8. Did we reuse existing names and respect project boundaries?
 9. Did ASP.NET code avoid `.Api` and avoid a nested `Controllers` folder
    inside a `Controllers` project?
 10. Would a stranger read Solution Explorer and know what the system is?
