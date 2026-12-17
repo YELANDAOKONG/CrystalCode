@@ -318,7 +318,7 @@ public sealed partial class TranscriptLog
                     {
                         PreviewRows = shown + 1
                     });
-                    _committedLines.Add(PanelLines.Top(TranscriptCard.BorderColor(TranscriptKind.User), label, width));
+                    _committedLines.Add(PanelLines.Top(TranscriptCard.BorderColor(TranscriptKind.User), label, width, TranscriptKind.User));
                     _committedLines.AddRange(body.Skip(1).Take(shown));
                     _committedLines.Add(body[^1]);
                     rows[i] = shown + 2;
@@ -382,12 +382,13 @@ public sealed partial class TranscriptLog
             var entry = _entries[index];
             var disclosure = owner is null && entry.Kind is (TranscriptKind.Tool or TranscriptKind.Thinking);
             var color = !disclosure ? null : Failed(index) ? Theme.Fail
-                : entry.Kind == TranscriptKind.Thinking ? Theme.Thinking : Theme.Accent;
+                : entry.Kind == TranscriptKind.Thinking ? Theme.Semantic("thinkingBorder", Theme.Thinking)
+                : Theme.Semantic("toolBorder", Theme.Accent);
             var body = Body(entry, width, indent, color);
             if (color is not null && body.Count > 0)
             {
                 var title = $"▾ {entry.Kind}" + (entry.Kind == TranscriptKind.Tool ? ToolStatus(index) : "");
-                _committedLines.Add(PanelLines.Top(color, title, width - indent).Indent(indent));
+                _committedLines.Add(PanelLines.Top(color, title, width - indent, entry.Kind).Indent(indent));
                 _committedLines.AddRange(body.Skip(1));
             }
             else
@@ -415,7 +416,18 @@ public sealed partial class TranscriptLog
                 _ => role
             } : role;
             var title = $"{(open ? "▾" : "▸")} {caption}";
-            var color = failed ? Theme.Fail : role == "Thinking" ? Theme.Thinking : Theme.Accent;
+            var kind = role switch
+            {
+                "Thinking" => TranscriptKind.Thinking,
+                "Tool" or "Tools" => TranscriptKind.Tool,
+                _ => TranscriptKind.Summary
+            };
+            var color = failed ? Theme.Fail : kind switch
+            {
+                TranscriptKind.Thinking => Theme.Semantic("thinkingBorder", Theme.Thinking),
+                TranscriptKind.Tool => Theme.Semantic("toolBorder", Theme.Accent),
+                _ => Theme.Accent
+            };
             var status = failed ? "Failed" : "";
             if (role == "Tool" && open)
             {
@@ -436,9 +448,9 @@ public sealed partial class TranscriptLog
                 {
                     card =
                     [
-                        PanelLines.Top(color, title, available).Indent(indent),
-                        PanelLines.Body(color, role == "Tool" ? Theme.Tool : Theme.Muted, text, PanelLines.ContentWidth(available)).Indent(indent),
-                        PanelLines.Bottom(color, available).Indent(indent)
+                        PanelLines.Top(color, title, available, kind).Indent(indent),
+                        PanelLines.Body(color, role == "Tool" ? Theme.Tool : Theme.Muted, text, PanelLines.ContentWidth(available), kind).Indent(indent),
+                        PanelLines.Bottom(color, available, kind).Indent(indent)
                     ];
                     _headers[key] = card;
                 }

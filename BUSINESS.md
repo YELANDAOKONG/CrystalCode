@@ -130,8 +130,12 @@ separate library with no terminal code. The product can:
   Diff additions and removals use foreground colors and `+` / `-` markers;
   changed words are bold. Custom themes may set `bg` (alias `background`) for
   the whole frame and `cardBg`, `statusBg`, `composerBg`, `sidebarBg` and
-  `selectedBg` for individual areas. Omitted background tokens, including
-  code and diff colors, inherit `bg`. An explicit `default` shows the terminal
+  `selectedBg` for individual areas. Themes may independently color message
+  backgrounds and borders, assistant prose, Markdown links, quotes and inline
+  code, composer prompts, sidebar headings, focus, disabled options and copied
+  text selections. Omitted role colors keep the existing styles. Card roles
+  inherit `cardBg`, inline code keeps the enclosing background, and omitted
+  surface, fenced code and diff colors inherit `bg`. An explicit `default` shows the terminal
   background even inside a colored area. `/theme` lists and
   selects it and writes `config.json`; `--theme <name>` on `crystal`,
   `crystal space`, and `crystal run` affects that process only. Themes are

@@ -337,7 +337,7 @@ public sealed class ComposerBuffer
                     var truncatedPlaceholder = TextWidth.Truncate(Placeholder, availableWidth);
                     var plain = promptPlain + truncatedPlaceholder;
                     var markup = PromptMarkup(mode, modeColor)
-                        + $"[{Theme.Muted}]{MarkupText.Escape(truncatedPlaceholder)}[/]";
+                        + $"[{Theme.Semantic("placeholder", Theme.Muted)}]{MarkupText.Escape(truncatedPlaceholder)}[/]";
                     lines.Add(new PaintLine(markup, plain));
                 }
                 else
@@ -444,11 +444,11 @@ public sealed class ComposerBuffer
     }
 
     private static string BorderMarkup(string text) =>
-        $"[{Theme.Chrome}]{MarkupText.Escape(text)}[/]";
+        $"[{Theme.Semantic("composerBorder", Theme.Chrome)}]{MarkupText.Escape(text)}[/]";
 
     private string PromptMarkup(string mode, string modeColor) =>
         ShowPrompt
-            ? $"[{modeColor} bold]{MarkupText.Escape(mode)}[/][{Theme.Chrome}] > [/]"
+            ? $"[{modeColor} bold]{MarkupText.Escape(mode)}[/][{Theme.Semantic("prompt", Theme.Chrome)}] > [/]"
             : string.Empty;
 
     private static bool IsNewline(InputKey key)

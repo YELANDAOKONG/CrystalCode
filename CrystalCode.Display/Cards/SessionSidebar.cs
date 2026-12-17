@@ -20,10 +20,10 @@ internal static class SessionSidebar
         foreach (var (name, label, start) in available.Positions(width))
         {
             var gap = start - 4 - tabs.Plain.Length;
-            tabs = Join(tabs, PaintLine.Colored(active == name ? $"bold {Theme.Accent}" : Theme.Muted,
+            tabs = Join(tabs, PaintLine.Colored(active == name ? Theme.Semantic("sidebarHeading", $"bold {Theme.Accent}") : Theme.Muted,
                 new string(' ', gap) + label));
         }
-        var rule = PaintLine.Colored(Theme.Rule, new string('─', content));
+        var rule = PaintLine.Colored(Theme.Semantic("sidebarBorder", Theme.Rule), new string('─', content));
         rows.Add(tabs);
         rows.Add(rule);
         if (active == "Session")
@@ -62,7 +62,7 @@ internal static class SessionSidebar
             }
             AddTodos(rows, items, content, current * capacity, transcript.Count, todoSpacing);
         }
-        var border = PaintLine.Colored(Theme.Rule, " │  ");
+        var border = PaintLine.Colored(Theme.Semantic("sidebarBorder", Theme.Rule), " │  ");
         var result = transcript.ToArray();
         for (var i = 0; i < result.Length; i++)
         {
@@ -117,7 +117,7 @@ internal static class SessionSidebar
             var number = $"{current + 1}/{count}";
             if (tabs.Plain.Length + number.Length >= content)
             {
-                rule = PaintLine.Colored(Theme.Rule, new string('─', content - number.Length - 1) + " " + number);
+                rule = PaintLine.Colored(Theme.Semantic("sidebarBorder", Theme.Rule), new string('─', content - number.Length - 1) + " " + number);
                 rows[1] = rule;
                 return tabs;
             }
@@ -145,7 +145,7 @@ internal static class SessionSidebar
             {
                 rows.Add(PaintLine.Blank);
             }
-            rows.Add(PaintLine.Colored($"bold {Theme.User}", title));
+            rows.Add(PaintLine.Colored(Theme.Semantic("sidebarHeading", $"bold {Theme.User}"), title));
             foreach (var (label, value) in fields)
             {
                 if (string.IsNullOrWhiteSpace(value))

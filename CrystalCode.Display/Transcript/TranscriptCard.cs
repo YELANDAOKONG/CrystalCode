@@ -153,14 +153,25 @@ public static class TranscriptCard
             _ => Theme.Chrome
         };
 
+    internal static string Background(TranscriptKind kind) => kind switch
+    {
+        TranscriptKind.User => Theme.Semantic("userBg", Theme.CardBg),
+        TranscriptKind.Thinking => Theme.Semantic("thinkingBg", Theme.CardBg),
+        TranscriptKind.Tool => Theme.Semantic("toolBg", Theme.CardBg),
+        TranscriptKind.Result => Theme.Semantic("resultBg", Theme.CardBg),
+        TranscriptKind.Error => Theme.Semantic("errorBg", Theme.CardBg),
+        TranscriptKind.Approval => Theme.Semantic("approvalBg", Theme.CardBg),
+        _ => Theme.CardBg
+    };
+
     internal static string BorderColor(TranscriptKind kind) =>
         kind switch
         {
-            TranscriptKind.User => Theme.Chrome,
-            TranscriptKind.Thinking => Theme.Rule,
-            TranscriptKind.Tool => Theme.Chrome,
-            TranscriptKind.Result => Theme.Rule,
-            TranscriptKind.Error => Theme.Fail,
+            TranscriptKind.User => Theme.Semantic("userBorder", Theme.Chrome),
+            TranscriptKind.Thinking => Theme.Semantic("thinkingBorder", Theme.Rule),
+            TranscriptKind.Tool => Theme.Semantic("toolBorder", Theme.Chrome),
+            TranscriptKind.Result => Theme.Semantic("resultBorder", Theme.Rule),
+            TranscriptKind.Error => Theme.Semantic("errorBorder", Theme.Fail),
             TranscriptKind.Summary => Theme.Chrome,
             _ => Theme.Chrome
         };

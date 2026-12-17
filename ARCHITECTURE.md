@@ -4038,7 +4038,7 @@ Themes: `config.json` `theme` names a built-in (`default`, `dark`, `light`; pale
 
 `ThemeCatalog` maps the legacy `background` spelling to `bg` before merging
 `fallback256`. `ThemeBackgrounds` validates single colors and resolves missing
-local background keys against `bg`. `FrameRows` fills the status and composer
+base surface backgrounds against `bg`. `FrameRows` fills the status and composer
 rows, `SessionSidebar` fills its own columns, and `PanelLines` and
 `WidgetPaint.CardLines` fill cards. `selectedBg` overrides a background in
 the selected style. Code and diff renderers use the same inheritance rules.
@@ -4047,6 +4047,17 @@ terminal transparency through nested markup using an RGB value unused by
 the palette, status styles and gauges. `FrameRow` converts that value back to
 the terminal default and fills remaining unstyled cells and row tails with
 `bg`. `ScreenPainter` redraws all rows when the global background changes.
+
+`Theme.Semantic` resolves optional styles at the point of use so that
+each view retains its existing fallback. `TranscriptCard` chooses role
+backgrounds and borders for live, committed and folded cards. Approval
+widgets resolve the border when drawn. A theme change invalidates live panel
+rows as well as committed rows. `TranscriptLog` applies the assistant style
+around Markdown, leaving nested styles in control. `MarkdownRenderer` marks
+link spans without changing visible offsets, and keeps built-in rendering
+independent of optional styles. `selectionBg` controls the transcript text
+range in `PaintLine.Highlight` and falls back to reverse video. The complete
+token list and fallbacks are in [the user guide](docs/user-guide.md#semantic-theme-colors).
 
 `ThemeCatalog.TryRead` delegates to `ThemeReader`, which reads the selected file and its `extends` parents once
 per application, with a limit of 32 files. It rejects cycles and invalid names,

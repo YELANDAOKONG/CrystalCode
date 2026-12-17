@@ -218,12 +218,12 @@ public sealed class QuestionPrompt : IUserPrompt
         {
             var header = MarkupText.Escape(flow.Questions[index].Header);
             tabs.Add(index == flow.Tab
-                ? $"[{Theme.Accent} bold]{header}[/]"
+                ? $"[{Theme.Semantic("focused", Theme.Accent)} bold]{header}[/]"
                 : $"[{Theme.Muted}]{header}[/]");
         }
 
         tabs.Add(flow.IsConfirm
-            ? $"[{Theme.Accent} bold]Confirm[/]"
+            ? $"[{Theme.Semantic("focused", Theme.Accent)} bold]Confirm[/]"
             : $"[{Theme.Muted}]Confirm[/]");
         return new Markup(string.Join($" [{Theme.Chrome}]|[/] ", tabs));
     }
@@ -247,7 +247,7 @@ public sealed class QuestionPrompt : IUserPrompt
                 ? $"[{(flow.IsPicked(option.Label) ? "x" : " ")}]"
                 : $"{index + 1}.";
             grid.AddRow(
-                new Markup($"[{Theme.Accent}]{cursor}[/]"),
+                new Markup($"[{Theme.Semantic("focused", Theme.Accent)}]{cursor}[/]"),
                 new Markup($"[{Theme.User}]{MarkupText.Escape(marker + " " + option.Label)}[/]"),
                 new Markup($"[{Theme.Muted}]{MarkupText.Escape(option.Description)}[/]"));
         }
@@ -262,7 +262,7 @@ public sealed class QuestionPrompt : IUserPrompt
                 ? "Enter a free-form answer"
                 : flow.CurrentCustom;
             grid.AddRow(
-                new Markup($"[{Theme.Accent}]{cursor}[/]"),
+                new Markup($"[{Theme.Semantic("focused", Theme.Accent)}]{cursor}[/]"),
                 new Markup($"[{Theme.User}]{MarkupText.Escape(marker + " Type your own answer")}[/]"),
                 new Markup($"[{Theme.Muted}]{MarkupText.Escape(description)}[/]"));
         }

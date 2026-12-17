@@ -100,7 +100,7 @@ internal sealed class TrustPrompt : IWorkspaceTrustPrompt
     private static IRenderable Choice(bool selected, string label)
     {
         var mark = selected ? ">" : " ";
-        var style = selected ? Theme.Accent + " bold" : Theme.Muted;
+        var style = selected ? Theme.Semantic("focused", Theme.Accent) + " bold" : Theme.Muted;
         return new Markup($"[{style}]{mark} {label}[/]");
     }
 }

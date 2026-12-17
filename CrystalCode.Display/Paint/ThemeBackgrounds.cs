@@ -10,11 +10,18 @@ internal static class ThemeBackgrounds
         "codeBg", "diffAddedBg", "diffRemovedBg", "diffAddedWord", "diffRemovedWord"
     ];
 
-    internal static bool IsLocal(string name) => Local.Contains(name, StringComparer.OrdinalIgnoreCase);
+    private static readonly string[] Optional =
+    [
+        "userBg", "assistantBg", "thinkingBg", "toolBg", "resultBg", "errorBg",
+        "approvalBg", "inlineCodeBg", "selectionBg"
+    ];
+
+    internal static bool IsLocal(string name) =>
+        Local.Contains(name, StringComparer.OrdinalIgnoreCase) || Optional.Contains(name, StringComparer.OrdinalIgnoreCase);
 
     internal static bool Resolve(Dictionary<string, string> palette, HashSet<string> supplied, out string error)
     {
-        foreach (var key in Local.Prepend("bg"))
+        foreach (var key in Local.Prepend("bg").Concat(Optional.Where(palette.ContainsKey)))
         {
             if (key != "bg" && !supplied.Contains(key))
             {
@@ -44,7 +51,7 @@ internal static class ThemeBackgrounds
         IEnumerable<string> status,
         IEnumerable<GaugeRule> gauges)
     {
-        var backgrounds = Local.Prepend("bg").Select(key => Style.Parse(palette[key]).Foreground).ToHashSet();
+        var backgrounds = Local.Prepend("bg").Concat(Optional.Where(palette.ContainsKey)).Select(key => Style.Parse(palette[key]).Foreground).ToHashSet();
         if (backgrounds.Count < 2 || !backgrounds.Contains(Color.Default))
         {
             return null;

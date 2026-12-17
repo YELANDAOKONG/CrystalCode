@@ -74,7 +74,7 @@ internal sealed class LivePanelCache
         _kind = kind;
         _width = panelWidth;
         _length = text.Length;
-        _border = _foldable ? Theme.Thinking : TranscriptCard.BorderColor(kind);
+        _border = _foldable ? Theme.Semantic("thinkingBorder", Theme.Thinking) : TranscriptCard.BorderColor(kind);
         _color = TranscriptCard.Color(kind);
         _contentWidth = PanelLines.ContentWidth(panelWidth);
         _body.Clear();
@@ -105,10 +105,10 @@ internal sealed class LivePanelCache
         _lines.RemoveRange(paintFrom, _lines.Count - paintFrom);
         for (var i = insertAt; i < _body.Count; i++)
         {
-            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth).Indent(_indent));
+            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth, _kind).Indent(_indent));
         }
 
-        _lines.Add(PanelLines.Bottom(_border, _width).Indent(_indent));
+        _lines.Add(PanelLines.Bottom(_border, _width, _kind).Indent(_indent));
         _length = text.Length;
     }
 
@@ -117,12 +117,12 @@ internal sealed class LivePanelCache
         _lines.Clear();
         var header = TranscriptCard.Header(_kind) ?? string.Empty;
         _lines.Add(PanelLines.Top(_border,
-            _foldable ? "▾ " + header : header, _width).Indent(_indent));
+            _foldable ? "▾ " + header : header, _width, _kind).Indent(_indent));
         for (var i = 0; i < _body.Count; i++)
         {
-            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth).Indent(_indent));
+            _lines.Add(PanelLines.Body(_border, _color, _body[i].Text, _contentWidth, _kind).Indent(_indent));
         }
 
-        _lines.Add(PanelLines.Bottom(_border, _width).Indent(_indent));
+        _lines.Add(PanelLines.Bottom(_border, _width, _kind).Indent(_indent));
     }
 }

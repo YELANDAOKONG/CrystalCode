@@ -11,6 +11,17 @@ namespace CrystalCode.Display.Paint;
 /// </summary>
 public static class Theme
 {
+    // These styles are optional because the same role can have different
+    // defaults in a live panel, a collapsed header and a regular card.
+    private static readonly HashSet<string> SemanticStyles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "userBorder", "assistant", "thinkingBorder", "toolBorder", "resultBorder",
+        "errorBorder", "approvalBorder", "composerBorder", "placeholder", "prompt",
+        "sidebarBorder", "sidebarHeading", "link", "quote", "inlineCode", "disabled", "focused"
+    };
+
+    internal static string Semantic(string name, string fallback) => _current.GetValueOrDefault(name, fallback);
+
     public static string Background => Bg;
 
     internal static Color? TransparencyMarker { get; private set; }
@@ -441,7 +452,7 @@ public static class Theme
                 continue;
             }
 
-            if (!DefaultPalette.ContainsKey(name))
+            if (!DefaultPalette.ContainsKey(name) && !SemanticStyles.Contains(name) && !ThemeBackgrounds.IsLocal(name))
             {
                 error = "Unknown theme color  " + name;
                 return false;
@@ -459,6 +470,16 @@ public static class Theme
         if (!ThemeBackgrounds.Resolve(next, supplied, out error))
         {
             return false;
+        }
+
+        if (next.TryGetValue("inlineCodeBg", out var inlineBackground))
+        {
+            var inline = next.GetValueOrDefault("inlineCode", next["code"]);
+            if (HasBackground(inline) || !Style.TryParse(inline + " on " + inlineBackground, out _))
+            {
+                error = "Invalid theme color  inlineCode must combine with inlineCodeBg";
+                return false;
+            }
         }
 
         // Code blocks are drawn as "[code on codeBg]". Neither token can carry

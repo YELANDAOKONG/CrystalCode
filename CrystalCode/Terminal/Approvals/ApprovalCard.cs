@@ -162,11 +162,10 @@ public static class ApprovalCard
         {
             Header = new PanelHeader(MarkupText.Escape(TerminalText.Reveal(header))),
             Border = BoxBorder.Rounded,
-            BorderStyle = Style.Parse(Theme.Chrome),
             Padding = new Padding(1, 0, 1, 0),
             Expand = expand
         };
-        return new Padder(panel, new Padding(2, 0, 0, 0));
+        return new ApprovalWidget(panel);
     }
 
     private static void AddVerdictLines(

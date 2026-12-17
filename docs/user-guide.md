@@ -1596,8 +1596,8 @@ references before using it.
 ### TUI theme backgrounds
 
 All three built-in themes leave the terminal background visible. A custom
-theme can fill the screen with `bg` (also accepted as `background`). Each
-omitted background key inherits `bg`. Set a key to `"default"` to show the
+theme can fill the screen with `bg` (also accepted as `background`). Omitted
+base surface, fenced code and diff backgrounds inherit `bg`. Set a key to `"default"` to show the
 terminal background even when the surrounding area has a color.
 
 Save this example as `~/.crystal/themes/night.json` and run `/theme night`
@@ -1628,6 +1628,56 @@ the selected style and overrides its inline background. `diffAddedBg`,
 `diffRemovedBg`, `diffAddedWord` and `diffRemovedWord` independently control
 line and changed-word backgrounds. On terminals without true color,
 `fallback256` overrides named keys before missing keys inherit `bg`.
+
+### Semantic theme colors
+
+You can override individual parts of a theme without changing every component
+that shares its accent or border color. All the keys below are optional.
+Background keys take one color or `"default"` for the terminal background.
+Other keys accept Spectre styles such as `"bold $accent"`.
+
+| Area | Keys | Behavior when omitted |
+| --- | --- | --- |
+| User message | `userBg`, `userBorder` | Card background and chrome border |
+| Assistant response | `assistant`, `assistantBg` | Existing Markdown styles over the global background |
+| Thinking | `thinkingBg`, `thinkingBorder` | Card background and the current rule or thinking style |
+| Tool call | `toolBg`, `toolBorder` | Card background and the current chrome or disclosure style |
+| Tool result | `resultBg`, `resultBorder` | Card background and rule border |
+| Error | `errorBg`, `errorBorder` | Card background and failure border |
+| Approval | `approvalBg`, `approvalBorder` | Card background and chrome border |
+| Composer | `composerBorder`, `placeholder`, `prompt` | Chrome frame, muted hint and chrome `>` separator. The mode label retains its own color. |
+| Sidebar | `sidebarBorder`, `sidebarHeading` | Rule separators and existing active tab and section styles |
+| Markdown | `link`, `quote`, `inlineCode`, `inlineCodeBg` | Existing text, chrome quote body and code foreground on the enclosing background |
+| Interaction | `disabled`, `focused`, `selectionBg` | Existing disabled quick prompt and focus styles, reverse video for selected transcript text |
+
+`link` colors visible Markdown links and HTTP(S) URLs without changing their
+text. `inlineCodeBg` applies to backtick spans. Use `codeBg` for fenced blocks.
+`selectionBg` applies to a range of text being copied. Use `selectedBg` for
+menu items. Focus styling applies to settings, search prompts, trust choices
+and question navigation.
+
+For example, save this as `~/.crystal/themes/reading.json`, select it with
+`/theme reading`, then use `/theme reload` after editing the file.
+
+```json
+{
+  "extends": "dark",
+  "palette": {
+    "iris": "#b4befe",
+    "paper": "#242438"
+  },
+  "userBorder": "$iris",
+  "userBg": "$paper",
+  "assistant": "#cdd6f4",
+  "toolBorder": "#94e2d5",
+  "thinkingBg": "default",
+  "composerBorder": "$iris",
+  "link": "underline $iris",
+  "inlineCode": "#f9e2af",
+  "inlineCodeBg": "$paper",
+  "selectionBg": "#45475a"
+}
+```
 
 ### Syntax highlighting
 

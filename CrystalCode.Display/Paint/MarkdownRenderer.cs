@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace CrystalCode.Display.Paint;
 
@@ -197,6 +198,7 @@ public sealed partial class MarkdownRenderer
         StringBuilder markup)
     {
         var body = ApplyInline(text, pieces, scratch);
+        var quote = ReferenceEquals(this, _builtIn) ? _style(nameof(Theme.Chrome)) : Theme.Semantic("quote", Theme.Chrome);
         var availWidth = Math.Max(width - 6, 8);
         if (body.Length == 0)
         {
@@ -210,7 +212,7 @@ public sealed partial class MarkdownRenderer
             var end = NextWrap(body, start, availWidth);
             var plain = "  │ " + body[start..end];
             markup.Clear();
-            markup.Append("  [").Append(_style(nameof(Theme.Muted))).Append("]│[/] [").Append(_style(nameof(Theme.Chrome))).Append(']');
+            markup.Append("  [").Append(_style(nameof(Theme.Muted))).Append("]│[/] [").Append(quote).Append(']');
             AppendMarkup(markup, body, start, end, pieces);
             markup.Append("[/]");
             lines.Add(new PaintLine(markup.ToString(), plain));
@@ -571,12 +573,55 @@ public sealed partial class MarkdownRenderer
         return end;
     }
 
+    private static readonly Regex Links = new(
+        @"\[[^\]\r\n]+\]\([^\s)]+\)|https?://[^\s<>\[\]]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    // Keep the original Markdown text and offsets so wrapping and copy stay aligned.
+    private static void AddPlain(string text, int source, int start, int length, List<InlinePiece> pieces)
+    {
+        if (Theme.Semantic("link", string.Empty).Length == 0)
+        {
+            pieces.Add(new InlinePiece(start, start + length, InlineKind.Plain));
+            return;
+        }
+
+        var offset = 0;
+        foreach (var match in Links.EnumerateMatches(text.AsSpan(source, length)))
+        {
+            if (offset < match.Index)
+            {
+                pieces.Add(new InlinePiece(start + offset, start + match.Index, InlineKind.Plain));
+            }
+
+            offset = match.Index + match.Length;
+            pieces.Add(new InlinePiece(start + match.Index, start + offset, InlineKind.Link));
+        }
+
+        if (offset < length)
+        {
+            pieces.Add(new InlinePiece(start + offset, start + length, InlineKind.Plain));
+        }
+    }
+
+    private string InlineCodeStyle()
+    {
+        if (ReferenceEquals(this, _builtIn))
+        {
+            return _style(nameof(Theme.Code));
+        }
+
+        var style = Theme.Semantic("inlineCode", Theme.Code);
+        var background = Theme.Semantic("inlineCodeBg", string.Empty);
+        return background.Length == 0 ? style : style + " on " + Theme.PaintColor(background);
+    }
+
     private static string ApplyInline(string text, List<InlinePiece> pieces, StringBuilder visible)
     {
         pieces.Clear();
         if (!ContainsMarker(text))
         {
-            pieces.Add(new InlinePiece(0, text.Length, InlineKind.Plain));
+            AddPlain(text, 0, 0, text.Length, pieces);
             return text;
         }
 
@@ -602,7 +647,7 @@ public sealed partial class MarkdownRenderer
             visible.Append(text, index, next - index);
             if (visible.Length > plainStart)
             {
-                pieces.Add(new InlinePiece(plainStart, visible.Length, InlineKind.Plain));
+                AddPlain(text, index, plainStart, next - index, pieces);
             }
 
             index = next;
@@ -638,7 +683,7 @@ public sealed partial class MarkdownRenderer
             }
 
             var slice = text[from..to];
-            if (piece.Kind == InlineKind.Plain)
+            if (piece.Kind == InlineKind.Plain || (piece.Kind == InlineKind.Link && ReferenceEquals(this, _builtIn)))
             {
                 markup.Append(MarkupText.Escape(slice));
                 continue;
@@ -646,7 +691,8 @@ public sealed partial class MarkdownRenderer
 
             markup.Append(piece.Kind switch
             {
-                InlineKind.Code => $"[{_style(nameof(Theme.Code))}]",
+                InlineKind.Code => $"[{InlineCodeStyle()}]",
+                InlineKind.Link => $"[{Theme.Semantic("link", Theme.Accent)}]",
                 InlineKind.Bold => "[bold]",
                 InlineKind.Italic => "[italic]",
                 InlineKind.Strike => "[strikethrough]",
@@ -1584,6 +1630,7 @@ public sealed partial class MarkdownRenderer
     private enum InlineKind
     {
         Plain,
+        Link,
         Code,
         Bold,
         Italic,

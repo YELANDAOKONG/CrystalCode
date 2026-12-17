@@ -54,9 +54,9 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             {
                 "On" => Theme.Ok,
                 "Off" => Theme.Muted,
-                _ => active ? Theme.Selected : Theme.Chrome
+                _ => active ? Theme.Semantic("focused", Theme.Selected) : Theme.Chrome
             };
-            lines[row] = $"[{(active ? Theme.Selected : Theme.User)}]{marker}{name}[/][{color}]{choice}[/]";
+            lines[row] = $"[{(active ? Theme.Semantic("focused", Theme.Selected) : Theme.User)}]{marker}{name}[/][{color}]{choice}[/]";
             var description = $"[{Theme.Muted}]{MarkupText.Escape(hint)}[/]";
             if (detailed)
             {

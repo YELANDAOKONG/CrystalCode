@@ -20,6 +20,7 @@ using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
+using CrystalCode.Terminal.Approvals;
 
 namespace CrystalCode.Terminal;
 
@@ -3444,7 +3445,8 @@ public sealed partial class SessionRenderer : IDisposable
 
         if (_overlayWidget is not null)
         {
-            return WidgetPaint.CardLines(_overlayWidget, width);
+            return WidgetPaint.CardLines(_overlayWidget, width,
+                _overlayWidget is ApprovalWidget ? TranscriptCard.Background(TranscriptKind.Approval) : Theme.CardBg);
         }
 
         if (_modalOverlay.Count > 0)

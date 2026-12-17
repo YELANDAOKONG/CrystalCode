@@ -145,7 +145,7 @@ public sealed class ResumePicker(
             frame[1] = FilterTabs(width);
         }
 
-        Write(frame, 2, Theme.Accent, "Search > " + TerminalText.SanitizeLine(_query), width);
+        Write(frame, 2, Theme.Semantic("focused", Theme.Accent), "Search > " + TerminalText.SanitizeLine(_query), width);
         if (_moving)
         {
             var target = _destination?.ToString() ?? $"Default ({_matches[_selected].DefaultGroup})";

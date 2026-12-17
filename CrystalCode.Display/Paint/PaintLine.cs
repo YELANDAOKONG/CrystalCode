@@ -65,6 +65,8 @@ public readonly record struct PaintLine(string Markup, string Plain)
         var end = TextWidth.FitEnd(Plain, start, Plain.Length, right - left);
         var result = new System.Text.StringBuilder();
         var position = 0;
+        var background = Theme.Semantic("selectionBg", string.Empty);
+        var open = background.Length == 0 ? "[reverse]" : $"[on {Theme.PaintColor(background)}]";
         var active = false;
         for (var i = 0; i < Markup.Length;)
         {
@@ -73,7 +75,7 @@ public readonly record struct PaintLine(string Markup, string Plain)
             var highlight = tag < 0 && position >= start && position < end;
             if (active != highlight)
             {
-                result.Append(highlight ? "[reverse]" : "[/]");
+                result.Append(highlight ? open : "[/]");
                 active = highlight;
             }
             var next = tag >= 0 ? tag + 1 : i + (escaped ? 2 : 1);

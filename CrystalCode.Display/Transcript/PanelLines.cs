@@ -89,16 +89,16 @@ internal static class PanelLines
         var border = borderColor ?? TranscriptCard.BorderColor(kind);
         var color = TranscriptCard.Color(kind);
         var contentWidth = ContentWidth(panelWidth);
-        lines.Add(Top(border, header, panelWidth));
+        lines.Add(Top(border, header, panelWidth, kind));
         for (var i = 0; i < body.Count; i++)
         {
-            lines.Add(Body(border, color, body[i].Text, contentWidth));
+            lines.Add(Body(border, color, body[i].Text, contentWidth, kind));
         }
 
-        lines.Add(Bottom(border, panelWidth));
+        lines.Add(Bottom(border, panelWidth, kind));
     }
 
-    internal static PaintLine Top(string border, string header, int panelWidth)
+    internal static PaintLine Top(string border, string header, int panelWidth, TranscriptKind kind)
     {
         var inner = Math.Max(panelWidth - OuterPad, 3);
         var dashes = inner - header.Length - 3;
@@ -110,17 +110,17 @@ internal static class PanelLines
         }
 
         var rule = "╭─" + header + new string('─', dashes) + "╮";
-        return Rule(border, rule);
+        return Rule(border, rule, kind);
     }
 
-    internal static PaintLine Bottom(string border, int panelWidth)
+    internal static PaintLine Bottom(string border, int panelWidth, TranscriptKind kind)
     {
         var inner = Math.Max(panelWidth - OuterPad, 2);
         var rule = "╰" + new string('─', inner - 2) + "╯";
-        return Rule(border, rule);
+        return Rule(border, rule, kind);
     }
 
-    internal static PaintLine Body(string border, string color, string content, int contentWidth)
+    internal static PaintLine Body(string border, string color, string content, int contentWidth, TranscriptKind kind)
     {
         var columns = TextWidth.Measure(content);
         if (columns > contentWidth)
@@ -143,14 +143,14 @@ internal static class PanelLines
 
         markup.Append(' ', gap + 1);
         markup.Append('[').Append(border).Append("]│[/]");
-        return new PaintLine(markup.ToString(), plain).WithBackground(Theme.CardBg, margin: OuterPad);
+        return new PaintLine(markup.ToString(), plain).WithBackground(TranscriptCard.Background(kind), margin: OuterPad);
     }
 
-    private static PaintLine Rule(string border, string rule)
+    private static PaintLine Rule(string border, string rule, TranscriptKind kind)
     {
         var plain = new string(' ', OuterPad) + rule;
         var markup = new string(' ', OuterPad) + "[" + border + "]" + rule + "[/]";
-        return new PaintLine(markup, plain).WithBackground(Theme.CardBg, margin: OuterPad);
+        return new PaintLine(markup, plain).WithBackground(TranscriptCard.Background(kind), margin: OuterPad);
     }
 
     private static void WrapParagraph(

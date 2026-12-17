@@ -420,6 +420,7 @@ public sealed partial class TranscriptLog
         _messages = null;
         _headers.Clear();
         _bodyCache.Clear();
+        _livePanel.Clear();
         ClearOtherLive();
         if (requestSyntax)
         {
@@ -745,13 +746,19 @@ public sealed partial class TranscriptLog
 
         if (entry.Widget is not null)
         {
-            lines.AddRange(WidgetPaint.CardLines(entry.Widget, width));
+            lines.AddRange(WidgetPaint.CardLines(entry.Widget, width, TranscriptCard.Background(entry.Kind)));
             return lines;
         }
 
         if (entry.Kind == TranscriptKind.Assistant)
         {
-            lines.AddRange(MarkdownRenderer.Render(entry.Text, width, SyntaxTokens));
+            var foreground = Theme.Semantic("assistant", string.Empty);
+            var background = Theme.Semantic("assistantBg", Theme.Bg);
+            foreach (var line in MarkdownRenderer.Render(entry.Text, width, SyntaxTokens))
+            {
+                var styled = foreground.Length == 0 ? line : line with { Markup = $"[{foreground}]{line.Markup}[/]" };
+                lines.Add(styled.WithBackground(background, width));
+            }
             return lines;
         }
 
@@ -771,7 +778,7 @@ public sealed partial class TranscriptLog
             var resultCard = TranscriptCard.TryCreate(entry.Kind, displayText);
             if (resultCard is not null)
             {
-                lines.AddRange(WidgetPaint.CardLines(resultCard, width));
+                lines.AddRange(WidgetPaint.CardLines(resultCard, width, TranscriptCard.Background(entry.Kind)));
                 return lines;
             }
         }
@@ -817,7 +824,7 @@ public sealed partial class TranscriptLog
         kind switch
         {
             TranscriptKind.User => Theme.User,
-            TranscriptKind.Assistant => Theme.User,
+            TranscriptKind.Assistant => Theme.Semantic("assistant", Theme.User),
             TranscriptKind.Thinking => Theme.Thinking,
             TranscriptKind.Tool => Theme.Tool,
             TranscriptKind.Result => Theme.Ok,

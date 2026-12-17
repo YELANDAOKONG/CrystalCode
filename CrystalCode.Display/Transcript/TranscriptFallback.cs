@@ -19,6 +19,7 @@ public static class TranscriptFallback
             TranscriptKind.Tool => Theme.Tool,
             TranscriptKind.Approval => Theme.Review,
             TranscriptKind.User => Theme.User,
+            TranscriptKind.Assistant => Theme.Semantic("assistant", Theme.Chrome),
             TranscriptKind.Summary => Theme.User,
             _ => Theme.Chrome
         };

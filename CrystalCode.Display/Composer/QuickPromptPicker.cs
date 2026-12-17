@@ -236,7 +236,7 @@ public sealed class QuickPromptPicker(IReadOnlyList<QuickPromptOption> options, 
     private PaintLine SearchLine(int inner)
     {
         var text = TextWidth.Truncate(_search.Text, Math.Max(1, inner - 9));
-        return new PaintLine($"[{Theme.Accent}]Search > [/]{MarkupText.Escape(text)}", "Search > " + text);
+        return new PaintLine($"[{Theme.Semantic("focused", Theme.Accent)}]Search > [/]{MarkupText.Escape(text)}", "Search > " + text);
     }
 
     private void AddNotices(List<PaintLine> rows, int inner)
@@ -286,7 +286,7 @@ public sealed class QuickPromptPicker(IReadOnlyList<QuickPromptOption> options, 
         if (option.Error is not null)
         {
             var disabled = TextWidth.Truncate($"{mark}{option.Name}  [disabled] {option.Error}", columns);
-            return PaintLine.Colored(selected ? Theme.Selected : Theme.Warning, disabled);
+            return PaintLine.Colored(selected ? Theme.Selected : Theme.Semantic("disabled", Theme.Warning), disabled);
         }
 
         var name = TextWidth.Truncate(mark + option.Name, columns);
