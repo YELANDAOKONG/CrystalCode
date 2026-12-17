@@ -111,9 +111,8 @@ public sealed class ServerSessionTests
         lock (second.Seen)
         {
             Assert.All(second.Seen, value => Assert.True(value.GetProperty("seq").GetInt64() > cursor));
+            Assert.DoesNotContain(second.Seen, value => value.GetProperty("type").GetString() == "session.started");
         }
-
-        Assert.DoesNotContain(second.Seen, value => value.GetProperty("type").GetString() == "session.started");
     }
 
     [Fact]
