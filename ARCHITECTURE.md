@@ -4192,6 +4192,14 @@ Older files can contain `fullWidth`, which is ignored.
   `earlier` keeps the newest open. `off` disables automatic folding,
   and for process it disables the enclosing group. `reopenPrevious`
   defaults to false and permits earlier steps during the next reply.
+- F4 stores two independent switches, both false by default. With
+  `reportFolding` off, reports have no extra heading or fold target.
+  When enabled, `collapseReports` selects the initial state (false means
+  expanded) for report cards from `/model`, `/access`, `/status`, `/tools`,
+  `/todos` and plugin documents. The report heading stays visible and
+  uses the existing F5 and mouse fold targets. Individual overrides stay
+  in the transcript and take precedence over the layout default. Plain
+  notes and noninteractive output remain visible.
 - `preview` defaults to 16 wrapped user lines. Choices are 4, 8, 12,
   16, 24, 32, 64 and 0 (full). The You card header holds the preview
   toggle and line count. `fadeIn` defaults to true and briefly dims new

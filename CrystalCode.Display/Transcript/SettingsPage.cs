@@ -9,8 +9,13 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
 
     private int Stride(int height) => Math.Clamp((height - 5 - groups.Length * 2) / count, 1, 3);
 
-    private int ItemRow(int index, int height) =>
-        1 + index * Stride(height) + 2 * groups.Count(group => group.Start <= index);
+    private int ItemRow(int index, int height)
+    {
+        // Drop blank rows before the last headings first to keep the footer clear.
+        var headings = groups.Count(group => group.Start <= index);
+        var spareRows = height == 0 ? groups.Length : Math.Max(0, height - 5 - count - groups.Length);
+        return 1 + index * Stride(height) + headings + Math.Min(headings, spareRows);
+    }
 
     internal int HitTest(int row, int height)
     {

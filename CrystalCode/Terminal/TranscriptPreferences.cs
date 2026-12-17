@@ -87,10 +87,12 @@ internal sealed class TranscriptPreferences(string root)
         4 => layout with { ReopenPrevious = !layout.ReopenPrevious },
         5 => layout with { Preview = Next(_limits, layout.Preview, direction) },
         6 => layout with { FadeIn = !layout.FadeIn },
-        7 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
-        8 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
-        9 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
-        10 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
+        7 => layout with { ReportFolding = !layout.ReportFolding },
+        8 => layout with { CollapseReports = !layout.CollapseReports },
+        9 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
+        10 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
+        11 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
+        12 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
         _ => layout
     };
 

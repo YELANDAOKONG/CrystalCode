@@ -953,14 +953,14 @@ public sealed partial class SessionRenderer : IDisposable
         Add(TranscriptKind.Summary, text);
     }
 
-    internal void WriteNote(IRenderable widget, string fallbackText)
+    internal void WriteReport(string title, IRenderable widget, string fallbackText)
     {
         ArgumentNullException.ThrowIfNull(widget);
         ArgumentNullException.ThrowIfNull(fallbackText);
         lock (_gate)
         {
             CommitLiveUnlocked();
-            _log.Add(TranscriptKind.Note, fallbackText, widget);
+            _log.Add(TranscriptKind.Note, fallbackText, widget, reportTitle: title);
             if (!Framed)
             {
                 AnsiConsole.Write(widget);
@@ -1063,7 +1063,7 @@ public sealed partial class SessionRenderer : IDisposable
             ApplyUsageUnlocked(status.Usage, status.CumulativeUsage, status.ContextWindow);
             var text = StatusText.Format(status, full);
             var widget = StatusWidget.Create(status, full);
-            _log.Add(TranscriptKind.Note, text, widget);
+            _log.Add(TranscriptKind.Note, text, widget, reportTitle: full ? "/status full" : "/status");
             if (!Framed)
             {
                 AnsiConsole.Write(widget);

@@ -406,7 +406,10 @@ separate library with no terminal code. The product can:
   preferences as `/verbose`. Bare `/verbose` stays a text report.
 - change terminal layout with F4. Use Up and Down to choose, Left and Right
   to change, or click a row to cycle. Esc closes the settings card. By
-  default, even one tool forms a group. During a reply the newest steps
+  default, command report cards have no fold controls. Enable Report folding
+  to toggle them with F5 or a heading click. Report initial state separately
+  selects expanded (default) or collapsed when folding is enabled.
+  By default, even one tool forms a group. During a reply the newest steps
   stay open. Thinking, tool groups and processes fold after the reply.
   A process groups at least two adjacent thinking or tool steps after
   grouping calls. Each call folds its completed approvals, review decisions,

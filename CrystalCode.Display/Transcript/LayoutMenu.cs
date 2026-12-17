@@ -5,8 +5,8 @@ namespace CrystalCode.Display.Transcript;
 internal static class LayoutMenu
 {
     internal static readonly SettingsPage Page = new("Transcript layout",
-        "Up/Down select    Left/Right change    Click cycle    Esc close", 11,
-        (0, "Tools and folding"), (5, "Messages"), (8, "Sidebar"), (10, "Session picker"));
+        "Up/Down select    Left/Right change    Click cycle    Esc close", 13,
+        (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar"), (12, "Session picker"));
 
     internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error)
     {
@@ -34,6 +34,8 @@ internal static class LayoutMenu
             ("Reopen previous", On(layout.ReopenPrevious), "Allow a new reply to reopen the previous steps."),
             ("User preview", layout.Preview == 0 ? "Full" : $"{layout.Preview} lines", "Limit the preview of long user messages."),
             ("Fade in", On(layout.FadeIn), "Briefly fade in new messages."),
+            ("Report folding", On(layout.ReportFolding), "Allow F5 and heading clicks to fold command reports."),
+            ("Report initial state", layout.CollapseReports ? "Collapsed" : "Expanded", "Choose how reports start when report folding is on."),
             ("Message spacing", Spacing(layout.MessageSpacing), "Add blank lines between visible transcript blocks."),
             ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarDetail ?? (layout.SidebarSession ? "Session" : "Todos"), "Show the right sidebar and choose its active tab."),
             ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits."),

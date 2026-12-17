@@ -225,7 +225,8 @@ public sealed partial class TranscriptLog
         string? toolName = null,
         bool review = false,
         string? callId = null,
-        string? markdown = null)
+        string? markdown = null,
+        string? reportTitle = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         CommitLive();
@@ -244,7 +245,7 @@ public sealed partial class TranscriptLog
         }
 
         StartFade();
-        var entry = new TranscriptEntry(kind, text, widget, toolName, review, callId) { Markdown = source };
+        var entry = new TranscriptEntry(kind, text, widget, toolName, review, callId) { Markdown = source, ReportTitle = reportTitle };
         _entries.Add(entry);
         if (_cachedWidth > 0 && Layout is null)
         {

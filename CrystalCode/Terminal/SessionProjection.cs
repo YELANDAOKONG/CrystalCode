@@ -93,10 +93,13 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.SeedPromptHistory(history.Entries);
                 break;
             case ModelsReported models:
-                _renderer.WriteNote(ModelsWidget.Create(models), models.Text);
+                _renderer.WriteReport("/model", ModelsWidget.Create(models), models.Text);
                 break;
             case AccessReported access:
-                _renderer.WriteNote(AccessWidget.Create(access.Listing), access.Listing.Format());
+                _renderer.WriteReport(
+                    access.Listing.Workspace is null ? "/access default" : "/access",
+                    AccessWidget.Create(access.Listing),
+                    access.Listing.Format());
                 break;
             case NoteWritten note when TryCompactionSummary(note.Text, out var summary):
                 _renderer.WriteSummary(summary);
@@ -127,17 +130,20 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.WriteHelp(help.PluginCommands);
                 break;
             case ToolsListed tools:
-                _renderer.WriteNote(
+                _renderer.WriteReport(
+                    "/tools",
                     ToolListWidget.Create(tools.Report),
                     ToolListText.Format(tools.Report));
                 break;
             case TodosListed listed:
-                _renderer.WriteNote(
+                _renderer.WriteReport(
+                    "/todos",
                     TodoListWidget.Create(listed.Items),
                     TodoList.Format(listed.Items));
                 break;
             case DocumentWritten written:
-                _renderer.WriteNote(
+                _renderer.WriteReport(
+                    written.Document.Title,
                     PluginDocumentWidget.Create(written.Document),
                     written.Document.ToText());
                 break;

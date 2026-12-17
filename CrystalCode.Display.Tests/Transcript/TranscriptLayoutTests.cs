@@ -6,6 +6,40 @@ namespace CrystalCode.Display.Tests.Transcript;
 
 public sealed class TranscriptLayoutTests
 {
+    [Fact]
+    public void Reports_RequireOptInAndKeepIndividualOverridesAcrossResize()
+    {
+        var log = new TranscriptLog();
+        log.Configure(new());
+        log.Add(TranscriptKind.Note, "catalog", reportTitle: "/model");
+        log.Add(TranscriptKind.Note, "ordinary note");
+        var original = log.BuildLines(80).ToArray();
+        Assert.Empty(log.Targets);
+        Assert.Contains(original, line => line.Plain.Contains("catalog"));
+        log.Configure(new(CollapseReports: true));
+        Assert.Equal(original, log.BuildLines(80));
+        Assert.Empty(log.Targets);
+        log.Configure(new(ReportFolding: true));
+        log.BuildLines(80);
+        var target = Assert.Single(log.Targets);
+        Assert.True(target.Open);
+        log.Toggle(target);
+        var closed = log.BuildLines(40);
+        Assert.Contains(closed, line => line.Plain.Contains("▸ Report  /model"));
+        Assert.DoesNotContain(closed, line => line.Plain.Contains("catalog"));
+        Assert.Contains(closed, line => line.Plain.Contains("ordinary note"));
+        log.Toggle(Assert.Single(log.Targets));
+        log.Configure(new(ReportFolding: true, CollapseReports: true));
+        log.Add(TranscriptKind.Note, "directories", reportTitle: "/access");
+        var lines = log.BuildLines(80);
+        Assert.Contains(lines, line => line.Plain.Contains("catalog"));
+        Assert.DoesNotContain(lines, line => line.Plain.Contains("directories"));
+        Assert.Equal(2, log.Targets.Count);
+        log.Configure(new(CollapseReports: true));
+        Assert.Contains(log.BuildLines(80), line => line.Plain.Contains("directories"));
+        Assert.Empty(log.Targets);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -158,7 +192,7 @@ public sealed class TranscriptLayoutTests
     [InlineData(185, 52)]
     public void LayoutMenu_FillsScreenAndOnlyOptionsRespondToClicks(int width, int height)
     {
-        var menu = LayoutMenu.Paint(new(), 9, width, height, null);
+        var menu = LayoutMenu.Paint(new(), 11, width, height, null);
         Assert.Equal(height, menu.Count);
         Assert.All(menu, line => Assert.Equal(width, TextWidth.Measure(line.Plain)));
         Assert.Contains("Tools and folding", menu[2].Plain);
@@ -167,7 +201,7 @@ public sealed class TranscriptLayoutTests
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Message spacing", "Sidebar · F10", "Todo spacing", "Resume density"];
+            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Resume density"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

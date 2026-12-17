@@ -13,5 +13,6 @@ public sealed record TranscriptEntry(
     bool Review = false,
     string? CallId = null)
 {
+    internal string? ReportTitle { get; init; }
     internal string? Markdown { get; init; }
 }
