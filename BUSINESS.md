@@ -447,7 +447,11 @@ separate library with no terminal code. The product can:
   last tab and visibility. While the sidebar is open, pinned todos appear
   only on the Todos tab, including after resume.
   The composer and status line keep the full terminal width.
-  F4 groups settings by tools and folding, messages, sidebar and session picker.
+  F4 groups settings by tools and folding, messages, sidebar and status line,
+  and session picker. F4 > Status line controls the custom line, title case,
+  field selection and field order. Reset has the same effect as
+  `/statusline reset`. Both preserve the custom line and title case switches.
+  Bare `/statusline` stays a text report.
   F4 > Session sidebar defaults to Classic, Default, one blank line between
   sections and folding off. Default shows the original Session fields.
   Context offers an optional usage bar, hidden by default. Compact places last-request and session token

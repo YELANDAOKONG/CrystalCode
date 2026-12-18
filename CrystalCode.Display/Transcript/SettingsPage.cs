@@ -13,11 +13,19 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
 
     private int Stride(int height) => Math.Clamp((height - 5 - groups.Length * 2) / count, 1, 3);
 
+    private int _firstVisible;
+
     private int ItemRow(int index, int height)
     {
         if (index >= count - PinnedRows && height > 0)
         {
             return height - 5 - (count - 1 - index);
+        }
+        if (height > 0 && count > height - 5)
+        {
+            var visible = height - 5 - PinnedRows;
+            var offset = index - _firstVisible;
+            return offset >= 0 && offset < visible ? 1 + offset : -1;
         }
         // Drop blank rows before the last headings first to keep the footer clear.
         var headings = ShowHeadings(height) ? groups.Count(group => group.Start <= index) : 0;
@@ -40,15 +48,26 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
     internal IReadOnlyList<PaintLine> Paint(
         IReadOnlyList<(string Label, string Value, string Hint)> items, int selected, int width, int height, string? error)
     {
+        var visible = height - 5 - PinnedRows;
+        if (count > height - 5)
+        {
+            var target = Math.Min(selected, count - PinnedRows - 1);
+            _firstVisible = Math.Clamp(_firstVisible, Math.Max(0, target - visible + 1), Math.Min(target, count - PinnedRows - visible));
+        }
         var available = Math.Max(1, width - 4);
         var lines = new string[height - 2];
         Array.Fill(lines, "");
         var detailed = Stride(height) > 1;
-        var inline = !detailed && available >= 110;
+        var labelWidth = Math.Max(NumberItems ? 28 : 24, items.Max(item => item.Label.Length) + (NumberItems ? 6 : 1));
+        var inline = !detailed && available >= Math.Max(110, labelWidth + 26 + items.Max(item => item.Hint.Length));
         for (var index = 0; index < items.Count; index++)
         {
             var (label, value, hint) = items[index];
             var row = ItemRow(index, height) - 1;
+            if (row < 0)
+            {
+                continue;
+            }
             var title = groups.FirstOrDefault(group => group.Start == index).Title;
             if (title is not null && ShowHeadings(height))
             {
@@ -59,7 +78,6 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             var numbered = NumberItems && index < count - PinnedRows;
             var number = numbered ? $"({index + 1})" : "";
             var prefix = numbered ? $"[bold {Theme.Accent}]{number,4}[/] " : "";
-            var labelWidth = NumberItems ? 28 : 24;
             var name = prefix + MarkupText.Escape(label.PadRight(labelWidth - (numbered ? 5 : 0)));
             var choice = MarkupText.Escape(value.PadRight(24));
             var color = value switch
@@ -79,7 +97,7 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
                 lines[row] += description;
             }
         }
-        lines[^3] = !detailed && !inline
+        lines[^3] = !inline && (!detailed || selected >= count - PinnedRows)
             ? $"[{Theme.Muted}]  {items[selected].Hint}[/]"
             : $"[{Theme.Rule}]{new string('─', available)}[/]";
         lines[^2] = error is null
@@ -88,7 +106,9 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
         lines[^1] = controls;
         var panel = new Panel(new Markup(string.Join("\n", lines)))
         {
-            Header = new PanelHeader($" {heading} "),
+            Header = new PanelHeader(count > height - 5
+                ? $" {heading}  {_firstVisible + 1}-{_firstVisible + visible} of {count - PinnedRows} "
+                : $" {heading} "),
             Border = BoxBorder.Rounded,
             BorderStyle = Style.Parse(Theme.Accent),
             Expand = true

@@ -915,10 +915,37 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
+    private readonly StatusLineMenu _statusMenu = new();
+    internal Action<StatusLineSettings>? SaveStatusLine { get; set; }
+    internal Func<IReadOnlyList<string>>? StatusLineFields
+    {
+        set => _statusMenu.ListFields = value;
+    }
+
+    internal IReadOnlyList<PaintLine> PaintStatusLineMenu(int width, int height) =>
+        _statusMenu.Paint(_menuRow, width, height);
+
+    // Saving publishes preferences back through the engine. Release the renderer lock first.
+    private void PersistStatusLine(StatusLineSettings line)
+    {
+        try
+        {
+            SaveStatusLine?.Invoke(line);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            lock (_gate)
+            {
+                _statusMenu.Error = "Cannot save status line settings.";
+                PaintUnlocked(force: true);
+            }
+        }
+    }
+
     public void SetStatusLine(
         bool enabled,
         IReadOnlyList<string> fields,
-        IReadOnlyList<StatusFieldRule> rules,
+        IReadOnlyList<StatusLineRule> rules,
         IReadOnlyList<string> dropOrder,
         bool titleCase)
     {
@@ -927,9 +954,10 @@ public sealed partial class SessionRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(dropOrder);
         lock (_gate)
         {
+            _statusMenu.Settings = new StatusLineSettings(enabled, fields, rules, dropOrder, titleCase);
             _chrome.CustomStatusLine = enabled;
             _chrome.StatusLineFields = [.. fields];
-            _chrome.StatusLineRules = [.. rules];
+            _chrome.StatusLineRules = [.. rules.Select(rule => new StatusFieldRule(rule.Field, rule.Keep, rule.HideBelow))];
             _chrome.StatusLineDropOrder = [.. dropOrder];
             _chrome.NameFormat = titleCase ? DisplayCase.Token : static name => name;
             PaintUnlocked(force: true);
@@ -2047,6 +2075,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             SessionContent? submitted;
             string? copy;
+            StatusLineSettings? statusLine;
             (VerboseTarget Target, bool Enabled)? visibility;
             bool pasteAttachment;
             bool clearSide;
@@ -2075,12 +2104,14 @@ public sealed partial class SessionRenderer : IDisposable
                     cancelSide = _sideCancelRequested;
                     _sideCancelRequested = false;
                     if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested
-                        || _pendingCopy is not null || _pendingVisibility is not null)
+                        || _pendingCopy is not null || _pendingVisibility is not null || _statusMenu.Pending is not null)
                     {
                         break;
                     }
                 }
 
+                statusLine = _statusMenu.Pending;
+                _statusMenu.Pending = null;
                 visibility = _pendingVisibility;
                 _pendingVisibility = null;
                 copy = _pendingCopy;
@@ -2090,6 +2121,11 @@ public sealed partial class SessionRenderer : IDisposable
                     RefreshPickerUnlocked();
                 }
                 PaintUnlocked(force: true);
+            }
+
+            if (statusLine is not null)
+            {
+                PersistStatusLine(statusLine);
             }
 
             if (visibility is { } change)
@@ -3043,10 +3079,12 @@ public sealed partial class SessionRenderer : IDisposable
 
         if (_menuRow >= 0 && _log.Layout is { } layout && !_composerPaused && _overlayWidget is null && _modalOverlay.Count == 0)
         {
-            var menu = _visibilityMenu
+            var menu = _statusMenu.Page is not null
+                ? PaintStatusLineMenu(width, height)
+                : _visibilityMenu
                 ? PaintVisibility(width, height)
                 : _sidebarMenu?.Paint(layout.SessionSidebar ?? SessionSidebarOptions.Default, _menuRow, width, height, _preferences?.Error)
-                    ?? LayoutMenu.Paint(VisibleLayout(layout), _menuRow, width, height, _preferences?.Error);
+                    ?? LayoutMenu.Paint(VisibleLayout(layout), _menuRow, width, height, _preferences?.Error, _statusMenu.Settings.Enabled);
             _painter.PaintFrame(menu, width, height, resetFrame: true);
             _paintedWidth = width;
             _paintedHeight = height;

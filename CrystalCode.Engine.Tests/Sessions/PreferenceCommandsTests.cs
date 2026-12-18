@@ -140,6 +140,25 @@ public sealed class PreferenceCommandsTests
         Assert.DoesNotContain("\nPlugins", note);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangeStatusLine_ResetPreservesBothSwitches(bool enabled)
+    {
+        var (commands, host) = Create();
+        host.SaveSettings(settings => settings.WithStatusLine(
+            new StatusLineSettings(enabled, ["model", "tools"], [new("model", true)], ["tools"], titleCase: false)));
+
+        commands.ChangeStatusLine("reset");
+
+        var line = host.Settings.StatusLine;
+        Assert.Equal(enabled, line.Enabled);
+        Assert.False(line.TitleCase);
+        Assert.Equal(StatusLineSettings.DefaultFields, line.Fields);
+        Assert.Empty(line.Rules);
+        Assert.Empty(line.DropOrder);
+    }
+
     [Fact]
     public void ChangeStatusLine_TurnsTheLineOffAndRejectsExtraFields()
     {

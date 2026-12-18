@@ -63,8 +63,12 @@ public sealed partial class SessionRenderer
 
     private void HandleSettingsMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
     {
-        var page = _visibilityMenu ? VisibilityPage : _sidebarMenu?.Page ?? LayoutMenu.Page;
-        if (key == ConsoleKey.Escape)
+        var page = _statusMenu.Page ?? (_visibilityMenu ? VisibilityPage : _sidebarMenu?.Page ?? LayoutMenu.Page);
+        if (_statusMenu.Page is not null && item is InputWheel wheel)
+        {
+            _menuRow = Math.Clamp(_menuRow - wheel.Delta, 0, page.Count - 1);
+        }
+        else if (key == ConsoleKey.Escape)
         {
             CloseSettingsPage();
         }
@@ -84,6 +88,11 @@ public sealed partial class SessionRenderer
                 }
                 _menuRow = index;
             }
+            if (_statusMenu.Page is not null)
+            {
+                _menuRow = _statusMenu.Change(_menuRow, key);
+                return;
+            }
             if (_visibilityMenu)
             {
                 ChangeVisibility(key);
@@ -92,6 +101,12 @@ public sealed partial class SessionRenderer
             if (_sidebarMenu is not null)
             {
                 HandleSidebarMenu(item, key, layout);
+                return;
+            }
+            if (_menuRow == LayoutMenu.StatusLineRow)
+            {
+                _statusMenu.Open();
+                _menuRow = 0;
                 return;
             }
             if (_menuRow == LayoutMenu.SessionRow)
@@ -107,6 +122,11 @@ public sealed partial class SessionRenderer
 
     private void CloseSettingsPage()
     {
+        if (_statusMenu.Page is not null)
+        {
+            _menuRow = _statusMenu.Back();
+            return;
+        }
         if (_sidebarMenu is { IsSubmenu: true })
         {
             _sidebarMenu = new();
@@ -208,6 +228,7 @@ public sealed partial class SessionRenderer
         {
             var visibility = key == ConsoleKey.F3;
             _menuRow = _menuRow >= 0 && visibility == _visibilityMenu ? -1 : 0;
+            _statusMenu.Close();
             _sidebarMenu = null;
             _visibilityMenu = visibility;
             _visibilityError = null;

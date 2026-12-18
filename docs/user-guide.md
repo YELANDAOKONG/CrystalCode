@@ -2393,6 +2393,16 @@ the fork. Earlier forks may still include inherited counts. Total tokens
 add input and output, which already includes reasoning. Average and median
 use the sessions with known totals.
 
+Open **F4 > Status line** to switch between the adaptive and custom line,
+toggle title case, or edit the custom line. Changes save immediately.
+**Fields** lists built-in and plugin fields. Use the arrows or mouse wheel
+to navigate and Space or a click to toggle. Keep at least one field.
+In **Field order**, move a field with Left or Right, or select it with
+Enter or a click and select its destination. Editing fields or order
+enables the custom line. Removing a field clears its width rules.
+**Reset** above **Back** works like `/statusline reset` and preserves
+both the custom line and title case settings. Esc returns to the previous page.
+
 `/statusline` does not replace `/status`. The status line is a configurable
 live summary, while `/status` remains a stable diagnostic report. Supported
 custom fields are `mode`, `approval`, `thinking`, `tier`, `speed`, `context-window`, `prompt-set`, `activity`, `provider`, `model`,
@@ -2432,8 +2442,9 @@ loaded plugin field with its directory and description, then any saved name
 that is not loaded. `/statusline` rejects a name that is not built in and
 not currently loaded.
 Setting an ordered field list enables the custom line. `/statusline off`
-restores the existing adaptive line; `/statusline reset` enables the built-in
-custom field order and clears all rules and the hide order below.
+restores the existing adaptive line. `/statusline reset` restores the default
+fields and their order and clears all width rules and the hide order below.
+It leaves the custom line on or off as configured.
 
 ### Custom status line on narrow terminals
 

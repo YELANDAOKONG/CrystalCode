@@ -5,11 +5,13 @@ namespace CrystalCode.Display.Transcript;
 internal static class LayoutMenu
 {
     internal const int SessionRow = 12;
+    internal const int StatusLineRow = 13;
+    internal const int ResumeRow = 14;
     internal static readonly SettingsPage Page = new("Transcript layout",
-        "Up/Down select    Left/Right change    Click cycle    Esc close", 14,
-        (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar"), (13, "Session picker"));
+        "Up/Down select    Left/Right change    Click cycle    Esc close", ResumeRow + 1,
+        (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar and status line"), (ResumeRow, "Session picker"));
 
-    internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error)
+    internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error, bool customStatusLine = false)
     {
         string Mode(string mode) => mode switch
         {
@@ -41,6 +43,7 @@ internal static class LayoutMenu
             ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarDetail ?? (layout.SidebarSession ? "Session" : "Todos"), "Show the right sidebar and choose its active tab."),
             ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits."),
             ("Session sidebar", (layout.SessionSidebar?.Preset ?? SessionSidebarOptions.Default.Preset) + "  ›", "Enter or click to edit layout, fields, spacing and folding."),
+            ("Status line", customStatusLine ? "Custom  ›" : "Adaptive  ›", "Edit status line fields, order and title case or reset the line."),
             ("Resume density", layout.ResumeDensity switch
             {
                 "compact" => "Compact",

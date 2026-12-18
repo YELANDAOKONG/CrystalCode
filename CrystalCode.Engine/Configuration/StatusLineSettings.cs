@@ -120,6 +120,8 @@ public sealed record StatusLineSettings
     /// </summary>
     public IReadOnlyList<string> DropOrder { get; }
 
+    public StatusLineSettings Reset() => new(Enabled, titleCase: TitleCase);
+
     public StatusLineSettings WithEnabled(bool enabled) => new(enabled, Fields, Rules, DropOrder, TitleCase);
 
     public StatusLineSettings WithFields(IReadOnlyList<string> fields) => ApplyFields(fields, null);

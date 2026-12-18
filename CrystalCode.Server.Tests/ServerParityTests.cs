@@ -113,6 +113,8 @@ public sealed class ServerParityTests
         ["TrySetMode"] = "POST /mode set",
         ["TrySetTitle"] = "The shared /title command is available through POST /input",
         ["PendingSettings"] = "chrome.pending, the snapshot, and POST /mode",
+        ["ListStatusLineFields"] = "/statusline lists built-in and loaded plugin fields",
+        ["SetStatusLine"] = "/statusline on, off, reset or ordered fields. Title case is a terminal display preference.",
         ["SetVerbose"] = "POST /verbose",
         ["NotifyDraftChanged"] = "PUT /draft",
         ["CloseAsync"] = "ServerSession shutdown",

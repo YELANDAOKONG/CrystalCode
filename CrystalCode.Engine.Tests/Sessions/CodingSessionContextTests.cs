@@ -17,6 +17,29 @@ namespace CrystalCode.Engine.Tests.Sessions;
 public sealed class CodingSessionContextTests
 {
     [Fact]
+    public async Task StatusLineControl_PersistsAndPublishesOnlyKnownOrSavedFields()
+    {
+        using var headless = new HeadlessSession(new ScriptedStreamingClient([]),
+            settings: Settings().WithStatusLine(new StatusLineSettings(false, ["offline-plugin", "model"])),
+            prepare: (home, _) =>
+            {
+                home.EnsureCreated();
+                File.WriteAllText(home.ProvidersPath,
+                    System.Text.Json.JsonSerializer.Serialize(SettingsMapper.WriteProviders(Settings().Catalog)));
+            });
+        await headless.Session.StartAsync(CancellationToken.None);
+        var session = headless.Session;
+        Assert.Contains("model", session.ListStatusLineFields());
+        Assert.DoesNotContain("offline-plugin", session.ListStatusLineFields());
+        session.SetStatusLine(new StatusLineSettings(true, ["model", "offline-plugin"], titleCase: false));
+        var preferences = headless.Observer.Events.OfType<PreferencesChanged>().Last().Preferences;
+        Assert.False(preferences.StatusLineTitleCase);
+        Assert.Equal(["model", "offline-plugin"], preferences.StatusLineFields);
+        Assert.Throws<ArgumentException>(() => session.SetStatusLine(new StatusLineSettings(true, ["unknown"])));
+        Assert.Equal(preferences.StatusLineFields, new DiskSettingsStore(headless.Home).Load().StatusLine.Fields);
+    }
+
+    [Fact]
     public async Task Context_CyclesAndSetsBudgetAndRefreshesUsageImmediately()
     {
         var client = new ScriptedStreamingClient([

@@ -20,6 +20,23 @@ public sealed class TranscriptLayoutTests
         Assert.True(changed.Visible("Current session", "Model"));
     }
 
+    [Theory]
+    [InlineData(80, 24)]
+    [InlineData(120, 36)]
+    public void LongFieldList_HitTestsPaintedRowsAndPinsBack(int width, int height)
+    {
+        var page = new SettingsPage("Fields", "Esc back", 51) { PinnedRows = 1 };
+        var items = Enumerable.Range(0, 50).Select(i => ($"Field {i}", "On", "Toggle")).Append(("Back", "", "")).ToArray();
+        var rows = page.Paint(items, 49, width, height, null);
+        Assert.Contains("Field 49", rows[height - 6].Plain);
+        Assert.Equal(49, page.HitTest(height - 6, height));
+        Assert.Equal(50, page.HitTest(height - 5, height));
+        Assert.Contains("Back", rows[height - 5].Plain);
+        Assert.Equal(50 - (height - 6), page.HitTest(1, height));
+        page.Paint(items, 0, width, height, null);
+        Assert.Equal(0, page.HitTest(1, height));
+    }
+
     [Fact]
     public void SessionSidebar_DefaultIsSeparateFromFull()
     {
@@ -254,13 +271,13 @@ public sealed class TranscriptLayoutTests
         var menu = LayoutMenu.Paint(new(), 11, width, height, null);
         Assert.Equal(height, menu.Count);
         Assert.All(menu, line => Assert.Equal(width, TextWidth.Measure(line.Plain)));
-        Assert.Contains("Tools and folding", menu[2].Plain);
+        Assert.Contains("Tools and folding", menu[height == 24 ? 1 : 2].Plain);
         Assert.Contains(menu, line => line.Plain.Contains("Messages"));
-        Assert.Contains(menu, line => line.Plain.Contains("Sidebar  ─"));
+        Assert.Contains(menu, line => line.Plain.Contains("Sidebar and status line  ─"));
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Resume density"];
+            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

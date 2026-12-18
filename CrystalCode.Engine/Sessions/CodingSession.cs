@@ -2355,6 +2355,23 @@ public sealed class CodingSession : ITurnObserver
         PublishPreferences();
     }
 
+    public IReadOnlyList<string> ListStatusLineFields() =>
+        [.. StatusLineSettings.AvailableFields, .. _loadedPlugins.StatusFields.Select(field => field.Name)];
+
+    public void SetStatusLine(StatusLineSettings line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        // A previously saved plugin field can stay while its plugin is offline.
+        var allowed = ListStatusLineFields().Concat(_settings.StatusLine.Fields).ToHashSet(StringComparer.Ordinal);
+        if (line.Fields.Any(field => !allowed.Contains(field)))
+        {
+            throw new ArgumentException("Status line field is no longer available.", nameof(line));
+        }
+
+        SaveSettings(settings => settings.WithStatusLine(line));
+        PublishPreferences();
+    }
+
     private void SaveSettings(Func<HarnessSettings, HarnessSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);

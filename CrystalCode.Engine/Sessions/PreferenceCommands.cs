@@ -138,7 +138,7 @@ internal sealed class PreferenceCommands(IPreferencesHost host)
             {
                 "on" when tokens.Count == 1 => current.WithEnabled(true),
                 "off" when tokens.Count == 1 => current.WithEnabled(false),
-                "reset" when tokens.Count == 1 => new StatusLineSettings(true, titleCase: current.TitleCase),
+                "reset" when tokens.Count == 1 => current.Reset(),
                 "on" or "off" or "reset" => throw new ArgumentException(
                     "Status line on, off, and reset do not accept additional fields."),
                 _ => current.WithFields(tokens, pluginNames)

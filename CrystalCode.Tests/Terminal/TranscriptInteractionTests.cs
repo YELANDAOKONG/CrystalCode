@@ -3,6 +3,7 @@ using Crystal.Chat;
 using Crystal.Reasoning;
 using Crystal.Tools;
 using CrystalCode.Display.Paint;
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Terminal;
@@ -74,6 +75,7 @@ public sealed class TranscriptInteractionTests
             await Press(target, ConsoleKey.F4);
             await Press(target, ConsoleKey.UpArrow);
             await Press(target, ConsoleKey.UpArrow);
+            await Press(target, ConsoleKey.UpArrow);
             await Press(target, ConsoleKey.Enter);
             if (configure)
             {
@@ -96,6 +98,7 @@ public sealed class TranscriptInteractionTests
             using var renderer = new SessionRenderer();
             renderer.LoadLayout(root.FullName);
             await Press(renderer, ConsoleKey.F4);
+            await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.Enter);
@@ -132,6 +135,59 @@ public sealed class TranscriptInteractionTests
         {
             root.Delete(true);
         }
+    }
+
+    [Fact]
+    public async Task StatusLineMenu_ChoosesOrdersAndResetsFields()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var line = new StatusLineSettings(false, ["model"], [new("model", true)]);
+        renderer.SetStatusLine(line.Enabled, line.Fields, line.Rules, line.DropOrder, line.TitleCase);
+        renderer.SaveStatusLine = saved =>
+        {
+            line = saved;
+            renderer.SetStatusLine(saved.Enabled, saved.Fields, saved.Rules, saved.DropOrder, saved.TitleCase);
+        };
+        renderer.SeedComposer("draft");
+        await Press(renderer, ConsoleKey.F4);
+        await Press(renderer, ConsoleKey.UpArrow);
+        await Press(renderer, ConsoleKey.UpArrow);
+        await Press(renderer, ConsoleKey.Enter);
+        var menu = renderer.PaintStatusLineMenu(80, 24);
+        Assert.Contains("Reset", menu[18].Plain);
+        Assert.Contains("Back", menu[19].Plain);
+        await Press(renderer, ConsoleKey.DownArrow);
+        await Press(renderer, ConsoleKey.Spacebar);
+        Assert.False(line.TitleCase);
+        Assert.False(line.Enabled);
+        await Press(renderer, ConsoleKey.DownArrow);
+        await Press(renderer, ConsoleKey.Enter);
+        await Press(renderer, ConsoleKey.Spacebar);
+        Assert.True(line.Enabled);
+        Assert.Equal(["model", "mode"], line.Fields);
+        Assert.Single(line.Rules);
+        await Press(renderer, ConsoleKey.UpArrow);
+        await Press(renderer, ConsoleKey.UpArrow);
+        var fields = renderer.PaintStatusLineMenu(80, 24);
+        Assert.Contains("pursue-continuations", fields[18].Plain);
+        Assert.Contains("Back", fields[19].Plain);
+        await Press(renderer, ConsoleKey.Escape);
+        await Press(renderer, ConsoleKey.DownArrow);
+        await Press(renderer, ConsoleKey.Enter);
+        await Press(renderer, ConsoleKey.RightArrow);
+        Assert.Equal(["mode", "model"], line.Fields);
+        Assert.Contains("(1) mode", renderer.PaintStatusLineMenu(80, 24)[1].Plain);
+        await Press(renderer, ConsoleKey.Escape);
+        await Press(renderer, ConsoleKey.DownArrow);
+        await Press(renderer, ConsoleKey.Enter);
+        Assert.Equal(StatusLineSettings.DefaultFields, line.Fields);
+        Assert.Empty(line.Rules);
+        Assert.False(line.TitleCase);
+        Assert.True(line.Enabled);
+        await Press(renderer, ConsoleKey.Escape);
+        await Press(renderer, ConsoleKey.Escape);
+        Assert.Contains("draft", renderer.ProjectComposer(80, 8).Lines[0].Plain);
     }
 
     [Fact]
@@ -328,6 +384,7 @@ public sealed class TranscriptInteractionTests
             await Press(renderer, ConsoleKey.F4);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.LeftArrow);

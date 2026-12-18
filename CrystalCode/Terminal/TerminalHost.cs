@@ -182,6 +182,8 @@ internal sealed class TerminalHost
         _renderer.OnSideCancelled = () => _session.TryCancelSideQuestion();
         _renderer.OnVerboseToggled = PersistVerboseToggle;
         _renderer.SetVisibility = _session.SetVerbose;
+        _renderer.StatusLineFields = _session.ListStatusLineFields;
+        _renderer.SaveStatusLine = _session.SetStatusLine;
         if (!await StartSessionAsync(cancellationToken))
         {
             return 0;

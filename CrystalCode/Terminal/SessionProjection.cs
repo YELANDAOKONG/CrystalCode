@@ -256,7 +256,7 @@ internal sealed class SessionProjection : ISessionObserver
         _renderer.SetStatusLine(
             preferences.StatusLineEnabled,
             preferences.StatusLineFields,
-            [.. preferences.StatusLineRules.Select(rule => new StatusFieldRule(rule.Field, rule.Keep, rule.HideBelow))],
+            preferences.StatusLineRules,
             preferences.StatusLineDrop,
             preferences.StatusLineTitleCase);
         _renderer.SetApprovalColors(preferences.ApprovalColors);

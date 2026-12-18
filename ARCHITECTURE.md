@@ -4320,7 +4320,14 @@ F3 (Content visibility) and F4 (Transcript layout) share SettingsPage
 painting and navigation. F3 reflects the current transcript switches and
 calls CodingSession.SetVerbose outside the renderer lock so the engine
 can publish PreferencesChanged. It does not submit a command or change
-the composer draft. F4 alone writes transcript.json.
+the composer draft. F4 writes transcript.json for local layout settings.
+F4 > Status line reads the current SessionPreferences and gets built-in
+and loaded plugin names from CodingSession.ListStatusLineFields. It calls
+CodingSession.SetStatusLine outside the renderer lock to save config.json
+and publish PreferencesChanged. Saved names of unavailable plugins can
+stay in the list. Reset shares StatusLineSettings.Reset with the command.
+Long settings lists scroll above pinned actions. Mouse hit testing uses
+the same visible range as the painted page.
 The full-screen menus share row positions between painting and mouse
 hit testing. Headers, hints and blank rows do not change preferences.
 `todoSpacing` controls blank rows between sidebar tasks (0, 1 by default,

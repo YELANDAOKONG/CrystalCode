@@ -93,7 +93,7 @@ internal sealed class TranscriptPreferences(string root)
         9 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
         10 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
         11 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
-        13 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
+        LayoutMenu.ResumeRow => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
         _ => layout
     };
 
