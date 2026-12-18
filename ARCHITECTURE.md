@@ -3952,6 +3952,15 @@ and activity. Last request cache uses the most recently recorded Main sample
 from CacheUsageChanged, including after resume. Child and Auxiliary calls
 only affect session totals in this view. Both cache sections omit unknown
 hit rates, reads, writes and misses while retaining reported zeros.
+The optional sessionSidebar object in transcript.json stores compact,
+preset, spacing, folding, customFields and collapsed. Missing settings keep
+the Classic layout, Full visibility, one blank row and no folding.
+SessionFields supplies the same group and field names to F4 and rendering.
+Custom keys use the group title and field label joined by a dot. Filtering
+precedes pairing in Compact. Unpaired or oversized data uses labeled sections.
+Only visible Session headings register click targets when folding is enabled.
+Collapsed titles survive toggling folding off and on. These preferences
+do not affect other tabs, the status line or engine usage accounting.
 Long values wrap. Shift+F12 or clicking the active
 tab or the page number on either row cycles overflow pages independently of transcript scroll. Built-in
 chrome uses standard Unicode without private-use icons. Sidebar task

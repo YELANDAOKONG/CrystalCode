@@ -2963,7 +2963,8 @@ public sealed partial class SessionRenderer : IDisposable
         {
             var menu = _visibilityMenu
                 ? PaintVisibility(width, height)
-                : LayoutMenu.Paint(VisibleLayout(layout), _menuRow, width, height, _preferences?.Error);
+                : _sidebarMenu?.Paint(layout.SessionSidebar ?? SessionSidebarOptions.Default, _menuRow, width, height, _preferences?.Error)
+                    ?? LayoutMenu.Paint(VisibleLayout(layout), _menuRow, width, height, _preferences?.Error);
             _painter.PaintFrame(menu, width, height, resetFrame: true);
             _paintedWidth = width;
             _paintedHeight = height;
@@ -3024,7 +3025,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth,
                 _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage, _log.Layout?.TodoSpacing ?? 1,
-                _paintedTabs, _log.Layout?.SidebarDetail, SidebarSections());
+                _paintedTabs, _log.Layout?.SidebarDetail, SidebarSections(), _log.Layout?.SessionSidebar);
         }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(

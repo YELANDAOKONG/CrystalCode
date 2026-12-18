@@ -25,6 +25,7 @@ internal sealed class TranscriptPreferences(string root)
                 if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
                     && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
                     && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing)
+                    && value.SessionSidebar is null or { Spacing: >= 0 and <= 2, Preset: "Full" or "Standard" or "Minimal" or "Custom" }
                     && _densities.Contains(value.ResumeDensity))
                 {
                     return value;
@@ -92,7 +93,7 @@ internal sealed class TranscriptPreferences(string root)
         9 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
         10 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
         11 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
-        12 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
+        13 => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
         _ => layout
     };
 

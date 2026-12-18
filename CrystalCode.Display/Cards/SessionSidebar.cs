@@ -1,5 +1,6 @@
 using CrystalCode.Display.Paint;
 using CrystalCode.Display.Shell;
+using CrystalCode.Display.Transcript;
 
 namespace CrystalCode.Display.Cards;
 
@@ -10,13 +11,17 @@ internal static class SessionSidebar
     internal static IReadOnlyList<PaintLine> Attach(
         IReadOnlyList<PaintLine> transcript, IReadOnlyList<TodoBarItem> items, int width,
         ShellChrome chrome, bool session, bool showTodos, int page = 0, int todoSpacing = 1,
-        SidebarTabs? available = null, string? detail = null, IEnumerable<SidebarSection>? sections = null)
+        SidebarTabs? available = null, string? detail = null, IEnumerable<SidebarSection>? sections = null,
+        SessionSidebarOptions? options = null)
     {
         var content = width - 5;
         var rows = new List<PaintLine>();
         available ??= new(false, false);
         available.PageCounter = null;
+        available.SectionRows.Clear();
+        var headings = new Dictionary<PaintLine, string>();
         var active = available.Active(session, detail);
+        var settings = active == "Session" && options is not null ? options : SessionSidebarOptions.Default;
         var tabs = PaintLine.Blank;
         foreach (var (name, label, start) in available.Positions(width))
         {
@@ -29,7 +34,37 @@ internal static class SessionSidebar
         rows.Add(rule);
         if (active == "Session")
         {
-            AddSession();
+            var groups = SessionFields.Sections(chrome).ToArray();
+            foreach (var group in groups)
+            {
+                if (settings.Compact && group.Title is "Last request tokens" or "Last request cache")
+                {
+                    continue;
+                }
+                var fields = VisibleFields(group);
+                if (settings.Compact && group.Title is "Session tokens" or "Session cache")
+                {
+                    var tokens = group.Title == "Session tokens";
+                    var last = groups.First(item => item.Title == (tokens ? "Last request tokens" : "Last request cache"));
+                    var request = VisibleFields(last);
+                    if (request.Length > 0 && fields.Length > 0
+                        && SessionUsageTable.Fits(request, fields, content))
+                    {
+                        var title = tokens ? "Tokens" : "Cache";
+                        if (Heading(title, SessionUsageTable.Columns(content)))
+                        {
+                            rows.AddRange(SessionUsageTable.Rows(group, request, fields, content));
+                        }
+                        continue;
+                    }
+                    Section(last.Title, request);
+                }
+                Section(group.Title, fields);
+            }
+            if (rows.Count == 2)
+            {
+                rows.Add(PaintLine.Colored(Theme.Muted, "No fields to show · F4"));
+            }
         }
         else if (active != "Todos" && sections is not null)
         {
@@ -43,7 +78,7 @@ internal static class SessionSidebar
             var capacity = Math.Max(1, transcript.Count - 2);
             if (rows.Count > transcript.Count)
             {
-                var pages = SessionPages(rows, capacity);
+                var pages = SessionPages(rows, capacity, headings);
                 var current = page % pages.Count;
                 rows = [PageHeader(current, pages.Count), rule, .. pages[current]];
             }
@@ -68,55 +103,13 @@ internal static class SessionSidebar
         for (var i = 0; i < result.Length; i++)
         {
             var body = i < rows.Count ? rows[i] : PaintLine.Blank;
+            if (settings.Folding && headings.TryGetValue(body, out var title))
+            {
+                available.SectionRows[i] = title;
+            }
             result[i] = Join(result[i], Join(border, body.Fit(content)).WithBackground(Theme.SidebarBg, width));
         }
         return result;
-
-        void AddSession()
-        {
-            Section("Current session",
-                ("Topic", chrome.Topic),
-                ("Model", chrome.Model),
-                ("Provider", chrome.Provider),
-                ("Mode", string.IsNullOrEmpty(chrome.CustomMode) ? chrome.PlanMode ? "Plan" : "Work" : chrome.CustomMode),
-                ("Approval", chrome.Approval),
-                ("Thinking", WithoutPrefix(chrome.Thinking, "Think ")),
-                ("Tier", WithoutPrefix(chrome.ServiceTier, "Tier ")),
-                ("Speed", WithoutPrefix(chrome.Speed, "Speed ")),
-                ("Prompts", chrome.PromptSet),
-                ("Next", WithoutPrefix(chrome.Pending, "Next: ")));
-            var used = chrome.ContextUsed;
-            var tokens = chrome.ContextTokens;
-            Section("Context",
-                ("Used", used.StartsWith("CTX ", StringComparison.Ordinal) ? used[4..] : used),
-                ("Tokens", tokens.EndsWith(" CTX", StringComparison.Ordinal) ? tokens[..^4] : tokens),
-                ("Capacity", tokens.Contains('/') ? "" : chrome.ContextWindow.Replace("Context ", "", StringComparison.Ordinal)));
-            Section("Session tokens",
-                ("Input", Amount(chrome.SessionInput)),
-                ("Output", Amount(chrome.SessionOutput)),
-                ("Total", Amount(chrome.SessionTotal)));
-            Section("Last request tokens",
-                ("Input", Amount(chrome.RequestInput)),
-                ("Output", Amount(chrome.RequestOutput)),
-                ("Total", Amount(chrome.RequestTotal)));
-            Section("Last request cache",
-                ("Hit rate", chrome.RequestCacheHitRate is { } hit ? FormattableString.Invariant($"{hit:0.##}%") : ""),
-                ("Read", Amount(chrome.RequestCacheRead)),
-                ("Write", Amount(chrome.RequestCacheWrite)),
-                ("Miss", Amount(chrome.RequestCacheMiss)));
-            Section("Session cache",
-                ("Hit rate", chrome.SessionCacheHitRate is { } rate ? FormattableString.Invariant($"{rate:0.##}%") : ""),
-                ("Read", Amount(chrome.SessionCacheRead)),
-                ("Write", Amount(chrome.SessionCacheWrite)),
-                ("Miss", Amount(chrome.SessionCacheMiss)));
-            Section("Workspace and session", ("Root", chrome.WorkspaceRoot), ("ID", chrome.SessionId));
-            Section("Activity",
-                ("Status", chrome.Activity),
-                ("Elapsed", chrome.Elapsed),
-                ("Tools", chrome.ToolCount.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ("Queued", chrome.Queued.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ("Agents", chrome.AgentsEnabled ? $"{chrome.AgentsRunning} running, {chrome.AgentsQueued} queued" : "Off"));
-        }
 
         PaintLine PageHeader(int current, int count)
         {
@@ -133,27 +126,37 @@ internal static class SessionSidebar
             return Join(tabs, counter);
         }
 
-        static string WithoutPrefix(string value, string prefix) =>
-            value.StartsWith(prefix, StringComparison.Ordinal) ? value[prefix.Length..] : value;
+        (string Label, string Value)[] VisibleFields(SidebarSection group) =>
+            group.Fields.Where(field => !string.IsNullOrWhiteSpace(field.Value)
+                && settings.Visible(group.Title, field.Label)).ToArray();
 
-        // Scoped usage labels put the formatted count before the scope name.
-        static string Amount(string value)
+        bool Heading(string title, string? columns = null)
         {
-            var end = value.IndexOf(' ');
-            return end >= 0 ? value[..end] : value;
+            if (rows.Count > 2)
+            {
+                for (var gap = 0; gap < settings.Spacing; gap++)
+                {
+                    rows.Add(PaintLine.Blank);
+                }
+            }
+            var folded = settings.Folding && settings.Collapsed?.Contains(title) == true;
+            var marker = !settings.Folding ? "" : folded ? "▸ " : "▾ ";
+            var heading = PaintLine.Colored(Theme.Semantic("sidebarHeading", $"bold {Theme.User}"), marker + title);
+            if (!folded && columns is not null)
+            {
+                heading = Join(heading, PaintLine.Colored(Theme.Muted, columns.PadLeft(content - heading.Plain.Length)));
+            }
+            headings[heading] = title;
+            rows.Add(heading);
+            return !folded;
         }
 
         void Section(string title, params (string Label, string Value)[] fields)
         {
-            if (fields.All(field => string.IsNullOrWhiteSpace(field.Value)))
+            if (fields.All(field => string.IsNullOrWhiteSpace(field.Value)) || !Heading(title))
             {
                 return;
             }
-            if (rows.Count > 2)
-            {
-                rows.Add(PaintLine.Blank);
-            }
-            rows.Add(PaintLine.Colored(Theme.Semantic("sidebarHeading", $"bold {Theme.User}"), title));
             foreach (var (label, value) in fields)
             {
                 if (string.IsNullOrWhiteSpace(value))
@@ -174,24 +177,30 @@ internal static class SessionSidebar
     }
 
     // Keep usage labels with their section so request and session totals stay distinct.
-    private static List<List<PaintLine>> SessionPages(List<PaintLine> rows, int capacity)
+    private static List<List<PaintLine>> SessionPages(List<PaintLine> rows, int capacity,
+        Dictionary<PaintLine, string> headings)
     {
         var pages = new List<List<PaintLine>>();
         var start = 2;
         while (start < rows.Count)
         {
             var end = Math.Min(start + capacity, rows.Count);
-            if (end < rows.Count)
+            if (end < rows.Count && rows[end] != PaintLine.Blank && rows[end - 1] != PaintLine.Blank)
             {
-                var gap = rows.LastIndexOf(PaintLine.Blank, end, end - start);
-                if (gap > start)
+                var next = rows.FindLastIndex(end, end - start, headings.ContainsKey);
+                if (next > start)
                 {
-                    end = gap;
+                    end = next;
                 }
             }
-            pages.Add(rows.GetRange(start, end - start));
+            var stop = end;
+            while (stop > start && rows[stop - 1] == PaintLine.Blank)
+            {
+                stop--;
+            }
+            pages.Add(rows.GetRange(start, stop - start));
             start = end;
-            if (start < rows.Count && rows[start] == PaintLine.Blank)
+            while (start < rows.Count && rows[start] == PaintLine.Blank)
             {
                 start++;
             }

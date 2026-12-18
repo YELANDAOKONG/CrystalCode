@@ -6,6 +6,24 @@ namespace CrystalCode.Display.Tests.Transcript;
 
 public sealed class TranscriptLayoutTests
 {
+    [Theory]
+    [InlineData(80, 24)]
+    [InlineData(120, 28)]
+    [InlineData(160, 48)]
+    public void SessionSidebarMenus_KeepOptionsAndBackClickable(int width, int height)
+    {
+        foreach (var menu in SessionSidebarOptions.Groups.Select(group => new SessionSidebarMenu(group))
+            .Prepend(new SessionSidebarMenu()))
+        {
+            var rows = menu.Paint(new(), 0, width, height, null);
+            Assert.Equal(height, rows.Count);
+            Assert.Contains("╯", rows[^1].Plain);
+            Assert.Contains("Esc", rows[^2].Plain);
+            var back = Enumerable.Range(0, height).Single(row => menu.Page.HitTest(row, height) == menu.Page.Count - 1);
+            Assert.Contains("Back", rows[back].Plain);
+        }
+    }
+
     [Fact]
     public void Reports_RequireOptInAndKeepIndividualOverridesAcrossResize()
     {
@@ -201,7 +219,7 @@ public sealed class TranscriptLayoutTests
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Resume density"];
+            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Resume density"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

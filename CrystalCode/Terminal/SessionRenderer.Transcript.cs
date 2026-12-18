@@ -19,6 +19,8 @@ public sealed partial class SessionRenderer
             ? layout with { SidebarDetail = null } : layout;
     private int _menuRow = -1;
     private bool _visibilityMenu;
+    private SessionSidebarMenu? _sidebarMenu;
+    private int _sidebarGroupRow;
     private bool _browsing;
     private (int Index, string Role)? _focus;
     private ShellRegions _paintedRegions;
@@ -61,10 +63,10 @@ public sealed partial class SessionRenderer
 
     private void HandleSettingsMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
     {
-        var page = _visibilityMenu ? VisibilityPage : LayoutMenu.Page;
+        var page = _visibilityMenu ? VisibilityPage : _sidebarMenu?.Page ?? LayoutMenu.Page;
         if (key == ConsoleKey.Escape)
         {
-            _menuRow = -1;
+            CloseSettingsPage();
         }
         else if (key is ConsoleKey.UpArrow or ConsoleKey.DownArrow)
         {
@@ -87,14 +89,60 @@ public sealed partial class SessionRenderer
                 ChangeVisibility(key);
                 return;
             }
+            if (_sidebarMenu is not null)
+            {
+                HandleSidebarMenu(item, key, layout);
+                return;
+            }
+            if (_menuRow == LayoutMenu.SessionRow)
+            {
+                _sidebarMenu = new();
+                _menuRow = 0;
+                return;
+            }
             var updated = TranscriptPreferences.Change(layout, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1, Tabs);
             ApplyLayout(updated);
         }
     }
 
-    private void ApplyLayout(TranscriptLayout layout)
+    private void CloseSettingsPage()
     {
-        _sidebarPage = 0;
+        if (_sidebarMenu is { EditingFields: true })
+        {
+            _sidebarMenu = new();
+            _menuRow = _sidebarGroupRow;
+            return;
+        }
+        _menuRow = _sidebarMenu is null ? -1 : LayoutMenu.SessionRow;
+        _sidebarMenu = null;
+    }
+
+    private void HandleSidebarMenu(IInputEvent item, ConsoleKey key, TranscriptLayout layout)
+    {
+        var menu = _sidebarMenu!;
+        if (_menuRow == menu.Page.Count - 1)
+        {
+            CloseSettingsPage();
+            return;
+        }
+        if (!menu.EditingFields && _menuRow >= SessionSidebarMenu.FirstGroup
+            && (key is ConsoleKey.Enter or ConsoleKey.RightArrow || item is InputClick))
+        {
+            _sidebarGroupRow = _menuRow;
+            _sidebarMenu = new(SessionSidebarOptions.Groups[_menuRow - SessionSidebarMenu.FirstGroup]);
+            _menuRow = 0;
+            return;
+        }
+        var options = layout.SessionSidebar ?? SessionSidebarOptions.Default;
+        ApplyLayout(layout with { SessionSidebar = menu.Change(options, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1) });
+    }
+
+    private void ApplyLayout(TranscriptLayout layout, bool resetPage = true)
+    {
+        if (resetPage)
+        {
+            _sidebarPage = 0;
+        }
         _log.Configure(layout);
         _preferences?.Save(layout);
     }
@@ -118,6 +166,7 @@ public sealed partial class SessionRenderer
         {
             var visibility = key == ConsoleKey.F3;
             _menuRow = _menuRow >= 0 && visibility == _visibilityMenu ? -1 : 0;
+            _sidebarMenu = null;
             _visibilityMenu = visibility;
             _visibilityError = null;
             return true;
@@ -140,11 +189,18 @@ public sealed partial class SessionRenderer
                 : TranscriptPreferences.CycleSidebar(layout, Tabs, 1, includeOff: false));
             return true;
         }
-        if (layout.TodoSidebar && item is InputClick { Row: 0 or 1 } tab && _paintedTabs is { } tabs && _viewWidth > 0)
+        if (layout.TodoSidebar && item is InputClick tab && _paintedTabs is { } tabs && _viewWidth > 0)
         {
             var column = tab.Column - _viewWidth - TranscriptScrollbar.Columns;
-            if (column >= 0)
+            if (column >= 0 && tab.Row < _viewRows)
             {
+                if (column >= 4 && column < _paintedRegions.SidebarWidth - 1
+                    && tabs.SectionRows.TryGetValue(tab.Row, out var title)
+                    && layout.SessionSidebar is { Folding: true } options)
+                {
+                    ApplyLayout(layout with { SessionSidebar = options.ToggleFold(title) }, resetPage: false);
+                    return true;
+                }
                 var target = tab.Row == 0 ? tabs.Hit(_paintedRegions.SidebarWidth, column) : null;
                 if (tabs.HitPage(tab.Row, column) || target == tabs.Active(layout.SidebarSession, layout.SidebarDetail))
                 {

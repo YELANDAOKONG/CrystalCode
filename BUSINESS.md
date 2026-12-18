@@ -446,6 +446,14 @@ separate library with no terminal code. The product can:
   only on the Todos tab, including after resume.
   The composer and status line keep the full terminal width.
   F4 groups settings by tools and folding, messages, sidebar and session picker.
+  F4 > Session sidebar defaults to Classic, Full, one blank line between
+  sections and folding off. Compact places last-request and session token
+  and cache counts side by side when they fit. Full shows every available
+  field. Standard keeps model, mode, approval, thinking, context and usage.
+  Minimal keeps model, mode, context, last request tokens and the last cache
+  hit rate. Editing groups or individual fields selects Custom. Switching
+  presets preserves the custom selection. Session spacing accepts zero, one
+  or two blank lines. When folding is enabled, click a heading to toggle it.
   Todo spacing adds zero, one (default), or two blank lines between sidebar
   tasks. Short windows reduce spacing before paging tasks.
   Message spacing adds zero (default), one or two blank lines between

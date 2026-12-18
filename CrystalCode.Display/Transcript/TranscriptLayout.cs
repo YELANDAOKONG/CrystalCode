@@ -15,4 +15,5 @@ internal sealed record TranscriptLayout(
     string ResumeDensity = "comfortable",
     string? SidebarDetail = null,
     bool ReportFolding = false,
-    bool CollapseReports = false);
+    bool CollapseReports = false,
+    SessionSidebarOptions? SessionSidebar = null);

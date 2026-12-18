@@ -4,6 +4,8 @@ internal sealed class SidebarTabs(bool agents, bool pursue)
 {
     internal (int Row, int Start, int End)? PageCounter { get; set; }
 
+    internal Dictionary<int, string> SectionRows { get; } = [];
+
     internal bool HitPage(int row, int column) =>
         PageCounter is { } counter && row == counter.Row && column >= counter.Start && column < counter.End;
 

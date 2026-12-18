@@ -13,6 +13,52 @@ namespace CrystalCode.Tests.Terminal;
 public sealed class TranscriptInteractionTests
 {
     [Fact]
+    public async Task SessionSidebarMenu_EditsFieldsAndRestoresPreferences()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var renderer = new SessionRenderer();
+            renderer.LoadLayout(root.FullName);
+            await Press(renderer, ConsoleKey.F4);
+            await Press(renderer, ConsoleKey.UpArrow);
+            await Press(renderer, ConsoleKey.UpArrow);
+            await Press(renderer, ConsoleKey.Enter);
+            await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.DownArrow);
+            await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.DownArrow);
+            await Press(renderer, ConsoleKey.LeftArrow);
+            await Press(renderer, ConsoleKey.DownArrow);
+            await Press(renderer, ConsoleKey.DownArrow);
+            await Press(renderer, ConsoleKey.Enter);
+            await Press(renderer, ConsoleKey.DownArrow);
+            await Press(renderer, ConsoleKey.Spacebar);
+            await Press(renderer, ConsoleKey.Escape);
+            await Press(renderer, ConsoleKey.Escape);
+            await Press(renderer, ConsoleKey.Escape);
+
+            using var restored = new SessionRenderer();
+            restored.LoadLayout(root.FullName);
+            await Press(restored, ConsoleKey.F10);
+            using var saved = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            var options = saved.RootElement.GetProperty("sessionSidebar");
+            Assert.True(options.GetProperty("compact").GetBoolean());
+            Assert.False(options.GetProperty("folding").GetBoolean());
+            Assert.Equal(0, options.GetProperty("spacing").GetInt32());
+            Assert.Equal("Custom", options.GetProperty("preset").GetString());
+            var fields = options.GetProperty("customFields").EnumerateArray().Select(item => item.GetString()).ToArray();
+            Assert.Contains("Current session.Topic", fields);
+            Assert.DoesNotContain("Current session.Provider", fields);
+            Assert.Contains("Session cache.Read", fields);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task Visibility_MapsAllRowsAndPreservesDraft()
     {
         using var renderer = new SessionRenderer();
@@ -206,6 +252,7 @@ public sealed class TranscriptInteractionTests
             await Press(renderer, ConsoleKey.F4);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.LeftArrow);
             await Press(renderer, ConsoleKey.UpArrow);

@@ -1,12 +1,91 @@
 using CrystalCode.Display.Cards;
 using CrystalCode.Display.Paint;
 using CrystalCode.Display.Shell;
+using CrystalCode.Display.Transcript;
 using Xunit;
 
 namespace CrystalCode.Display.Tests.Cards;
 
 public sealed class SessionSidebarTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void SessionPaging_PreservesSectionsWithDifferentSpacing(int spacing)
+    {
+        var left = Enumerable.Repeat(PaintLine.Blank, 6).ToArray();
+        var chrome = new ShellChrome { Model = "small", ContextUsed = "CTX 20%", RequestInput = "123 Request In" };
+        var tabs = new SidebarTabs(false, false);
+        var pages = Enumerable.Range(0, 3).Select(page => SessionSidebar.Attach(left, [], 28, chrome, true, true,
+            page, available: tabs, options: new(Preset: "Minimal", Spacing: spacing, Folding: true))).ToArray();
+        Assert.Contains("1/3", pages[0][0].Plain);
+        Assert.Contains("Current session", pages[0][2].Plain);
+        Assert.Contains("Context", pages[1][2].Plain);
+        Assert.Contains("Last request tokens", pages[2][2].Plain);
+        Assert.Equal("Last request tokens", tabs.SectionRows[2]);
+        Assert.Contains("123", pages[2][3].Plain);
+    }
+
+    [Fact]
+    public void Compact_AlignsBothScopesAndPreservesMissingValuesAtMinimumWidth()
+    {
+        var chrome = new ShellChrome
+        {
+            RequestInput = "123 Request In", SessionInput = "1.2M Session In",
+            SessionOutput = "93k Session Out", RequestCacheHitRate = 0m, SessionCacheHitRate = 87.65m
+        };
+        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 30).ToArray(), [], 28,
+            chrome, true, true, options: new(Compact: true, Spacing: 0));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Last Session"));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Input       123    1.2M"));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Output              93k"));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Hit rate     0%  87.65%"));
+        Assert.All(rows, row => Assert.True(TextWidth.Measure(row.Plain) <= 28));
+    }
+
+    [Fact]
+    public void PresetsAndCustomFields_KeepSelectedValuesAndHideEmptyGroups()
+    {
+        var chrome = new ShellChrome
+        {
+            Model = "model", Provider = "provider", SessionId = "saved", Approval = "Full",
+            RequestCacheHitRate = 70m, RequestCacheRead = "700 Cache Read"
+        };
+        string Render(SessionSidebarOptions options) => string.Join("\n", SessionSidebar.Attach(
+            Enumerable.Repeat(PaintLine.Blank, 40).ToArray(), [], 44, chrome, true, true, options: options)
+            .Select(row => row.Plain));
+        var minimal = new SessionSidebarOptions(Preset: "Minimal");
+        Assert.Contains("Provider:", Render(new()));
+        Assert.Contains("Approval:", Render(new(Preset: "Standard")));
+        Assert.DoesNotContain("Approval:", Render(minimal));
+        Assert.DoesNotContain("Read:", Render(minimal));
+        Assert.Contains("70%", Render(minimal));
+        var custom = minimal.ToggleFields(SessionSidebarOptions.Groups[0], "Provider");
+        Assert.Equal("Custom", custom.Preset);
+        Assert.Contains("Provider:", Render(custom));
+        Assert.DoesNotContain("Activity", Render(custom));
+        var all = custom.ToggleFields(SessionSidebarOptions.Groups[0]);
+        Assert.Contains("Approval:", Render(all));
+        Assert.DoesNotContain("Current session", Render(all.ToggleFields(SessionSidebarOptions.Groups[0])));
+    }
+
+    [Fact]
+    public void Folding_OnlyRegistersVisibleHeadingsWhenEnabled()
+    {
+        var tabs = new SidebarTabs(false, false);
+        var options = new SessionSidebarOptions().ToggleFold("Current session");
+        string Render(SessionSidebarOptions settings) => string.Join("\n", SessionSidebar.Attach(
+            Enumerable.Repeat(PaintLine.Blank, 24).ToArray(), [], 28, new() { Model = "test" },
+            true, true, available: tabs, options: settings).Select(row => row.Plain));
+        Assert.Contains("Model:", Render(options));
+        Assert.Empty(tabs.SectionRows);
+        Assert.DoesNotContain("Model:", Render(options with { Folding = true }));
+        Assert.Equal("Current session", tabs.SectionRows[2]);
+        Assert.Contains("Model:", Render(options with { Folding = false }));
+        Assert.Empty(tabs.SectionRows);
+    }
+
     [Fact]
     public void NarrowSidebar_AllTabsAreClickableAndPagesFitOnRule()
     {
