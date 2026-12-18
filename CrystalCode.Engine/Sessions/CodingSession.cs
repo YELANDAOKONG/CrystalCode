@@ -5691,6 +5691,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (outcome.Kind == CompactionKind.Applied)
         {
+            _events.RecordCompaction();
             // The retained tail can keep the anchored item, but the report
             // counted text that is now folded into the summary.
             _contextAnchor = null;
@@ -5718,6 +5719,7 @@ public sealed class CodingSession : ITurnObserver
                 ShowUsage(new TokenUsage(input, 0), _usage.ShownCumulative());
             }
 
+            PublishChangedChrome();
             Note("Compacted context");
             Publish(new CompactionFinished(compactionId, "completed", summary, printSummary));
             if (printSummary)
@@ -5851,6 +5853,7 @@ public sealed class CodingSession : ITurnObserver
             CumulativeUsage = SessionMapper.WriteUsage(_turnActive
                 ? _usage.CheckpointTotal(_ledger)
                 : _ledger.CumulativeUsage),
+            Metrics = _events.Metrics,
             ReasoningStats = new SessionReasoningStats(_usage.ReasoningTokens),
             CacheUsage = cache.Usage,
             CacheUsageSamples = cache.Samples,
@@ -5888,6 +5891,7 @@ public sealed class CodingSession : ITurnObserver
         _children.Clear();
         ReleaseChildClients();
         _ledger.Clear();
+        _events.RestoreMetrics(null);
         _usage.ReasoningTokens = null;
         _todos.Clear();
         _pursue = null;
@@ -6402,6 +6406,7 @@ public sealed class CodingSession : ITurnObserver
             Math.Max(0, document.ToolCalls),
             SessionMapper.ReadUsage(document.Usage),
             SessionMapper.ReadUsage(document.CumulativeUsage));
+        _events.RestoreMetrics(document.Metrics);
         _usage.ReasoningTokens = SessionMapper.ReadReasoningStats(document);
         _queue.Clear();
         BindReviewConversation();
@@ -6505,6 +6510,7 @@ public sealed class CodingSession : ITurnObserver
                 token.ThrowIfCancellationRequested();
                 if (_events.Child is not null && EffectiveChildPlanMode && !childPlanTools.Contains(call.Name))
                 {
+                    _events.RecordRejection(call.CallId);
                     PublishToolEvent(new ApprovalDecisionReported(call.CallId, "policy", "deny", "parent_plan"));
                     return ToolInvocationDecision.Reject(new ToolOutput("This tool is outside the parent Plan ceiling.", ToolResultStatus.Failure));
                 }
@@ -6514,7 +6520,12 @@ public sealed class CodingSession : ITurnObserver
                 }
                 // The default reviewer reuses the session client.
                 _insideApprovalPolicy.Value = true;
-                return await policy.DecideAsync(call, token);
+                var decision = await policy.DecideAsync(call, token);
+                if (decision.Action == ToolInvocationAction.Reject)
+                {
+                    _events.RecordRejection(call.CallId);
+                }
+                return decision;
             }
             finally
             {
@@ -7998,6 +8009,7 @@ public sealed class CodingSession : ITurnObserver
             SideModelStatus.ResourceChrome(_settings.ResourceModels.Document))
         {
             StartedUtc = _sessionCreatedUtc,
+            Metrics = _events.Metrics,
             ReportedReasoningTokens = _usage.ReasoningTokens,
             UserTurns = _ledger.UserTurns,
             ModelCalls = _ledger.ModelCalls,
@@ -9800,8 +9812,11 @@ public sealed class CodingSession : ITurnObserver
 
     void ITurnObserver.OnModelRoundStarted() => Publish(new ModelRoundStarted());
 
-    void ITurnObserver.OnModelRoundFinished(string reason, TokenUsage? usage) =>
+    void ITurnObserver.OnModelRoundFinished(string reason, TokenUsage? usage)
+    {
         Publish(new ModelRoundFinished(reason, usage));
+        PublishChangedChrome();
+    }
 
     void ITurnObserver.OnModelRoundClosed()
     {

@@ -83,6 +83,9 @@ public sealed class ConversationArchiveTests
         await headless.RunTurnAsync("/compact");
 
         var saved = headless.ReadSaved();
+        Assert.Equal(1, saved.Metrics?.Compactions);
+        Assert.NotNull(saved.Metrics?.LastCompactionUtc);
+        Assert.True(saved.Metrics?.LastCompactionTicks >= 0);
         Assert.Contains(saved.Archive!, item => item.Text is not null && item.Text.Contains("HEADTOKEN", StringComparison.Ordinal));
         Assert.Contains(saved.Archive!, item => item.Text == "TAILTOKEN");
         Assert.Contains(

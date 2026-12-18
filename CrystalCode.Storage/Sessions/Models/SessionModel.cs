@@ -7,6 +7,26 @@ namespace CrystalCode.Storage.Sessions.Models;
 /// <summary>The session header and the small ordered lists saved with it.</summary>
 internal static class SessionModel
 {
+    internal const string UpgradeMetrics = """
+        CREATE TABLE "SessionMetrics" (
+            "SessionId" TEXT NOT NULL CONSTRAINT "PK_SessionMetrics" PRIMARY KEY,
+            "FirstTokenTicks" INTEGER NULL,
+            "RequestTicks" INTEGER NULL,
+            "OutputTokens" INTEGER NULL,
+            "TimedOutputTokens" INTEGER NOT NULL,
+            "TimedRequestTicks" INTEGER NOT NULL,
+            "Retries" INTEGER NOT NULL,
+            "Compactions" INTEGER NOT NULL,
+            "LastCompactionUtc" INTEGER NULL,
+            "LastCompactionTicks" INTEGER NULL,
+            "Succeeded" INTEGER NOT NULL,
+            "Failed" INTEGER NOT NULL,
+            "Rejected" INTEGER NOT NULL,
+            CONSTRAINT "FK_SessionMetrics_Sessions_SessionId"
+                FOREIGN KEY ("SessionId") REFERENCES "Sessions" ("Id") ON DELETE CASCADE
+        );
+        """;
+
     internal const string UpgradeClassification = """
         ALTER TABLE "Sessions" ADD COLUMN "Source" TEXT NULL;
         ALTER TABLE "Sessions" ADD COLUMN "Category" TEXT NULL;
@@ -37,6 +57,13 @@ internal static class SessionModel
         {
             entity.ToTable("AccessRules");
             entity.HasKey(rule => new { rule.SessionId, rule.Position });
+            entity.OwnedBySession();
+        });
+
+        builder.Entity<SessionMetricsEntity>(entity =>
+        {
+            entity.ToTable("SessionMetrics");
+            entity.HasKey(row => row.SessionId);
             entity.OwnedBySession();
         });
 

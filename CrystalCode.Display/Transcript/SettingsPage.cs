@@ -9,6 +9,8 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
     internal int PinnedRows { get; init; }
     internal bool NumberItems { get; init; }
 
+    private bool ShowHeadings(int height) => height == 0 || height >= count + groups.Length + 5;
+
     private int Stride(int height) => Math.Clamp((height - 5 - groups.Length * 2) / count, 1, 3);
 
     private int ItemRow(int index, int height)
@@ -18,7 +20,7 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             return height - 5 - (count - 1 - index);
         }
         // Drop blank rows before the last headings first to keep the footer clear.
-        var headings = groups.Count(group => group.Start <= index);
+        var headings = ShowHeadings(height) ? groups.Count(group => group.Start <= index) : 0;
         var spareRows = height == 0 ? groups.Length : Math.Max(0, height - 5 - count - groups.Length);
         return 1 + index * Stride(height) + headings + Math.Min(headings, spareRows);
     }
@@ -48,7 +50,7 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             var (label, value, hint) = items[index];
             var row = ItemRow(index, height) - 1;
             var title = groups.FirstOrDefault(group => group.Start == index).Title;
-            if (title is not null)
+            if (title is not null && ShowHeadings(height))
             {
                 lines[row - 1] = $"[bold {Theme.Accent}]{title}[/]  [{Theme.Rule}]{new string('─', available - title.Length - 2)}[/]";
             }

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Events.Interfaces;
 using CrystalCode.Engine.Sessions.Children;
@@ -10,6 +12,43 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
     private readonly AsyncLocal<string?> _requestOrigin = new();
     private readonly AsyncLocal<ChildTurnObserver?> _child = new();
     private SessionCacheUsage? _publishedCacheUsage;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private SessionMetricsTracker _metrics = new();
+
+    public SessionMetrics Metrics
+    {
+        get
+        {
+            lock (_eventGate)
+            {
+                return _metrics.Snapshot;
+            }
+        }
+    }
+
+    public void RestoreMetrics(SessionMetrics? saved)
+    {
+        lock (_eventGate)
+        {
+            _metrics = new(saved);
+        }
+    }
+
+    public void RecordCompaction()
+    {
+        lock (_eventGate)
+        {
+            _metrics.Compacted(_clock.Elapsed, DateTimeOffset.UtcNow);
+        }
+    }
+
+    public void RecordRejection(string callId)
+    {
+        lock (_eventGate)
+        {
+            _metrics.Reject(Child?.InvocationId ?? Guid.Empty, callId);
+        }
+    }
 
     public ChildTurnObserver? Child => _child.Value;
 
@@ -91,6 +130,7 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
 
         lock (_eventGate)
         {
+            _metrics.Observe(sessionEvent, _clock.Elapsed);
             observer.OnEvent(sessionEvent);
             if (sessionEvent is HistoryReplayed && children is not null)
             {

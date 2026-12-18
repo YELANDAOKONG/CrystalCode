@@ -776,8 +776,21 @@ public sealed partial class SessionRenderer : IDisposable
     {
         lock (_gate)
         {
+            var metrics = chrome.Metrics;
             _chrome.Details = new SessionDetails
             {
+                FirstToken = metrics.FirstTokenTicks is { } first ? TimeSpan.FromTicks(first) : null,
+                RequestDuration = metrics.RequestTicks is { } round ? TimeSpan.FromTicks(round) : null,
+                OutputRate = metrics.GetOutputRate(),
+                AverageRate = metrics.GetAverageRate(),
+                Retries = metrics.Retries,
+                Compactions = metrics.Compactions,
+                LastCompaction = metrics.LastCompactionUtc,
+                CompactionDuration = metrics.LastCompactionTicks is { } compact ? TimeSpan.FromTicks(compact) : null,
+                Succeeded = metrics.Succeeded,
+                Failed = metrics.Failed,
+                Rejected = metrics.Rejected,
+                SuccessRate = metrics.GetSuccessRate(),
                 Started = chrome.StartedUtc == default ? null : chrome.StartedUtc,
                 ReportedReasoning = UsageText.FormatScoped(chrome.ReportedReasoningTokens, "Reasoning"),
                 Turns = chrome.UserTurns,

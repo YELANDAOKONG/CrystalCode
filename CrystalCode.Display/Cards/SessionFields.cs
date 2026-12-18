@@ -27,6 +27,9 @@ internal static class SessionFields
             ("Tokens", tokens.EndsWith(" CTX", StringComparison.Ordinal) ? tokens[..^4] : tokens),
             ("Left", chrome.ContextFraction.HasValue ? WithoutPrefix(chrome.ContextLeft, "CTX ").Replace(" Left", "", StringComparison.Ordinal) : ""),
             ("Remaining", chrome.RemainingTokens),
+            ("Compactions", $"{details.Compactions}"),
+            ("Last compact", LocalTime(details.LastCompaction)),
+            ("Compact time", Duration(details.CompactionDuration)),
             ("Capacity", tokens.Contains('/') ? "" : chrome.ContextWindow.Replace("Context ", "", StringComparison.Ordinal)));
         yield return new("Session tokens",
             ("Input", Amount(chrome.SessionInput)),
@@ -75,7 +78,7 @@ internal static class SessionFields
             ("Continues", chrome.PursueContinuations?.ToString() ?? ""),
             ("Agents", chrome.AgentsEnabled ? $"{chrome.AgentsRunning} running, {chrome.AgentsQueued} queued" : "Off"));
         yield return new("Session",
-            ("Started", details.Started?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) ?? ""),
+            ("Started", LocalTime(details.Started)),
             ("Duration", details.Started is { } start ? ProgressElapsed.Format(now - start) : ""),
             ("Turns", $"{details.Turns}"),
             ("Model calls", $"{details.ModelCalls}"),
@@ -99,6 +102,33 @@ internal static class SessionFields
             ("Agents", On(chrome.AgentsEnabled)),
             ("Global rules", On(details.GlobalRules)),
             ("Project rules", On(details.ProjectRules)));
+        yield return new("Performance",
+            ("First token", Duration(details.FirstToken)),
+            ("Duration", Duration(details.RequestDuration)),
+            ("Output speed", Speed(details.OutputRate)),
+            ("Avg speed", Speed(details.AverageRate)),
+            ("Retries", $"{details.Retries}"));
+        yield return new("Tool outcomes",
+            ("Success rate", details.SuccessRate is { } rate ? FormattableString.Invariant($"{rate:0.##}%") : ""),
+            ("Succeeded", $"{details.Succeeded}"),
+            ("Failed", $"{details.Failed}"),
+            ("Rejected", $"{details.Rejected}"));
+    }
+
+    private static string LocalTime(DateTimeOffset? value) =>
+        value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+
+    private static string Speed(double? rate) => rate is { } value ? FormattableString.Invariant($"{value:0.#} t/s") : "";
+
+    private static string Duration(TimeSpan? duration)
+    {
+        if (duration is not { } elapsed)
+        {
+            return "";
+        }
+        return elapsed.TotalSeconds < 1
+            ? FormattableString.Invariant($"{elapsed.TotalMilliseconds:0.#} ms")
+            : FormattableString.Invariant($"{elapsed.TotalSeconds:0.##} s");
     }
 
     private static string Percent(decimal? value) => value is { } rate ? FormattableString.Invariant($"{rate:0.##}%") : "";

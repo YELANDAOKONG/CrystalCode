@@ -19,6 +19,8 @@ internal sealed class SessionDbContext : DbContext
 
     public DbSet<SessionEntity> Sessions => Set<SessionEntity>();
 
+    public DbSet<SessionMetricsEntity> SessionMetrics => Set<SessionMetricsEntity>();
+
     public DbSet<ReasoningTotalsEntity> ReasoningTotals => Set<ReasoningTotalsEntity>();
 
     public DbSet<AccessRuleEntity> AccessRules => Set<AccessRuleEntity>();

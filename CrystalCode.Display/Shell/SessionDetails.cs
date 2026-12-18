@@ -4,6 +4,18 @@ internal sealed record SessionDetails
 {
     internal DateTimeOffset? Started { get; init; }
     internal string ReportedReasoning { get; init; } = "";
+    internal TimeSpan? FirstToken { get; init; }
+    internal TimeSpan? RequestDuration { get; init; }
+    internal double? OutputRate { get; init; }
+    internal double? AverageRate { get; init; }
+    internal int Retries { get; init; }
+    internal int Compactions { get; init; }
+    internal DateTimeOffset? LastCompaction { get; init; }
+    internal TimeSpan? CompactionDuration { get; init; }
+    internal int Succeeded { get; init; }
+    internal int Failed { get; init; }
+    internal int Rejected { get; init; }
+    internal double? SuccessRate { get; init; }
     internal int Turns { get; init; }
     internal int ModelCalls { get; init; }
     internal int ToolCalls { get; init; }

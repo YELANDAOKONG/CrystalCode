@@ -69,6 +69,21 @@ internal static class SessionStorageMapper
             CacheWrites = WriteCacheWrites(document.CacheUsage?.WritesByLifetime),
             CacheSamples = samples.Select(WriteSample).ToArray(),
             Children = document.Children.Select(WriteChild).ToArray(),
+            Metrics = document.Metrics is { } metrics ? new SessionMetricsEntity
+            {
+                FirstTokenTicks = metrics.FirstTokenTicks,
+                RequestTicks = metrics.RequestTicks,
+                OutputTokens = metrics.OutputTokens,
+                TimedOutputTokens = metrics.TimedOutputTokens,
+                TimedRequestTicks = metrics.TimedRequestTicks,
+                Retries = metrics.Retries,
+                Compactions = metrics.Compactions,
+                LastCompactionUtc = metrics.LastCompactionUtc,
+                LastCompactionTicks = metrics.LastCompactionTicks,
+                Succeeded = metrics.Succeeded,
+                Failed = metrics.Failed,
+                Rejected = metrics.Rejected
+            } : null,
             ReasoningTotals = document.ReasoningStats is { } reasoning
                 ? new ReasoningTotalsEntity { ReportedTokens = reasoning.ReportedTokens }
                 : null,
@@ -143,6 +158,21 @@ internal static class SessionStorageMapper
                 header.CumulativeInputTokens,
                 header.CumulativeOutputTokens,
                 header.CumulativeReasoningTokens),
+            Metrics = session.Metrics is { } metrics ? new SessionMetrics
+            {
+                FirstTokenTicks = metrics.FirstTokenTicks,
+                RequestTicks = metrics.RequestTicks,
+                OutputTokens = metrics.OutputTokens,
+                TimedOutputTokens = metrics.TimedOutputTokens,
+                TimedRequestTicks = metrics.TimedRequestTicks,
+                Retries = metrics.Retries,
+                Compactions = metrics.Compactions,
+                LastCompactionUtc = metrics.LastCompactionUtc,
+                LastCompactionTicks = metrics.LastCompactionTicks,
+                Succeeded = metrics.Succeeded,
+                Failed = metrics.Failed,
+                Rejected = metrics.Rejected
+            } : null,
             ReasoningStats = ReadReasoningStats(session.ReasoningTotals),
             CacheUsage = ReadCache(session.CacheTotals, session.CacheWrites),
             CacheUsageSamples = session.CacheSamples.Select(ReadSample).ToImmutableList(),

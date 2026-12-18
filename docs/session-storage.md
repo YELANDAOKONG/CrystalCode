@@ -121,7 +121,19 @@ holds the document filename, and `Uri` holds the absolute URL of a remote
 image. Dates are stored as UTC ticks, provider reasoning state as a BLOB,
 and attachment bytes remain in the shared content-addressed media files.
 
-## Upgrade from SQLite schemas 3 through 5
+## Upgrade from SQLite schemas 3 through 6
+
+Schema 7 adds the SessionMetrics table. Normal use upgrades the session
+database automatically. Older executables supporting only schema 6 or
+earlier cannot open an upgraded database. Upgrade all processes sharing a
+home together. Back up the database before upgrading if you need to revert.
+
+The equivalent JSON field is `metrics`. A session stores aggregate tool
+outcomes, main request timing and retry statistics, and the number,
+latest completion time and duration of applied context compactions.
+Timing values use 100 ns ticks. Missing historical values cannot be
+reconstructed. Tracking starts when the upgraded program runs the session.
+Clearing or forking starts new counters.
 
 Schema 6 adds nullable text columns `Source` and `Category` to `Sessions`.
 Normal startup upgrades the database on first use. Existing rows keep both
@@ -135,7 +147,7 @@ The equivalent JSON field is `reasoningStats`.
 
 Opening a schema 3 or 4 database during normal operation adds the missing
 tables in one transaction. Schema 3 also gains the `TranscriptContentParts`
-table introduced in schema 4. Conversion reads schemas 3 through 5 without
+table introduced in schema 4. Conversion reads schemas 3 through 6 without
 upgrading the source. Reading legacy transcript rows restores trusted
 attachment associations in order, and saving a resumed session writes
 the recovered parts. Older JSON with saved marker text is also read and

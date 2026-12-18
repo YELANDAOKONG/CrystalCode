@@ -32,6 +32,7 @@ internal sealed class ChildTurnObserver(
     private TokenUsage? _latestUsage = SessionMapper.ReadUsage(initial.Usage);
 
     public ChildSessionDocument Document { get; private set; } = initial;
+    public Guid InvocationId => invocation;
     public string Origin { get; } = $"{initial.Agent} / {initial.Label} / {initial.Id}";
     public bool NativeToolsDisabled => !nativeTools;
     public IReadOnlyList<ChatItem>? Conversation { get; set; }

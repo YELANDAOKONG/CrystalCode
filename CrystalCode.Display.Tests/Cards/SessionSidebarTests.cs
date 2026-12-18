@@ -9,6 +9,34 @@ namespace CrystalCode.Display.Tests.Cards;
 public sealed class SessionSidebarTests
 {
     [Fact]
+    public void PerformanceAndToolOutcomes_RespectPresetsAndFieldSelection()
+    {
+        var chrome = new ShellChrome
+        {
+            Details = new()
+            {
+                FirstToken = TimeSpan.FromMilliseconds(123), RequestDuration = TimeSpan.FromSeconds(2),
+                OutputRate = 25, AverageRate = 12.5, Retries = 3, Succeeded = 8, Failed = 1, Rejected = 1,
+                SuccessRate = 80, Compactions = 2, LastCompaction = DateTimeOffset.Now, CompactionDuration = TimeSpan.FromSeconds(4)
+            }
+        };
+        string Render(SessionSidebarOptions options) => string.Join("\n", SessionSidebar.Attach(
+            Enumerable.Repeat(PaintLine.Blank, 120).ToArray(), [], 44, chrome, true, true, options: options)
+            .Select(row => row.Plain));
+        var full = Render(new(Preset: "Full"));
+        foreach (var value in new[] { "First token: 123 ms", "Duration: 2 s", "Output speed: 25 t/s", "12.5 t/s",
+            "Success rate: 80%", "Compactions: 2", "Last compact:", "Compact time: 4 s" })
+        {
+            Assert.Contains(value, full);
+            Assert.DoesNotContain(value, Render(new()));
+        }
+        var custom = SessionSidebarOptions.Default.ToggleFields(
+            SessionSidebarOptions.Groups.Single(group => group.Title == "Performance"), "First token");
+        Assert.Contains("First token: 123 ms", Render(custom));
+        Assert.DoesNotContain("Output speed:", Render(custom));
+    }
+
+    [Fact]
     public void Full_AddsSessionDetailsWithoutChangingEarlierPresets()
     {
         var now = DateTimeOffset.UtcNow;

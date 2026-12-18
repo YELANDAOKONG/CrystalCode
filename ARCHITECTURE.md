@@ -248,9 +248,10 @@ SQLite holds POSIX locks on the same database in that process. SQLite opens
 existing files itself. Session locks remain
 per-id OS file locks under `sessions/`. Schema creation is
 serialized by SQLite's immediate write transaction; a nonzero schema version
-outside the supported range is refused. Schemas 3 through 5 upgrade
-transactionally to schema 6 by adding any missing transcript-content and
-reasoning totals tables and the Source and Category columns on Sessions.
+outside the supported range is refused. Schemas 3 through 6 upgrade
+transactionally to schema 7 by adding any missing transcript-content,
+reasoning totals and SessionMetrics tables and the Source and Category
+columns on Sessions.
 Conversion reads earlier supported schemas without upgrading them.
 The upgrades are documented in [Session storage formats](docs/session-storage.md).
 The native SQLite
@@ -3980,7 +3981,22 @@ Reasoning falls back to reported session reasoning when cumulative token
 usage is missing. Cache Reported counts comparable requests over all
 recorded requests. A lifetime write appears only for a reported duration.
 Activity request time spans a live model round from the terminal's waiting
-state to round close and is not a stored performance measurement. These preferences
+state to round close. The Performance section uses separate engine timing.
+SessionMetricsTracker observes events under the session event lock. It uses
+a monotonic clock from ModelRoundStarted to the first ModelRoundClosed,
+excluding tool execution but including retry waits. First token measures
+the first nonempty text, reasoning, tool name or argument delta. The
+settled round supplies the output count. Average speed divides the sum of
+reported output by the sum of positive durations on those same rounds.
+Only main rounds count toward performance. Compactions count applied main
+rewrites, with the latest UTC completion and elapsed time recorded before
+saving. Rejections use final policy decisions keyed by invocation and call
+ID. Tool counts include parent and child results once, with no result text
+inspection. Missing rates and timings are hidden. Full and Custom can show
+these additional fields. Short settings menus drop headings before items.
+The JSON metrics object and SQLite SessionMetrics row carry the same
+immutable snapshot. Clear and fork start fresh. Resume restores the saved
+snapshot without reconstructing timings or decisions from transcript text. These preferences
 do not affect other tabs, the status line or engine usage accounting.
 Long values wrap. Shift+F12 or clicking the active
 tab or the page number on either row cycles overflow pages independently of transcript scroll. Built-in

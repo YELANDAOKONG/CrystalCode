@@ -11,7 +11,7 @@ internal static class SessionReader
 
     public static StoredSession? Load(
         SessionDbContext db, string id, bool includeContentParts = true, bool includeReasoningTotals = true,
-        bool includeClassification = true)
+        bool includeClassification = true, bool includeMetrics = true)
     {
         // Conversion opens older databases read-only and cannot add the missing columns.
         var headers = includeClassification
@@ -68,6 +68,7 @@ internal static class SessionReader
             Attachments = [.. attachments.Where(attachment => attachment.ChildId == ParentScope)],
             Todos = [.. todos.Where(todo => todo.ChildId == ParentScope)],
             Children = children,
+            Metrics = includeMetrics ? db.SessionMetrics.AsNoTracking().SingleOrDefault(row => row.SessionId == id) : null,
             ReasoningTotals = includeReasoningTotals
                 ? db.ReasoningTotals.AsNoTracking().SingleOrDefault(row => row.SessionId == id)
                 : null,

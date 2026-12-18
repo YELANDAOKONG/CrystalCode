@@ -859,6 +859,7 @@ public sealed class SessionStore
         ToolCalls = source.ToolCalls,
         Usage = source.Usage,
         CumulativeUsage = source.CumulativeUsage,
+        Metrics = source.Metrics,
         ReasoningStats = source.ReasoningStats,
         CacheUsage = source.CacheUsage,
         CacheUsageSamples = source.CacheUsageSamples,

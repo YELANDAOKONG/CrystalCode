@@ -1,4 +1,5 @@
 using CrystalCode.Engine.Approvals;
+using CrystalCode.Engine.Sessions;
 
 namespace CrystalCode.Engine.Events;
 
@@ -37,6 +38,7 @@ public sealed record SessionChrome(
     string Topic = "",
     SideModelChrome? Document = null)
 {
+    public SessionMetrics Metrics { get; init; } = new();
     public DateTimeOffset StartedUtc { get; init; }
     public long? ReportedReasoningTokens { get; init; }
     public int UserTurns { get; init; }

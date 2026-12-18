@@ -458,7 +458,15 @@ separate library with no terminal code. The product can:
   plugins, MCP, external tools, Work and Plan tools, Agents and rule switches.
   Activity includes current tools, progress, time in the current model
   round, streaming token estimate when enabled, todo progress, completed
-  agents and Pursue status and counters. Standard keeps model, mode,
+  agents and Pursue status and counters. Performance shows the last main
+  request's first output latency, duration and output tokens per second,
+  the session's average output rate and scheduled main request retries.
+  Tool outcomes lists successes, failures, rejections and the success
+  percentage of all returned results, including child tools. Context adds
+  the count of applied main compactions, most recent local completion time
+  and its duration. These metrics resume with the session. Older sessions
+  start tracking on upgrade, and a new fork starts fresh.
+  Standard keeps model, mode,
   approval, thinking, context and basic usage.
   Minimal keeps model, mode, context, last request tokens and the last cache
   hit rate. Editing groups or individual fields selects Custom. Switching

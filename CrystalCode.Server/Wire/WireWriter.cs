@@ -244,6 +244,36 @@ public static class WireWriter
         SideModel(writer, "video", chrome.Video);
         SideModel(writer, "document", chrome.Document);
         writer.WriteString("topic", chrome.Topic);
+        writer.WriteStartObject("metrics");
+        var metrics = chrome.Metrics;
+        if (metrics.FirstTokenTicks is { } firstTokenTicks)
+        {
+            writer.WriteNumber("firstTokenTicks", firstTokenTicks);
+        }
+        if (metrics.RequestTicks is { } requestTicks)
+        {
+            writer.WriteNumber("requestTicks", requestTicks);
+        }
+        if (metrics.OutputTokens is { } outputTokens)
+        {
+            writer.WriteNumber("outputTokens", outputTokens);
+        }
+        writer.WriteNumber("timedOutputTokens", metrics.TimedOutputTokens);
+        writer.WriteNumber("timedRequestTicks", metrics.TimedRequestTicks);
+        writer.WriteNumber("retries", metrics.Retries);
+        writer.WriteNumber("compactions", metrics.Compactions);
+        if (metrics.LastCompactionUtc is { } lastCompactionUtc)
+        {
+            writer.WriteString("lastCompactionUtc", lastCompactionUtc);
+        }
+        if (metrics.LastCompactionTicks is { } lastCompactionTicks)
+        {
+            writer.WriteNumber("lastCompactionTicks", lastCompactionTicks);
+        }
+        writer.WriteNumber("succeeded", metrics.Succeeded);
+        writer.WriteNumber("failed", metrics.Failed);
+        writer.WriteNumber("rejected", metrics.Rejected);
+        writer.WriteEndObject();
         writer.WriteString("startedUtc", chrome.StartedUtc);
         if (chrome.ReportedReasoningTokens is { } reasoning)
         {

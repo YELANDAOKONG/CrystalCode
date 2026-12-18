@@ -19,7 +19,7 @@ namespace CrystalCode.Storage.Sessions;
 public sealed class SessionDatabase
 {
     /// <summary>The current session schema version.</summary>
-    public const int SchemaVersion = 6;
+    public const int SchemaVersion = 7;
 
     private static readonly object PrepareGate = new();
     private static readonly HashSet<string> Prepared = new(StringComparer.Ordinal);
@@ -27,7 +27,8 @@ public sealed class SessionDatabase
     {
         [3] = TranscriptModel.UpgradeContentParts,
         [4] = SessionModel.UpgradeReasoningTotals,
-        [5] = SessionModel.UpgradeClassification
+        [5] = SessionModel.UpgradeClassification,
+        [6] = SessionModel.UpgradeMetrics
     };
 
     private readonly string _path;
@@ -119,7 +120,7 @@ public sealed class SessionDatabase
         db.Database.UseTransaction(transaction);
         var version = ReadConversionVersion(db, transaction);
         return SessionReader.Load(db, id, includeContentParts: version >= 4, includeReasoningTotals: version >= 5,
-            includeClassification: version >= 6);
+            includeClassification: version >= 6, includeMetrics: version >= 7);
     }
 
     public IReadOnlyList<string> ListIds() => ListIds(readOnly: false);

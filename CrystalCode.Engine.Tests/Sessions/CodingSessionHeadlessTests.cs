@@ -229,11 +229,37 @@ public sealed class CodingSessionHeadlessTests
         Assert.Contains("alpha", results[0].Text, StringComparison.Ordinal);
         Assert.Equal(ToolResultStatus.Failure, results[1].Status);
         Assert.StartsWith("Tool 'find_placeholder' is not available.", results[1].Text, StringComparison.Ordinal);
+        var metrics = events.OfType<ChromeChanged>().Last().Chrome.Metrics;
+        Assert.Equal(2, metrics.Succeeded);
+        Assert.Equal(1, metrics.Failed);
+        Assert.Equal(0, metrics.Rejected);
+        Assert.Equal(metrics, headless.ReadSaved().Metrics);
         Assert.Equal(ToolResultStatus.Success, results[2].Status);
         Assert.Empty(events.OfType<ErrorWritten>());
         var finished = events.OfType<TurnFinished>().Single().Result;
         Assert.Equal(TurnStopReason.Completed, finished.StopReason);
         Assert.Equal(2, finished.ModelCallCount);
+    }
+
+    [Fact]
+    public async Task Turn_DeniedToolIsSeparateFromExecutionFailuresAndSurvivesResume()
+    {
+        var client = new ScriptedStreamingClient(
+            ToolRound("denied", "read", """{"path":"../outside.txt"}"""),
+            TextRound("Stopped."));
+        using var original = new HeadlessSession(client);
+        await original.Session.StartAsync(CancellationToken.None);
+        await original.RunTurnAsync("read outside");
+        var saved = original.ReadSaved();
+        Assert.Equal(1, saved.Metrics?.Rejected);
+        Assert.Equal(0, saved.Metrics?.Failed);
+        Assert.NotNull(saved.Metrics?.FirstTokenTicks);
+        Assert.True(saved.Metrics?.RequestTicks >= saved.Metrics?.FirstTokenTicks);
+        using var resumed = new HeadlessSession(new ScriptedStreamingClient(), saved);
+        await resumed.Session.StartAsync(CancellationToken.None);
+        Assert.Equal(saved.Metrics, Assert.Single(resumed.Observer.Events.OfType<SessionStarted>()).Chrome.Metrics);
+        await resumed.Session.SubmitAsync("/clear", CancellationToken.None);
+        Assert.Equal(0, resumed.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Metrics.Rejected);
     }
 
     [Fact]

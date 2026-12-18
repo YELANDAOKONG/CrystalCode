@@ -532,6 +532,13 @@ coverage counts, `comparableRequests`, `comparableInputTokens`,
 `writesByLifetime` entries carry
 `lifetimeSeconds`, `tokens`, and `reports`.
 
+The chrome object includes `metrics`. Session totals are `retries`,
+`compactions`, `succeeded`, `failed`, `rejected`, `timedOutputTokens` and
+`timedRequestTicks`. The last main round supplies `firstTokenTicks`,
+`requestTicks` and `outputTokens` when available. The latest applied
+compaction supplies `lastCompactionUtc` and `lastCompactionTicks`.
+Each tick is 100 nanoseconds. Missing optional values are omitted.
+
 Chrome also includes `startedUtc`, `userTurns`, `modelCalls`, `toolCalls`,
 `reportedReasoningTokens` when known, and the capability fields
 `skillsEnabled`, `externalToolsEnabled`, `externalTools`, `workTools`,
