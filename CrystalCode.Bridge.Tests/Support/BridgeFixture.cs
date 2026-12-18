@@ -25,7 +25,9 @@ namespace CrystalCode.Bridge.Tests.Support;
 /// </remarks>
 internal sealed class BridgeFixture : IAsyncDisposable
 {
-    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(15);
+    // The solution runs other test hosts concurrently. Session startup and
+    // turns perform real filesystem I/O, which can be slow on loaded runners.
+    public static readonly TimeSpan Wait = TimeSpan.FromMinutes(1);
 
     // Writers never pause, so a slow reader cannot block a synchronous write.
     private static readonly PipeOptions Unbounded = new(pauseWriterThreshold: 0, resumeWriterThreshold: 0);
@@ -136,7 +138,21 @@ internal sealed class BridgeFixture : IAsyncDisposable
     public async Task<JsonElement> RequestAsync(string method, object parameters)
     {
         var (_, response) = await StartRequestAsync(method, parameters);
-        return await response.WaitAsync(Wait);
+        try
+        {
+            await Task.WhenAny(response, _pump).WaitAsync(Wait);
+            if (!response.IsCompleted)
+            {
+                await _pump;
+                throw new InvalidOperationException($"Bridge closed its output before answering {method}.");
+            }
+
+            return await response;
+        }
+        catch (TimeoutException exception)
+        {
+            throw new TimeoutException($"Bridge did not answer {method} within {Wait}. Host: {_run.Status}; reader: {_pump.Status}.", exception);
+        }
     }
 
     public async Task<(long Id, Task<JsonElement> Response)> StartRequestAsync(string method, object parameters)
@@ -299,7 +315,8 @@ internal sealed class BridgeFixture : IAsyncDisposable
             }
         }
         // A completed pipe writer throws InvalidOperationException when teardown races an answer.
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception exception) when (_stop.IsCancellationRequested
+            && exception is IOException or ObjectDisposedException or InvalidOperationException)
         {
         }
         finally
