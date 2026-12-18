@@ -333,7 +333,7 @@ internal sealed class SessionProjection : ISessionObserver
                     _renderer.SetPursue(changed.Pursue);
                     return;
                 case CacheUsageChanged cache:
-                    _renderer.SetCacheUsage(cache.Usage);
+                    _renderer.SetCacheUsage(cache.Usage, cache.LastMainRequest);
                     return;
                 case ActivityChanged activity:
                     _renderer.SetPursueProgress(Caption(activity.Activity));
@@ -369,6 +369,7 @@ internal sealed class SessionProjection : ISessionObserver
                 case ConversationCleared:
                 case HistoryReplayed:
                     _renderer.ResetPursue();
+                    _renderer.SetCacheUsage(null, null);
                     break;
                 default:
                     break;

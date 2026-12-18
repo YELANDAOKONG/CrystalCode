@@ -18,12 +18,32 @@ public sealed class SessionSidebarTests
         Assert.EndsWith("Todo Info Agents Pursue", rows[0].Plain);
         Assert.EndsWith("1/2", rows[1].Plain);
         Assert.Contains("active", rows[3].Plain);
+        Assert.True(tabs.HitPage(1, 24));
+        Assert.True(tabs.HitPage(1, 26));
+        Assert.False(tabs.HitPage(0, 24));
+        Assert.False(tabs.HitPage(1, 23));
         foreach (var name in new[] { "Agents", "Pursue" })
         {
             var start = rows[0].Plain.IndexOf(name, StringComparison.Ordinal);
             Assert.Equal(name, tabs.Hit(28, start));
             Assert.Equal(name, tabs.Hit(28, start + name.Length - 1));
         }
+    }
+
+    [Fact]
+    public void PageCounter_TracksVisibleHeaderAndClearsWhenContentFits()
+    {
+        var tabs = new SidebarTabs(false, false);
+        var left = Enumerable.Repeat(PaintLine.Blank, 4).ToArray();
+        var rows = SessionSidebar.Attach(left, [], 28, new(), true, true, available: tabs);
+        var slash = rows[0].Plain.IndexOf('/');
+        Assert.True(slash > 0);
+        Assert.True(tabs.HitPage(0, slash));
+        Assert.False(tabs.HitPage(1, slash));
+        Assert.False(tabs.HitPage(0, 27));
+
+        SessionSidebar.Attach(left, [], 28, new(), false, true, available: tabs);
+        Assert.False(tabs.HitPage(0, slash));
     }
 
     [Theory]
@@ -56,6 +76,8 @@ public sealed class SessionSidebarTests
         {
             SessionId = "0123456789abcdef0123456789abcdef", ServiceTier = "Tier Priority",
             SessionInput = "47.8k Session In", RequestOutput = "711 Request Out",
+            RequestCacheHitRate = 60m, RequestCacheRead = "60 Cache Read",
+            RequestCacheWrite = "0 Cache Write", RequestCacheMiss = "40 Cache Miss Tokens",
             SessionCacheHitRate = 72.5m, SessionCacheRead = "10k Cache Read"
         };
         var left = Enumerable.Repeat(PaintLine.Blank, 16).ToArray();
@@ -68,6 +90,11 @@ public sealed class SessionSidebarTests
         Assert.Contains("Tier:     Priority", text);
         Assert.Contains("Input:    47.8k", text);
         Assert.Contains("Output:   711", text);
+        Assert.Contains("Last request cache", text);
+        Assert.Contains("Hit rate: 60%", text);
+        Assert.Contains("Read:     60", text);
+        Assert.Contains("Write:    0", text);
+        Assert.Contains("Miss:     40", text);
         Assert.Contains("Hit rate: 72.5%", text);
         Assert.Contains("Read:     10k", text);
         Assert.Contains("abcdef", text);

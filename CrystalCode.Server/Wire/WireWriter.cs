@@ -1075,7 +1075,7 @@ public static class WireWriter
     {
         writer.WriteNumber("requestCount", cache.RequestCount);
         WriteUsageCount(writer, "inputTokens", cache.InputTokens);
-        WriteUsageCount(writer, "missTokens", cache.MissTokens);
+        WriteUsageCount(writer, "missTokens", cache.GetMissTokens());
         WriteUsageCount(writer, "readTokens", cache.ReadTokens);
         writer.WriteNumber("inputReports", cache.InputReports);
         writer.WriteNumber("missReports", cache.MissReports);

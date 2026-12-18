@@ -922,17 +922,26 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
-    internal void SetCacheUsage(SessionCacheUsage? usage)
+    private void ApplyRequestCacheUnlocked(SessionCacheUsage? request)
+    {
+        _chrome.RequestCacheHitRate = request?.GetReadRatePercent();
+        _chrome.RequestCacheRead = UsageText.FormatScoped(request?.ReadTokens, "Cache Read");
+        _chrome.RequestCacheWrite = UsageText.FormatScoped(request?.WriteTokens, "Cache Write");
+        _chrome.RequestCacheMiss = UsageText.FormatScoped(request?.GetMissTokens(), "Cache Miss Tokens");
+    }
+
+    internal void SetCacheUsage(SessionCacheUsage? usage, SessionCacheUsage? request)
     {
         lock (_gate)
         {
+            ApplyRequestCacheUnlocked(request);
             _chrome.SessionCacheHitRate = usage?.GetReadRatePercent();
             _chrome.SessionCacheInput = UsageText.FormatScoped(usage?.InputTokens, "Cache Input");
             _chrome.SessionCacheRead = UsageText.FormatScoped(usage?.ReadTokens, "Cache Read");
             _chrome.SessionCacheWrite = UsageText.FormatScoped(usage?.WriteTokens, "Cache Write");
             _chrome.SessionCacheMiss = UsageText.FormatScoped(usage?.GetMissTokens(), "Cache Miss Tokens");
             _chrome.SessionCacheMissRate = usage?.GetMissRatePercent();
-            if (_chrome.CustomStatusLine)
+            if (_chrome.CustomStatusLine || _log.Layout is { TodoSidebar: true })
             {
                 PaintUnlocked(force: true);
             }
@@ -2997,7 +3006,7 @@ public sealed partial class SessionRenderer : IDisposable
 
         _paintedRegions = regions;
         var sidebarWidth = regions.SidebarWidth;
-        _sidebarWidth = sidebarWidth;
+        _paintedTabs = sidebarWidth > 0 ? Tabs : null;
         var viewportWidth = regions.Width - sidebarWidth;
         var transcriptWidth = Math.Max(1, viewportWidth - TranscriptScrollbar.Columns);
         _scrollBack = _scrollAnchor.Resolve(
@@ -3015,7 +3024,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             transcript = SessionSidebar.Attach(transcript, _todoItems, sidebarWidth,
                 _chrome, _log.Layout is { SidebarSession: true }, _showTodoBar, _sidebarPage, _log.Layout?.TodoSpacing ?? 1,
-                Tabs, _log.Layout?.SidebarDetail, SidebarSections());
+                _paintedTabs, _log.Layout?.SidebarDetail, SidebarSections());
         }
         var resetFrame = regions.Width != _paintedWidth || regions.Height != _paintedHeight;
         _painter.Paint(

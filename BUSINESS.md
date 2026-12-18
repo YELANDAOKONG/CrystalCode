@@ -435,10 +435,10 @@ separate library with no terminal code. The product can:
   appears while an objective is recorded and shows status, run counts,
   the objective, stop reason and next step. Finished records remain visible.
   An unavailable selection falls back to Session. Click a tab to select it. Shift+F12
-  or clicking the active tab cycles through additional pages. The tab
+  or clicking the active tab or page number cycles through additional pages. The tab
   row or the rule below it shows the page number and count when needed. Todos use the full
   sidebar height. `/todos rows` limits only the bottom bar.
-  Session shows model settings, context, token usage, cache, workspace,
+  Session shows model settings, context, token usage, cache for the last main request and the session, workspace,
   session identity and activity as available. Standard Unicode terminal
   fonts are sufficient. The TUI requires no Nerd Font or icon font.
   F4 cycles Off (default) and the available tabs. The terminal remembers the

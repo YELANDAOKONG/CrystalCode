@@ -44,9 +44,11 @@ public sealed class ServerSessionTests
         using var events = await fixture.OpenEventsAsync(fixture.Http);
 
         var accepted = await fixture.PostAsync(fixture.Http, "/input", new { text = "hi" });
-        await events.WaitForAsync("turn.finished");
+        var finished = await events.WaitForAsync("turn.finished");
         var snapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
 
+        var elapsed = finished.GetProperty("data").GetProperty("elapsedMilliseconds").GetInt64();
+        Assert.Equal(elapsed, snapshot.GetProperty("lastTurn").GetProperty("elapsedMilliseconds").GetInt64());
         Assert.True(accepted.GetProperty("turnActive").GetBoolean());
         var types = events.Types();
         Assert.Contains("message.sent", types);
@@ -302,6 +304,8 @@ public sealed class ServerSessionTests
         Assert.Equal("Finish the current turn before using /title.", refused.GetProperty("error").GetString());
         var snapshot = await fixture.GetAsync(fixture.Http, "/snapshot");
         Assert.True(snapshot.GetProperty("turnActive").GetBoolean());
+        Assert.True(snapshot.GetProperty("turnElapsedMilliseconds").GetInt64() >= 0);
+        Assert.Equal(0, snapshot.GetProperty("turnToolCalls").GetInt32());
         Assert.Equal("Original", snapshot.GetProperty("chrome").GetProperty("topic").GetString());
         await fixture.PostAsync(fixture.Http, "/interrupt", new { });
     }

@@ -24,8 +24,14 @@ namespace CrystalCode.Engine.Sessions;
 /// compaction summaries are kept whatever the operator's display settings
 /// are; those settings decide only what a front end draws.
 /// </summary>
-public sealed class SessionState
+public sealed class SessionState(TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private long? _turnStart;
+    private int _turnTools;
+
+    public TimeSpan? LastTurnElapsed { get; private set; }
+
     private readonly List<ChatItem> _conversation = [];
     private readonly List<ApprovalPassed> _approvals = [];
     private readonly Dictionary<string, ChildSessionDocument> _children = new(StringComparer.Ordinal);
@@ -132,6 +138,8 @@ public sealed class SessionState
                 RemoveRecalled(recalled.Content ?? SessionContent.Legacy(recalled.Text));
                 break;
             case TurnStarted:
+                _turnStart = _time.GetTimestamp();
+                _turnTools = 0;
                 _turnActive = true;
                 _round = new RoundBuffer();
                 break;
@@ -148,9 +156,16 @@ public sealed class SessionState
                 AddCalls(calls.Calls);
                 break;
             case ToolResultsReceived results:
+                if (_turnActive)
+                {
+                    _turnTools += results.Results.Count;
+                }
+
                 _conversation.AddRange(results.Results);
                 break;
             case TurnFinished finished:
+                LastTurnElapsed = _turnStart is { } start ? _time.GetElapsedTime(start) : null;
+                _turnStart = null;
                 _turnActive = false;
                 _activity = SessionActivity.Idle;
                 CommitRound();
@@ -160,20 +175,21 @@ public sealed class SessionState
                 _contextWindow = finished.ContextWindow;
                 break;
             case ConversationCleared:
+            case HistoryReplayed:
+                _turnActive = false;
+                _turnStart = null;
+                LastTurnElapsed = null;
                 _conversation.Clear();
                 _approvals.Clear();
                 _children.Clear();
                 _cacheUsage = null;
                 _round = null;
                 _lastTurn = null;
-                break;
-            case HistoryReplayed replayed:
-                _conversation.Clear();
-                _conversation.AddRange(replayed.Items);
-                _approvals.Clear();
-                _children.Clear();
-                _cacheUsage = null;
-                _round = null;
+                if (sessionEvent is HistoryReplayed replayed)
+                {
+                    _conversation.AddRange(replayed.Items);
+                }
+
                 break;
             case ChildSessionChanged changed:
                 _children[changed.Child.Id] = _children.TryGetValue(changed.Child.Id, out var known)
@@ -211,7 +227,12 @@ public sealed class SessionState
             _lastTurn,
             [.. _approvals],
             _pursue,
-            _cacheUsage);
+            _cacheUsage)
+        {
+            TurnElapsed = _turnActive && _turnStart is { } start ? _time.GetElapsedTime(start) : null,
+            TurnToolCalls = _turnActive ? _turnTools : 0,
+            LastTurnElapsed = LastTurnElapsed
+        };
 
     private void CommitRound()
     {

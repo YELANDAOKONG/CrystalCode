@@ -11,7 +11,7 @@ public sealed partial class SessionRenderer
 {
     private TranscriptPreferences? _preferences;
     private int _sidebarPage;
-    private int _sidebarWidth;
+    private SidebarTabs? _paintedTabs;
     private SidebarTabs Tabs => new(_childSessions.Count > 0, _pursue is not null);
 
     private TranscriptLayout VisibleLayout(TranscriptLayout layout) =>
@@ -140,14 +140,13 @@ public sealed partial class SessionRenderer
                 : TranscriptPreferences.CycleSidebar(layout, Tabs, 1, includeOff: false));
             return true;
         }
-        if (layout.TodoSidebar && item is InputClick { Row: 0 } tab && _viewWidth > 0)
+        if (layout.TodoSidebar && item is InputClick { Row: 0 or 1 } tab && _paintedTabs is { } tabs && _viewWidth > 0)
         {
             var column = tab.Column - _viewWidth - TranscriptScrollbar.Columns;
             if (column >= 0)
             {
-                var tabs = Tabs;
-                var target = tabs.Hit(_sidebarWidth, column);
-                if (target == tabs.Active(layout.SidebarSession, layout.SidebarDetail))
+                var target = tab.Row == 0 ? tabs.Hit(_paintedRegions.SidebarWidth, column) : null;
+                if (tabs.HitPage(tab.Row, column) || target == tabs.Active(layout.SidebarSession, layout.SidebarDetail))
                 {
                     _sidebarPage++;
                 }

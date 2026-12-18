@@ -113,7 +113,11 @@ public sealed class SessionStatsCompilerTests
         await original.RunTurnAsync("first");
         await original.RunTurnAsync("second");
         var stored = original.ReadSaved();
-        Assert.Equal(2, original.Observer.Events.OfType<CacheUsageChanged>().Count());
+        var updates = original.Observer.Events.OfType<CacheUsageChanged>().ToArray();
+        Assert.Equal(2, updates.Length);
+        Assert.Equal(60m, updates[0].LastMainRequest?.GetReadRatePercent());
+        Assert.Null(updates[1].LastMainRequest?.ReadTokens);
+        Assert.Equal(0, updates[1].LastMainRequest?.WriteTokens);
         Assert.Equal(2, stored.CacheUsage!.RequestCount);
         Assert.Equal(60, stored.CacheUsage.ReadTokens);
         Assert.Equal(300, stored.CacheUsage.InputTokens);

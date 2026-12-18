@@ -43,5 +43,9 @@ public sealed record SessionSnapshot(
     PursueState? Pursue = null,
     SessionCacheUsage? CacheUsage = null)
 {
+    public TimeSpan? TurnElapsed { get; init; }
+    public int TurnToolCalls { get; init; }
+    public TimeSpan? LastTurnElapsed { get; init; }
+
     public IReadOnlyList<string> Queue => QueueContent.Select(content => content.ToLegacyText()).ToArray();
 }

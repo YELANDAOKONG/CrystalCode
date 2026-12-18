@@ -15,6 +15,7 @@ internal static class SessionSidebar
         var content = width - 5;
         var rows = new List<PaintLine>();
         available ??= new(false, false);
+        available.PageCounter = null;
         var active = available.Active(session, detail);
         var tabs = PaintLine.Blank;
         foreach (var (name, label, start) in available.Positions(width))
@@ -98,6 +99,11 @@ internal static class SessionSidebar
                 ("Input", Amount(chrome.RequestInput)),
                 ("Output", Amount(chrome.RequestOutput)),
                 ("Total", Amount(chrome.RequestTotal)));
+            Section("Last request cache",
+                ("Hit rate", chrome.RequestCacheHitRate is { } hit ? FormattableString.Invariant($"{hit:0.##}%") : ""),
+                ("Read", Amount(chrome.RequestCacheRead)),
+                ("Write", Amount(chrome.RequestCacheWrite)),
+                ("Miss", Amount(chrome.RequestCacheMiss)));
             Section("Session cache",
                 ("Hit rate", chrome.SessionCacheHitRate is { } rate ? FormattableString.Invariant($"{rate:0.##}%") : ""),
                 ("Read", Amount(chrome.SessionCacheRead)),
@@ -115,7 +121,9 @@ internal static class SessionSidebar
         PaintLine PageHeader(int current, int count)
         {
             var number = $"{current + 1}/{count}";
-            if (tabs.Plain.Length + number.Length >= content)
+            var onRule = tabs.Plain.Length + number.Length >= content;
+            available.PageCounter = (onRule ? 1 : 0, width - 1 - number.Length, width - 1);
+            if (onRule)
             {
                 rule = PaintLine.Colored(Theme.Semantic("sidebarBorder", Theme.Rule), new string('─', content - number.Length - 1) + " " + number);
                 rows[1] = rule;

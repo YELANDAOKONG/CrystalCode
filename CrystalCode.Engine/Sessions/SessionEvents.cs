@@ -55,11 +55,15 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
         // so a slow child or auxiliary call cannot publish an older snapshot.
         lock (_eventGate)
         {
-            var usage = Volatile.Read(ref ledger).CacheSnapshot().Usage;
+            var (usage, samples) = Volatile.Read(ref ledger).CacheSnapshot();
             if (!ReferenceEquals(usage, _publishedCacheUsage))
             {
                 _publishedCacheUsage = usage;
-                Publish(new CacheUsageChanged(usage));
+                var last = samples?.FindLast(static sample => sample.Scope == "Main");
+                Publish(new CacheUsageChanged(usage)
+                {
+                    LastMainRequest = last is null ? null : new SessionCacheUsage().Add(last)
+                });
             }
         }
     }

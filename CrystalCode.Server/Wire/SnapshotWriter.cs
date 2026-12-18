@@ -38,6 +38,12 @@ public static class SnapshotWriter
         }
 
         writer.WriteBoolean("turnActive", snapshot.TurnActive);
+        if (snapshot.TurnElapsed is { } active)
+        {
+            writer.WriteNumber("turnElapsedMilliseconds", (long)active.TotalMilliseconds);
+            writer.WriteNumber("turnToolCalls", snapshot.TurnToolCalls);
+        }
+
         writer.WriteString("activity", WireEvents.ActivityName(snapshot.Activity));
         WireWriter.Queue(writer, "queue", snapshot.QueueContent);
         WireWriter.Todos(writer, "todos", snapshot.Todos);
@@ -79,6 +85,11 @@ public static class SnapshotWriter
             writer.WriteString("reason", last.Result.StopReason.Value);
             writer.WriteNumber("modelCalls", last.Result.ModelCallCount);
             writer.WriteNumber("toolCalls", last.Result.ToolCallCount);
+            if (snapshot.LastTurnElapsed is { } elapsed)
+            {
+                writer.WriteNumber("elapsedMilliseconds", (long)elapsed.TotalMilliseconds);
+            }
+
             writer.WriteEndObject();
         }
         else

@@ -607,6 +607,16 @@ in `conversation` whether or not it was shown, and prompt history drops
 entries with attachment markers after `attachments.invalidated`. Display settings do
 not change what the snapshot holds.
 
+While the parent turn is active, the snapshot includes
+`turnElapsedMilliseconds` (monotonic time since the turn started) and
+`turnToolCalls` (completed tool results, initially zero). After the snapshot,
+count each parent `tools.results` batch once. A new `turn.started` resets
+both values. The parent's `turn.finished` data and snapshot `lastTurn`
+carry the same final `elapsedMilliseconds` and `toolCalls`. A child does
+not advance these counters. Clearing or replacing the conversation clears
+the last turn. Cache `missTokens` follows the terminal's reported or
+comparable-input calculation.
+
 During parent activity the snapshot can include `progress`. Its
 `elapsedMilliseconds` measures time in the current phase on the server,
 independent of the connection and event buffer. `phase` is `waiting`,

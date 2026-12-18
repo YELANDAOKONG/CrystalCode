@@ -2,6 +2,11 @@ namespace CrystalCode.Display.Cards;
 
 internal sealed class SidebarTabs(bool agents, bool pursue)
 {
+    internal (int Row, int Start, int End)? PageCounter { get; set; }
+
+    internal bool HitPage(int row, int column) =>
+        PageCounter is { } counter && row == counter.Row && column >= counter.Start && column < counter.End;
+
     internal string[] Names { get; } = ["Todos", "Session", .. agents ? new[] { "Agents" } : Array.Empty<string>(),
         .. pursue ? new[] { "Pursue" } : Array.Empty<string>()];
 

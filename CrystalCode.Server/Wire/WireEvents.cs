@@ -110,12 +110,17 @@ public static class WireEvents
     }
 
     /// <summary>Writes the <c>data</c> object for <paramref name="sessionEvent"/>.</summary>
-    public static void Data(Utf8JsonWriter writer, SessionEvent sessionEvent)
+    public static void Data(Utf8JsonWriter writer, SessionEvent sessionEvent, TimeSpan? lastTurnElapsed = null)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(sessionEvent);
         writer.WriteStartObject("data");
         WriteFields(writer, sessionEvent is ChildEventReceived child ? child.Event : sessionEvent);
+        if (sessionEvent is TurnFinished && lastTurnElapsed is { } elapsed)
+        {
+            writer.WriteNumber("elapsedMilliseconds", (long)elapsed.TotalMilliseconds);
+        }
+
         writer.WriteEndObject();
     }
 

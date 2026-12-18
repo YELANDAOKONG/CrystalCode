@@ -361,6 +361,12 @@ line, resolve the token, and hand off to it. The protocol is in
 | `Wire` | `WireWriter`, `WireEvents`, `SnapshotWriter`: every wire field written explicitly |
 | `Endpoints` | Route groups for input and modes, images, quick prompts, side questions, children, export, interactions, tokens, and the event stream; `WebEndpoints` adds `/config`, the API 404, and the front end files through a `PhysicalFileProvider` rooted at the web directory (it refuses paths outside the root and hides dot-prefixed, hidden, and system files) |
 
+Under the EventHub lock, SessionState uses the injected monotonic clock for
+whole parent turns and counts completed parent tool results. ProgressClock
+tracks the current phase independently. The final turn duration is captured
+once for both the event and subsequent snapshots. Neither metric depends on
+the retention of the event log.
+
 ### CrystalCode.Server.Tests
 
 Server tests against a real Kestrel listener on a loopback port and a scripted
@@ -3942,8 +3948,12 @@ per task before adding gaps and wrapping, pages overflow by available
 height and counts completed items across all pages. Session
 uses ShellChrome for labeled model and prompt settings, context capacity,
 session and request token counts, cache usage, workspace root, session ID
-and activity. Long values wrap. Shift+F12 or clicking the active
-tab cycles overflow pages independently of transcript scroll. Built-in
+and activity. Last request cache uses the most recently recorded Main sample
+from CacheUsageChanged, including after resume. Child and Auxiliary calls
+only affect session totals in this view. Both cache sections omit unknown
+hit rates, reads, writes and misses while retaining reported zeros.
+Long values wrap. Shift+F12 or clicking the active
+tab or the page number on either row cycles overflow pages independently of transcript scroll. Built-in
 chrome uses standard Unicode without private-use icons. Sidebar task
 marks use the same ASCII checkboxes as the pinned bar.
 Child activity stays below the transcript.

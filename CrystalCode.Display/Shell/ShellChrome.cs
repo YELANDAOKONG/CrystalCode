@@ -99,6 +99,14 @@ public sealed class ShellChrome
 
     public string SessionTotal { get; set; } = string.Empty;
 
+    public decimal? RequestCacheHitRate { get; set; }
+
+    public string RequestCacheRead { get; set; } = string.Empty;
+
+    public string RequestCacheWrite { get; set; } = string.Empty;
+
+    public string RequestCacheMiss { get; set; } = string.Empty;
+
     public string SessionCacheInput { get; set; } = string.Empty;
 
     public decimal? SessionCacheHitRate { get; set; }
