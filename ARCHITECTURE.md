@@ -3962,7 +3962,18 @@ SessionFields supplies the same group and field names to F4 and rendering.
 Custom keys use the group title and field label joined by a dot. Filtering
 precedes pairing in Compact. Unpaired or oversized data uses labeled sections.
 Only visible Session headings register click targets when folding is enabled.
-Collapsed titles survive toggling folding off and on. These preferences
+Collapsed titles survive toggling folding off and on. Full includes the
+additional Session, Models and Capabilities sections. Default, Standard
+and Minimal keep their previous fields. SessionChrome shares the session
+start, settled ledger counts and capability sources with /status and
+refreshes after turns, executor rebuilds and preference changes. Server
+and Bridge explicitly project these values. The terminal formats the
+start in local time and duration since creation, including time away.
+Reasoning falls back to reported session reasoning when cumulative token
+usage is missing. Cache Reported counts comparable requests over all
+recorded requests. A lifetime write appears only for a reported duration.
+Activity request time spans a live model round from the terminal's waiting
+state to round close and is not a stored performance measurement. These preferences
 do not affect other tabs, the status line or engine usage accounting.
 Long values wrap. Shift+F12 or clicking the active
 tab or the page number on either row cycles overflow pages independently of transcript scroll. Built-in

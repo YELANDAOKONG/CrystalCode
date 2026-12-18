@@ -244,6 +244,26 @@ public static class WireWriter
         SideModel(writer, "video", chrome.Video);
         SideModel(writer, "document", chrome.Document);
         writer.WriteString("topic", chrome.Topic);
+        writer.WriteString("startedUtc", chrome.StartedUtc);
+        if (chrome.ReportedReasoningTokens is { } reasoning)
+        {
+            writer.WriteNumber("reportedReasoningTokens", reasoning);
+        }
+        writer.WriteNumber("userTurns", chrome.UserTurns);
+        writer.WriteNumber("modelCalls", chrome.ModelCalls);
+        writer.WriteNumber("toolCalls", chrome.ToolCalls);
+        writer.WriteBoolean("skillsEnabled", chrome.SkillsEnabled);
+        writer.WriteBoolean("externalToolsEnabled", chrome.ExternalToolsEnabled);
+        writer.WriteNumber("planTools", chrome.PlanTools);
+        writer.WriteNumber("workTools", chrome.WorkTools);
+        writer.WriteNumber("externalTools", chrome.ExternalTools);
+        writer.WriteBoolean("pluginsEnabled", chrome.PluginsEnabled);
+        writer.WriteNumber("plugins", chrome.Plugins);
+        writer.WriteBoolean("globalRulesEnabled", chrome.GlobalRulesEnabled);
+        writer.WriteBoolean("projectRulesEnabled", chrome.ProjectRulesEnabled);
+        writer.WriteBoolean("mcpEnabled", chrome.McpEnabled);
+        writer.WriteNumber("mcpServers", chrome.McpServers);
+        writer.WriteNumber("mcpTools", chrome.McpTools);
         writer.WriteEndObject();
     }
 

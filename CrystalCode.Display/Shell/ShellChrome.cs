@@ -81,6 +81,16 @@ public sealed class ShellChrome
     public IReadOnlyDictionary<string, string> ReviewerFields { get; set; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
+    internal SessionDetails Details { get; set; } = new();
+    internal CacheDetails LastCache { get; set; } = new();
+    internal CacheDetails TotalCache { get; set; } = new();
+    internal string RemainingTokens { get; set; } = "";
+    internal string RequestReasoning { get; set; } = "";
+    internal string SessionReasoning { get; set; } = "";
+    internal string ActiveTools { get; set; } = "";
+    internal int AgentsCompleted { get; set; }
+    internal DateTimeOffset? RequestStarted { get; set; }
+
     internal double? ContextFraction { get; set; }
 
     public string ContextUsed { get; set; } = "CTX --";

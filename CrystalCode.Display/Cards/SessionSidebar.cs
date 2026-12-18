@@ -34,7 +34,7 @@ internal static class SessionSidebar
         rows.Add(rule);
         if (active == "Session")
         {
-            var groups = SessionFields.Sections(chrome).ToArray();
+            var groups = SessionFields.Sections(chrome, items).ToArray();
             foreach (var group in groups)
             {
                 if (settings.Compact && group.Title is "Last request tokens" or "Last request cache")
@@ -170,7 +170,7 @@ internal static class SessionSidebar
                         PaintLine.Colored(Theme.Rule, new string('─', content - filled))));
                     continue;
                 }
-                var prefix = (label + ":").PadRight(10);
+                var prefix = (label + ": ").PadRight(10);
                 var text = TerminalText.SanitizeLine(value);
                 var budget = content - prefix.Length;
                 var lines = TextWidth.Wrap(text, budget);

@@ -8,6 +8,51 @@ namespace CrystalCode.Display.Tests.Cards;
 
 public sealed class SessionSidebarTests
 {
+    [Fact]
+    public void Full_AddsSessionDetailsWithoutChangingEarlierPresets()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var chrome = new ShellChrome
+        {
+            ReplayTime = now, ContextFraction = 0.75, ContextLeft = "CTX 25.0% Left",
+            RemainingTokens = "250", RequestReasoning = "12 Reasoning",
+            TotalCache = new("100 Input", 25m, "0 Write", Requests: "8", Coverage: "6/8"),
+            Details = new() { Started = now.AddMinutes(-2), Turns = 3, Image = "vision", McpServers = 2 },
+            RequestStarted = now.AddSeconds(-5), ActiveTools = "read", AgentsCompleted = 2
+        };
+        string Render(string preset) => string.Join("\n", SessionSidebar.Attach(
+            Enumerable.Repeat(PaintLine.Blank, 120).ToArray(), [new("x", "done"), new(" ", "pending")],
+            44, chrome, true, true, options: new(Preset: preset)).Select(row => row.Plain));
+        var full = Render("Full");
+        foreach (var text in new[] { "Left:     25.0%", "Remaining: 250", "Reasoning: 12", "Reported: 6/8",
+            "Write 5m: 0", "Miss rate: 25%", "Tool:     read", "Request:  5s", "Todos:    1/2",
+            "Duration: 2m0s", "Image:    vision", "MCP servers: 2" })
+        {
+            Assert.Contains(text, full);
+            Assert.DoesNotContain(text, Render("Default"));
+            Assert.DoesNotContain(text, Render("Standard"));
+            Assert.DoesNotContain(text, Render("Minimal"));
+        }
+        Assert.DoesNotContain("Write 1h:", full);
+        Assert.DoesNotContain("Video:", full);
+    }
+
+    [Fact]
+    public void CompactFull_PreservesReasoningAndCacheCoverageInNarrowColumns()
+    {
+        var chrome = new ShellChrome
+        {
+            RequestReasoning = "12 Reasoning", SessionReasoning = "34 Reasoning",
+            LastCache = new("10 Input", 0m), TotalCache = new("100 Input", 25m, Coverage: "6/8")
+        };
+        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 100).ToArray(), [], 28,
+            chrome, true, true, options: new(Compact: true, Preset: "Full"));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Reason       12      34"));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Miss %       0%     25%"));
+        Assert.Contains(rows, row => row.Plain.EndsWith("Reported            6/8"));
+        Assert.All(rows, row => Assert.True(TextWidth.Measure(row.Plain) <= 28));
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(0.5, 12)]

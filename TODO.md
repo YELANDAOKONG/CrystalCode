@@ -294,6 +294,9 @@ These are under consideration or not decided. They are not a priority and
 are not part of parent/child Agents. Current behavior stands. Do not change
 it speculatively, and do not reserve types or configuration for it.
 
+- Git information in the terminal Session sidebar. Decide whether to show
+  the branch, working tree changes and upstream divergence, and how to
+  refresh them without blocking input or polling inactive workspaces.
 - Model and provider favorites. Whether and how operators can mark models or
   providers as favorites, where those choices appear, and how they are stored
   are not defined.

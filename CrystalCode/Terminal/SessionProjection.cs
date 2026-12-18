@@ -332,6 +332,12 @@ internal sealed class SessionProjection : ISessionObserver
                 case PursueChanged changed:
                     _renderer.SetPursue(changed.Pursue);
                     return;
+                case SessionStarted started:
+                    _renderer.SetSessionDetails(started.Chrome);
+                    break;
+                case ChromeChanged chrome:
+                    _renderer.SetSessionDetails(chrome.Chrome);
+                    break;
                 case CacheUsageChanged cache:
                     _renderer.SetCacheUsage(cache.Usage, cache.LastMainRequest);
                     return;

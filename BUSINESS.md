@@ -450,7 +450,16 @@ separate library with no terminal code. The product can:
   sections and folding off. Default shows the original Session fields.
   Context offers an optional usage bar, hidden by default. Compact places last-request and session token
   and cache counts side by side when they fit. Full shows every available
-  field. Standard keeps model, mode, approval, thinking, context and usage.
+  field. Full and Custom offer remaining context, reasoning tokens, cache
+  input and miss rate, five-minute and one-hour writes, session request
+  count and cache rate coverage. Session lists start time, wall duration,
+  turns and model and tool calls. Models lists configured approval, extended
+  approval, compaction and resource models. Capabilities lists Skills,
+  plugins, MCP, external tools, Work and Plan tools, Agents and rule switches.
+  Activity includes current tools, progress, time in the current model
+  round, streaming token estimate when enabled, todo progress, completed
+  agents and Pursue status and counters. Standard keeps model, mode,
+  approval, thinking, context and basic usage.
   Minimal keeps model, mode, context, last request tokens and the last cache
   hit rate. Editing groups or individual fields selects Custom. Switching
   presets preserves the custom selection. Session spacing accepts zero, one

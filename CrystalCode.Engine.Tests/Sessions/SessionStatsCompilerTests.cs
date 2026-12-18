@@ -14,6 +14,29 @@ namespace CrystalCode.Engine.Tests.Sessions;
 
 public sealed class SessionStatsCompilerTests
 {
+    [Fact]
+    public async Task SessionChrome_TracksCompletedTurnsAndMatchesStatus()
+    {
+        using var session = new HeadlessSession(new ScriptedStreamingClient(ReasonedReply(7)));
+        await session.Session.StartAsync(CancellationToken.None);
+        var initial = Assert.Single(session.Observer.Events.OfType<SessionStarted>()).Chrome;
+        Assert.Equal(0, initial.UserTurns);
+        await session.RunTurnAsync("first");
+        var chrome = session.Observer.Events.OfType<ChromeChanged>().Last().Chrome;
+        await session.Session.SubmitAsync("/status", CancellationToken.None);
+        var status = Assert.Single(session.Observer.Events.OfType<StatusReported>()).Status;
+        Assert.Equal(1, chrome.UserTurns);
+        Assert.Equal(7, chrome.ReportedReasoningTokens);
+        Assert.Equal(status.StartedUtc, chrome.StartedUtc);
+        Assert.Equal(status.ModelCalls, chrome.ModelCalls);
+        Assert.Equal(status.ToolCalls, chrome.ToolCalls);
+        Assert.Equal(status.WorkTools, chrome.WorkTools);
+        Assert.Equal(status.PlanTools, chrome.PlanTools);
+        Assert.Equal(status.SkillsEnabled, chrome.SkillsEnabled);
+        Assert.Equal(status.McpServers, chrome.McpServers);
+        Assert.Equal(status.Plugins, chrome.Plugins);
+    }
+
     [Theory]
     [InlineData(SessionStorageKind.Sqlite)]
     [InlineData(SessionStorageKind.Json)]

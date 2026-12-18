@@ -532,6 +532,13 @@ coverage counts, `comparableRequests`, `comparableInputTokens`,
 `writesByLifetime` entries carry
 `lifetimeSeconds`, `tokens`, and `reports`.
 
+Chrome also includes `startedUtc`, `userTurns`, `modelCalls`, `toolCalls`,
+`reportedReasoningTokens` when known, and the capability fields
+`skillsEnabled`, `externalToolsEnabled`, `externalTools`, `workTools`,
+`planTools`, `pluginsEnabled`, `plugins`, `mcpEnabled`, `mcpServers`,
+`mcpTools`, `globalRulesEnabled` and `projectRulesEnabled`. The counts
+reflect the session ledger and connected tool catalogs.
+
 The chrome object in `session.started`, `chrome.changed`, and the snapshot
 names the active `provider` and `model` along with the `sessionId`, workspace, mode, approval,
 thinking, prompt set, context window, service tier, and speed. Its `pending`

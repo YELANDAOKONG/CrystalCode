@@ -35,4 +35,23 @@ public sealed record SessionChrome(
     SideModelChrome? Audio = null,
     SideModelChrome? Video = null,
     string Topic = "",
-    SideModelChrome? Document = null);
+    SideModelChrome? Document = null)
+{
+    public DateTimeOffset StartedUtc { get; init; }
+    public long? ReportedReasoningTokens { get; init; }
+    public int UserTurns { get; init; }
+    public int ModelCalls { get; init; }
+    public int ToolCalls { get; init; }
+    public bool SkillsEnabled { get; init; }
+    public bool ExternalToolsEnabled { get; init; }
+    public int PlanTools { get; init; }
+    public int WorkTools { get; init; }
+    public int ExternalTools { get; init; }
+    public bool PluginsEnabled { get; init; }
+    public int Plugins { get; init; }
+    public bool GlobalRulesEnabled { get; init; }
+    public bool ProjectRulesEnabled { get; init; }
+    public bool McpEnabled { get; init; }
+    public int McpServers { get; init; }
+    public int McpTools { get; init; }
+}

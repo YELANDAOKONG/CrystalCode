@@ -26,7 +26,8 @@ internal static class SessionUsageTable
             var right = session.FirstOrDefault(field => field.Label == label).Value ?? "";
             if (left.Length > 0 || right.Length > 0)
             {
-                yield return PaintLine.Colored(Theme.Chrome, label.PadRight(LabelWidth)
+                var caption = label switch { "Reasoning" => "Reason", "Miss rate" => "Miss %", _ => label };
+                yield return PaintLine.Colored(Theme.Chrome, caption.PadRight(LabelWidth)
                     + left.PadLeft(column) + right.PadLeft(width - LabelWidth - column));
             }
         }

@@ -772,6 +772,37 @@ public sealed partial class SessionRenderer : IDisposable
     /// Sets the text of the approval and extended approval custom fields. A
     /// reviewer that is off contributes none.
     /// </summary>
+    internal void SetSessionDetails(SessionChrome chrome)
+    {
+        lock (_gate)
+        {
+            _chrome.Details = new SessionDetails
+            {
+                Started = chrome.StartedUtc == default ? null : chrome.StartedUtc,
+                ReportedReasoning = UsageText.FormatScoped(chrome.ReportedReasoningTokens, "Reasoning"),
+                Turns = chrome.UserTurns,
+                ModelCalls = chrome.ModelCalls,
+                ToolCalls = chrome.ToolCalls,
+                Approval = chrome.Reviewer?.Model,
+                Extended = chrome.ExtendedApproval?.Reviewer.Model,
+                Compaction = chrome.Compaction?.Model,
+                Image = chrome.Image?.Model,
+                Audio = chrome.Audio?.Model,
+                Video = chrome.Video?.Model,
+                Document = chrome.Document?.Model,
+                Skills = chrome.SkillsEnabled,
+                Plugins = chrome.PluginsEnabled ? chrome.Plugins : null,
+                McpServers = chrome.McpEnabled ? chrome.McpServers : null,
+                McpTools = chrome.McpEnabled ? chrome.McpTools : null,
+                External = chrome.ExternalToolsEnabled ? chrome.ExternalTools : null,
+                WorkTools = chrome.WorkTools,
+                PlanTools = chrome.PlanTools,
+                GlobalRules = chrome.GlobalRulesEnabled,
+                ProjectRules = chrome.ProjectRulesEnabled
+            };
+        }
+    }
+
     internal void SetReviewers(ReviewerChrome? reviewer, ExtendedApprovalChrome? extended)
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -922,6 +953,18 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
+    private static CacheDetails CacheFields(SessionCacheUsage? usage)
+    {
+        if (usage is null)
+        {
+            return new();
+        }
+        string Writes(int seconds) => UsageText.FormatScoped(
+            usage.WritesByLifetime.FirstOrDefault(write => write.LifetimeSeconds == seconds)?.Tokens, "Write");
+        return new(UsageText.FormatScoped(usage.InputTokens, "Input"), usage.GetMissRatePercent(),
+            Writes(300), Writes(3600), $"{usage.RequestCount}", $"{usage.ComparableRequests}/{usage.RequestCount}");
+    }
+
     private void ApplyRequestCacheUnlocked(SessionCacheUsage? request)
     {
         _chrome.RequestCacheHitRate = request?.GetReadRatePercent();
@@ -935,6 +978,8 @@ public sealed partial class SessionRenderer : IDisposable
         lock (_gate)
         {
             ApplyRequestCacheUnlocked(request);
+            _chrome.LastCache = CacheFields(request);
+            _chrome.TotalCache = CacheFields(usage);
             _chrome.SessionCacheHitRate = usage?.GetReadRatePercent();
             _chrome.SessionCacheInput = UsageText.FormatScoped(usage?.InputTokens, "Cache Input");
             _chrome.SessionCacheRead = UsageText.FormatScoped(usage?.ReadTokens, "Cache Read");
@@ -1185,6 +1230,9 @@ public sealed partial class SessionRenderer : IDisposable
                 : UsageText.FormatElapsed(EventTime - _turnStarted.Value);
             _chrome.Activity = string.Empty;
             _chrome.Progress = string.Empty;
+            _chrome.RequestStarted = null;
+            _chrome.ActiveTools = "";
+            _chrome.TokenEstimate = "";
             var suppressInterrupted = _suppressInterruptedNote
                 && result.StopReason == TurnStopReason.Interrupted;
             _suppressInterruptedNote = false;
@@ -1244,6 +1292,8 @@ public sealed partial class SessionRenderer : IDisposable
             _turnStarted = null;
             _toolNames.Clear();
             _toolCallNames.Clear();
+            _chrome.RequestStarted = null;
+            _chrome.ActiveTools = "";
             _sidebarPage = 0;
             _todoItems.Clear();
             _streamedCharacters = 0;
@@ -1305,6 +1355,8 @@ public sealed partial class SessionRenderer : IDisposable
             CommitLiveUnlocked();
             _log.SetActive(true);
             _turnStarted = EventTime;
+            _chrome.RequestStarted = _turnStarted;
+            _chrome.ActiveTools = "";
             _toolNames.Clear();
             _toolCallNames.Clear();
             _streamedCharacters = 0;
@@ -1384,6 +1436,7 @@ public sealed partial class SessionRenderer : IDisposable
     {
         lock (_gate)
         {
+            _chrome.RequestStarted = null;
             CommitLiveUnlocked();
             PaintUnlocked(force: true);
         }
@@ -1405,6 +1458,8 @@ public sealed partial class SessionRenderer : IDisposable
 
             if (calls.Count > 0)
             {
+                _chrome.RequestStarted = null;
+                _chrome.ActiveTools = string.Join(", ", _toolCallNames.Values.Distinct());
                 SetTurnActivityUnlocked(
                     DisplayCase.Token(calls[0].Name),
                     ProgressText.Running(calls[0].Name));
@@ -1432,6 +1487,8 @@ public sealed partial class SessionRenderer : IDisposable
                 WriteFallback(kind, body, toolName);
             }
 
+            _chrome.ActiveTools = string.Join(", ", _toolCallNames.Values.Distinct());
+            _chrome.RequestStarted = _toolCallNames.Count == 0 ? EventTime : null;
             _chrome.ToolCount += results.Count;
             _streamedCharacters = 0;
             SetTurnActivityUnlocked("Running", ProgressText.WaitingForModel);
@@ -1471,6 +1528,7 @@ public sealed partial class SessionRenderer : IDisposable
             ChildFocus = focus;
             _childSessions = children.ToArray();
             _childRows = [];
+            _chrome.AgentsCompleted = children.Count(static child => child.Status == TurnStopReason.Completed.Value);
             _chrome.AgentsRunning = children.Count(static child => child.Status == "running");
             _chrome.AgentsQueued = children.Count(static child => child.Status == "queued");
             if (repaint)
@@ -1487,6 +1545,7 @@ public sealed partial class SessionRenderer : IDisposable
             var percent = ContextWindow > 0 ? Math.Clamp((double)tokens / ContextWindow * 100, 0, 100) : 0;
             var suffix = _chrome.Usage.IndexOf("  ·  ", StringComparison.Ordinal);
             var totals = suffix < 0 ? string.Empty : _chrome.Usage[suffix..];
+            _chrome.RemainingTokens = ContextWindow > 0 ? $"~{Math.Max(0, ContextWindow - tokens)}" : "";
             _chrome.ContextFraction = ContextWindow > 0 ? percent / 100 : null;
             _chrome.ContextUsed = FormattableString.Invariant($"CTX ~{percent:0.0}%");
             _chrome.ContextLeft = FormattableString.Invariant($"CTX ~{100 - percent:0.0}% Left");
@@ -1581,6 +1640,15 @@ public sealed partial class SessionRenderer : IDisposable
                 ClearRetryUnlocked();
             }
 
+            if (progress.Length == 0)
+            {
+                _chrome.RequestStarted = null;
+                _chrome.ActiveTools = "";
+            }
+            else if (progress == ProgressText.WaitingForModel)
+            {
+                _chrome.RequestStarted ??= EventTime;
+            }
             _chrome.Progress = progress;
             PaintUnlocked(force: true);
         }
@@ -3123,6 +3191,10 @@ public sealed partial class SessionRenderer : IDisposable
         TokenUsage? cumulativeUsage,
         int contextWindow)
     {
+        _chrome.RemainingTokens = usage is not null && contextWindow > 0
+            ? $"{Math.Max(0, contextWindow - usage.TotalTokenCount)}" : "";
+        _chrome.RequestReasoning = UsageText.FormatScoped(usage?.ReasoningTokenCount, "Reasoning");
+        _chrome.SessionReasoning = UsageText.FormatScoped(cumulativeUsage?.ReasoningTokenCount, "Reasoning");
         _chrome.ContextFraction = usage is not null && contextWindow > 0
             ? Math.Clamp((double)usage.TotalTokenCount / contextWindow, 0, 1)
             : null;
@@ -3678,7 +3750,10 @@ public sealed partial class SessionRenderer : IDisposable
                 {
                     _copyNotice = null;
                 }
-                if (sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                var sidebarTimeDue = _paintedTabs is { } tabs && _log.Layout is { TodoSidebar: true, SessionSidebar: { } options } layout
+                    && tabs.Active(layout.SidebarSession, layout.SidebarDetail) == "Session"
+                    && options.Visible("Session", "Duration") && now - _lastPaint >= TimeSpan.FromSeconds(1);
+                if (sidebarTimeDue || sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);

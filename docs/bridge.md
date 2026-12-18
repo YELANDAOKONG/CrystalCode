@@ -482,6 +482,13 @@ prompt cache totals in its text.
 `session/update` and are sent only to a client with
 `_meta.crystal.extensions`.
 
+Chrome also includes `startedUtc`, `userTurns`, `modelCalls`, `toolCalls`,
+`reportedReasoningTokens` when known, and the capability fields
+`skillsEnabled`, `externalToolsEnabled`, `externalTools`, `workTools`,
+`planTools`, `pluginsEnabled`, `plugins`, `mcpEnabled`, `mcpServers`,
+`mcpTools`, `globalRulesEnabled` and `projectRulesEnabled`. The counts
+reflect the session ledger and connected tool catalogs.
+
 ## Tool calls
 
 - `toolCallId` is the model's call id. Child calls appear only under their

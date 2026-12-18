@@ -899,6 +899,7 @@ public sealed class CodingSession : ITurnObserver
     private SkillCatalog? _skills;
     private ExternalCatalog _external = ExternalCatalog.Empty;
     private McpCatalog _mcp = McpCatalog.Empty;
+    private SessionChrome? _publishedChrome;
     private IReadOnlyList<SessionOption>? _publishedOptions;
     private int _compactions;
     private readonly object _mcpGate = new();
@@ -1438,7 +1439,8 @@ public sealed class CodingSession : ITurnObserver
         Publish(await _history.LoadAsync(cancellationToken));
         PublishPreferences();
         RefreshSlashCommands();
-        Publish(new SessionStarted(CurrentChrome()));
+        _publishedChrome = CurrentChrome();
+        Publish(new SessionStarted(_publishedChrome));
         if (_replayOnStart)
         {
             PresentResume();
@@ -4521,18 +4523,13 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var planToolCount = _models.Multimodal is null
-            ? _planExecutor.Definitions.Count
-            : _planMultimodalExecutor.Definitions.Count;
-        var workToolCount = _models.Multimodal is null
-            ? _workExecutor.Definitions.Count
-            : _workMultimodalExecutor.Definitions.Count;
+        var chrome = CurrentChrome();
         _usage.SetShown(_ledger.Usage, _ledger.CumulativeUsage);
 
         Publish(new StatusReported(
             new SessionStatus(
                 SessionId: _sessionId,
-                StartedUtc: _sessionCreatedUtc,
+                StartedUtc: chrome.StartedUtc,
                 WorkspaceRoot: _workspace.Root,
                 PlanMode: _planMode,
                 Approval: _approval,
@@ -4542,13 +4539,13 @@ public sealed class CodingSession : ITurnObserver
                 Model: _settings.Model,
                 ContextWindow: _settings.ContextWindow,
                 Usage: _ledger.Usage,
-                UserTurns: _ledger.UserTurns,
-                ModelCalls: _ledger.ModelCalls,
-                ToolCalls: _ledger.ToolCalls,
+                UserTurns: chrome.UserTurns,
+                ModelCalls: chrome.ModelCalls,
+                ToolCalls: chrome.ToolCalls,
                 QueuedMessages: _queue.Count + _deferredStops.Count,
                 Todos: _todos.Count,
-                SkillsEnabled: _settings.Skills,
-                ExternalToolsEnabled: _settings.ExternalTools,
+                SkillsEnabled: chrome.SkillsEnabled,
+                ExternalToolsEnabled: chrome.ExternalToolsEnabled,
                 EstimatedTokensEnabled: _settings.EstimatedTokens,
                 VerboseToolsEnabled: _settings.VerboseTools,
                 VerboseCommandsEnabled: _settings.VerboseCommands,
@@ -4557,11 +4554,11 @@ public sealed class CodingSession : ITurnObserver
                 VerboseApprovalsEnabled: _settings.VerboseApprovals,
                 VerboseThinkingEnabled: _settings.VerboseThinking,
                 VerboseReviewEnabled: _settings.VerboseReview,
-                PlanTools: planToolCount,
-                WorkTools: workToolCount,
-                ExternalTools: _external.Tools.Count,
-                PluginsEnabled: _settings.Plugins,
-                Plugins: _loadedPlugins.Plugins.Count,
+                PlanTools: chrome.PlanTools,
+                WorkTools: chrome.WorkTools,
+                ExternalTools: chrome.ExternalTools,
+                PluginsEnabled: chrome.PluginsEnabled,
+                Plugins: chrome.Plugins,
                 CumulativeUsage: _ledger.CumulativeUsage,
                 CustomStatusLineEnabled: _settings.StatusLine.Enabled,
                 ApprovalModel: _settings.ApprovalModel.Enabled
@@ -4574,13 +4571,13 @@ public sealed class CodingSession : ITurnObserver
                 ApprovalRetry: DescribeRetry(_settings.ApprovalRetry),
                 CompactionModel: SideModelStatus.CompactionText(_settings),
                 MicroCompaction: DescribeMicroCompaction(_settings.MicroCompaction),
-                GlobalRulesEnabled: _settings.RuleFiles.Global,
-                ProjectRulesEnabled: _settings.RuleFiles.Project,
+                GlobalRulesEnabled: chrome.GlobalRulesEnabled,
+                ProjectRulesEnabled: chrome.ProjectRulesEnabled,
                 ServiceTier: CatalogSlotStatus.For("Tier", _settings.ServiceTier),
                 Speed: CatalogSlotStatus.For("Speed", _settings.Speed),
-                McpEnabled: _settings.Mcp,
-                McpServers: _mcp.Servers.Count(server => server.Status == McpConnectionStatus.Connected),
-                McpTools: _mcp.Tools.Count,
+                McpEnabled: chrome.McpEnabled,
+                McpServers: chrome.McpServers,
+                McpTools: chrome.McpTools,
                 ExtendedApprovalModel: _settings.ExtendedApproval.Enabled
                     ? ReviewerStatus.Model(_settings, _settings.ExtendedApproval.Reviewer)
                     : null,
@@ -6594,6 +6591,7 @@ public sealed class CodingSession : ITurnObserver
                 CreateMultimodalTools(question, HostToolCatalog.Plan),
                 DecideAsync),
             _hooks);
+        PublishChangedChrome();
     }
 
     // A mode that can change files draws plugin, external, and MCP tools from
@@ -7961,6 +7959,14 @@ public sealed class CodingSession : ITurnObserver
         return new SlashCompletion(entry.Command, help, [entry.Command]);
     }
 
+    private int PlanToolCount => _models.Multimodal is null
+        ? _planExecutor.Definitions.Count
+        : _planMultimodalExecutor.Definitions.Count;
+
+    private int WorkToolCount => _models.Multimodal is null
+        ? _workExecutor.Definitions.Count
+        : _workMultimodalExecutor.Definitions.Count;
+
     private SessionChrome CurrentChrome() =>
         new(
             _settings.Model,
@@ -7989,11 +7995,47 @@ public sealed class CodingSession : ITurnObserver
             SideModelStatus.ResourceChrome(_settings.ResourceModels.Audio),
             SideModelStatus.ResourceChrome(_settings.ResourceModels.Video),
             _topicNaming.Snapshot().Text ?? string.Empty,
-            SideModelStatus.ResourceChrome(_settings.ResourceModels.Document));
+            SideModelStatus.ResourceChrome(_settings.ResourceModels.Document))
+        {
+            StartedUtc = _sessionCreatedUtc,
+            ReportedReasoningTokens = _usage.ReasoningTokens,
+            UserTurns = _ledger.UserTurns,
+            ModelCalls = _ledger.ModelCalls,
+            ToolCalls = _ledger.ToolCalls,
+            SkillsEnabled = _settings.Skills,
+            ExternalToolsEnabled = _settings.ExternalTools,
+            PlanTools = PlanToolCount,
+            WorkTools = WorkToolCount,
+            ExternalTools = _external.Tools.Count,
+            PluginsEnabled = _settings.Plugins,
+            Plugins = _loadedPlugins.Plugins.Count,
+            GlobalRulesEnabled = _settings.RuleFiles.Global,
+            ProjectRulesEnabled = _settings.RuleFiles.Project,
+            McpEnabled = _settings.Mcp,
+            McpServers = _mcp.Servers.Count(server => server.Status == McpConnectionStatus.Connected),
+            McpTools = _mcp.Tools.Count
+        };
+
+    private void PublishChangedChrome()
+    {
+        // A session switch publishes its identity only after the new document is ready for replay.
+        if (_publishedChrome is null || _publishedChrome.SessionId != _sessionId)
+        {
+            return;
+        }
+
+        var current = CurrentChrome();
+        if (_publishedChrome != current)
+        {
+            _publishedChrome = current;
+            Publish(new ChromeChanged(current));
+        }
+    }
 
     private void RefreshChrome()
     {
-        Publish(new ChromeChanged(CurrentChrome()));
+        _publishedChrome = CurrentChrome();
+        Publish(new ChromeChanged(_publishedChrome));
         PublishOptions();
     }
 
@@ -8037,6 +8079,7 @@ public sealed class CodingSession : ITurnObserver
     private void PublishPreferences()
     {
         Publish(new PreferencesChanged(CurrentPreferences()));
+        PublishChangedChrome();
         PublishOptions();
     }
 
@@ -9694,6 +9737,7 @@ public sealed class CodingSession : ITurnObserver
         SaveSession();
         var usage = _ledger.Usage ?? result.Usage;
         _usage.SetShown(usage, _ledger.CumulativeUsage);
+        PublishChangedChrome();
         var reported = _usage.IncludeChildren(result);
         Publish(new TurnFinished(
             reported,

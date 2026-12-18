@@ -19,7 +19,11 @@ internal sealed record SessionSidebarOptions(
     {
         "Full" => true,
         "Custom" when CustomFields is not null => CustomFields.Contains(Key(group, field)),
-        _ when group == "Context" && field == "Progress bar" => false,
+        _ when group is "Session" or "Models" or "Capabilities" => false,
+        _ when group == "Context" && field is "Progress bar" or "Left" or "Remaining" => false,
+        _ when group is "Session tokens" or "Last request tokens" && field == "Reasoning" => false,
+        _ when group is "Session cache" or "Last request cache" && field is not ("Hit rate" or "Read" or "Write" or "Miss") => false,
+        _ when group == "Activity" && field is not ("Status" or "Elapsed" or "Tools" or "Queued" or "Agents") => false,
         "Minimal" => group switch
         {
             "Current session" => field is "Model" or "Mode",
