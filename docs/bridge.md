@@ -482,6 +482,12 @@ prompt cache totals in its text.
 `session/update` and are sent only to a client with
 `_meta.crystal.extensions`.
 
+Clients opting into extensions receive `_crystal/sessionStats` with the
+complete `sessionStats` object when it changes. The extension snapshot
+includes the same [session statistics](server.md#live-session-statistics).
+The nested session ID belongs to the engine and may change while the ACP
+session ID stays fixed.
+
 The chrome object includes `metrics`. Session totals are `retries`,
 `compactions`, `succeeded`, `failed`, `rejected`, `timedOutputTokens` and
 `timedRequestTicks`. The last main round supplies `firstTokenTicks`,

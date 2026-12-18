@@ -3953,6 +3953,15 @@ and activity. Last request cache uses the most recently recorded Main sample
 from CacheUsageChanged, including after resume. Child and Auxiliary calls
 only affect session totals in this view. Both cache sections omit unknown
 hit rates, reads, writes and misses while retaining reported zeros.
+SessionState reduces the current session statistics from chrome, usage,
+context estimates, and both scopes of cache reports. It drops stale counts
+when the engine session ID changes. Server exposes this value under one
+lock with the event cursor in GET /session/stats and GET /snapshot, and
+publishes session.stats.changed after changed measurements. The standalone
+read avoids materializing the conversation. Bridge mirrors the value in
+its extension snapshot and opted-in _crystal/sessionStats notification.
+Existing chrome and usage fields remain available for existing clients.
+
 The optional sessionSidebar object in transcript.json stores compact,
 preset, spacing, folding, customFields, collapsed and groupOrder. The
 optional order lists section titles, including hidden sections. Unknown

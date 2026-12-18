@@ -1,8 +1,10 @@
 using System.Text.Json;
 
+using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Server.Endpoints;
@@ -15,6 +17,64 @@ namespace CrystalCode.Server.Tests;
 
 public sealed class ServerTurnTests
 {
+    [Fact]
+    public void Statistics_KeepChromeAndMatchSnapshotAcrossChangesAndReset()
+    {
+        var hub = new EventHub(100, 1000000);
+        var chrome = new SessionChrome("model", "/workspace", false, ApprovalMode.Default, "", "", 100, SessionId: "old")
+        {
+            Metrics = new SessionMetrics { RequestTicks = TimeSpan.TicksPerSecond, OutputTokens = 20, Succeeded = 3, Rejected = 1 }
+        };
+        hub.OnEvent(new SessionStarted(chrome));
+        hub.OnEvent(new UsageChanged(new TokenUsage(40, 10), new TokenUsage(120, 30), 100, false));
+        var cache = new SessionCacheUsage { ReadTokens = 10, ComparableInputTokens = 40, ComparableReadTokens = 10 };
+        using var cursor = hub.Subscribe(hub.LastSequence, "observer")!;
+        hub.OnEvent(new CacheUsageChanged(new SessionCacheUsage { RequestCount = 4 }) { LastMainRequest = cache });
+        Assert.True(cursor.Reader.TryRead(out _));
+        Assert.True(cursor.Reader.TryRead(out var change));
+        using var message = JsonDocument.Parse(change.Json);
+        Assert.Equal("session.stats.changed", message.RootElement.GetProperty("type").GetString());
+        var stats = message.RootElement.GetProperty("data").GetProperty("sessionStats");
+        Assert.Equal(Snapshot(hub).GetProperty("sessionStats").GetRawText(), stats.GetRawText());
+        Assert.Equal(50, stats.GetProperty("context").GetProperty("remainingTokens").GetInt32());
+        Assert.Equal(25, stats.GetProperty("lastRequest").GetProperty("cache").GetProperty("hitRatePercent").GetInt32());
+        Assert.Equal(4, stats.GetProperty("cumulative").GetProperty("cache").GetProperty("requestCount").GetInt32());
+        Assert.Equal(75, stats.GetProperty("tools").GetProperty("successRatePercent").GetInt32());
+        Assert.Equal(20, stats.GetProperty("performance").GetProperty("outputTokensPerSecond").GetInt32());
+        hub.OnEvent(new ContextEstimated(120));
+        Assert.Equal(0, Snapshot(hub).GetProperty("sessionStats").GetProperty("context").GetProperty("remainingTokens").GetInt32());
+        hub.OnEvent(new ChromeChanged(chrome with { SessionId = "new", Metrics = new() }));
+        var reset = Snapshot(hub).GetProperty("sessionStats");
+        Assert.Equal("new", reset.GetProperty("sessionId").GetString());
+        Assert.Equal(JsonValueKind.Null, reset.GetProperty("lastRequest").GetProperty("cache").ValueKind);
+        Assert.Equal(JsonValueKind.Null, reset.GetProperty("context").GetProperty("usedTokens").ValueKind);
+        Assert.Equal(JsonValueKind.Null, reset.GetProperty("tools").GetProperty("successRatePercent").ValueKind);
+    }
+
+    [Fact]
+    public void Statistics_CoalesceInterimUsageButFlushFinalTotals()
+    {
+        var clock = new Clock();
+        var hub = new EventHub(100, 1000000, clock);
+        hub.OnEvent(new SessionStarted(new SessionChrome("model", "/workspace", false, ApprovalMode.Default, "", "", 100)));
+        using var cursor = hub.Subscribe(hub.LastSequence, "observer")!;
+        hub.OnEvent(new UsageChanged(null, new TokenUsage(10, 1), 100, true));
+        clock.Advance(10);
+        hub.OnEvent(new UsageChanged(null, new TokenUsage(10, 2), 100, true));
+        hub.OnEvent(new UsageChanged(null, new TokenUsage(10, 2), 100, false));
+        var totals = new List<int>();
+        while (cursor.Reader.TryRead(out var item))
+        {
+            using var message = JsonDocument.Parse(item.Json);
+            if (message.RootElement.GetProperty("type").GetString() == "session.stats.changed")
+            {
+                totals.Add(message.RootElement.GetProperty("data").GetProperty("sessionStats")
+                    .GetProperty("cumulative").GetProperty("outputTokens").GetInt32());
+            }
+        }
+        Assert.Equal([1, 2], totals);
+    }
+
     [Fact]
     public void Snapshot_PreservesParentTimingAndToolsPastEventEviction()
     {

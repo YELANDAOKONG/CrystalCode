@@ -29,6 +29,8 @@ public sealed class EventHub : ISessionObserver
     private readonly TimeProvider _time;
     private long _bytes;
     private long _sequence;
+    private SessionStatistics? _publishedStatistics;
+    private long? _lastInterim;
     private Func<string?> _sessionId = static () => null;
 
     public EventHub(int maximumCount, long maximumBytes, TimeProvider? time = null)
@@ -80,6 +82,37 @@ public sealed class EventHub : ISessionObserver
                 sessionEvent.Origin,
                 sessionEvent is ChildEventReceived child ? child : null,
                 writer => WireEvents.Data(writer, sessionEvent, _state.LastTurnElapsed));
+            if (sessionEvent is not ChildEventReceived && _publishedStatistics != _state.Statistics)
+            {
+                PublishStatistics(sessionEvent);
+            }
+        }
+    }
+
+    private void PublishStatistics(SessionEvent item)
+    {
+        if (_lastInterim is { } last && item is UsageChanged { Interim: true } or StreamReceived
+            && _time.GetElapsedTime(last) < TimeSpan.FromMilliseconds(100))
+        {
+            return;
+        }
+
+        _lastInterim = item is UsageChanged { Interim: true } or StreamReceived ? _time.GetTimestamp() : null;
+        _publishedStatistics = _state.Statistics;
+        AppendUnlocked("session.stats.changed", null, item.Origin, null, writer =>
+        {
+            writer.WriteStartObject("data");
+            WireWriter.SessionStats(writer, _publishedStatistics);
+            writer.WriteEndObject();
+        });
+    }
+
+    public void WriteStatistics(Utf8JsonWriter writer)
+    {
+        lock (_gate)
+        {
+            writer.WriteNumber("lastSeq", _sequence);
+            WireWriter.SessionStats(writer, _state.Statistics);
         }
     }
 

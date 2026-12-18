@@ -417,9 +417,12 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             return;
         }
 
+        SessionStatistics? changedStats;
         lock (_state)
         {
+            var previous = _state.Statistics;
             _state.Apply(sessionEvent);
+            changedStats = ReferenceEquals(previous, _state.Statistics) ? null : _state.Statistics;
         }
 
         if (sessionEvent is TurnFinished finished)
@@ -434,6 +437,10 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
         }
 
         Updates.Apply(sessionEvent);
+        if (changedStats is not null)
+        {
+            SendCrystal("_crystal/sessionStats", writer => CrystalWire.SessionStats(writer, changedStats));
+        }
     }
 
     public async ValueTask<ApprovalChoice> AskAsync(

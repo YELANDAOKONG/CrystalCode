@@ -19,6 +19,7 @@ public static class SnapshotWriter
         ArgumentNullException.ThrowIfNull(snapshot);
         writer.WriteString("state", state);
         WireWriter.Chrome(writer, "chrome", snapshot.Chrome);
+        WireWriter.SessionStats(writer, snapshot.Statistics);
         WireWriter.Preferences(writer, "preferences", snapshot.Preferences);
         WireWriter.SessionCommands(writer, "commands", snapshot.Commands);
         WireWriter.Strings(writer, "promptHistory", snapshot.PromptHistory);

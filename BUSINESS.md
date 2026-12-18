@@ -224,7 +224,9 @@ separate library with no terminal code. The product can:
   options as `crystal`, plus `--workspace`, `--space`, and `--resume`. The
   front ends are not part of this repository. Commands are REST-style
   requests and events arrive as server-sent events. One process hosts one
-  active session; `/clear`, `/resume`, `/fork`, `/cd`, and `/space` behave as
+  active session. Read-only clients can fetch current session statistics
+  without a transcript and follow updates over the event stream. Chrome
+  keeps its existing fields. `/clear`, `/resume`, `/fork`, `/cd`, and `/space` behave as
   in the terminal. Every engine capability is reachable: every slash command,
   Plan, Work, and custom modes, quick prompts, side questions, recall,
   retract of the newest queued follow-up with safe HTTP retries, interrupts,

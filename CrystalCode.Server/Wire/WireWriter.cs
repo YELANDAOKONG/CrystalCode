@@ -1086,6 +1086,109 @@ public static class WireWriter
         writer.WriteEndObject();
     }
 
+    internal static void SessionStats(Utf8JsonWriter writer, SessionStatistics? stats)
+    {
+        if (stats is null)
+        {
+            writer.WriteNull("sessionStats");
+            return;
+        }
+
+        writer.WriteStartObject("sessionStats");
+        writer.WriteString("sessionId", stats.SessionId);
+        writer.WriteString("startedUtc", stats.StartedUtc);
+        writer.WriteNumber("turns", stats.Turns);
+        writer.WriteNumber("modelCalls", stats.ModelCalls);
+        writer.WriteNumber("toolCalls", stats.ToolCalls);
+        writer.WriteStartObject("context");
+        writer.WriteNumber("capacity", stats.ContextWindow);
+        WriteUsageCount(writer, "usedTokens", stats.UsedTokens);
+        WriteUsageCount(writer, "remainingTokens", stats.RemainingTokens);
+        Percent("usedPercent", stats.UsedPercent);
+        Percent("remainingPercent", stats.RemainingPercent);
+        writer.WriteBoolean("estimated", stats.EstimatedContextTokens.HasValue);
+        writer.WriteEndObject();
+
+        Tokens("lastRequest", stats.LastRequest, stats.LastRequestCache, null);
+        Tokens("cumulative", stats.Cumulative, stats.SessionCache, stats.ReportedReasoningTokens);
+
+        var metrics = stats.Metrics;
+        writer.WriteStartObject("performance");
+        Number("firstTokenMs", metrics.FirstTokenTicks / (double)TimeSpan.TicksPerMillisecond);
+        Number("durationMs", metrics.RequestTicks / (double)TimeSpan.TicksPerMillisecond);
+        Number("outputTokensPerSecond", metrics.GetOutputRate());
+        Number("averageOutputTokensPerSecond", metrics.GetAverageRate());
+        writer.WriteNumber("retries", metrics.Retries);
+        writer.WriteEndObject();
+
+        writer.WriteStartObject("compaction");
+        writer.WriteNumber("count", metrics.Compactions);
+        if (metrics.LastCompactionUtc is { } completed)
+        {
+            writer.WriteString("lastCompletedUtc", completed);
+        }
+        else
+        {
+            writer.WriteNull("lastCompletedUtc");
+        }
+        Number("lastDurationMs", metrics.LastCompactionTicks / (double)TimeSpan.TicksPerMillisecond);
+        writer.WriteEndObject();
+
+        writer.WriteStartObject("tools");
+        writer.WriteNumber("succeeded", metrics.Succeeded);
+        writer.WriteNumber("failed", metrics.Failed);
+        writer.WriteNumber("rejected", metrics.Rejected);
+        Number("successRatePercent", metrics.GetSuccessRate());
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+
+        void Tokens(string name, TokenUsage? usage, SessionCacheUsage? cache, long? reasoning)
+        {
+            writer.WriteStartObject(name);
+            WriteUsageCount(writer, "inputTokens", usage?.InputTokenCount);
+            WriteUsageCount(writer, "outputTokens", usage?.OutputTokenCount);
+            WriteUsageCount(writer, "reasoningTokens", usage?.ReasoningTokenCount ?? reasoning);
+            WriteUsageCount(writer, "totalTokens", usage?.TotalTokenCount);
+            if (cache is null)
+            {
+                writer.WriteNull("cache");
+            }
+            else
+            {
+                writer.WriteStartObject("cache");
+                CacheFields(writer, cache);
+                Percent("hitRatePercent", cache.GetReadRatePercent());
+                Percent("missRatePercent", cache.GetMissRatePercent());
+                writer.WriteEndObject();
+            }
+            writer.WriteEndObject();
+        }
+
+        void Percent(string name, decimal? value)
+        {
+            if (value.HasValue)
+            {
+                writer.WriteNumber(name, value.Value);
+            }
+            else
+            {
+                writer.WriteNull(name);
+            }
+        }
+
+        void Number(string name, double? value)
+        {
+            if (value.HasValue)
+            {
+                writer.WriteNumber(name, value.Value);
+            }
+            else
+            {
+                writer.WriteNull(name);
+            }
+        }
+    }
+
     internal static void CacheUsage(Utf8JsonWriter writer, string name, SessionCacheUsage? cache)
     {
         if (cache is null)

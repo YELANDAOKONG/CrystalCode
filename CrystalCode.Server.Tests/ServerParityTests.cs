@@ -239,7 +239,9 @@ public sealed class ServerParityTests
     [Fact]
     public void Info_ListsEveryRoute()
     {
-        Assert.Equal(43, ServerEndpoints.Operations.Count);
+        Assert.Equal(44, ServerEndpoints.Operations.Count);
+        Assert.Contains("GET /session/stats", ServerEndpoints.Operations);
+        Assert.Contains("session.stats.changed", ServerEndpoints.ServerEventTypes);
         Assert.Contains("PUT /sessions/{id}/category", ServerEndpoints.Operations);
         Assert.Contains("POST /recall", ServerEndpoints.Operations);
         Assert.Contains("POST /queue/retract", ServerEndpoints.Operations);

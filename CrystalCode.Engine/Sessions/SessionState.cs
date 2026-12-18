@@ -47,6 +47,9 @@ public sealed class SessionState(TimeProvider? time = null)
     private SessionActivity _activity = SessionActivity.Idle;
     private TokenUsage? _usage;
     private TokenUsage? _cumulative;
+    public SessionStatistics? Statistics { get; private set; }
+
+    private SessionCacheUsage? _lastRequestCache;
     private SessionCacheUsage? _cacheUsage;
     private int _contextWindow;
     private int? _estimate;
@@ -64,6 +67,14 @@ public sealed class SessionState(TimeProvider? time = null)
                 _contextWindow = started.Chrome.ContextWindow;
                 break;
             case ChromeChanged changed:
+                if (_chrome?.SessionId != changed.Chrome.SessionId)
+                {
+                    _usage = null;
+                    _cumulative = null;
+                    _estimate = null;
+                    _lastRequestCache = null;
+                    _cacheUsage = null;
+                }
                 _chrome = changed.Chrome;
                 _contextWindow = changed.Chrome.ContextWindow;
                 if (!changed.Chrome.AgentsEnabled)
@@ -130,6 +141,7 @@ public sealed class SessionState(TimeProvider? time = null)
                 break;
             case CacheUsageChanged cache:
                 _cacheUsage = cache.Usage;
+                _lastRequestCache = cache.LastMainRequest;
                 break;
             case UserMessageSent sent:
                 _conversation.Add((sent.Content ?? SessionContent.Legacy(sent.Text)).ToMessage(ChatRole.User));
@@ -173,6 +185,7 @@ public sealed class SessionState(TimeProvider? time = null)
                 _usage = finished.Usage;
                 _cumulative = finished.CumulativeUsage;
                 _contextWindow = finished.ContextWindow;
+                _estimate = null;
                 break;
             case ConversationCleared:
             case HistoryReplayed:
@@ -183,6 +196,7 @@ public sealed class SessionState(TimeProvider? time = null)
                 _approvals.Clear();
                 _children.Clear();
                 _cacheUsage = null;
+                _lastRequestCache = null;
                 _round = null;
                 _lastTurn = null;
                 if (sessionEvent is HistoryReplayed replayed)
@@ -202,6 +216,18 @@ public sealed class SessionState(TimeProvider? time = null)
                 break;
             default:
                 break;
+        }
+
+        if (_chrome is { } chrome && sessionEvent is SessionStarted or ChromeChanged or UsageChanged
+            or ContextEstimated or CacheUsageChanged or TurnFinished or ConversationCleared or HistoryReplayed)
+        {
+            var next = new SessionStatistics(chrome.SessionId, chrome.StartedUtc, chrome.UserTurns,
+                chrome.ModelCalls, chrome.ToolCalls, _contextWindow, _estimate, _usage, _cumulative,
+                chrome.ReportedReasoningTokens, _lastRequestCache, _cacheUsage, chrome.Metrics);
+            if (next != Statistics)
+            {
+                Statistics = next;
+            }
         }
     }
 
@@ -229,6 +255,7 @@ public sealed class SessionState(TimeProvider? time = null)
             _pursue,
             _cacheUsage)
         {
+            Statistics = Statistics,
             TurnElapsed = _turnActive && _turnStart is { } start ? _time.GetElapsedTime(start) : null,
             TurnToolCalls = _turnActive ? _turnTools : 0,
             LastTurnElapsed = LastTurnElapsed

@@ -58,6 +58,7 @@ public sealed class ServerWebTests
         Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync("/api/health")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/snapshot")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fixture.Http.GetAsync("/api/snapshot")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Http.GetAsync("/api/session/stats")).StatusCode);
         var unknown = await fixture.Http.GetAsync("/api/nope");
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         Assert.Equal("application/problem+json", unknown.Content.Headers.ContentType?.MediaType);

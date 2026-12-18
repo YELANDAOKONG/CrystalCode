@@ -26,7 +26,7 @@ public static class ServerEndpoints
     /// <summary>Route names exposed by <c>/info</c>.</summary>
     public static IReadOnlyList<string> Operations { get; } =
     [
-        "GET /health", "GET /info", "GET /snapshot", "GET /events",
+        "GET /health", "GET /info", "GET /snapshot", "GET /session/stats", "GET /events",
         "POST /input", "POST /interrupt", "POST /recall", "POST /queue/retract", "POST /mode", "POST /verbose", "PUT /draft",
         "POST /resources/{kind}", "GET /resources/{kind}/{number}", "GET /quick-prompts", "POST /quick-prompts/{name}/send",
         "POST /side/cancel", "POST /side/clear", "GET /children", "GET /children/{id}", "GET /export",
@@ -84,6 +84,8 @@ public static class ServerEndpoints
                 "application/json",
                 Encoding.UTF8);
         });
+
+        app.MapGet("/session/stats", () => Json.Ok(server.Session.Hub.WriteStatistics));
 
         app.MapGet("/events", EventStream.HandleAsync(server));
 
@@ -236,7 +238,7 @@ public static class ServerEndpoints
 
     public static IReadOnlyList<string> ServerEventTypes { get; } =
     [
-        "server.state", "server.closing", "interaction.opened", "interaction.resolved", "interaction.cancelled", "resync"
+        "session.stats.changed", "server.state", "server.closing", "interaction.opened", "interaction.resolved", "interaction.cancelled", "resync"
     ];
 
     internal static void ModeFields(Utf8JsonWriter writer, CodingSession session)

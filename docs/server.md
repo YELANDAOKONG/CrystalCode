@@ -345,6 +345,7 @@ form. Send exactly one of `content` and `text`.
 | :--- | :--- | :--- |
 | `GET /health` | none | `state` and `startedUtc` (when this server process started, UTC) |
 | `GET /info` | observe | Build identity, `startedUtc`, capability lists (event types, operations, slash commands, interaction kinds, `sessionCategories` for saved sessions), session id, workspace |
+| `GET /session/stats` | observe | Current `sessionStats` and `lastSeq` without conversation history |
 | `GET /snapshot` | observe | Session state, `lastSeq`, pending interactions, server state |
 | `GET /events?after=<seq>` | observe | Event stream; honors `Last-Event-ID` |
 | `POST /input` | operate | `{"content":[...]}` for a structured prompt or follow-up. `{"text":"..."}` also handles slash commands and empty input. Returns `accepted` (false when the engine refused the input), `pending` (a setting was recorded for the next turn), `error` (the refusal text or null), `turnActive`, and `quit` |
@@ -591,6 +592,33 @@ provider's parsed HTTP error message. `text` is the readable
 multi-line rendering. It ends the live round and appends a conversation item
 with `kind: "turn_failure"`, `text`, and `failure`; snapshots and conversation
 replay preserve the same data.
+
+## Live session statistics
+
+Use `GET /session/stats` or read the same `sessionStats` field on
+`GET /snapshot`. In web mode use the `/api` prefix. Both reads return
+`lastSeq` atomically with the data. Subscribe to `GET /events?after=<lastSeq>`
+and replace the entire value with `data.sessionStats` on each
+`session.stats.changed` event. On resync fetch again. Interim usage updates
+within 100 ms can be coalesced. Final usage and turn completion flush
+pending changes. Identical statistics are not repeated.
+
+Before session startup the value is null. Once available it contains
+`sessionId`, `startedUtc`, `turns`, `modelCalls`, `toolCalls` and these objects.
+
+| Object | Fields |
+| --- | --- |
+| `context` | `capacity`, `usedTokens`, `remainingTokens`, `usedPercent`, `remainingPercent`, `estimated`. An estimate takes precedence while active. |
+| `lastRequest`, `cumulative` | `inputTokens`, `outputTokens`, `reasoningTokens`, `totalTokens`, `cache`. The last cache sample is from the main model only. Cumulative cache includes children and auxiliary calls. |
+| `performance` | `firstTokenMs`, `durationMs`, `outputTokensPerSecond`, `averageOutputTokensPerSecond`, `retries` |
+| `compaction` | `count`, `lastCompletedUtc`, `lastDurationMs` |
+| `tools` | `succeeded`, `failed`, `rejected`, `successRatePercent` |
+
+Unknown measurements are null. Zero is a reported value. Cache uses the
+existing `cacheUsage` format including optional `writesByLifetime`, plus
+`hitRatePercent` and `missRatePercent`. Percentages use the 0–100 scale.
+The existing `chrome`, `usage`, `cumulativeUsage`, `cacheUsage` and their
+events remain available. The historical command report remains `report.stats`.
 
 ## Snapshot
 

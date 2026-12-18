@@ -59,6 +59,13 @@ public sealed class ServerSessionTests
         Assert.Equal("Hello there.", conversation[^1].GetProperty("text").GetString());
         Assert.True(snapshot.GetProperty("lastSeq").GetInt64() > 0);
         Assert.Equal("ready", snapshot.GetProperty("state").GetString());
+        var response = await fixture.GetAsync(fixture.Http, "/session/stats");
+        Assert.True(response.GetProperty("lastSeq").GetInt64() >= snapshot.GetProperty("lastSeq").GetInt64());
+        var stats = response.GetProperty("sessionStats");
+        Assert.Equal(snapshot.GetProperty("sessionStats").GetRawText(), stats.GetRawText());
+        Assert.Equal(1, stats.GetProperty("turns").GetInt32());
+        Assert.Equal(snapshot.GetProperty("chrome").GetProperty("userTurns").GetInt32(), stats.GetProperty("turns").GetInt32());
+        Assert.Contains("session.stats.changed", types);
         Assert.NotEmpty(snapshot.GetProperty("commands").EnumerateArray());
     }
 

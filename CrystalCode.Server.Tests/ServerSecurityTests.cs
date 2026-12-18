@@ -33,6 +33,7 @@ public sealed class ServerSecurityTests
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         Assert.Equal("application/problem+json", denied.Content.Headers.ContentType?.MediaType);
         Assert.Equal(HttpStatusCode.Unauthorized, (await wrong.GetAsync("/snapshot")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await wrong.GetAsync("/session/stats")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fixture.Http.GetAsync("/snapshot")).StatusCode);
     }
 
@@ -81,6 +82,7 @@ public sealed class ServerSecurityTests
         using var work = fixture.Client("work", operatorToken.GetProperty("token").GetString());
 
         Assert.Equal(HttpStatusCode.OK, (await watch.GetAsync("/snapshot")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await watch.GetAsync("/session/stats")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await watch.PostAsync("/input", ServerFixture.Body(new { text = "hi" }))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await work.PostAsync("/input", ServerFixture.Body(new { text = "/status" }))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await work.PostAsync("/input", ServerFixture.Body(new { text = "/approval full" }))).StatusCode);

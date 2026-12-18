@@ -495,6 +495,7 @@ public sealed class BridgeSessionTests
         Assert.Equal("end_turn", fork.GetProperty("result").GetProperty("stopReason").GetString());
         var forkId = snapshot.GetProperty("result").GetProperty("chrome").GetProperty("sessionId").GetString();
         Assert.NotEqual(id, forkId);
+        Assert.Equal(forkId, snapshot.GetProperty("result").GetProperty("sessionStats").GetProperty("sessionId").GetString());
         var updates = fixture.Updates().Skip(before).ToArray();
         var info = Assert.Single(updates, static update => update.GetProperty("sessionUpdate").GetString() == "session_info_update");
         Assert.Equal("first message", info.GetProperty("title").GetString());
