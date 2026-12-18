@@ -9,6 +9,29 @@ namespace CrystalCode.Display.Tests.Cards;
 public sealed class SessionSidebarTests
 {
     [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.5, 12)]
+    [InlineData(1, 23)]
+    public void ContextBar_UsesAvailableWidthAndIsOptional(double fraction, int filled)
+    {
+        var chrome = new ShellChrome { ContextFraction = fraction };
+        var group = SessionSidebarOptions.Groups.Single(section => section.Title == "Context");
+        var custom = new SessionSidebarOptions().ToggleFields(group, "Progress bar");
+        string Render(SessionSidebarOptions settings) => string.Join("\n", SessionSidebar.Attach(
+            Enumerable.Repeat(PaintLine.Blank, 40).ToArray(), [], 28, chrome, true, true, options: settings)
+            .Select(row => row.Plain));
+        var bar = new string('━', filled) + new string('─', 23 - filled);
+        Assert.Equal("Custom", custom.Preset);
+        Assert.False(SessionSidebarOptions.Default.Visible("Context", "Progress bar"));
+        var rows = Render(custom).Split('\n');
+        var context = Array.FindIndex(rows, row => row.Contains("Context"));
+        Assert.EndsWith(bar, rows[context + 1].TrimEnd());
+        Assert.Contains("Used:", Render(new()).Split('\n')[context + 1]);
+        chrome.ContextFraction = null;
+        Assert.Equal(Render(new()), Render(custom));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]

@@ -81,6 +81,8 @@ public sealed class ShellChrome
     public IReadOnlyDictionary<string, string> ReviewerFields { get; set; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
+    internal double? ContextFraction { get; set; }
+
     public string ContextUsed { get; set; } = "CTX --";
 
     public string ContextLeft { get; set; } = "CTX -- Left";

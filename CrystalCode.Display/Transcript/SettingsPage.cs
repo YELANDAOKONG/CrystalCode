@@ -6,11 +6,16 @@ namespace CrystalCode.Display.Transcript;
 internal sealed class SettingsPage(string heading, string controls, int count, params (int Start, string Title)[] groups)
 {
     internal int Count => count;
+    internal bool PinLastItem { get; init; }
 
     private int Stride(int height) => Math.Clamp((height - 5 - groups.Length * 2) / count, 1, 3);
 
     private int ItemRow(int index, int height)
     {
+        if (PinLastItem && index == count - 1 && height > 0)
+        {
+            return height - 5;
+        }
         // Drop blank rows before the last headings first to keep the footer clear.
         var headings = groups.Count(group => group.Start <= index);
         var spareRows = height == 0 ? groups.Length : Math.Max(0, height - 5 - count - groups.Length);
@@ -58,7 +63,7 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             };
             lines[row] = $"[{(active ? Theme.Semantic("focused", Theme.Selected) : Theme.User)}]{marker}{name}[/][{color}]{choice}[/]";
             var description = $"[{Theme.Muted}]{MarkupText.Escape(hint)}[/]";
-            if (detailed)
+            if (detailed && !(PinLastItem && index == count - 1))
             {
                 lines[row + 1] = "  " + description;
             }

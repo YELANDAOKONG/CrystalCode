@@ -6,7 +6,7 @@ namespace CrystalCode.Display.Transcript;
 
 internal sealed record SessionSidebarOptions(
     bool Compact = false,
-    string Preset = "Full",
+    string Preset = "Default",
     int Spacing = 1,
     bool Folding = false,
     ImmutableHashSet<string>? CustomFields = null,
@@ -17,6 +17,9 @@ internal sealed record SessionSidebarOptions(
 
     internal bool Visible(string group, string field) => Preset switch
     {
+        "Full" => true,
+        "Custom" when CustomFields is not null => CustomFields.Contains(Key(group, field)),
+        _ when group == "Context" && field == "Progress bar" => false,
         "Minimal" => group switch
         {
             "Current session" => field is "Model" or "Mode",
@@ -28,7 +31,6 @@ internal sealed record SessionSidebarOptions(
             "Current session" => field is "Model" or "Mode" or "Approval" or "Thinking",
             _ => group is not ("Workspace and session" or "Activity")
         },
-        "Custom" => CustomFields?.Contains(Key(group, field)) ?? true,
         _ => true
     };
 

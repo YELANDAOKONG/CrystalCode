@@ -3954,7 +3954,10 @@ only affect session totals in this view. Both cache sections omit unknown
 hit rates, reads, writes and misses while retaining reported zeros.
 The optional sessionSidebar object in transcript.json stores compact,
 preset, spacing, folding, customFields and collapsed. Missing settings keep
-the Classic layout, Full visibility, one blank row and no folding.
+the Classic layout, Default visibility, one blank row and no folding.
+The Session sidebar and field menus pin Back just above the footer.
+The optional Context progress bar uses the numeric fraction from reported
+or estimated context usage. It is omitted when usage or capacity is unknown.
 SessionFields supplies the same group and field names to F4 and rendering.
 Custom keys use the group title and field label joined by a dot. Filtering
 precedes pairing in Compact. Unpaired or oversized data uses labeled sections.

@@ -6,6 +6,21 @@ namespace CrystalCode.Display.Tests.Transcript;
 
 public sealed class TranscriptLayoutTests
 {
+    [Fact]
+    public void SessionSidebar_DefaultIsSeparateFromFull()
+    {
+        var menu = new SessionSidebarMenu();
+        var options = SessionSidebarOptions.Default;
+        Assert.Equal("Default", options.Preset);
+        Assert.Contains(LayoutMenu.Paint(new(), LayoutMenu.SessionRow, 80, 24, null),
+            row => row.Plain.Contains("Session sidebar") && row.Plain.Contains("Default"));
+        foreach (var preset in new[] { "Standard", "Minimal", "Full", "Custom", "Default" })
+        {
+            options = menu.Change(options, 1, 1);
+            Assert.Equal(preset, options.Preset);
+        }
+    }
+
     [Theory]
     [InlineData(80, 24)]
     [InlineData(120, 28)]
@@ -20,7 +35,9 @@ public sealed class TranscriptLayoutTests
             Assert.Contains("╯", rows[^1].Plain);
             Assert.Contains("Esc", rows[^2].Plain);
             var back = Enumerable.Range(0, height).Single(row => menu.Page.HitTest(row, height) == menu.Page.Count - 1);
+            Assert.Equal(height - 5, back);
             Assert.Contains("Back", rows[back].Plain);
+            Assert.Equal(menu.Page.Count, Enumerable.Range(0, height).Count(row => menu.Page.HitTest(row, height) >= 0));
         }
     }
 

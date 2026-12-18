@@ -1487,6 +1487,7 @@ public sealed partial class SessionRenderer : IDisposable
             var percent = ContextWindow > 0 ? Math.Clamp((double)tokens / ContextWindow * 100, 0, 100) : 0;
             var suffix = _chrome.Usage.IndexOf("  ·  ", StringComparison.Ordinal);
             var totals = suffix < 0 ? string.Empty : _chrome.Usage[suffix..];
+            _chrome.ContextFraction = ContextWindow > 0 ? percent / 100 : null;
             _chrome.ContextUsed = FormattableString.Invariant($"CTX ~{percent:0.0}%");
             _chrome.ContextLeft = FormattableString.Invariant($"CTX ~{100 - percent:0.0}% Left");
             _chrome.ContextTokens = $"~{tokens} / {ContextWindow} CTX";
@@ -3122,6 +3123,9 @@ public sealed partial class SessionRenderer : IDisposable
         TokenUsage? cumulativeUsage,
         int contextWindow)
     {
+        _chrome.ContextFraction = usage is not null && contextWindow > 0
+            ? Math.Clamp((double)usage.TotalTokenCount / contextWindow, 0, 1)
+            : null;
         _chrome.ContextUsed = UsageText.FormatContextUsed(usage, contextWindow);
         _chrome.ContextLeft = UsageText.FormatContextLeft(usage, contextWindow);
         _chrome.ContextTokens = UsageText.FormatContextTokens(usage, contextWindow);

@@ -163,6 +163,13 @@ internal static class SessionSidebar
                 {
                     continue;
                 }
+                if (title == "Context" && label == "Progress bar" && chrome.ContextFraction is { } fraction)
+                {
+                    var filled = (int)Math.Round(content * fraction, MidpointRounding.AwayFromZero);
+                    rows.Add(Join(PaintLine.Colored(Theme.Accent, new string('━', filled)),
+                        PaintLine.Colored(Theme.Rule, new string('─', content - filled))));
+                    continue;
+                }
                 var prefix = (label + ":").PadRight(10);
                 var text = TerminalText.SanitizeLine(value);
                 var budget = content - prefix.Length;

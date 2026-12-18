@@ -40,7 +40,7 @@ internal static class LayoutMenu
             ("Message spacing", Spacing(layout.MessageSpacing), "Add blank lines between visible transcript blocks."),
             ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarDetail ?? (layout.SidebarSession ? "Session" : "Todos"), "Show the right sidebar and choose its active tab."),
             ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits."),
-            ("Session sidebar", (layout.SessionSidebar?.Preset ?? "Full") + "  ›", "Enter or click to edit layout, fields, spacing and folding."),
+            ("Session sidebar", (layout.SessionSidebar?.Preset ?? SessionSidebarOptions.Default.Preset) + "  ›", "Enter or click to edit layout, fields, spacing and folding."),
             ("Resume density", layout.ResumeDensity switch
             {
                 "compact" => "Compact",

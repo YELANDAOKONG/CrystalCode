@@ -25,7 +25,7 @@ internal sealed class TranscriptPreferences(string root)
                 if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
                     && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
                     && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing)
-                    && value.SessionSidebar is null or { Spacing: >= 0 and <= 2, Preset: "Full" or "Standard" or "Minimal" or "Custom" }
+                    && value.SessionSidebar is null or { Spacing: >= 0 and <= 2, Preset: "Default" or "Full" or "Standard" or "Minimal" or "Custom" }
                     && _densities.Contains(value.ResumeDensity))
                 {
                     return value;

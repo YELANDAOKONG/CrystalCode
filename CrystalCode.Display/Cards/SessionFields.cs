@@ -20,6 +20,7 @@ internal static class SessionFields
         var used = chrome.ContextUsed;
         var tokens = chrome.ContextTokens;
         yield return new("Context",
+            ("Progress bar", chrome.ContextFraction.HasValue ? "Bar" : ""),
             ("Used", used.StartsWith("CTX ", StringComparison.Ordinal) ? used[4..] : used),
             ("Tokens", tokens.EndsWith(" CTX", StringComparison.Ordinal) ? tokens[..^4] : tokens),
             ("Capacity", tokens.Contains('/') ? "" : chrome.ContextWindow.Replace("Context ", "", StringComparison.Ordinal)));

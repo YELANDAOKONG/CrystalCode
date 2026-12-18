@@ -9,9 +9,9 @@ internal sealed class SessionSidebarMenu(SidebarSection? group = null)
     internal bool EditingFields => group is not null;
     internal SettingsPage Page { get; } = group is null
         ? new("Session sidebar", "Arrows change    Enter edit    Space toggle group    Esc back",
-            FirstGroup + SessionSidebarOptions.Groups.Length + 1, (0, "Appearance"), (FirstGroup, "Fields"))
+            FirstGroup + SessionSidebarOptions.Groups.Length + 1, (0, "Appearance"), (FirstGroup, "Fields")) { PinLastItem = true }
         : new(group.Title, "Up/Down select    Space or click toggle    Esc back",
-            group.Fields.Length + 2, (0, "Visibility"));
+            group.Fields.Length + 2, (0, "Visibility")) { PinLastItem = true };
 
     internal IReadOnlyList<PaintLine> Paint(SessionSidebarOptions options, int selected, int width, int height, string? error)
     {
@@ -64,7 +64,7 @@ internal sealed class SessionSidebarMenu(SidebarSection? group = null)
 
     private static string NextPreset(string current, int direction)
     {
-        string[] presets = ["Full", "Standard", "Minimal", "Custom"];
+        string[] presets = ["Default", "Standard", "Minimal", "Full", "Custom"];
         return presets[(Array.IndexOf(presets, current) + direction + presets.Length) % presets.Length];
     }
 }
