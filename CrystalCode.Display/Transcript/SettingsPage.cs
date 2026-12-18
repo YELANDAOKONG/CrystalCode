@@ -6,15 +6,16 @@ namespace CrystalCode.Display.Transcript;
 internal sealed class SettingsPage(string heading, string controls, int count, params (int Start, string Title)[] groups)
 {
     internal int Count => count;
-    internal bool PinLastItem { get; init; }
+    internal int PinnedRows { get; init; }
+    internal bool NumberItems { get; init; }
 
     private int Stride(int height) => Math.Clamp((height - 5 - groups.Length * 2) / count, 1, 3);
 
     private int ItemRow(int index, int height)
     {
-        if (PinLastItem && index == count - 1 && height > 0)
+        if (index >= count - PinnedRows && height > 0)
         {
-            return height - 5;
+            return height - 5 - (count - 1 - index);
         }
         // Drop blank rows before the last headings first to keep the footer clear.
         var headings = groups.Count(group => group.Start <= index);
@@ -53,7 +54,11 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             }
             var active = index == selected;
             var marker = active ? "› " : "  ";
-            var name = MarkupText.Escape(label.PadRight(24));
+            var numbered = NumberItems && index < count - PinnedRows;
+            var number = numbered ? $"({index + 1})" : "";
+            var prefix = numbered ? $"[bold {Theme.Accent}]{number,4}[/] " : "";
+            var labelWidth = NumberItems ? 28 : 24;
+            var name = prefix + MarkupText.Escape(label.PadRight(labelWidth - (numbered ? 5 : 0)));
             var choice = MarkupText.Escape(value.PadRight(24));
             var color = value switch
             {
@@ -63,7 +68,7 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             };
             lines[row] = $"[{(active ? Theme.Semantic("focused", Theme.Selected) : Theme.User)}]{marker}{name}[/][{color}]{choice}[/]";
             var description = $"[{Theme.Muted}]{MarkupText.Escape(hint)}[/]";
-            if (detailed && !(PinLastItem && index == count - 1))
+            if (detailed && index < count - PinnedRows)
             {
                 lines[row + 1] = "  " + description;
             }

@@ -3953,9 +3953,16 @@ from CacheUsageChanged, including after resume. Child and Auxiliary calls
 only affect session totals in this view. Both cache sections omit unknown
 hit rates, reads, writes and misses while retaining reported zeros.
 The optional sessionSidebar object in transcript.json stores compact,
-preset, spacing, folding, customFields and collapsed. Missing settings keep
-the Classic layout, Default visibility, one blank row and no folding.
-The Session sidebar and field menus pin Back just above the footer.
+preset, spacing, folding, customFields, collapsed and groupOrder. The
+optional order lists section titles, including hidden sections. Unknown
+and repeated titles are ignored and unlisted groups follow in built-in
+order. Fields and Session rendering share this order. Compact tables take
+the earlier of the paired positions. Unpaired and oversized sections
+keep their individual positions. Reset clears only groupOrder.
+Missing settings keep the Classic layout, Default visibility, one blank
+row and no folding.
+Session sidebar menus pin Back just above the footer. Group order pins
+Reset immediately above Back.
 The optional Context progress bar uses the numeric fraction from reported
 or estimated context usage. It is omitted when usage or capacity is unknown.
 SessionFields supplies the same group and field names to F4 and rendering.

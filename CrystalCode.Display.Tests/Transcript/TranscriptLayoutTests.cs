@@ -7,6 +7,20 @@ namespace CrystalCode.Display.Tests.Transcript;
 public sealed class TranscriptLayoutTests
 {
     [Fact]
+    public void GroupOrder_IgnoresMissingAndRepeatedNamesAndAppendsNewSections()
+    {
+        var options = new SessionSidebarOptions(GroupOrder: ["Context", "Removed", "Context"]);
+        var groups = options.Ordered(SessionSidebarOptions.Groups).ToArray();
+        Assert.Equal("Context", groups[0].Title);
+        Assert.Equal("Current session", groups[1].Title);
+        Assert.Equal(SessionSidebarOptions.Groups.Length, groups.Length);
+        Assert.Null(options.MoveGroup(0, 1).GroupOrder);
+        var changed = new SessionSidebarMenu().Change(options, SessionSidebarMenu.FirstGroup, 1);
+        Assert.True(changed.Visible("Context", "Progress bar"));
+        Assert.True(changed.Visible("Current session", "Model"));
+    }
+
+    [Fact]
     public void SessionSidebar_DefaultIsSeparateFromFull()
     {
         var menu = new SessionSidebarMenu();
@@ -28,7 +42,7 @@ public sealed class TranscriptLayoutTests
     public void SessionSidebarMenus_KeepOptionsAndBackClickable(int width, int height)
     {
         foreach (var menu in SessionSidebarOptions.Groups.Select(group => new SessionSidebarMenu(group))
-            .Prepend(new SessionSidebarMenu()))
+            .Prepend(new SessionSidebarMenu()).Append(new SessionSidebarMenu(ordering: true)))
         {
             var rows = menu.Paint(new(), 0, width, height, null);
             Assert.Equal(height, rows.Count);
@@ -37,6 +51,16 @@ public sealed class TranscriptLayoutTests
             var back = Enumerable.Range(0, height).Single(row => menu.Page.HitTest(row, height) == menu.Page.Count - 1);
             Assert.Equal(height - 5, back);
             Assert.Contains("Back", rows[back].Plain);
+            if (menu.Ordering)
+            {
+                var first = rows.Single(row => row.Plain.Contains("(1) Current session")).Plain;
+                var tenth = rows.Single(row => row.Plain.Contains("(10) Models")).Plain;
+                Assert.Equal(first.IndexOf("Current session", StringComparison.Ordinal),
+                    tenth.IndexOf("Models", StringComparison.Ordinal));
+                Assert.Matches(@"\[[^\]]*bold[^\]]*\]\(10\)\[/\]", rows.Single(row => row.Plain == tenth).Markup);
+                Assert.Contains("Reset", rows[back - 1].Plain);
+                Assert.Equal(menu.Page.Count - 2, menu.Page.HitTest(back - 1, height));
+            }
             Assert.Equal(menu.Page.Count, Enumerable.Range(0, height).Count(row => menu.Page.HitTest(row, height) >= 0));
         }
     }

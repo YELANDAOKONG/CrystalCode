@@ -10,10 +10,37 @@ internal sealed record SessionSidebarOptions(
     int Spacing = 1,
     bool Folding = false,
     ImmutableHashSet<string>? CustomFields = null,
-    ImmutableHashSet<string>? Collapsed = null)
+    ImmutableHashSet<string>? Collapsed = null,
+    ImmutableList<string>? GroupOrder = null)
 {
     internal static readonly SessionSidebarOptions Default = new();
     internal static readonly ImmutableArray<SidebarSection> Groups = [.. SessionFields.Sections(new())];
+
+    internal IEnumerable<SidebarSection> Ordered(IEnumerable<SidebarSection> groups)
+    {
+        if (GroupOrder is not { Count: > 0 } order)
+        {
+            return groups;
+        }
+
+        // Stable ordering leaves newly introduced groups at the end in their original order.
+        return groups.OrderBy(group =>
+        {
+            var index = order.IndexOf(group.Title);
+            return index >= 0 ? index : int.MaxValue;
+        });
+    }
+
+    internal SessionSidebarOptions MoveGroup(int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= Groups.Length || to >= Groups.Length)
+        {
+            return this;
+        }
+        var order = Ordered(Groups).Select(group => group.Title).ToImmutableList();
+        var moved = order.RemoveAt(from).Insert(to, order[from]);
+        return this with { GroupOrder = moved.SequenceEqual(Groups.Select(group => group.Title)) ? null : moved };
+    }
 
     internal bool Visible(string group, string field) => Preset switch
     {

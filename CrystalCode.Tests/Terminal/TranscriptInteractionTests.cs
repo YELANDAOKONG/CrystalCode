@@ -12,6 +12,81 @@ namespace CrystalCode.Tests.Terminal;
 
 public sealed class TranscriptInteractionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionGroupOrder_RestoresMovesAndResetsOnlyOrder(bool mouse)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(root.FullName, "transcript.json");
+            using var renderer = new SessionRenderer();
+            await OpenOrder(renderer, configure: true);
+            await Press(renderer, ConsoleKey.RightArrow);
+            if (mouse)
+            {
+                // The first group is on terminal row four under the panel and group heading.
+                foreach (var row in new[] { 5, 6 })
+                {
+                    var click = $"\u001b[<0;5;{row}M";
+                    Assert.Null(await renderer.DispatchBurstAsync(
+                        click.Select(c => new ConsoleKeyInfo(c, default, false, false, false)).ToArray(),
+                        _ => false, default, checkSize: false));
+                }
+            }
+            else
+            {
+                await Press(renderer, ConsoleKey.Enter);
+                await Press(renderer, ConsoleKey.DownArrow);
+                await Press(renderer, ConsoleKey.Enter);
+            }
+            using var moved = JsonDocument.Parse(File.ReadAllText(path));
+            var order = moved.RootElement.GetProperty("sessionSidebar").GetProperty("groupOrder");
+            Assert.Equal("Context", order[0].GetString());
+            Assert.Equal("Current session", order[2].GetString());
+
+            using var restored = new SessionRenderer();
+            await OpenOrder(restored, configure: false);
+            await Press(restored, ConsoleKey.Escape);
+            await Press(restored, ConsoleKey.DownArrow);
+            await Press(restored, ConsoleKey.Spacebar);
+            await Press(restored, ConsoleKey.UpArrow);
+            await Press(restored, ConsoleKey.Enter);
+            await Press(restored, ConsoleKey.UpArrow);
+            await Press(restored, ConsoleKey.UpArrow);
+            await Press(restored, ConsoleKey.Enter);
+            using var reset = JsonDocument.Parse(File.ReadAllText(path));
+            var options = reset.RootElement.GetProperty("sessionSidebar");
+            Assert.Equal(JsonValueKind.Null, options.GetProperty("groupOrder").ValueKind);
+            Assert.True(options.GetProperty("compact").GetBoolean());
+            Assert.Equal("Custom", options.GetProperty("preset").GetString());
+            Assert.Contains(options.GetProperty("customFields").EnumerateArray(), field => field.GetString() == "Context.Progress bar");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+
+        async Task OpenOrder(SessionRenderer target, bool configure)
+        {
+            target.LoadLayout(root.FullName);
+            await Press(target, ConsoleKey.F4);
+            await Press(target, ConsoleKey.UpArrow);
+            await Press(target, ConsoleKey.UpArrow);
+            await Press(target, ConsoleKey.Enter);
+            if (configure)
+            {
+                await Press(target, ConsoleKey.RightArrow);
+            }
+            for (var i = 0; i < 4; i++)
+            {
+                await Press(target, ConsoleKey.DownArrow);
+            }
+            await Press(target, ConsoleKey.Enter);
+        }
+    }
+
     [Fact]
     public async Task SessionSidebarMenu_EditsFieldsAndRestoresPreferences()
     {
@@ -29,6 +104,7 @@ public sealed class TranscriptInteractionTests
             await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.DownArrow);
             await Press(renderer, ConsoleKey.LeftArrow);
+            await Press(renderer, ConsoleKey.DownArrow);
             await Press(renderer, ConsoleKey.DownArrow);
             await Press(renderer, ConsoleKey.DownArrow);
             await Press(renderer, ConsoleKey.Enter);

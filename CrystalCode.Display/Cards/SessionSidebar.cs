@@ -34,32 +34,38 @@ internal static class SessionSidebar
         rows.Add(rule);
         if (active == "Session")
         {
-            var groups = SessionFields.Sections(chrome, items).ToArray();
+            var groups = settings.Ordered(SessionFields.Sections(chrome, items)).ToArray();
+            var paired = new HashSet<string>();
             foreach (var group in groups)
             {
-                if (settings.Compact && group.Title is "Last request tokens" or "Last request cache")
+                var pair = group.Title switch
                 {
-                    continue;
-                }
-                var fields = VisibleFields(group);
-                if (settings.Compact && group.Title is "Session tokens" or "Session cache")
+                    "Session tokens" or "Last request tokens" => "Tokens",
+                    "Session cache" or "Last request cache" => "Cache",
+                    _ => null
+                };
+                if (settings.Compact && pair is not null)
                 {
-                    var tokens = group.Title == "Session tokens";
+                    if (paired.Contains(pair))
+                    {
+                        continue;
+                    }
+                    var tokens = pair == "Tokens";
+                    var sessionGroup = groups.First(item => item.Title == (tokens ? "Session tokens" : "Session cache"));
                     var last = groups.First(item => item.Title == (tokens ? "Last request tokens" : "Last request cache"));
                     var request = VisibleFields(last);
-                    if (request.Length > 0 && fields.Length > 0
-                        && SessionUsageTable.Fits(request, fields, content))
+                    var totals = VisibleFields(sessionGroup);
+                    if (request.Length > 0 && totals.Length > 0 && SessionUsageTable.Fits(request, totals, content))
                     {
-                        var title = tokens ? "Tokens" : "Cache";
-                        if (Heading(title, SessionUsageTable.Columns(content)))
+                        paired.Add(pair);
+                        if (Heading(pair, SessionUsageTable.Columns(content)))
                         {
-                            rows.AddRange(SessionUsageTable.Rows(group, request, fields, content));
+                            rows.AddRange(SessionUsageTable.Rows(sessionGroup, request, totals, content));
                         }
                         continue;
                     }
-                    Section(last.Title, request);
                 }
-                Section(group.Title, fields);
+                Section(group.Title, VisibleFields(group));
             }
             if (rows.Count == 2)
             {

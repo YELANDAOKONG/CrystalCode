@@ -107,7 +107,7 @@ public sealed partial class SessionRenderer
 
     private void CloseSettingsPage()
     {
-        if (_sidebarMenu is { EditingFields: true })
+        if (_sidebarMenu is { IsSubmenu: true })
         {
             _sidebarMenu = new();
             _menuRow = _sidebarGroupRow;
@@ -125,16 +125,58 @@ public sealed partial class SessionRenderer
             CloseSettingsPage();
             return;
         }
-        if (!menu.EditingFields && _menuRow >= SessionSidebarMenu.FirstGroup
-            && (key is ConsoleKey.Enter or ConsoleKey.RightArrow || item is InputClick))
+        var options = layout.SessionSidebar ?? SessionSidebarOptions.Default;
+        if (menu.Ordering)
+        {
+            HandleGroupOrder(layout, options, menu, key);
+            return;
+        }
+        if (!menu.IsSubmenu && _menuRow == SessionSidebarMenu.OrderRow)
         {
             _sidebarGroupRow = _menuRow;
-            _sidebarMenu = new(SessionSidebarOptions.Groups[_menuRow - SessionSidebarMenu.FirstGroup]);
+            _sidebarMenu = new(ordering: true);
             _menuRow = 0;
             return;
         }
-        var options = layout.SessionSidebar ?? SessionSidebarOptions.Default;
+        if (!menu.IsSubmenu && _menuRow >= SessionSidebarMenu.FirstGroup
+            && (key is ConsoleKey.Enter or ConsoleKey.RightArrow || item is InputClick))
+        {
+            _sidebarGroupRow = _menuRow;
+            _sidebarMenu = new(options.Ordered(SessionSidebarOptions.Groups).ElementAt(_menuRow - SessionSidebarMenu.FirstGroup));
+            _menuRow = 0;
+            return;
+        }
         ApplyLayout(layout with { SessionSidebar = menu.Change(options, _menuRow, key == ConsoleKey.LeftArrow ? -1 : 1) });
+    }
+
+    private void HandleGroupOrder(TranscriptLayout layout, SessionSidebarOptions options, SessionSidebarMenu menu, ConsoleKey key)
+    {
+        var count = SessionSidebarOptions.Groups.Length;
+        if (_menuRow == count)
+        {
+            if (key is not (ConsoleKey.LeftArrow or ConsoleKey.RightArrow))
+            {
+                menu.Moving = null;
+                ApplyLayout(layout with { SessionSidebar = options with { GroupOrder = null } });
+            }
+            return;
+        }
+
+        var from = menu.Moving ?? _menuRow;
+        if (key is ConsoleKey.LeftArrow or ConsoleKey.RightArrow)
+        {
+            _menuRow = Math.Clamp(from + (key == ConsoleKey.LeftArrow ? -1 : 1), 0, count - 1);
+        }
+        else if (menu.Moving is null)
+        {
+            menu.Moving = _menuRow;
+            return;
+        }
+        menu.Moving = null;
+        if (from != _menuRow)
+        {
+            ApplyLayout(layout with { SessionSidebar = options.MoveGroup(from, _menuRow) });
+        }
     }
 
     private void ApplyLayout(TranscriptLayout layout, bool resetPage = true)

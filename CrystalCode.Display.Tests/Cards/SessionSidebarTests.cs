@@ -54,6 +54,31 @@ public sealed class SessionSidebarTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GroupOrder_CompactPairsUseTheFirstPositionAndSingleGroupsKeepTheirOwn(bool both)
+    {
+        var chrome = new ShellChrome { Model = "main", RequestInput = both ? "10 Request In" : "", SessionInput = "20 Session In" };
+        var options = new SessionSidebarOptions(Compact: true, GroupOrder: ["Last request tokens", "Current session", "Session tokens"]);
+        var rows = SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 40).ToArray(), [], 28, chrome, true, true, options: options);
+        Assert.Contains(both ? "Tokens" : "Current session", rows[2].Plain);
+        Assert.Single(rows, row => row.Plain.Contains("Input"));
+        Assert.Contains(rows, row => row.Plain.Contains(both ? "Last Session" : "Session tokens"));
+    }
+
+    [Fact]
+    public void GroupOrder_ClassicPaginatesInTheSelectedOrder()
+    {
+        var options = new SessionSidebarOptions(GroupOrder: ["Session cache", "Activity"]);
+        var chrome = new ShellChrome { SessionCacheHitRate = 80m };
+        var left = Enumerable.Repeat(PaintLine.Blank, 6).ToArray();
+        var first = SessionSidebar.Attach(left, [], 28, chrome, true, true, options: options);
+        var second = SessionSidebar.Attach(left, [], 28, chrome, true, true, page: 1, options: options);
+        Assert.Contains("Session cache", first[2].Plain);
+        Assert.Contains("Activity", second[2].Plain);
+    }
+
+    [Theory]
     [InlineData(0, 0)]
     [InlineData(0.5, 12)]
     [InlineData(1, 23)]

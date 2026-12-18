@@ -462,7 +462,10 @@ separate library with no terminal code. The product can:
   approval, thinking, context and basic usage.
   Minimal keeps model, mode, context, last request tokens and the last cache
   hit rate. Editing groups or individual fields selects Custom. Switching
-  presets preserves the custom selection. Session spacing accepts zero, one
+  presets preserves the custom selection. Group order applies across presets
+  and layouts. Left moves a group up and Right moves it down. Enter or
+  click picks a group, then Enter or click chooses its new position.
+  Reset restores only the original group order. Session spacing accepts zero, one
   or two blank lines. When folding is enabled, click a heading to toggle it.
   Todo spacing adds zero, one (default), or two blank lines between sidebar
   tasks. Short windows reduce spacing before paging tasks.
