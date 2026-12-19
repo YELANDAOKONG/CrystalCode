@@ -29,6 +29,8 @@ internal sealed class SettingsDocument
 
     public bool? Plugins { get; set; }
 
+    public bool? ShowRawHookNotices { get; set; }
+
     public bool? WorkspaceTrust { get; set; }
 
     public Dictionary<string, string?>? SessionCategories { get; set; }

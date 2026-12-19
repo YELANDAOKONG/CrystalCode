@@ -641,7 +641,9 @@ separate library with no terminal code. The product can:
   options when supplied by the adapter. This applies on every operator surface
   and in `crystal run`. Installing and enabling the
   plugin authorizes its code to run without an additional prompt. The
-  session names each plugin that registers a raw hook. Ordinary hooks stay
+  session names each plugin that registers a raw hook by default. Setting
+  `showRawHookNotices` to `false` in `config.json` hides these registration
+  notes while keeping raw hooks and failure diagnostics active. Ordinary hooks stay
   append-only for those prompts and
   cannot lower approval risk. One plugin or one external tool set can be
   enabled or disabled by directory name from the session or from

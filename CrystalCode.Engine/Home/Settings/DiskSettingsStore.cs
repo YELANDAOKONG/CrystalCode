@@ -144,6 +144,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             reservedOutputTokens: document.ReservedOutputTokens,
             agents: document.Agents,
             nativeToolScopes: document.NativeToolScopes,
+            showRawHookNotices: document.ShowRawHookNotices ?? defaults.ShowRawHookNotices,
             persistentDisabledBuiltInTools: ReadDisabledBuiltInTools(document.DisabledBuiltInTools),
             mcp: document.Mcp ?? defaults.Mcp,
             mcpToolApproval: mcpToolApproval,
@@ -196,6 +197,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             ExternalTools = settings.ExternalTools ? null : false,
             Mcp = settings.Mcp ? null : false,
             Plugins = settings.Plugins ? null : false,
+            ShowRawHookNotices = settings.ShowRawHookNotices ? null : false,
             WorkspaceTrust = settings.WorkspaceTrust ? null : false,
             SessionCategories = settings.SessionStorage.Categories.IsEmpty
                 ? null

@@ -4911,8 +4911,14 @@ Authority is decided per method, and a method with extra authority lives
 on its own interface with its own registration list. `IPluginRawHook` is
 that interface. A plugin registers it on `PluginContribution.RawHooks`,
 apart from `Hooks`, so the host can tell which plugins hold privileged
-methods without inspecting types. The host announces each such plugin
-with a note and asks the operator for nothing. `RebuildModelAsync` runs
+methods without inspecting types. By default the host announces each such
+plugin with a note and asks the operator for nothing. During session startup,
+plugin reload and account integration discovery,
+`PluginCatalog` omits successful raw hook registration notes when the
+Home `config.json` setting `showRawHookNotices` is false. Registration,
+ownership, counts and failure reports are independent of this setting.
+
+`RebuildModelAsync` runs
 before ordinary model hooks, in plugin load order. It rebuilds one outbound
 request in any way the host can represent: drop, reorder, add, or rewrite
 items of any kind, including the live system prompt. The host refuses only

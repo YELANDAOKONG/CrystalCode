@@ -169,7 +169,8 @@ public static class AccountConsole
                     home,
                     new Workspace(Directory.GetCurrentDirectory()),
                     enabled: true,
-                    homeOnly: true);
+                    homeOnly: true,
+                    showRawHookNotices: loaded.ShowRawHookNotices);
                 find = id => registry.FindIntegration(id) ?? plugins.FindIntegration(id);
                 if (find(integration) is null)
                 {

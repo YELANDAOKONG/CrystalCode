@@ -139,6 +139,11 @@ public sealed class PluginCatalogTests
         Assert.Contains(
             "Plugin 'Fixture' registered a raw hook.",
             catalog.Notes);
+        var quiet = PluginCatalog.Load(home.Home, root, enabled: true, host, showRawHookNotices: false);
+        Assert.DoesNotContain("Plugin 'Fixture' registered a raw hook.", quiet.Notes);
+        Assert.Contains("Plugin 'Fixture' can call the session and review models.", quiet.Notes);
+        Assert.Single(quiet.RawHooks);
+        Assert.Equal(1, Assert.Single(quiet.Plugins).RawHooks);
         Assert.Contains(
             "Plugin 'Fixture' can call the session and review models.",
             catalog.Notes);

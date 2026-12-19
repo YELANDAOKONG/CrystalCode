@@ -202,6 +202,7 @@ public sealed class PluginCatalog
     /// <param name="loading">Receives each plugin directory name before that plugin activates.</param>
     /// <param name="cancellationToken">Checked before each plugin; a plugin that started activating finishes.</param>
     /// <param name="homeOnly">Skips the workspace's own plugins. A command that runs outside a trusted session loads only the operator's.</param>
+    /// <param name="showRawHookNotices">Announces successful raw hook registrations.</param>
     public static PluginCatalog Load(
         CrystalHome home,
         Workspace workspace,
@@ -209,7 +210,8 @@ public sealed class PluginCatalog
         SessionToolHost? host = null,
         Action<string>? loading = null,
         CancellationToken cancellationToken = default,
-        bool homeOnly = false)
+        bool homeOnly = false,
+        bool showRawHookNotices = true)
     {
         ArgumentNullException.ThrowIfNull(home);
         ArgumentNullException.ThrowIfNull(workspace);
@@ -299,7 +301,7 @@ public sealed class PluginCatalog
             var clientCount = AddClients(item.DirectoryName, contribution, notes, clients);
             var classifierCount = AddClassifiers(item.DirectoryName, contribution, notes, classifiers);
             var hookCount = AddHooks(item.DirectoryName, contribution, notes, hooks);
-            var rawHookCount = AddRawHooks(item.DirectoryName, contribution, notes, rawHooks, rawHookOwners);
+            var rawHookCount = AddRawHooks(item.DirectoryName, contribution, notes, rawHooks, rawHookOwners, showRawHookNotices);
             AddCliCommands(item.DirectoryName, contribution, notes, cliCommands);
             AddAuthentications(item.DirectoryName, contribution, integrationIds, notes, integrations);
             AddSearchBackends(item.DirectoryName, contribution, notes, searchBackends);
@@ -1127,7 +1129,8 @@ public sealed class PluginCatalog
         DiskContribution contribution,
         IList<string> notes,
         List<IPluginRawHook> rawHooks,
-        IDictionary<IPluginRawHook, string> owners)
+        IDictionary<IPluginRawHook, string> owners,
+        bool showRawHookNotices)
     {
         var added = 0;
         foreach (var hook in contribution.RawHooks)
@@ -1143,7 +1146,7 @@ public sealed class PluginCatalog
             added++;
         }
 
-        if (added > 0)
+        if (showRawHookNotices && added > 0)
         {
             notes.Add(
                 added == 1

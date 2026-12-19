@@ -131,7 +131,8 @@ public sealed record HarnessSettings
         IReadOnlyDictionary<string, string?>? httpHeaders = null,
         FormatterSettings? formatter = null,
         SessionStorageOptions? sessionStorage = null,
-        IEnumerable<string>? nativeToolScopes = null)
+        IEnumerable<string>? nativeToolScopes = null,
+        bool showRawHookNotices = true)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -259,6 +260,7 @@ public sealed record HarnessSettings
         PursueModel = pursueModel ?? PursueModelSettings.Default;
         PursueLimits = pursueLimits ?? PursueLimits.Default;
         Plugins = plugins;
+        ShowRawHookNotices = showRawHookNotices;
         WorkspaceTrust = workspaceTrust;
         ShowCompactionSummary = showCompactionSummary;
         ShowAutomaticCompactionSummary = showAutomaticCompactionSummary;
@@ -433,6 +435,8 @@ public sealed record HarnessSettings
     public bool Mcp { get; }
 
     public bool Plugins { get; }
+
+    public bool ShowRawHookNotices { get; }
 
     public bool WorkspaceTrust { get; }
 
@@ -1153,7 +1157,8 @@ public sealed record HarnessSettings
             HttpHeaders,
             formatter ?? Formatter,
             sessionStorage ?? SessionStorage,
-            NativeToolScopes);
+            NativeToolScopes,
+            ShowRawHookNotices);
 
     public override string ToString() => nameof(HarnessSettings);
 

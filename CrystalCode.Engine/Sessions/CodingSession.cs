@@ -1064,7 +1064,8 @@ public sealed class CodingSession : ITurnObserver
             CreateSideSessionClient,
             CreateSideImageClient,
             CreateSideReviewClient);
-        ApplyPlugins(PluginCatalog.Load(_home, _workspace, _settings.Plugins, _toolHost));
+        ApplyPlugins(PluginCatalog.Load(_home, _workspace, _settings.Plugins, _toolHost,
+            showRawHookNotices: _settings.ShowRawHookNotices));
         var workClient = CreateClient(settings);
         try
         {
@@ -7146,7 +7147,8 @@ public sealed class CodingSession : ITurnObserver
                     enabled: true,
                     _toolHost,
                     name => Publish(new LoadingProgressed(LoadingKind.Plugin, name)),
-                    token),
+                    token,
+                    showRawHookNotices: _settings.ShowRawHookNotices),
                 cancellable,
                 cancellationToken);
             if (loaded is null)

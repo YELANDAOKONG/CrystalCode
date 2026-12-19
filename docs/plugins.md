@@ -790,6 +790,11 @@ is a separate interface. A plugin registers raw hooks on
 approve them. The host writes one note for each plugin that registers
 one, for example `Plugin 'Acme' registered a raw hook.`
 
+To hide these notes at startup and on plugin reload, set
+`"showRawHookNotices": false` in `~/.crystal/config.json` and restart
+the session. The default is `true`. Hooks still run, `/plugins` still lists
+their counts, and failure diagnostics remain visible.
+
 Raw hooks run in plugin load order. The next raw hook sees the previous
 replacement. A raw hook that throws is skipped with an English note. The
 host does not hold a raw hook to the rules that bind ordinary hooks. It

@@ -1425,6 +1425,28 @@ public sealed class DiskSettingsStoreTests
     }
 
     [Fact]
+    public void RawHookNoticesDefaultOnAndStayDisabledAcrossSettingsChanges()
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        Assert.True(store.LoadOrCreate().ShowRawHookNotices);
+        Assert.DoesNotContain("showRawHookNotices", File.ReadAllText(root.Home.ConfigPath));
+        File.WriteAllText(root.Home.ConfigPath, """
+            {
+              "provider": "deepseek",
+              "model": "deepseek-v4-flash",
+              "showRawHookNotices": false
+            }
+            """);
+
+        var settings = store.Load();
+        Assert.True(settings.Plugins);
+        Assert.False(settings.ShowRawHookNotices);
+        store.Save(settings.WithPlugins(false).WithPlugins(true));
+        Assert.False(store.Load().ShowRawHookNotices);
+    }
+
+    [Fact]
     public void Load_ReadsPluginsDisabled()
     {
         using var root = new TemporaryHome();
