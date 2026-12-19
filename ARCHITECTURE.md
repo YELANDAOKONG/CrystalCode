@@ -4879,6 +4879,15 @@ one that replaces it. A workspace change ends in the directory being left,
 reloads plugins, and starts in the new directory. A resume that also
 changes workspace is a single end and start.
 
+Auxiliary model clients run the same raw rebuild, ordinary transform and
+read-only response pipeline as turns. The session wraps the reviewer at
+use so a shared Work client still reports Review. Each auxiliary send,
+including a retry, prepares its own request. A completed stream reports
+one assembled candidate. Model calls nested inside a model callback skip
+model hooks to prevent recursion. Resource descriptions and multimodal
+plugin clients project each text block as a message with a fixed ID, order
+and role. The host retains all other blocks and upload handles.
+
 Authority is decided per method, and a method with extra authority lives
 on its own interface with its own registration list. `IPluginRawHook` is
 that interface. A plugin registers it on `PluginContribution.RawHooks`,

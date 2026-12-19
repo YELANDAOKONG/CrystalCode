@@ -281,7 +281,7 @@ public sealed class DescribeResourceToolTests
         Assert.Equal(expected, output.Text);
     }
 
-    private sealed class ScriptedDescriptionClient : IStreamingMultimodalChatClient
+    internal sealed class ScriptedDescriptionClient : IStreamingMultimodalChatClient
     {
         private readonly string _reply;
 

@@ -57,7 +57,7 @@ public interface IPluginHook
 
     /// <summary>
     /// Called when one model call returns. The response is read-only.
-    /// Approval review does not call this hook.
+    /// Includes primary and extended approval review and auxiliary model calls.
     /// </summary>
     ValueTask OnModelResponseAsync(
         PluginModelResponse response,

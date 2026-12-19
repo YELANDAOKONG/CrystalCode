@@ -1,6 +1,7 @@
 using Crystal.Chat;
 using Crystal.Multimodal.Chat;
 
+using CrystalCode.Engine.Plugins.Disk;
 using CrystalCode.Plugins.Clients;
 using CrystalCode.Plugins.Clients.Interfaces;
 
@@ -107,12 +108,12 @@ internal sealed class PluginClientView : IPluginClients
     {
         lock (_gate)
         {
-            if (!ReferenceEquals(_session, keepChat))
+            if (!ReferenceEquals((_session as HookedChatClient)?.Inner ?? _session, keepChat))
             {
                 DisposeClient(_session);
             }
 
-            if (!ReferenceEquals(_images, keepImages))
+            if (!ReferenceEquals((_images as HookedMultimodalClient)?.Inner ?? _images, keepImages))
             {
                 DisposeClient(_images);
             }

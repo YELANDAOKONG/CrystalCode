@@ -48,7 +48,9 @@ public interface IPluginRawHook
     /// including the live system prompt, and may split a tool call from its
     /// result. The stored transcript and the archive are not changed. The
     /// provider may reject a request it does not accept, and the host does
-    /// not check that in advance.
+    /// not check that in advance. For resource descriptions and multimodal
+    /// plugin clients, preserve text block IDs, order and roles. The host
+    /// retains non-text content and attachment bindings.
     /// <para>
     /// The host skips a replacement that repeats an item id, returns empty
     /// reasoning text, or names an image that is not attached to the session.

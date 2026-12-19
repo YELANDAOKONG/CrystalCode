@@ -619,7 +619,10 @@ separate library with no terminal code. The product can:
   switch is on, the review model, on clients kept apart from the turn.
   Hooks may revise a user message before it is stored and may
   revise the text of the outbound model request without changing the saved
-  archive. A raw hook is a privileged extension point. It may rebuild one
+  archive. Request and response hooks include primary and extended Review,
+  topic naming, resource descriptions, Pursue checks and summaries, and
+  plugin client calls. Rewriting review evidence can affect the verdict.
+  A raw hook is a privileged extension point. It may rebuild one
   outbound request, replace composed prompt and compaction text with any
   string, and replace an approval classification with any risk, authority,
   summary, and prompt requirement. An enabled plugin may also rewrite the

@@ -731,7 +731,7 @@ external tools. A hook that throws is skipped with an English note.
 | `OnUserMessageAsync` | Rewrite each literal user text part before it is stored | Leave the stored message blank, change its attachment bindings, or run for a side question |
 | `OnTurnStartedAsync` / `OnTurnFinishedAsync` | Read the stored user text, mode (`plan`, `work`, or a custom mode name), and, when the turn ends, the stop reason | Change the transcript |
 | `TransformModelAsync` | Change user, assistant, or tool-result text for one outbound call, or drop image references already on an item | Reorder, add, or drop items, edit a system message, add an image, or write the archive |
-| `OnModelResponseAsync` | Read the purpose, finish reason, returned items, and usage of one completed work, plan, side, or compaction call | Change the transcript, the archive, or the response the host uses |
+| `OnModelResponseAsync` | Read the purpose, finish reason, returned items, and usage of one completed model call | Change the transcript, the archive, or the response the host uses |
 | `OnToolCallAsync` | Replace the name or arguments | Change the call id, skip the call, or skip approval |
 | `OnToolResultAsync` | Replace the text result and, on an image-capable turn, its images | Mark an approval as passed |
 | `OnApproval` | Raise risk, or require another prompt | Lower the host risk, or auto-pass |
@@ -741,16 +741,30 @@ A rewritten tool call is classified and approved again before it runs.
 Text-only turns ignore images returned by `OnToolResultAsync`. Image
 types are `image/png`, `image/jpeg`, `image/gif`, and `image/webp`.
 
-`TransformModelAsync` sees the model transcript for a work, plan, or side
-request, and the older turns about to be summarized, after every raw hook
-has run. It does not see the approval review. Returned image lists may only
-name attachments already on that item. The stored transcript and the
-archive stay as they were, except for text replaced by
-`OnUserMessageAsync`.
+`RebuildModelAsync` runs before `TransformModelAsync`. Both receive
+`PluginModelRequest.Purpose`. The same purpose appears on the read-only
+first candidate passed to `OnModelResponseAsync` after completion.
 
-`OnModelResponseAsync` runs after one of those calls returns and before the
-host commits that candidate or runs its tools. Approval review does not
-call it. The host keeps the candidate it received.
+| HTTP purpose | Model purpose |
+| :--- | :--- |
+| Turn | Work or Plan |
+| SideQuestion | Side |
+| Compaction | Compaction |
+| Review, ExtendedReview | Review, ExtendedReview |
+| TopicNaming, ResourceDescription | TopicNaming, ResourceDescription |
+| Pursue, PursueCompaction | Pursue, PursueCompaction |
+| PluginClient | PluginClient |
+
+Review includes the shared session model. Changing review evidence can
+change the verdict. Filter by purpose before rewriting requests. Auxiliary
+retries may invoke hooks again. Calls from inside model callbacks skip the
+model callbacks to prevent recursion. HTTP hooks still apply.
+
+Turn compaction projects the older turns selected for summarization.
+Resource descriptions and multimodal plugin clients expose message text
+blocks individually. Raw hooks can rewrite system text here too, but must
+preserve block IDs, order and roles. The host keeps attachments and other
+non-text blocks in place. No attachment bytes enter model callbacks.
 
 `TransformModelAsync` changes only the items sent on that one call. The
 stored transcript and the archive stay as they were. Rewriting user,

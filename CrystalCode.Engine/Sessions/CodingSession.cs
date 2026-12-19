@@ -322,7 +322,8 @@ public sealed class CodingSession : ITurnObserver
                 var summaryClient = CreateClient(summarySelection.WithOutputTokenCap(compactionLimits.SummaryOutputCap()), PluginHttpPurpose.Compaction);
                 try
                 {
-                    var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget, observer);
+                    var budgeted = new ChildSummaryClient(
+                        WithModelHooks(summaryClient, PluginModelPurpose.Compaction), _sharedBudget, observer);
                     var compactor = new ContextCompactor(budgeted, _settings.Retry.ToOptions(),
                         observer.OnRetry,
                         systemText: () => CompactionPrompt.ComposeSystem(facts.WithMode("compaction"),
@@ -4781,16 +4782,25 @@ public sealed class CodingSession : ITurnObserver
     /// A new client on the session model. Plugin calls stay off the instance
     /// that is streaming the current turn.
     /// </summary>
-    private IStreamingChatClient CreateSideSessionClient() => CreateClient(_settings, PluginHttpPurpose.PluginClient);
+    private IStreamingChatClient WithModelHooks(IStreamingChatClient client, PluginModelPurpose purpose) =>
+        _hooks.HasModelHooks ? new HookedChatClient(client, _hooks, purpose) : client;
+
+    private IStreamingChatClient CreateSideSessionClient() =>
+        WithModelHooks(CreateClient(_settings, PluginHttpPurpose.PluginClient), PluginModelPurpose.PluginClient);
 
     private (IStreamingChatClient Client, IDisposable? Lifetime) OpenTopicClient(HarnessSettings settings)
     {
         var client = CreateClient(settings, PluginHttpPurpose.TopicNaming);
-        return (client, ReferenceEquals(client, _models.Work) ? null : client as IDisposable);
+        return (WithModelHooks(client, PluginModelPurpose.TopicNaming), ReferenceEquals(client, _models.Work) ? null : client as IDisposable);
     }
 
-    private IStreamingMultimodalChatClient? CreateSideImageClient() =>
-        CreateMultimodalClient(_settings, PluginHttpPurpose.PluginClient, ResourceKind.Image);
+    private IStreamingMultimodalChatClient? CreateSideImageClient()
+    {
+        var client = CreateMultimodalClient(_settings, PluginHttpPurpose.PluginClient, ResourceKind.Image);
+        return client is not null && _hooks.HasModelHooks
+            ? new HookedMultimodalClient(client, _hooks, PluginModelPurpose.PluginClient)
+            : client;
+    }
 
     private IReadOnlyDictionary<ResourceKind, ResourceDescriber> CreateResourceDescribers()
     {
@@ -4841,6 +4851,10 @@ public sealed class CodingSession : ITurnObserver
                 kind)
             ?? throw new InvalidOperationException(
                 $"The {ResourceKinds.Word(kind)} model does not accept {ResourceKinds.Word(kind)} input.");
+        if (_hooks.HasModelHooks)
+        {
+            client = new HookedMultimodalClient(client, _hooks, PluginModelPurpose.ResourceDescription);
+        }
         _models.AddDescription(kind, client);
         return client;
     }
@@ -4853,7 +4867,8 @@ public sealed class CodingSession : ITurnObserver
             throw new InvalidOperationException("Review is using the session model.");
         }
 
-        return CreateClient(_settings.ForReviewer(approval), PluginHttpPurpose.PluginClient);
+        return WithModelHooks(CreateClient(_settings.ForReviewer(approval), PluginHttpPurpose.PluginClient),
+            PluginModelPurpose.PluginClient);
     }
 
     /// <summary>
@@ -6488,7 +6503,7 @@ public sealed class CodingSession : ITurnObserver
         var approvalPrompt = new ChildApprovalPrompt(_approvals, _events, _operatorGate);
         var question = _questions;
         var reviewer = new ModelApprovalReviewer(
-            ReviewerClient(),
+            WithModelHooks(ReviewerClient(), PluginModelPurpose.Review),
             CurrentReviewSystemText(),
             ReviewerReasoning(),
             request => ApprovalReviewPrompt.UserText(
@@ -7471,7 +7486,7 @@ public sealed class CodingSession : ITurnObserver
         _reviewContext.Conversation = _transcript;
     }
 
-    private IChatClient ReviewerClient()
+    private IStreamingChatClient ReviewerClient()
     {
         if (!_settings.ApprovalModel.Enabled)
         {
@@ -7587,7 +7602,7 @@ public sealed class CodingSession : ITurnObserver
         var system = ApplyPluginPrompt(_prompts.ComposeReviewExtended(context, _placeholders), "review");
         return new ExtendedApprovalReviewer(
             new ModelApprovalReviewer(
-                _models.Extended!,
+                WithModelHooks(_models.Extended!, PluginModelPurpose.ExtendedReview),
                 system,
                 reviewer.ThinkingEffort.ToReasoningOptions(model),
                 request => ExtendedApprovalPrompt.UserText(
@@ -9068,7 +9083,7 @@ public sealed class CodingSession : ITurnObserver
         {
             client = CreateClient(selected, PluginHttpPurpose.Pursue);
             owned = !ReferenceEquals(client, _models.Work);
-            var checkClient = client;
+            var checkClient = WithModelHooks(client, PluginModelPurpose.Pursue);
             response = await SessionRetry.RunAsync(
                 async token =>
                 {
@@ -9158,7 +9173,8 @@ public sealed class CodingSession : ITurnObserver
         try
         {
             summaryClient = CreateClient(summarySelection.WithOutputTokenCap(limits.SummaryOutputCap()), PluginHttpPurpose.PursueCompaction);
-            var budgeted = new ChildSummaryClient(summaryClient, _sharedBudget);
+            var budgeted = new ChildSummaryClient(
+                WithModelHooks(summaryClient, PluginModelPurpose.PursueCompaction), _sharedBudget);
             var compactor = new ContextCompactor(
                 budgeted,
                 _settings.Retry.ToOptions(),

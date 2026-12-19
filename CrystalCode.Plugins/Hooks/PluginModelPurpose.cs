@@ -6,5 +6,12 @@ public enum PluginModelPurpose
     Work,
     Plan,
     Side,
-    Compaction
+    Compaction,
+    Review,
+    ExtendedReview,
+    TopicNaming,
+    ResourceDescription,
+    Pursue,
+    PursueCompaction,
+    PluginClient
 }

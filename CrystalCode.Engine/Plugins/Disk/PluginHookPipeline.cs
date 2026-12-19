@@ -23,6 +23,10 @@ internal sealed class PluginHookPipeline
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly object _rawGate = new();
     private string? _rawNote;
+    private readonly AsyncLocal<bool> _insideModelHook = new();
+
+    internal bool HasModelHooks => _hooks.Count != 0 || _rawHooks.Count != 0;
+    internal bool ObserveResponses => _hooks.Count != 0 && !_insideModelHook.Value;
 
     public PluginHookPipeline(
         IReadOnlyList<IPluginHook> hooks,
@@ -233,7 +237,8 @@ internal sealed class PluginHookPipeline
         IReadOnlyList<ChatItem> items,
         IReadOnlyDictionary<int, string> mediaTypes,
         bool acceptsImages,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool preserveTextBlocks = false)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(mediaTypes);
@@ -242,11 +247,13 @@ internal sealed class PluginHookPipeline
             SetRawNote(null);
         }
 
-        if (_hooks.Count == 0 && _rawHooks.Count == 0)
+        if (!HasModelHooks || _insideModelHook.Value)
         {
             return items;
         }
 
+        // A plugin may use its own session client from a model callback.
+        _insideModelHook.Value = true;
         var projection = ModelHookTranscript.Project(items, mediaTypes);
         var current = projection.Items;
         var rawNames = new List<string>();
@@ -266,6 +273,14 @@ internal sealed class PluginHookPipeline
                 if (!ModelHookTranscript.TryAcceptRaw(projection, next, acceptsImages, out var reason))
                 {
                     ReportRaw(hook, "model-items", reason);
+                    continue;
+                }
+
+                if (preserveTextBlocks && (next.Count != current.Count || next.Where((item, index) =>
+                    item is not PluginModelMessage message || current[index] is not PluginModelMessage original
+                    || message.Id != original.Id || message.Role != original.Role).Any()))
+                {
+                    ReportRaw(hook, "model-items", "Multimodal requests must retain text block IDs, order and roles.");
                     continue;
                 }
 
@@ -348,11 +363,12 @@ internal sealed class PluginHookPipeline
         ArgumentNullException.ThrowIfNull(finishReason);
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(mediaTypes);
-        if (_hooks.Count == 0)
+        if (!ObserveResponses)
         {
             return;
         }
 
+        _insideModelHook.Value = true;
         var projection = ModelHookTranscript.Project(items, mediaTypes);
         var response = new PluginModelResponse(purpose, finishReason, projection.Items, usage);
         foreach (var hook in _hooks)
