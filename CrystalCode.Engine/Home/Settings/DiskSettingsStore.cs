@@ -116,6 +116,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             document.Plugins ?? defaults.Plugins,
             document.WorkspaceTrust ?? defaults.WorkspaceTrust,
             document.ShowCompactionSummary ?? defaults.ShowCompactionSummary,
+            tokenEstimator: document.TokenEstimator,
             sessionStorage: new SessionStorageOptions(
                 ParseSessionStorage(document.SessionStorage ?? defaults.SessionStorage.Storage.ToString()),
                 document.SearchAllSessionStorages ?? defaults.SessionStorage.SearchAllBackends)
@@ -208,6 +209,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             Theme = WriteTheme(settings),
             ExternalToolApproval = WriteExternalToolApproval(settings.ExternalToolApproval),
             McpToolApproval = WriteMcpToolApproval(settings.McpToolApproval),
+            TokenEstimator = settings.TokenEstimator == EstimatorSelection.Classic ? null : settings.TokenEstimator,
             EstimatedTokens = settings.EstimatedTokens ? true : null,
             TodoBar = settings.TodoBar ? null : false,
             TodoBarRows = settings.TodoBarRows == HarnessSettings.DefaultTodoBarRows

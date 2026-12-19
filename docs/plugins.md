@@ -375,6 +375,30 @@ and that name is noted once. A sink from an older catalog ignores later
 calls. If `AttachStatus` throws, that sink is closed and any text it already
 published is removed. The plugin does not choose color, markup, or an extra row.
 
+### Offline token estimators
+
+Use `CrystalCode.Plugins.Estimation.Interfaces`. A standalone estimator implements
+`ITokenEstimator`. Register instances with `PluginContribution.WithTokenEstimators`.
+Choose a stable name without spaces. Select it with
+`/estimator plugin <directory> <name>`. A provider factory can independently
+implement `IProviderTokenEstimator` and expose its estimator through
+`TokenEstimator`. This path is selected by `provider` or `auto`.
+
+`Estimate` receives a `PluginModel`, text, and an immutable numeric snapshot.
+Return a positive count or null to defer to classic. The host handles empty text.
+The model includes the provider, protocol, model identifier, endpoint, limits,
+modalities and thinking settings. Text may include private prompts, code and
+tool output. Implementations run in process and must be fast, thread-safe and
+offline. Do not log text or put it in state.
+
+Implement `ITrainableTokenEstimator` for host-managed persistence. `Learn`
+receives the model, one complete plain assistant reply, its reported output
+token count and the latest state. Return the same array to skip, or a new
+immutable array of up to 4096 finite doubles containing aggregate statistics.
+Empty means cold start. Keep updates pure and brief because the writer lock is
+held. Bump `StateVersion` when the representation changes. No path, credential,
+file locking or serialization is required from the plugin.
+
 ### Syntax tokenizers
 
 A plugin may supply token colors for assistant Markdown fences in the terminal.

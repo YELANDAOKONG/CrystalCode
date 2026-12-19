@@ -181,6 +181,11 @@ public sealed class MultimodalStreamingTurn
                     _onRequestFailed?.Invoke(request, transcript.ToArray());
                     throw;
                 }
+                if (!linked.IsCancellationRequested)
+                {
+                    Estimation.EstimationScope.Current?.Observe(response);
+                }
+
                 roundUsage = response.Usage;
                 usage.Add(response.Usage);
                 _observer?.OnUsageUpdated(response.Usage ?? usage.Last, usage.Build());

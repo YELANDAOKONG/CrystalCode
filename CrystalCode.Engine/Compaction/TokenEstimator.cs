@@ -2,6 +2,7 @@ using System.Text;
 
 using Crystal.Chat;
 using Crystal.Tools;
+using CrystalCode.Engine.Estimation;
 
 namespace CrystalCode.Engine.Compaction;
 
@@ -28,6 +29,11 @@ public static class TokenEstimator
         if (string.IsNullOrEmpty(value))
         {
             return 0;
+        }
+
+        if (EstimationScope.Current?.Estimate(value) is int estimated)
+        {
+            return estimated;
         }
 
         var asciiCharacters = 0;
@@ -65,7 +71,7 @@ public static class TokenEstimator
         var end = start + count;
         for (var i = start; i < end; i++)
         {
-            total += Item(items[i]);
+            total = (int)Math.Min(int.MaxValue, (long)total + Item(items[i]));
         }
 
         return total;
@@ -78,7 +84,7 @@ public static class TokenEstimator
         var text = 0;
         foreach (var segment in item.Content.TextSegments)
         {
-            text += Text(segment.Text);
+            text = (int)Math.Min(int.MaxValue, (long)text + Text(segment.Text));
         }
 
         var state = item.Content.State is { } opaque ? Characters(opaque.Data.Length) : 0;
@@ -123,7 +129,7 @@ public static class TokenEstimator
         return item switch
         {
             ChatMessage message => Text(message.Text),
-            ToolCall call => Text(call.Name) + Text(call.Arguments),
+            ToolCall call => (int)Math.Min(int.MaxValue, (long)Text(call.Name) + Text(call.Arguments)),
             ToolResult result => Text(result.Text),
             ChatReasoningItem reasoning => Reasoning(reasoning),
             _ => 0

@@ -2,6 +2,7 @@ using Crystal;
 using Crystal.Chat;
 using Crystal.Tools;
 
+using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
@@ -17,6 +18,51 @@ namespace CrystalCode.Engine.Tests.Sessions;
 /// </summary>
 public sealed class CodingSessionHeadlessTests
 {
+    [Fact]
+    public async Task Estimator_SelectionOnlyAffectsNextLaunch()
+    {
+        var text = new string('字', 100);
+        var client = new ScriptedStreamingClient(TextRound(text, new TokenUsage(50, 60)));
+        using var session = new HeadlessSession(client);
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.Session.SubmitAsync("/estimator adaptive", CancellationToken.None);
+        await session.RunTurnAsync("first");
+        Assert.False(Directory.Exists(Path.Combine(session.Home.Root, "estimators")));
+        Assert.Contains("adaptive", File.ReadAllText(session.Home.ConfigPath));
+    }
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("provider")]
+    [InlineData("plugin")]
+    public async Task Estimator_ContributedLearnerUsesHostStorage(string type)
+    {
+        var client = new ScriptedStreamingClient(TextRound("sample", new TokenUsage(10, 7)));
+        var choice = type == "plugin"
+            ? new EstimatorSelection(type, "custom", "scripted")
+            : new EstimatorSelection(type);
+        using var session = new HeadlessSession(client,
+            settings: HeadlessSession.ScriptedSettings().WithTokenEstimator(choice));
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("first");
+        var file = Assert.Single(Directory.GetFiles(Path.Combine(session.Home.Root, "estimators"), "*.json"));
+        Assert.Equal("[7]", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task Estimator_AdaptivePersistsOnlyNumbers()
+    {
+        var text = new string('字', 100);
+        var client = new ScriptedStreamingClient(TextRound(text, new TokenUsage(50, 60)));
+        using var session = new HeadlessSession(client,
+            settings: HeadlessSession.ScriptedSettings().WithTokenEstimator(new("builtin", "adaptive")));
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("first");
+        var file = Assert.Single(Directory.GetFiles(Path.Combine(session.Home.Root, "estimators"), "*.json"));
+        var state = System.Text.Json.JsonSerializer.Deserialize<double[]>(File.ReadAllText(file));
+        Assert.Contains(state!, value => value > 0);
+    }
+
     [Fact]
     public async Task RunTurn_ReusesSystemPromptUntilModeChanges()
     {

@@ -16,6 +16,8 @@ public sealed class SessionLaunchCommandTests
     public void Help_ListsSharedFlagsOnInteractiveCommandsOnly()
     {
         var interactive = Help(["--help"]);
+        Assert.Contains("--estimator", interactive, StringComparison.Ordinal);
+        Assert.Contains("--estimator-plugin", interactive, StringComparison.Ordinal);
         Assert.Contains("--prompt-set", interactive, StringComparison.Ordinal);
         Assert.Contains("--approval", interactive, StringComparison.Ordinal);
         Assert.Contains("--thinking", interactive, StringComparison.Ordinal);
@@ -36,6 +38,7 @@ public sealed class SessionLaunchCommandTests
         Assert.DoesNotContain("--format", space, StringComparison.Ordinal);
 
         var run = Help(["run", "--help"]);
+        Assert.Contains("--estimator", run, StringComparison.Ordinal);
         Assert.Contains("--prompt-set", run, StringComparison.Ordinal);
         Assert.Contains("--context", run, StringComparison.Ordinal);
         Assert.Contains("--format", run, StringComparison.Ordinal);

@@ -58,5 +58,6 @@ public enum SessionVerb
     Quit,
     Unknown,
     Retry,
-    NativeTools
+    NativeTools,
+    Estimator
 }

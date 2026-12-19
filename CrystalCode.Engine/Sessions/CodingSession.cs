@@ -19,6 +19,8 @@ using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Estimation;
+using CrystalCode.Plugins.Estimation.Interfaces;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Engine.Events.Interfaces;
@@ -251,6 +253,7 @@ public sealed class CodingSession : ITurnObserver
             var selectedModel = _childModels.Resolve(child.Model, _settings, _thinkingEffort)
                 .WithTier(new ProviderName(child.Model.Provider!), child.Model.Model!, child.Model.Tier)
                 .WithSpeed(new ProviderName(child.Model.Provider!), child.Model.Model!, child.Model.Speed);
+            using var estimation = BeginEstimation(selectedModel);
             var clients = GetChildClients(selectedModel);
             var items = TranscriptCodec.Read(child.Items.ToList());
             var directories = DirectoryAccessText.Render(_workspace.Access.Snapshot());
@@ -867,6 +870,7 @@ public sealed class CodingSession : ITurnObserver
     private Task _historyNotifications = Task.CompletedTask;
     private ContextCompactor _compactor;
     private readonly PluginRegistry _plugins;
+    private readonly EstimatorSelection _startupEstimator;
     private readonly IReadOnlyList<IWebSearchBackend> _builtInSearchBackends;
     private readonly SessionFrontEnd _frontEnd;
 
@@ -1001,6 +1005,7 @@ public sealed class CodingSession : ITurnObserver
         ArgumentNullException.ThrowIfNull(frontEnd.Trust);
         ArgumentNullException.ThrowIfNull(plugins);
         ArgumentNullException.ThrowIfNull(credentials);
+        _startupEstimator = settings.TokenEstimator;
         _settings = settings;
         _persisted = persistedSettings ?? settings;
         _settingsStore = settingsStore;
@@ -2613,6 +2618,9 @@ public sealed class CodingSession : ITurnObserver
                 return (true, false);
             case SessionVerb.Thinking:
                 ChangeThinking(command.Argument);
+                return (true, false);
+            case SessionVerb.Estimator:
+                ChangeEstimator(command.Argument);
                 return (true, false);
             case SessionVerb.Tokens:
                 _preferences.ChangeEstimatedTokens(command.Argument);
@@ -4765,6 +4773,53 @@ public sealed class CodingSession : ITurnObserver
         BindCompactor();
     }
 
+    private EstimationScope BeginEstimation(HarnessSettings settings)
+    {
+        var provider = settings.ActiveProvider;
+        var model = PluginModelFacts.Describe(provider, settings.Model, settings.ActiveModel,
+            ReferenceEquals(settings, _settings) ? _thinkingEffort.Value : settings.ThinkingEffort.Value,
+            settings.ServiceTier, settings.Speed);
+        var selection = _startupEstimator;
+        return new EstimationScope(_home, model, selection, () =>
+        {
+            if (selection.Type == "plugin")
+            {
+                return _plugins.Estimators.GetValueOrDefault(selection) ?? _loadedPlugins.Estimators.GetValueOrDefault(selection);
+            }
+
+            var factory = _loadedPlugins.EstimatorFactory(provider.Protocol.Value,
+                () => _plugins.Clients.FirstOrDefault(client => client.CanCreate(provider.Protocol)));
+            return (factory as IProviderTokenEstimator)?.TokenEstimator;
+        }, Note);
+    }
+
+    private void ChangeEstimator(string argument)
+    {
+        EstimatorSelection[] choices =
+        [
+            EstimatorSelection.Classic, new("builtin", "heuristic"), new("builtin", "adaptive"),
+            new("auto"), new("provider"), .. _plugins.Estimators.Keys.Union(_loadedPlugins.Estimators.Keys)
+        ];
+        var selection = choices.FirstOrDefault(item => item.ToString() == argument.Trim());
+        if (selection is null)
+        {
+            if (argument.Trim() is not ("" or "list"))
+            {
+                Error("Unknown token estimator. Use /estimator list to see the available choices.");
+                return;
+            }
+
+            Note($"Current estimator  {_startupEstimator}  Next launch  {_persisted.TokenEstimator}");
+            Note("Available estimators  " + string.Join(" | ", choices.Select(item => item.ToString())));
+            return;
+        }
+
+        var next = _persisted.WithTokenEstimator(selection);
+        _settingsStore.Save(next);
+        _persisted = next;
+        Note($"Token estimator on next launch  {selection}");
+    }
+
     private PluginModel CurrentPluginModel() =>
         PluginModelFacts.Describe(
             _settings.ActiveProvider,
@@ -5588,6 +5643,7 @@ public sealed class CodingSession : ITurnObserver
 
     private async Task CompactForcedAsync(CompactionScope scope, CancellationToken cancellationToken)
     {
+        using var estimation = BeginEstimation(_settings);
         if (_turnActive || _compactSource is not null)
         {
             Error("Finish the current turn before compacting.");
@@ -5604,6 +5660,7 @@ public sealed class CodingSession : ITurnObserver
 
     private async Task CompactIfNeededAsync(TurnResult result, CancellationToken cancellationToken)
     {
+        using var estimation = BeginEstimation(_settings);
         var pruned = Microcompact(_transcript);
         var changed = !ReferenceEquals(pruned, _transcript);
         if (changed)
@@ -8463,7 +8520,7 @@ public sealed class CodingSession : ITurnObserver
         RunsWhileBusy(command.Verb) || (command.Verb switch
         {
             SessionVerb.Cd or SessionVerb.Trust or SessionVerb.Notify or SessionVerb.Formatters or SessionVerb.Topic
-                or SessionVerb.NativeTools or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
+                or SessionVerb.Estimator or SessionVerb.NativeTools or SessionVerb.Tools or SessionVerb.Skills or SessionVerb.Rules
                 or SessionVerb.PromptSet or SessionVerb.PromptAttachment => string.IsNullOrWhiteSpace(command.Argument),
             SessionVerb.Web => WebToolArguments.IsReport(command.Argument),
             SessionVerb.Access => string.IsNullOrWhiteSpace(command.Argument) || command.Argument.Trim() == "default",
@@ -8543,6 +8600,9 @@ public sealed class CodingSession : ITurnObserver
                 return true;
             case SessionVerb.Topic:
                 _topic.Handle(command.Argument);
+                return true;
+            case SessionVerb.Estimator:
+                ChangeEstimator(command.Argument);
                 return true;
             case SessionVerb.NativeTools:
                 ChangeNativeTools(command.Argument);
@@ -9032,6 +9092,7 @@ public sealed class CodingSession : ITurnObserver
             return PursueCheck.Failed(PursueCheckFailure.Request, "The pursue check could not start: " + exception.Message);
         }
 
+        using var estimation = BeginEstimation(selected);
         var context = CurrentPromptContext().WithMode("pursue");
         var system = _prompts.ComposePursue(context, _placeholders);
         var marker = Guid.NewGuid().ToString("N");
@@ -9499,7 +9560,13 @@ public sealed class CodingSession : ITurnObserver
             ? custom.Image
             : _planMode ? _planMultimodalExecutor : _workMultimodalExecutor;
 
-    private Task<TurnResult> ExecuteTurnAsync(CancellationToken cancellationToken)
+    private async Task<TurnResult> ExecuteTurnAsync(CancellationToken cancellationToken)
+    {
+        using var estimation = BeginEstimation(_settings);
+        return await ExecuteEstimatedTurnAsync(cancellationToken);
+    }
+
+    private Task<TurnResult> ExecuteEstimatedTurnAsync(CancellationToken cancellationToken)
     {
         if (_retryFailedRequest is { } retry)
         {

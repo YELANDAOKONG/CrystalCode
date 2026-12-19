@@ -21,6 +21,7 @@ using CrystalCode.Plugins.Authentication.Interfaces;
 using CrystalCode.Plugins.Cli;
 using CrystalCode.Plugins.Clients;
 using CrystalCode.Plugins.Clients.Interfaces;
+using CrystalCode.Plugins.Estimation.Interfaces;
 using CrystalCode.Plugins.Data;
 using CrystalCode.Plugins.Data.Interfaces;
 using CrystalCode.Plugins.Environment;
@@ -59,6 +60,13 @@ public sealed class PluginCatalog
     private readonly List<IPluginClientFactory> _clients;
     private readonly List<IPluginClientFactory> _overrides;
     private readonly IReadOnlyList<LoadedPlugin> _instances;
+
+    internal IReadOnlyDictionary<EstimatorSelection, ITokenEstimator> Estimators { get; private init; } =
+        new Dictionary<EstimatorSelection, ITokenEstimator>();
+
+    internal object? EstimatorFactory(string protocol, Func<object?> builtIn) =>
+        (object?)_overrides.FirstOrDefault(factory => factory.CanCreate(protocol))
+        ?? builtIn() ?? _clients.FirstOrDefault(factory => factory.CanCreate(protocol));
 
     internal IReadOnlyList<PluginTokenizerRegistration> Tokenizers { get; private init; } = [];
 
@@ -244,6 +252,7 @@ public sealed class PluginCatalog
         var instances = new List<LoadedPlugin>();
         var placeholders = new List<PluginPlaceholderRegistration>();
         var statusFields = new List<PluginStatusFieldRegistration>();
+        var estimators = new Dictionary<EstimatorSelection, ITokenEstimator>();
         var tokenizers = new List<PluginTokenizerRegistration>();
         var formatters = new List<PluginFormatterRegistration>();
         var notifiers = new List<PluginNotifierRegistration>();
@@ -305,6 +314,23 @@ public sealed class PluginCatalog
             AddCliCommands(item.DirectoryName, contribution, notes, cliCommands);
             AddAuthentications(item.DirectoryName, contribution, integrationIds, notes, integrations);
             AddSearchBackends(item.DirectoryName, contribution, notes, searchBackends);
+            foreach (var estimator in contribution.TokenEstimators)
+            {
+                try
+                {
+                    var name = estimator.Name;
+                    if (!EstimatorSelection.ValidName(name) || !EstimatorSelection.ValidName(item.DirectoryName)
+                        || !estimators.TryAdd(new("plugin", name, item.DirectoryName), estimator))
+                    {
+                        notes.Add($"Plugin '{item.DirectoryName}' supplied an invalid or duplicate token estimator.");
+                    }
+                }
+                catch (Exception)
+                {
+                    notes.Add($"Plugin '{item.DirectoryName}' could not register a token estimator.");
+                }
+            }
+
             PluginTokenizerAdmission.Add(item.DirectoryName, contribution.Tokenizers, tokenizers, notes);
             PluginFormatterAdmission.Add(item.DirectoryName, contribution.Formatters, formatters, notes);
             PluginNotifierAdmission.Add(item.DirectoryName, contribution.Notifiers, notifiers, notes);
@@ -360,6 +386,7 @@ public sealed class PluginCatalog
             cliCommands,
             readOnlyNetworkTools)
         {
+            Estimators = estimators,
             Tokenizers = tokenizers.ToArray(),
             Formatters = formatters.ToArray(),
             Notifiers = notifiers.ToArray(),

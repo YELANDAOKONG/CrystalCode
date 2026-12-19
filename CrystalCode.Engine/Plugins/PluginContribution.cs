@@ -1,5 +1,6 @@
 using CrystalCode.Engine.Authentication.Interfaces;
 using CrystalCode.Engine.Plugins.Interfaces;
+using CrystalCode.Plugins.Estimation.Interfaces;
 using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Plugins;
@@ -25,6 +26,8 @@ public sealed record PluginContribution
         Integrations = [.. integrations ?? []];
         SearchBackends = [.. searchBackends ?? []];
     }
+
+    public IReadOnlyList<ITokenEstimator> TokenEstimators { get; init; } = [];
 
     public IReadOnlyList<IAuthenticationIntegration> Integrations { get; }
 

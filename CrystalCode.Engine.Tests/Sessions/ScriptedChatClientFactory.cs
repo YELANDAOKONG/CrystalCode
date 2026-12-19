@@ -5,11 +5,15 @@ using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Plugins.Interfaces;
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Engine.Tests.Estimation;
+using CrystalCode.Plugins.Estimation.Interfaces;
 
 namespace CrystalCode.Engine.Tests.Sessions;
 
-internal sealed class ScriptedChatClientFactory : IChatClientFactory
+internal sealed class ScriptedChatClientFactory : IChatClientFactory, IProviderTokenEstimator
 {
+    public ITokenEstimator TokenEstimator { get; } = new LearningEstimator();
+
     private readonly IStreamingChatClient _client;
     private readonly IStreamingMultimodalChatClient? _images;
     private readonly Action<ProviderRequestContext>? _observeRequest;

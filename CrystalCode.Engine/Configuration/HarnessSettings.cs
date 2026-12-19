@@ -132,7 +132,8 @@ public sealed record HarnessSettings
         FormatterSettings? formatter = null,
         SessionStorageOptions? sessionStorage = null,
         IEnumerable<string>? nativeToolScopes = null,
-        bool showRawHookNotices = true)
+        bool showRawHookNotices = true,
+        EstimatorSelection? tokenEstimator = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -215,6 +216,7 @@ public sealed record HarnessSettings
         ExternalTools = externalTools;
         Mcp = mcp;
         McpToolApproval = mcpToolApproval ?? McpToolApprovalSettings.Default;
+        TokenEstimator = (tokenEstimator ?? EstimatorSelection.Classic).Validate();
         EstimatedTokens = estimatedTokens;
         TodoBar = todoBar;
         TodoBarRows = todoBarRows;
@@ -452,6 +454,11 @@ public sealed record HarnessSettings
     public bool ShowCompactionSummary { get; }
 
     public bool ShowAutomaticCompactionSummary { get; }
+
+    public EstimatorSelection TokenEstimator { get; }
+
+    public HarnessSettings WithTokenEstimator(EstimatorSelection selection) =>
+        Copy(tokenEstimator: selection);
 
     public bool EstimatedTokens { get; }
 
@@ -1090,7 +1097,8 @@ public sealed record HarnessSettings
         PursueModelSettings? pursueModel = null,
         PursueLimits? pursueLimits = null,
         FormatterSettings? formatter = null,
-        SessionStorageOptions? sessionStorage = null) =>
+        SessionStorageOptions? sessionStorage = null,
+        EstimatorSelection? tokenEstimator = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1158,7 +1166,8 @@ public sealed record HarnessSettings
             formatter ?? Formatter,
             sessionStorage ?? SessionStorage,
             NativeToolScopes,
-            ShowRawHookNotices);
+            ShowRawHookNotices,
+            tokenEstimator ?? TokenEstimator);
 
     public override string ToString() => nameof(HarnessSettings);
 

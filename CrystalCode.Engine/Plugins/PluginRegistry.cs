@@ -15,6 +15,7 @@ using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Questions.Interfaces;
 using CrystalCode.Engine.Tools.Todos;
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Plugins.Estimation.Interfaces;
 using CrystalCode.Searching.Interfaces;
 
 namespace CrystalCode.Engine.Plugins;
@@ -24,6 +25,10 @@ namespace CrystalCode.Engine.Plugins;
 /// </summary>
 public sealed class PluginRegistry
 {
+    private readonly Dictionary<EstimatorSelection, ITokenEstimator> _estimators = [];
+
+    internal IReadOnlyDictionary<EstimatorSelection, ITokenEstimator> Estimators => _estimators;
+
     private readonly List<IToolContribution> _tools = [];
     private readonly Dictionary<string, IToolContribution> _replacements = new(StringComparer.Ordinal);
     private readonly IReadOnlyDictionary<string, IToolContribution> _replacementView;
@@ -125,6 +130,15 @@ public sealed class PluginRegistry
             }
 
             _tools.Add(tool);
+        }
+
+        foreach (var estimator in contribution.TokenEstimators)
+        {
+            var selection = new EstimatorSelection("plugin", estimator.Name, name).Validate();
+            if (!_estimators.TryAdd(selection, estimator))
+            {
+                throw new InvalidOperationException($"Plugin '{name}' contributed a duplicate token estimator.");
+            }
         }
 
         foreach (var client in contribution.Clients)

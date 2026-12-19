@@ -263,6 +263,12 @@ public class SessionLaunchSettings : CommandSettings
     [CommandOption("--speed|--fast <TOKEN>")]
     public string? Speed { get; init; }
 
+    [CommandOption("--estimator <NAME>")]
+    public string? TokenEstimator { get; init; }
+
+    [CommandOption("--estimator-plugin <DIRECTORY>")]
+    public string? TokenEstimatorPlugin { get; init; }
+
     [CommandOption("--prompt-set <NAME>")]
     public string? PromptSet { get; init; }
 
@@ -413,6 +419,8 @@ public class SessionLaunchSettings : CommandSettings
             Context = Context,
             Tier = Tier,
             Speed = Speed,
+            TokenEstimator = TokenEstimator,
+            TokenEstimatorPlugin = TokenEstimatorPlugin,
             PromptSet = PromptSet,
             PromptAttachments = PromptAttachments,
             PromptAttachment = PromptAttachment,

@@ -12,6 +12,34 @@ namespace CrystalCode.Engine.Tests.Launch;
 
 public sealed class SessionLaunchOverridesTests
 {
+    [Theory]
+    [InlineData("adaptive", null, "builtin")]
+    [InlineData("provider", null, "provider")]
+    [InlineData("auto", null, "auto")]
+    [InlineData("custom", "math", "plugin")]
+    public void EstimatorOverrides_AreProcessLocal(string name, string? plugin, string type)
+    {
+        var current = HarnessSettings.CreateDefault();
+        var selected = AssertApplied(current, new SessionLaunchOptions
+        {
+            TokenEstimator = name,
+            TokenEstimatorPlugin = plugin
+        });
+
+        Assert.Equal(type, selected.TokenEstimator.Type);
+        Assert.Equal(plugin, selected.TokenEstimator.Plugin);
+        Assert.Equal(EstimatorSelection.Classic, current.TokenEstimator);
+    }
+
+    [Theory]
+    [InlineData(null, "example")]
+    [InlineData("invalid", null)]
+    public void EstimatorOverrides_RejectInvalidChoices(string? name, string? plugin)
+    {
+        var options = new SessionLaunchOptions { TokenEstimator = name, TokenEstimatorPlugin = plugin };
+        Assert.False(SessionLaunchOverrides.TryApply(HarnessSettings.CreateDefault(), options, out _, out _, out _));
+    }
+
     [Fact]
     public void SessionStorageOverrides_AreProcessLocalAndSupportBothSearchValues()
     {

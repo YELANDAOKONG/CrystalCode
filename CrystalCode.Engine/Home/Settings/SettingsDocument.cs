@@ -47,6 +47,8 @@ internal sealed class SettingsDocument
 
     public McpToolApprovalDocument? McpToolApproval { get; set; }
 
+    public CrystalCode.Engine.Configuration.EstimatorSelection? TokenEstimator { get; set; }
+
     public bool? EstimatedTokens { get; set; }
 
     public bool? TodoBar { get; set; }

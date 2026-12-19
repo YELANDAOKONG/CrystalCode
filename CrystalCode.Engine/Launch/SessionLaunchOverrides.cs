@@ -209,6 +209,20 @@ public static class SessionLaunchOverrides
                 next = next.WithTheme(Required(request.Theme, "Theme"));
             }
 
+            if (request.TokenEstimatorPlugin is not null && request.TokenEstimator is null)
+            {
+                throw new ArgumentException("--estimator-plugin requires --estimator.");
+            }
+
+            if (request.TokenEstimator is { } estimator)
+            {
+                var name = Required(estimator, "Token estimator");
+                var choice = request.TokenEstimatorPlugin is { } plugin
+                    ? new EstimatorSelection("plugin", name, Required(plugin, "Token estimator plugin"))
+                    : name is "provider" or "auto" ? new EstimatorSelection(name) : new EstimatorSelection("builtin", name);
+                next = next.WithTokenEstimator(choice);
+            }
+
             if (request.PromptSet is not null)
             {
                 next = next.WithPromptSetOverride(Required(request.PromptSet, "Prompt set"));

@@ -210,6 +210,7 @@ internal static class CommandCompletion
             return Filter(name switch
             {
                 "mode" => ModeSelection.Names(home, workspace),
+                "estimator" => ["classic", "heuristic", "adaptive", "provider", "auto"],
                 "prompt-set" => PromptSetInventory.List(home)
                     .Where(static entry => entry.Error.Length == 0).Select(static entry => entry.DirectoryName),
                 "prompt-attachment" => PromptAttachmentInventory.List(home, workspace)

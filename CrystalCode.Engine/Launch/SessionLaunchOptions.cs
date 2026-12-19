@@ -177,6 +177,10 @@ public sealed record SessionLaunchOptions
 
     public string? Speed { get; init; }
 
+    public string? TokenEstimator { get; init; }
+
+    public string? TokenEstimatorPlugin { get; init; }
+
     public string? PromptSet { get; init; }
 
     public string? PromptAttachments { get; init; }

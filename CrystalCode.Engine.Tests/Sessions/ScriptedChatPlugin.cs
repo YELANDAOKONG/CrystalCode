@@ -42,5 +42,5 @@ internal sealed class ScriptedChatPlugin : IPlugin
     public string Name => "scripted";
 
     public PluginContribution Contribute() =>
-        new(clients: [_factory]);
+        new(clients: [_factory]) { TokenEstimators = [_factory.TokenEstimator] };
 }

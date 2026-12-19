@@ -8,6 +8,7 @@ using CrystalCode.Plugins.Clients.Interfaces;
 using CrystalCode.Plugins.Commands;
 using CrystalCode.Plugins.Commands.Interfaces;
 using CrystalCode.Plugins.Formatting.Interfaces;
+using CrystalCode.Plugins.Estimation.Interfaces;
 using CrystalCode.Plugins.Hooks;
 using CrystalCode.Plugins.Hooks.Interfaces;
 using CrystalCode.Plugins.Notifications.Interfaces;
@@ -46,6 +47,14 @@ public sealed record PluginContribution
         Hooks = [.. hooks ?? []];
         RawHooks = [.. rawHooks ?? []];
         Placeholders = [.. placeholders ?? []];
+    }
+
+    public IReadOnlyList<ITokenEstimator> TokenEstimators { get; init; } = [];
+
+    public PluginContribution WithTokenEstimators(IEnumerable<ITokenEstimator> estimators)
+    {
+        ArgumentNullException.ThrowIfNull(estimators);
+        return this with { TokenEstimators = [.. estimators] };
     }
 
     public IReadOnlyList<IPluginTool> Tools { get; }

@@ -1554,6 +1554,15 @@ approval declarations take effect is stored under `externalToolApproval`
 in `config.json`. The application never writes
 secrets into the workspace.
 
+The offline context estimator is selected at launch. Classic is the default
+and fallback. The operator can select heuristic, adaptive, a plugin estimator,
+or the current provider's estimator. Auto uses the provider capability when
+available. The `/estimator` command saves a selection for the next launch.
+Training is limited to the selected learner, using reported plain-text reply
+counts. Numeric statistics persist in the Crystal home across workspaces,
+separately for each estimator, endpoint, provider, protocol and model.
+This never triggers a network count or changes billing totals.
+
 The provider catalog accepts `options.tokenCounting` for Anthropic Messages,
 OpenAI Responses and Gemini. This opt-in declares support for the provider's
 input counting API. It defaults to false. Enabling it causes no extra requests

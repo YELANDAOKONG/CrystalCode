@@ -88,6 +88,7 @@ public static class ServerScopes
             SessionVerb.Context => ServerScope.Admin,
             SessionVerb.Tier => ServerScope.Admin,
             SessionVerb.Speed => ServerScope.Admin,
+            SessionVerb.Estimator => ServerScope.Admin,
             SessionVerb.Tokens => ServerScope.Admin,
             SessionVerb.Model => ServerScope.Admin,
             SessionVerb.PromptSet => ServerScope.Admin,

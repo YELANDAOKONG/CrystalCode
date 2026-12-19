@@ -208,6 +208,8 @@ CLI options:
 | `--context <budget>` | Local context budget for the selected model when it declares more than one. Same text as `/context` (`272k`, `1m`, or an exact token count). A model with one budget, or a budget it does not declare, is rejected. Does not write `contextSelections` |
 | `--tier <token>` | Service-tier token the selected model lists. Does not write `tierSelections` |
 | `--speed <token>`, `--fast <token>` | Speed token the selected model lists. Does not write `speedSelections` |
+| `--estimator <name>` | Select classic, heuristic, adaptive, provider or auto for this launch |
+| `--estimator-plugin <directory>` | Resolve the name from `--estimator` in this plugin |
 | `--prompt-set <name>` | Force one home prompt set for this process, even when its `prompt.json` says `enabled` false. `default` forces the built-in text. `/promptset` switching is refused and does not write the file. Listing and export stay available |
 | `--prompt-attachments <on\|off>` | `on` follows each attachment's `enabled` flag and `order`. `off` appends nothing and refuses enable, disable, up, and down. Listing stays available |
 | `--prompt-attachment <name>` | Repeatable. Appends that attachment after the enabled set for this process, even when its file says `enabled` false. Does not write the file. Rejected together with `--prompt-attachments off` |
@@ -389,6 +391,8 @@ checks the directory. `unlimited` removes that one cap.
 | `--context <budget>` | Local context budget for the selected model when it declares more than one. Same text as `/context`. A model with one budget, or a budget it does not declare, exits 1. Does not write `contextSelections` |
 | `--tier <token>` | Service-tier token the selected model lists. A model that does not list it exits 1. Does not write `tierSelections` |
 | `--speed <token>`, `--fast <token>` | Speed token the selected model lists. A model that does not list it exits 1. Does not write `speedSelections` |
+| `--estimator <name>` | Select classic, heuristic, adaptive, provider or auto for this launch |
+| `--estimator-plugin <directory>` | Resolve the name from `--estimator` in this plugin |
 | `--prompt-set <name>` | Force one home prompt set for this process, even when its `prompt.json` says `enabled` false. `default` forces the built-in text. Does not write the file |
 | `--prompt-attachments <on\|off>` | `on` follows each attachment's `enabled` flag and `order`. `off` appends nothing. Omitted means `on`. Does not write the file |
 | `--prompt-attachment <name>` | Repeatable. Appends that attachment after the enabled set, even when `enabled` is false. A missing name exits 1. Cannot be combined with `--prompt-attachments off`. Does not write the file |
@@ -2317,6 +2321,7 @@ Submitting returns the transcript viewport to the latest output.
 | `/context` | | Cycle the model's local context budget, or select one with `272k`, `1m`, or an exact token count. During a turn or compaction it applies on the next turn |
 | `/tier` | | Cycle the model's service-tier tokens, including not sending one, or select a listed token. `default` is sent when the model lists it. During a turn or compaction it applies on the next turn |
 | `/speed` | `/fast` | Cycle the model's speed tokens, including not sending one, or select a listed token. During a turn or compaction it applies on the next turn |
+| `/estimator` | | List offline estimators and current and saved choices. Add a choice to save it for the next launch |
 | `/tokens` | | Toggle estimated progress tokens, or set `on` / `off` |
 | `/verbose` | | Show or set tool, command, result, call, approval, review, or thinking detail: `tools`, `commands`, `results`, `calls`, `approvals`, `review`, `thinking`, then `on` or `off`. `results` is the parent of `tools` and `commands`. `calls` hides Tool cards and does not change results |
 | `/model` | | List catalog models, or set `model` / `provider model` |
@@ -3440,3 +3445,28 @@ command line. They appear in process lists.
 - [external-tools.md](external-tools.md) — operator tool sets
 - [plugins.md](plugins.md) — operator plugins and hooks
 - [server.md](server.md) — `crystal server` protocol
+
+
+## Offline context estimation
+
+Use `/estimator list` to see available choices. `/estimator adaptive` saves
+the choice for the next launch. Use `crystal --estimator heuristic`
+for a single launch. For a plugin, use `/estimator plugin math custom` or
+`crystal --estimator-plugin math --estimator custom`.
+
+Set `tokenEstimator` in `config.json` using one of these objects.
+
+| Selection | Value |
+| --- | --- |
+| Original character rule (default and fallback) | `{"type":"builtin","name":"classic"}` |
+| Fixed multilingual and code rules | `{"type":"builtin","name":"heuristic"}` |
+| Learn from plain replies with reported usage | `{"type":"builtin","name":"adaptive"}` |
+| Explicit provider capability | `{"type":"provider"}` |
+| Provider when available, otherwise classic | `{"type":"auto"}` |
+| Registered plugin estimator | `{"type":"plugin","plugin":"math","name":"custom"}` |
+
+The built-in adaptive learner keeps numeric statistics in `~/.crystal/estimators`
+across sessions and workspaces. Close all CrystalCode processes before removing
+that directory to reset all estimator state, including plugin learning.
+Changing the selection keeps existing learning data. The progress display
+controlled by `/tokens` and provider API counting are independent.

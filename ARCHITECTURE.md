@@ -2477,10 +2477,37 @@ with no usage from the endpoint sets no anchor. Without an anchor, the whole
 list is estimated and the last reported usage is checked beside it. With one,
 the anchor already holds that report. A reasoning block counts once: the
 larger of its readable text and its provider state, because that state
-repeats the text. When a local estimate is needed, ASCII text uses four
+repeats the text. When the classic estimator is used, ASCII text uses four
 characters per token rounded up, and each non-ASCII Unicode scalar counts
 as one token. This is a conservative fallback, not a model tokenizer;
 provider-reported usage remains authoritative.
+
+Engine binds an offline text estimator to the asynchronous turn, including
+child turns with their own model facts, and to post-turn and manual compaction.
+The selection is process-local. Saving a new selection only changes persisted
+settings. The terminal streaming character counter remains independent.
+Protocol factories can implement `IProviderTokenEstimator`. The override,
+built-in and disk factory lookup follows chat routing. Auto silently uses
+classic when no factory offers an estimator. An explicit unavailable choice
+reports a fallback. A plugin can also register a standalone estimator.
+
+Heuristic measures letter and digit runs, horizontal and vertical spacing,
+ASCII punctuation, East Asian text, Cyrillic and Arabic text, and remaining
+Unicode by UTF-8 size. Adaptive uses these eight features as a cold start.
+Each eligible reply contributes a normalized outer product and target vector.
+The host stores 72 numbers per adaptive identity. Decay is 0.99 per accepted
+sample. Bounded ridge regression shrinks weights toward one. Samples below
+32 heuristic units or outside a quarter to four times that estimate are ignored.
+Only completed single-candidate, single assistant text responses with positive
+output usage and no reported reasoning tokens are eligible.
+
+`estimators/<digest>.json` holds finite numeric state only. The digest covers
+format, estimator owner, name and state version, provider, protocol, endpoint
+without credentials, query or fragment, and model. Writers take an exclusive
+sibling lock, reload before learning and replace the file atomically with
+owner-only permissions on Unix. Prolonged contention skips a sample. Malformed
+JSON starts cold. A failed learner or storage operation falls back to classic
+for the operation. The store is independent of saved sessions and their deletion.
 
 When that size crosses
 the lesser of the configured fraction of the model context window and
