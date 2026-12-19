@@ -20,14 +20,19 @@ public sealed class MessageQueueTests
     }
 
     [Fact]
-    public void Drain_JoinsQueuedMessages()
+    public void Drain_StartsOneTurnWithoutInterruptingItWithOlderSubmissions()
     {
         var queue = new MessageQueue();
         queue.Enqueue(" first ");
         queue.Enqueue("second");
 
         Assert.Equal(2, queue.Count);
-        Assert.Equal("first\n\nsecond", queue.Drain());
+        Assert.Equal("first", queue.Drain());
+        Assert.False(queue.InterruptAfterTools);
+        queue.Enqueue("third");
+        Assert.True(queue.InterruptAfterTools);
+        Assert.Equal("second", queue.Drain());
+        Assert.Equal("third", queue.Drain());
         Assert.Equal(0, queue.Count);
         Assert.Null(queue.Drain());
     }

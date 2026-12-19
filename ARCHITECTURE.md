@@ -1160,10 +1160,9 @@ all four resource kinds, such as `[Image #1]` and `[Audio #2]`. The existing
 image and non-image numbering sequences are separate, and resume advances
 them past the saved numbers. The selected model and adapter must accept the
 matching inline modality at attachment and submission time. Queued
-follow-ups share the 20 MiB non-image limit because they become one turn.
-An addition that would exceed the limit is refused before entering the
-queue. An accepted follow-up keeps its attachments until the queue is
-drained or the operator discards it. On submission the Engine claims the
+follow-ups share the 20 MiB non-image limit while waiting. An addition
+that would exceed the limit is refused before entering the queue. Each
+follow-up retains its attachments until sent or discarded. On submission the Engine claims the
 draft attachments before the user-message hooks and archives their trusted
 markers. Hooks rewrite visible text while the original bindings stay
 attached. Bridge releases unused drafts under the ACP prompt's origin.
@@ -1487,10 +1486,11 @@ Images stay when either transcript still mentions them. `/clear` drops both.
 
 The composer stays open while a turn runs. Enter with text enqueues a
 follow-up (FIFO). Queued items stay in a panel above the composer until
-they are sent. The queue is sent when the current tool batch finishes or
-when the turn (thinking or conversation) ends. Empty Enter while a
-follow-up is queued interrupts the turn, or compaction if that is still
-running, so the queue is sent now. Empty Enter with nothing queued does
+they are sent. The oldest item starts its own turn when the current
+turn ends. New ordinary input can end the current turn after a tool batch.
+Items already waiting when a turn starts do not interrupt it.
+Empty Enter while a follow-up is queued interrupts the turn, or compaction if that is still
+running, so only the oldest follow-up starts now. Empty Enter with nothing queued does
 not stop the turn. `/quit`, `/clear`, `/resume`, and `/fork` stop a busy
 turn and then run, including a command submitted while other session work
 is still on the stack. `/clear`, `/resume`, and `/fork` stay in the queue
@@ -3515,7 +3515,7 @@ front end serving several clients wraps each request in
 task and child invocations start under no origin, so their events have none,
 and the engine never sets an origin for a single-operator front end. A
 queued follow-up retains its origin for retracting it. The turn that
-consumes the queue starts with no submission origin. Draft attachments and
+consumes that follow-up starts with no submission origin. Draft attachments and
 the recall window belong to the origin that made them. `NotifyDraftChanged`
 releases unreferenced attachments owned by that draft. Legacy text input
 can still consume pending images from its own origin.
@@ -4255,10 +4255,9 @@ When the panel exceeds its row budget, show the total and single-line
 previews of up to four items.
 
 Composer keys: Enter submits when idle and queues while a turn is
-running. Queued text stays above the composer and is sent when the
-current tool batch or turn ends. Empty Enter while a follow-up is
+running. Queued text stays above the composer until its own turn starts. Empty Enter while a follow-up is
 queued interrupts the turn, or compaction if that is still running, so
-the queue is sent now. Empty Enter with nothing queued does not stop
+only the oldest follow-up starts now. Empty Enter with nothing queued does not stop
 the turn. Backspace deletes one character on every
 platform. Windows Ctrl+Backspace deletes a word. On Unix, ReadKey tags
 plain Backspace as Control; that is still one character. Ctrl+W or

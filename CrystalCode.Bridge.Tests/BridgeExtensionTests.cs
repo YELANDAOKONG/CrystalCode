@@ -547,10 +547,21 @@ public sealed class BridgeExtensionTests
         var queue = await fixture.WaitForAsync(static message => Method(message) == "_crystal/queue"
             && message.GetProperty("params").GetProperty("items").GetArrayLength() == 1);
 
+        var (_, third) = await fixture.StartRequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "last" } } });
+        await fixture.WaitForAsync(static message => Method(message) == "_crystal/queue"
+            && message.GetProperty("params").GetProperty("items").GetArrayLength() == 2);
+
+        var next = model.Held.Task;
         await fixture.RequestAsync("_crystal/queue/release", new { sessionId = id });
         Assert.Equal("cancelled", (await first.WaitAsync(BridgeFixture.Wait)).GetProperty("result").GetProperty("stopReason").GetString());
-        await fixture.NotifyAsync("session/cancel", new { sessionId = id });
+        await next.WaitAsync(BridgeFixture.Wait);
+        var last = model.Held.Task;
+        await fixture.RequestAsync("_crystal/queue/release", new { sessionId = id });
         await second.WaitAsync(BridgeFixture.Wait);
+        await last.WaitAsync(BridgeFixture.Wait);
+        Assert.False(third.IsCompleted);
+        await fixture.NotifyAsync("session/cancel", new { sessionId = id });
+        await third.WaitAsync(BridgeFixture.Wait);
 
         Assert.Equal("later", queue.GetProperty("params").GetProperty("items")[0].GetProperty("text").GetString());
     }

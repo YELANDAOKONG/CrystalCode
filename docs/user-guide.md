@@ -1848,10 +1848,11 @@ the panel already fits, scroll the transcript.
 
 The composer stays open while a turn runs. Enter with text enqueues
 a follow-up (FIFO). Queued items stay in a `Queued` panel above the
-composer. The queue is sent when the current tool batch finishes or
-when the turn (thinking or conversation) ends. Empty Enter while a
-follow-up is queued interrupts the turn, or compaction if that is
-still running, so the queue is sent now. Interrupt does not drop
+composer. The oldest item starts its own turn when the current
+turn ends. New ordinary input can end the current turn after a tool batch.
+Items already waiting when a turn starts do not interrupt it.
+Empty Enter while a follow-up is queued interrupts the turn, or compaction if that is
+still running, so only the oldest follow-up starts now. Interrupt does not drop
 queued text.
 
 `/quit`, `/clear`, `/resume`, and `/fork` stop a busy turn before they run,

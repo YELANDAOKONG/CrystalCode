@@ -79,6 +79,7 @@ public sealed class MessageQueue
         }
     }
 
+    /// <summary>Removes only the oldest follow-up for its own turn.</summary>
     public string? Drain() => DrainContent()?.ToLegacyText();
 
     internal SessionContent? DrainContent()
@@ -90,19 +91,16 @@ public sealed class MessageQueue
                 return null;
             }
 
-            var parts = new List<SessionContentPart>();
-            foreach (var item in _items)
+            var next = _items[0].Content;
+            _items.RemoveAt(0);
+            // Only fresh submissions can interrupt the turn we are starting.
+            for (var i = 0; i < _items.Count; i++)
             {
-                if (parts.Count > 0)
-                {
-                    parts.Add(new SessionTextPart("\n\n"));
-                }
-
-                parts.AddRange(item.Content.Parts);
+                var item = _items[i];
+                _items[i] = (item.Content, false, item.Origin);
             }
 
-            _items.Clear();
-            return new SessionContent(parts);
+            return next;
         }
     }
 

@@ -383,6 +383,10 @@ form. Send exactly one of `content` and `text`.
 | `GET /auth/tokens`, `POST /auth/tokens`, `DELETE /auth/tokens/{id}` | admin | List, issue (`scope`, optional `label`), and revoke process-local tokens; the startup token cannot be revoked |
 | `POST /shutdown` | admin | Same as `/quit` |
 
+Queued follow-ups run one per turn in submission order. Each release
+starts only the oldest waiting follow-up. `queue.changed` lists the
+remaining items, and each follow-up produces its own `message.sent`.
+
 Slash commands, including the commands run by `PUT /options/{id}`, do not
 consume the client's draft attachments. Report removal through `PUT /draft`.
 If the model or adapter cannot accept a submitted attachment, the prompt

@@ -641,6 +641,8 @@ public sealed class ServerSessionTests
         await model.Held.Task.WaitAsync(ServerFixture.Wait);
         var queued = await fixture.PostAsync(fixture.Http, "/input", new { text = "later" });
         await events.WaitForAsync("queue.changed", value => value.GetProperty("data").GetProperty("items").GetArrayLength() == 1);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "last" });
+        await events.WaitForAsync("queue.changed", value => value.GetProperty("data").GetProperty("items").GetArrayLength() == 2);
         var interrupted = await fixture.PostAsync(fixture.Http, "/interrupt", new { });
         var finished = await events.WaitForAsync("turn.finished");
 
@@ -648,6 +650,8 @@ public sealed class ServerSessionTests
         Assert.True(interrupted.GetProperty("interrupted").GetBoolean());
         Assert.Equal("interrupted", finished.GetProperty("data").GetProperty("reason").GetString());
         await events.WaitForAsync("message.sent", value => value.GetProperty("data").GetProperty("text").GetString() == "later");
+        await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+        await events.WaitForAsync("message.sent", value => value.GetProperty("data").GetProperty("text").GetString() == "last");
     }
 
     [Fact]

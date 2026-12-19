@@ -412,7 +412,8 @@ link as its mention text or its stored attachment.
   while busy, without interrupting the active turn. `/quit` closes the
   session; the next request for its id is `-32002`.
 - A prompt sent while a turn runs is a follow-up through
-  `SessionRunner`/`EnqueueAsync`, with the engine's queue semantics. Its
+  `SessionRunner`/`EnqueueAsync`, in FIFO order. Each queued prompt starts a
+  separate turn and keeps its own pending ACP request. Its
   response resolves when the turn that consumed it ends. `QueueChanged` is
   reported in `_meta`. `_crystal/queue/release` is the empty-Enter release.
   `_crystal/queue/retract` takes the newest queued follow-up back and returns

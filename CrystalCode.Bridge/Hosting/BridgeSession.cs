@@ -368,6 +368,17 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             case ChromeChanged changed:
                 Volatile.Write(ref _workspace, changed.Chrome.WorkspaceRoot);
                 break;
+            case QueueChanged queue when Session?.CurrentOrigin is { } sender:
+                // Capture the position synchronously, before another prompt can enqueue.
+                lock (_gate)
+                {
+                    if (_waiting.TryGetValue(sender, out var pending))
+                    {
+                        pending.Number = Turns.Started + queue.Content.Count;
+                    }
+                }
+
+                break;
             case TurnStarted:
                 Turns.OnTurnStarted();
                 if (CancelRequested(Turns.Started))
@@ -760,7 +771,7 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
     {
         private readonly TaskCompletionSource _retracted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public int Number { get; } = number;
+        public int Number { get; set; } = number;
 
         public Task Retracted => _retracted.Task;
 

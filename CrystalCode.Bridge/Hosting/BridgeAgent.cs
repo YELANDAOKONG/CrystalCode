@@ -759,6 +759,11 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         }
 
         using var commandWaiting = waiting is null ? bridge.Await(origin, target) : null;
+        if (queued && waiting is not null)
+        {
+            target = waiting.Number;
+        }
+
         var turn = bridge.Turns.Turn(target, clears);
         if (waiting is not null)
         {
