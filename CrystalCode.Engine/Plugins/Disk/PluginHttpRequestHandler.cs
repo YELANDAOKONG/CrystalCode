@@ -60,7 +60,7 @@ internal sealed class PluginHttpRequestHandler(
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    pipeline.ReportHttpHookFailure(hook, "http-request", exception);
+                    pipeline.ReportRawFailure(hook, "http-request", exception);
                 }
             }
 

@@ -31,12 +31,12 @@ internal sealed class PluginHttpResponseHandler(HttpMessageHandler inner, Plugin
                     if (next is not null)
                     {
                         current = Apply(response, current, next, exception =>
-                            active.Pipeline.ReportHttpHookFailure(hook, "http-response-body", exception, skipped: false));
+                            active.Pipeline.ReportRawFailure(hook, "http-response-body", exception, skipped: false));
                     }
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    active.Pipeline.ReportHttpHookFailure(hook, "http-response", exception);
+                    active.Pipeline.ReportRawFailure(hook, "http-response", exception);
                 }
             }
 

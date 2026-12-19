@@ -622,6 +622,12 @@ separate library with no terminal code. The product can:
   archive. Request and response hooks include primary and extended Review,
   topic naming, resource descriptions, Pursue checks and summaries, and
   plugin client calls. Rewriting review evidence can affect the verdict.
+  Ordinary hooks can also replace assistant text before the host uses
+  it. A response rewrite can change a review verdict, summary, or stored
+  answer. A raw hook can replace the entire text or multimodal request,
+  stream events, candidates, reasoning, tool calls, finish reasons and
+  reported usage. Generated tool calls still pass through the executor
+  and approval policy. Whole-response edits delay display until completion.
   A raw hook is a privileged extension point. It may rebuild one
   outbound request, replace composed prompt and compaction text with any
   string, and replace an approval classification with any risk, authority,

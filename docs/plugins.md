@@ -731,6 +731,7 @@ external tools. A hook that throws is skipped with an English note.
 | `OnUserMessageAsync` | Rewrite each literal user text part before it is stored | Leave the stored message blank, change its attachment bindings, or run for a side question |
 | `OnTurnStartedAsync` / `OnTurnFinishedAsync` | Read the stored user text, mode (`plan`, `work`, or a custom mode name), and, when the turn ends, the stop reason | Change the transcript |
 | `TransformModelAsync` | Change user, assistant, or tool-result text for one outbound call, or drop image references already on an item | Reorder, add, or drop items, edit a system message, add an image, or write the archive |
+| `TransformModelResponseAsync` | Replace one assistant text block after raw response hooks | Change roles, reasoning, tools, finish reasons or usage |
 | `OnModelResponseAsync` | Read the purpose, finish reason, returned items, and usage of one completed model call | Change the transcript, the archive, or the response the host uses |
 | `OnToolCallAsync` | Replace the name or arguments | Change the call id, skip the call, or skip approval |
 | `OnToolResultAsync` | Replace the text result and, on an image-capable turn, its images | Mark an approval as passed |
@@ -764,7 +765,7 @@ Turn compaction projects the older turns selected for summarization.
 Resource descriptions and multimodal plugin clients expose message text
 blocks individually. Raw hooks can rewrite system text here too, but must
 preserve block IDs, order and roles. The host keeps attachments and other
-non-text blocks in place. No attachment bytes enter model callbacks.
+non-text blocks in place. These message projections exclude attachment bytes. Full raw requests can contain inline media.
 
 `TransformModelAsync` changes only the items sent on that one call. The
 stored transcript and the archive stay as they were. Rewriting user,
@@ -886,6 +887,57 @@ More hook methods will be added later. A new method joins `IPluginHook` or
 `IPluginRawHook` when its behavior is defined. This build does not reserve
 empty methods for them. Whether plugins declare dependencies on one another,
 and related loading questions, are under consideration and are not decided.
+
+### Complete model requests and responses
+
+Implement these methods on `IPluginRawHook`. Each accepts the corresponding
+Crystal value, a `PluginHttpContext` and a cancellation token. Return
+`null` to keep the current value. Replacements reach the next plugin in
+load order. The two columns follow the actual client used for the call.
+
+| Text client | Multimodal client |
+| :--- | :--- |
+| `RewriteModelRequestAsync` | `RewriteMultimodalModelRequestAsync` |
+| `RewriteModelStreamEventAsync` | `RewriteMultimodalModelStreamEventAsync` |
+| `RewriteModelResponseAsync` | `RewriteMultimodalModelResponseAsync` |
+
+1. The host prepares messages with `RebuildModelAsync` and
+   `TransformModelAsync`. The raw request hook then receives the complete
+   `ChatRequest` or `MultimodalChatRequest`, including `Items`, `Tools`,
+   `Reasoning` and `JsonOutput`. Keep any fields you want to preserve.
+   Full requests can contain sensitive media. Separate file upload handles
+   remain host-owned. Editing tool definitions only changes the model's view.
+2. HTTP hooks run around the actual provider send. Use `InferenceId` to
+   correlate model and HTTP callbacks. Authentication resends share it.
+   A new provider attempt gets a fresh ID. `Purpose` is the HTTP purpose,
+   and `ModelPurpose` distinguishes Work and Plan. Request hooks see the
+   initial reasoning options and response hooks see the effective options.
+3. For streaming calls each raw event hook returns a list. An empty list
+   drops the event. Multiple events expand it. Preserve valid candidate and
+   item indices and completion events. Event-only plugins stream live.
+4. Raw response hooks receive all candidates and usage. They can replace
+   messages, reasoning, tool calls, finish reasons or usage. Tool calls
+   still pass through the normal executor and approval checks. The ordinary
+   `TransformModelResponseAsync` then receives each assistant text block.
+   The host gives `OnModelResponseAsync` the effective first candidate.
+   Changes can affect review verdicts, stored text and usage accounting.
+
+Implementing a complete response hook buffers streams of the corresponding
+type, even when the hook returns `null`. The ordinary text transform buffers
+both types. The host replays the final response so displayed and stored
+output agree. Chunk boundaries and intermediate usage updates can change.
+Use only the event hook if immediate output matters.
+
+For example, this raw hook removes tools from a text topic naming request
+while preserving reasoning and JSON output settings.
+
+```csharp
+public ValueTask<ChatRequest?> RewriteModelRequestAsync(
+    ChatRequest value, PluginHttpContext context, CancellationToken cancellationToken = default) =>
+    ValueTask.FromResult<ChatRequest?>(context.ModelPurpose == PluginModelPurpose.TopicNaming
+        ? new ChatRequest(value.Items, [], value.Reasoning, value.JsonOutput)
+        : null);
+```
 
 ## Load context
 

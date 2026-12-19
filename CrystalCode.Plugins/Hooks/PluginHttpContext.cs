@@ -11,6 +11,7 @@ public sealed record PluginHttpContext(
     string SessionId,
     string? ParentSessionId)
 {
+    public PluginModelPurpose? ModelPurpose { get; init; }
     public Guid InferenceId { get; init; }
     public string? Mode { get; init; }
     public string? ResourceKind { get; init; }

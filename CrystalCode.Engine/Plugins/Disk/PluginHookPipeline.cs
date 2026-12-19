@@ -1,5 +1,8 @@
 using Crystal;
 using Crystal.Chat;
+using Crystal.Multimodal;
+using Crystal.Multimodal.Chat;
+using Crystal.Multimodal.Tools;
 using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
@@ -39,13 +42,175 @@ internal sealed class PluginHookPipeline
         _rawHooks = rawHooks ?? [];
         _rawHookOwners = rawHookOwners;
         _report = report;
+        _transformText = hooks.Any(hook => Implements(hook, nameof(IPluginHook.TransformModelResponseAsync)));
+        BufferText = _transformText || _rawHooks.Any(hook => Implements(hook, nameof(IPluginRawHook.RewriteModelResponseAsync)));
+        BufferMultimodal = _transformText || _rawHooks.Any(hook => Implements(hook, nameof(IPluginRawHook.RewriteMultimodalModelResponseAsync)));
+        RewriteTextEvents = _rawHooks.Any(hook => Implements(hook, nameof(IPluginRawHook.RewriteModelStreamEventAsync)));
+        RewriteMediaEvents = _rawHooks.Any(hook => Implements(hook, nameof(IPluginRawHook.RewriteMultimodalModelStreamEventAsync)));
+        HasInferenceHooks = BufferText || BufferMultimodal || RewriteTextEvents || RewriteMediaEvents || _rawHooks.Any(hook =>
+            Implements(hook, nameof(IPluginRawHook.RewriteModelRequestAsync))
+            || Implements(hook, nameof(IPluginRawHook.RewriteMultimodalModelRequestAsync)));
     }
 
     public static PluginHookPipeline Empty { get; } = new([]);
 
     public IReadOnlyList<IPluginRawHook> RawHooks => _rawHooks;
 
-    public void ReportHttpHookFailure(IPluginRawHook hook, string stage, Exception exception, bool skipped = true) =>
+    private readonly bool _transformText;
+    internal bool BufferText { get; }
+    internal bool BufferMultimodal { get; }
+    internal bool RewriteTextEvents { get; }
+    internal bool RewriteMediaEvents { get; }
+    internal bool HasInferenceHooks { get; }
+    internal bool InsideModelHook => _insideModelHook.Value;
+
+    // Default interface implementations keep existing plugins streaming without buffering.
+    private static bool Implements<T>(T hook, string method) where T : class
+    {
+        var map = hook.GetType().GetInterfaceMap(typeof(T));
+        var index = Array.FindIndex(map.InterfaceMethods, candidate => candidate.Name == method);
+        return map.TargetMethods[index].DeclaringType != typeof(T);
+    }
+
+    internal async ValueTask<T> RewriteAsync<T>(T input, string stage,
+        Func<IPluginRawHook, T, ValueTask<T?>> rewrite, CancellationToken token,
+        Func<T, bool>? canReplay = null) where T : class
+    {
+        _insideModelHook.Value = true;
+        foreach (var hook in _rawHooks)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var replacement = await rewrite(hook, input);
+                if (replacement is null)
+                {
+                    continue;
+                }
+                if (canReplay is not null && !canReplay(replacement))
+                {
+                    ReportRaw(hook, stage, "The replacement contains an item without a streaming representation.");
+                    continue;
+                }
+                input = replacement;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                ReportRawFailure(hook, stage, exception);
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        return input;
+    }
+
+    internal ValueTask<IReadOnlyList<T>> EventsAsync<T>(T item,
+        Func<IPluginRawHook, T, ValueTask<IReadOnlyList<T>?>> rewrite, CancellationToken token) where T : class =>
+        RewriteAsync<IReadOnlyList<T>>([item], "model stream", async (hook, current) =>
+        {
+            var next = new List<T>();
+            foreach (var value in current)
+            {
+                token.ThrowIfCancellationRequested();
+                var replacement = await rewrite(hook, value);
+                if (replacement is null)
+                {
+                    next.Add(value);
+                    continue;
+                }
+
+                foreach (var part in replacement)
+                {
+                    ArgumentNullException.ThrowIfNull(part);
+                    next.Add(part);
+                }
+            }
+            return next;
+        }, token);
+
+    private async ValueTask<string> TransformTextAsync(string text, PluginHttpContext context, CancellationToken token)
+    {
+        _insideModelHook.Value = true;
+        foreach (var hook in _hooks)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                text = await hook.TransformModelResponseAsync(text, context, token) ?? text;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                Report(hook, "model response", exception.GetType().Name);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        return text;
+    }
+
+    internal async ValueTask<ChatResponse> FinishAsync(ChatResponse response, PluginHttpContext context, CancellationToken token)
+    {
+        response = await RewriteAsync(response, "model response",
+            (hook, value) => hook.RewriteModelResponseAsync(value, context, token), token,
+            context.IsStreaming == true ? static result => result.Candidates.All(candidate =>
+                candidate.Items.All(item => item is ChatMessage or ChatReasoningItem or ToolCall)) : null);
+        if (!_transformText)
+        {
+            return response;
+        }
+
+        var candidates = new List<ChatCandidate>();
+        foreach (var candidate in response.Candidates)
+        {
+            var items = new List<ChatItem>();
+            foreach (var item in candidate.Items)
+            {
+                items.Add(item is ChatMessage message && message.Role == ChatRole.Assistant
+                    ? new ChatMessage(message.Role, await TransformTextAsync(message.Text, context, token))
+                    : item);
+            }
+            candidates.Add(new ChatCandidate(items, candidate.FinishReason));
+        }
+        return new ChatResponse(candidates, response.Usage);
+    }
+
+    internal async ValueTask<MultimodalChatResponse> FinishAsync(
+        MultimodalChatResponse response, PluginHttpContext context, CancellationToken token)
+    {
+        response = await RewriteAsync(response, "multimodal response",
+            (hook, value) => hook.RewriteMultimodalModelResponseAsync(value, context, token), token,
+            context.IsStreaming == true ? static result => result.Candidates.All(candidate =>
+                candidate.Items.All(item => item is MultimodalMessage or MultimodalReasoningItem or MultimodalToolCall)) : null);
+        if (!_transformText)
+        {
+            return response;
+        }
+
+        var candidates = new List<MultimodalChatCandidate>();
+        foreach (var candidate in response.Candidates)
+        {
+            var items = new List<MultimodalChatItem>();
+            foreach (var item in candidate.Items)
+            {
+                if (item is not MultimodalMessage message || message.Role != MultimodalChatRole.Assistant)
+                {
+                    items.Add(item);
+                    continue;
+                }
+                var contents = new List<MultimodalContent>();
+                foreach (var content in message.Contents)
+                {
+                    contents.Add(content is TextContent text
+                        ? new TextContent(await TransformTextAsync(text.Text, context, token))
+                        : content);
+                }
+                items.Add(new MultimodalMessage(message.Role, contents));
+            }
+            candidates.Add(new MultimodalChatCandidate(items, candidate.FinishReason));
+        }
+        return new MultimodalChatResponse(candidates, response.Usage);
+    }
+
+    public void ReportRawFailure(IPluginRawHook hook, string stage, Exception exception, bool skipped = true) =>
         Write("Raw hook", _rawHookOwners?.GetValueOrDefault(hook) ?? hook.GetType().Name,
             stage, exception.GetType().Name, skipped);
 

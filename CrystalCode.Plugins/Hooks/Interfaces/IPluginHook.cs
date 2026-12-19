@@ -8,6 +8,16 @@ namespace CrystalCode.Plugins.Hooks.Interfaces;
 /// </summary>
 public interface IPluginHook
 {
+    /// <summary>
+    /// Replaces one assistant text block after raw response hooks. Null keeps it.
+    /// Implementing this callback buffers streaming calls until completion.
+    /// </summary>
+    ValueTask<string?> TransformModelResponseAsync(
+        string text,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<string?>(null);
+
     /// <summary>Called when a session becomes active. The context is read-only.</summary>
     ValueTask OnSessionStartedAsync(
         PluginSession session,

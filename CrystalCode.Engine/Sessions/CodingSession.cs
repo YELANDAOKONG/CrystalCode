@@ -4953,21 +4953,24 @@ public sealed class CodingSession : ITurnObserver
         }
 
         credential = WithInferenceHooks(credential, settings, purpose);
+        IStreamingChatClient Wrap(IStreamingChatClient inner) =>
+            _hooks.HasInferenceHooks ? new InferenceChatClient(inner, credential.InferenceHooks!) : inner;
+
         ProviderRequestContext RequestContext() => CaptureProviderRequest(settings, purpose);
         if (_loadedPlugins.TryCreateOverrideClient(settings, credential, RequestContext, out var overridden)
             && overridden is not null)
         {
-            return overridden;
+            return Wrap(overridden);
         }
 
         try
         {
-            return _plugins.CreateClient(settings, credential, RequestContext);
+            return Wrap(_plugins.CreateClient(settings, credential, RequestContext));
         }
         catch (NotSupportedException) when (
             _loadedPlugins.TryCreateClient(settings, credential, RequestContext, out var client) && client is not null)
         {
-            return client;
+            return Wrap(client);
         }
     }
 
@@ -5014,7 +5017,7 @@ public sealed class CodingSession : ITurnObserver
                 || ResourceKinds.All.Any(candidate => ResourceKinds.AcceptsInline(candidate, settings.ActiveModel, client.Capabilities));
         if (supported)
         {
-            return client;
+            return _hooks.HasInferenceHooks ? new InferenceMultimodalClient(client, credential.InferenceHooks!) : client;
         }
 
         DisposeClient(client);

@@ -4868,9 +4868,8 @@ review client, and when review stops using its own model. `Contribute` runs befo
 same model view. Hooks append prompt and compaction text,
 rewrite a user message before it is stored, and revise the text of one
 outbound model request without writing the archive, so the model can see
-text the archive does not store. Hooks also read
-one returned model response
-without changing the candidate the host uses, rewrite a tool call before
+text the archive does not store. Ordinary hooks can transform
+assistant response text, observe the effective first candidate, rewrite a tool call before
 approval runs again, replace a tool result, and raise approval risk or
 require another prompt. They do not lower risk, skip approval, or replace
 Work, Plan, or Review. Session start and end follow the coding session.
@@ -4880,13 +4879,33 @@ reloads plugins, and starts in the new directory. A resume that also
 changes workspace is a single end and start.
 
 Auxiliary model clients run the same raw rebuild, ordinary transform and
-read-only response pipeline as turns. The session wraps the reviewer at
+response pipeline as turns. The session wraps the reviewer at
 use so a shared Work client still reports Review. Each auxiliary send,
 including a retry, prepares its own request. A completed stream reports
 one assembled candidate. Model calls nested inside a model callback skip
 model hooks to prevent recursion. Resource descriptions and multimodal
 plugin clients project each text block as a message with a fixed ID, order
 and role. The host retains all other blocks and upload handles.
+
+The final client decorators wrap built-in and plugin providers before
+any auxiliary projection wrapper. They apply raw Crystal request replacement
+after message preparation and before serialization. Each provider attempt
+starts a new inference ID. The credential's PluginHttpHooks carries that
+context through the async send to the HTTP handlers and account resends.
+The request callback sees the initial reasoning options. Response callbacks
+see the effective options. The HTTP adapter can report more specific facts.
+
+Raw event hooks run before stream consumers. Only an implementation of a
+whole-response hook requires buffering for its request shape. The pipeline
+checks interface implementations once at registration, so default methods
+on existing plugins keep live delivery. The engine assembles all candidates,
+applies raw response hooks then ordinary assistant text transforms, and
+replays the effective events to the existing turn machinery. Non-streaming
+clients return the effective response directly. The observer, reviewer,
+usage ledger, archive and tool executor consume these results through their
+normal paths. Tool definitions in a request never register executable tools.
+A full multimodal hook can see typed content. Out-of-band upload handles
+remain bound to the validated file and stay outside the plugin contract.
 
 Authority is decided per method, and a method with extra authority lives
 on its own interface with its own registration list. `IPluginRawHook` is

@@ -1,3 +1,5 @@
+using Crystal.Chat;
+using Crystal.Multimodal.Chat;
 using Crystal.Tools;
 
 namespace CrystalCode.Plugins.Hooks.Interfaces;
@@ -11,6 +13,48 @@ namespace CrystalCode.Plugins.Hooks.Interfaces;
 /// </summary>
 public interface IPluginRawHook
 {
+    /// <summary>Replaces the complete outbound request after message hooks. Null keeps the input.</summary>
+    ValueTask<ChatRequest?> RewriteModelRequestAsync(
+        ChatRequest value,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<ChatRequest?>(null);
+
+    /// <summary>Returns zero or more events in place of one provider event. Null keeps the input.</summary>
+    ValueTask<IReadOnlyList<ChatStreamEvent>?> RewriteModelStreamEventAsync(
+        ChatStreamEvent value,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<IReadOnlyList<ChatStreamEvent>?>(null);
+
+    /// <summary>Replaces all candidates and usage. Implementing this buffers streaming calls. Null keeps the input.</summary>
+    ValueTask<ChatResponse?> RewriteModelResponseAsync(
+        ChatResponse value,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<ChatResponse?>(null);
+
+    /// <summary>Replaces the complete outbound request after message hooks. Null keeps the input.</summary>
+    ValueTask<MultimodalChatRequest?> RewriteMultimodalModelRequestAsync(
+        MultimodalChatRequest value,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<MultimodalChatRequest?>(null);
+
+    /// <summary>Returns zero or more events in place of one provider event. Null keeps the input.</summary>
+    ValueTask<IReadOnlyList<MultimodalChatStreamEvent>?> RewriteMultimodalModelStreamEventAsync(
+        MultimodalChatStreamEvent value,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<IReadOnlyList<MultimodalChatStreamEvent>?>(null);
+
+    /// <summary>Replaces all candidates and usage. Implementing this buffers streaming calls. Null keeps the input.</summary>
+    ValueTask<MultimodalChatResponse?> RewriteMultimodalModelResponseAsync(
+        MultimodalChatResponse value,
+        PluginHttpContext context,
+        CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<MultimodalChatResponse?>(null);
+
     /// <summary>Rewrites one inference HTTP send with its source and model settings.</summary>
     ValueTask<PluginHttpRequest?> RewriteHttpRequestAsync(
         PluginHttpRequest request,
