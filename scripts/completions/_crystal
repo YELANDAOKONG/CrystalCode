@@ -1,4 +1,4 @@
-#compdef crystal CrystalCode
+#compdef crystal crystalcode CrystalCode
 
 local -a preceding candidates suffix
 local prefix output
@@ -6,7 +6,7 @@ local prefix output
 preceding=("${(@Q)words[2,CURRENT-1]}")
 prefix=${(Q)PREFIX}
 
-output=$(printf '%s\0' "$prefix" "${preceding[@]}" | command "$words[1]" __complete --words) || return 1
+output=$(printf '%s\0' "$prefix" "${preceding[@]}" | command CrystalCode __complete --words) || return 1
 [[ -n $output ]] || return 1
 
 candidates=("${(@f)output}")

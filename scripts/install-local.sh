@@ -8,6 +8,14 @@ set -eu
 
 install_directory="${HOME:?HOME must be set}/.crystal/binaries/code"
 binary_name="CrystalCode"
+completion=false
+for argument in "$@"; do
+    case "$argument" in
+        --completion) completion=true ;;
+        --help) echo "Usage: install-local.sh [--completion]"; exit 0 ;;
+        *) echo "Unknown argument: $argument" >&2; exit 1 ;;
+    esac
+done
 # A self-contained single-file publish includes the runtime and is far
 # larger than a framework-dependent apphost.
 minimum_binary_bytes=10000000
@@ -54,14 +62,6 @@ clear_directory() {
     detail "No previous ${label}."
 }
 
-# Command substitution drops a trailing newline, so a non-empty result
-# means the file does not end with one. Without this, the installer
-# comment is appended onto the last profile line.
-ensure_trailing_newline() {
-    if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then
-        printf '\n' >> "$1"
-    fi
-}
 
 # The live directory is renamed aside before the staged directory takes
 # its place. Both names are on one filesystem. Until the staged directory
@@ -173,11 +173,45 @@ file_bytes() {
     wc -c < "$1" | tr -d '[:space:]'
 }
 
+shell_completion() {
+    case "$1" in
+        bash)
+            cat <<'BASH'
+complete -o filenames -C 'CrystalCode __complete "$BASH_VERSION"' crystal crystalcode CrystalCode
+BASH
+            ;;
+        zsh)
+            cat <<'ZSH'
+if ! (( $+functions[compdef] )); then
+    autoload -Uz compinit
+    compinit -D
+fi
+_crystal_code() {
+    local -a preceding candidates suffix
+    local prefix output
+
+    preceding=("${(@Q)words[2,CURRENT-1]}")
+    prefix=${(Q)PREFIX}
+
+    output=$(printf '%s\0' "$prefix" "${preceding[@]}" | command CrystalCode __complete --words) || return 1
+    [[ -n $output ]] || return 1
+
+    candidates=("${(@f)output}")
+    if [[ $RBUFFER == [[:space:]]* ]]; then
+      suffix=(-S '')
+    fi
+    compadd "${suffix[@]}" -M 'm:{a-zA-Z}={A-Za-z}' -- "${candidates[@]}"
+}
+compdef _crystal_code crystal crystalcode CrystalCode
+ZSH
+            ;;
+    esac
+}
+
 configure_path() {
     step "check" "Shell profile"
     profile_path=""
     profile_changed=false
-    profile_comment="# Crystal Code CLI (Installer)"
 
     detail "Shell: ${SHELL:-sh}"
 
@@ -198,59 +232,84 @@ configure_path() {
 
     detail "Profile: ${profile_path}"
 
-    path_export="export PATH=\"${install_directory}:\$PATH\""
-    command_alias="alias crystal=${binary_name}"
-    comment_exists=false
-    path_exists=false
-    alias_exists=false
-
-    if [ -f "$profile_path" ] && grep -F -x "$profile_comment" "$profile_path" >/dev/null 2>&1; then
-        comment_exists=true
+    profile_source="$profile_path"
+    if [ ! -e "$profile_source" ]; then
+        profile_source=/dev/null
     fi
 
-    if [ -f "$profile_path" ] && grep -F -x "$path_export" "$profile_path" >/dev/null 2>&1; then
-        path_exists=true
+    completion_code=""
+    if [ "$completion" = true ]; then
+        completion_code="$(shell_completion "${SHELL##*/}")"
     fi
 
-    if [ -f "$profile_path" ] && grep -F -x "$command_alias" "$profile_path" >/dev/null 2>&1; then
-        alias_exists=true
+    updated_profile="$working_directory/profile"
+    export_line="export PATH=\"${install_directory}:\$PATH\""
+    if ! CRYSTAL_COMPLETION="$completion_code" CRYSTAL_PATH_LINE="$export_line" awk -v binary="$binary_name" '
+        function write_block() {
+            if (written) return
+            print start
+            print "export PATH=\"$HOME/.crystal/binaries/code:$PATH\""
+            print "alias crystal=" binary
+            print "alias crystalcode=" binary
+            if (ENVIRON["CRYSTAL_COMPLETION"] != "") print ENVIRON["CRYSTAL_COMPLETION"]
+            print finish
+            written = 1
+        }
+        BEGIN {
+            start = "# >>> Crystal Code CLI (Installer) >>>"
+            finish = "# <<< Crystal Code CLI (Installer) <<<"
+        }
+        { lines[NR] = $0 }
+        END {
+            for (i = 1; i <= NR; i++) {
+                if (lines[i] == start) {
+                    if (inside) exit 1
+                    inside = 1
+                    write_block()
+                } else if (lines[i] == finish) {
+                    if (!inside) exit 1
+                    inside = 0
+                } else if (!inside) {
+                    # Only migrate the exact three lines emitted by the old installer.
+                    if (lines[i] == "# Crystal Code CLI (Installer)" &&
+                        lines[i+1] == ENVIRON["CRYSTAL_PATH_LINE"] &&
+                        lines[i+2] == "alias crystal=" binary) {
+                        write_block()
+                        i += 2
+                    } else {
+                        print lines[i]
+                    }
+                }
+            }
+            if (inside) exit 1
+            if (!written && NR) print ""
+            write_block()
+        }
+    ' "$profile_source" > "$updated_profile"; then
+        printf 'Cannot update %s. Check the Crystal Code installer markers.\n' "$profile_path" >&2
+        exit 1
     fi
 
-    if [ "$comment_exists" = true ]; then
-        detail "Installer comment: present"
-    else
-        detail "Installer comment: missing"
-    fi
-
-    if [ "$path_exists" = true ]; then
-        detail "PATH entry: present"
-    else
-        detail "PATH entry: missing"
-    fi
-
-    if [ "$alias_exists" = true ]; then
-        detail "Alias: present"
-    else
-        detail "Alias: missing"
-    fi
-
-    if [ "$comment_exists" = true ] && [ "$path_exists" = true ] && [ "$alias_exists" = true ]; then
+    if cmp -s "$profile_source" "$updated_profile"; then
         detail "Check passed: profile already contains the installer block."
         return
     fi
 
-    # Write a complete block when updating a partial or legacy configuration.
-    # A later alias definition intentionally supersedes the legacy absolute-path alias.
-    # The block matches scripts/install.sh.
-    ensure_trailing_newline "$profile_path"
-    if [ "$(uname -s)" = "Linux" ]; then
-        printf '\n\n\n' >> "$profile_path"
-    fi
+    # Stage beside the target so an interrupted write cannot truncate the profile.
+    (
+        target="$profile_path"
+        if [ -L "$target" ]; then
+            target="$(realpath "$target")"
+        fi
+        staged="$(mktemp "${target}.XXXXXX")"
+        trap 'rm -f "$staged"' EXIT
+        if [ -f "$target" ]; then
+            cp -p "$target" "$staged"
+        fi
+        cat "$updated_profile" > "$staged"
+        mv -f "$staged" "$target"
+    )
 
-    printf '%s\n' "$profile_comment" >> "$profile_path"
-    printf '%s\n' "$path_export" >> "$profile_path"
-    printf '%s\n' "$command_alias" >> "$profile_path"
-    printf '\n\n' >> "$profile_path"
     profile_changed=true
     detail "Check passed: wrote PATH and alias to ${profile_path}."
 }
@@ -511,6 +570,8 @@ file_count=$(find "$install_directory" -type f | wc -l | tr -d '[:space:]')
 detail "Copied ${file_count} files."
 detail "Check passed: installed binary matches the build (${installed_bytes} bytes)."
 
+working_directory="$(mktemp -d "${TMPDIR:-/tmp}/crystalcode.XXXXXX")"
+trap 'rm -rf -- "$working_directory"' EXIT
 configure_path
 
 step "done" "Local install complete"
