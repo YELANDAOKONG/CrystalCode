@@ -372,6 +372,8 @@ public sealed class DiskSettingsStoreTests
         "\"options\": {\"thinkingDisplay\": \"full\"}",
         "anthropic",
         "summarized or omitted")]
+    [InlineData("\"options\": {\"tokenCounting\": 1}", "gemini", "boolean")]
+    [InlineData("\"options\": {\"tokenCounting\": true}", "openai", "not valid")]
     public void ProviderDocument_RejectsInvalidEndpointOptions(
         string fields,
         string protocol,
@@ -428,6 +430,7 @@ public sealed class DiskSettingsStoreTests
     [Theory]
     [InlineData("anthropic", "https://api.anthropic.com/v1/")]
     [InlineData("responses", "https://api.openai.com/v1/")]
+    [InlineData("gemini", "https://generativelanguage.googleapis.com/v1beta/")]
     public void Load_RoundTripsFilesOptInWithOtherEndpointOptions(string protocol, string endpoint)
     {
         using var root = new TemporaryHome();
@@ -439,7 +442,7 @@ public sealed class DiskSettingsStoreTests
               "test": {
                 "protocol": "{{protocol}}",
                 "baseUri": "{{endpoint}}",
-                "options": { "filesApi": true{{extraOption}} },
+                "options": { "filesApi": true, "tokenCounting": true{{extraOption}} },
                 "models": { "model": { "contextWindow": 1024 } }
               }
             }
@@ -449,6 +452,8 @@ public sealed class DiskSettingsStoreTests
         var options = SettingsMapper.WriteProviders(new ProviderCatalog([provider])).GetProperty("test").GetProperty("options");
 
         Assert.True(provider.FilesApi);
+        Assert.True(provider.TokenCounting);
+        Assert.True(options.GetProperty("tokenCounting").GetBoolean());
         Assert.True(options.GetProperty("filesApi").GetBoolean());
         if (protocol == "anthropic")
         {

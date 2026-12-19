@@ -10,7 +10,7 @@ namespace CrystalCode.Engine.Home.Providers;
 /// </summary>
 internal static class EndpointOptionsReader
 {
-    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi) Read(
+    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi, bool TokenCounting) Read(
         string provider,
         ProviderProtocol protocol,
         JsonElement? options)
@@ -31,6 +31,7 @@ internal static class EndpointOptionsReader
 
         ThinkingDisplay? display = null;
         var filesApi = false;
+        var tokenCounting = false;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in options.Value.EnumerateObject())
         {
@@ -58,16 +59,25 @@ internal static class EndpointOptionsReader
                 continue;
             }
 
-            if (property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase)
+            var isCounting = property.Name.Equals("tokenCounting", StringComparison.OrdinalIgnoreCase);
+            if ((isCounting || property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase))
                 && (protocol == ProviderProtocol.Gemini || protocol == ProviderProtocol.Anthropic || protocol == ProviderProtocol.Responses))
             {
                 if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 {
                     throw new InvalidOperationException(
-                        $"Provider '{provider}' option 'filesApi' must be a JSON boolean.");
+                        $"Provider '{provider}' option '{property.Name}' must be a JSON boolean.");
                 }
 
-                filesApi = property.Value.GetBoolean();
+                if (isCounting)
+                {
+                    tokenCounting = property.Value.GetBoolean();
+                }
+                else
+                {
+                    filesApi = property.Value.GetBoolean();
+                }
+
                 continue;
             }
 
@@ -75,21 +85,28 @@ internal static class EndpointOptionsReader
                 $"Option '{property.Name}' is not valid for protocol '{protocol.Value}' on provider '{provider}'.");
         }
 
-        return (display == ThinkingDisplay.Summarized ? null : display, filesApi);
+        return (display == ThinkingDisplay.Summarized ? null : display, filesApi, tokenCounting);
     }
 
     public static JsonElement? Write(ProviderDefinition endpoint)
     {
+        var options = new Dictionary<string, object>();
         if (endpoint.FilesApi)
         {
-            return endpoint.ThinkingDisplay == ThinkingDisplay.Omitted
-                ? JsonSerializer.SerializeToElement(new { filesApi = true, thinkingDisplay = ThinkingDisplay.Omitted.Value }, HomeJson.Options)
-                : JsonSerializer.SerializeToElement(new { filesApi = true }, HomeJson.Options);
+            options["filesApi"] = true;
         }
 
-        return endpoint.ThinkingDisplay == ThinkingDisplay.Omitted
-            ? JsonSerializer.SerializeToElement(new { thinkingDisplay = ThinkingDisplay.Omitted.Value }, HomeJson.Options)
-            : null;
+        if (endpoint.TokenCounting)
+        {
+            options["tokenCounting"] = true;
+        }
+
+        if (endpoint.ThinkingDisplay == ThinkingDisplay.Omitted)
+        {
+            options["thinkingDisplay"] = ThinkingDisplay.Omitted.Value;
+        }
+
+        return options.Count == 0 ? null : JsonSerializer.SerializeToElement(options, HomeJson.Options);
     }
 
     private static ThinkingDisplay ReadThinkingDisplay(string provider, JsonElement value)

@@ -10,6 +10,8 @@ internal sealed class RecordingHandler : HttpMessageHandler
         _response = response;
     }
 
+    public int RequestCount { get; private set; }
+
     public HttpRequestMessage? Request { get; private set; }
 
     public string? Body { get; private set; }
@@ -19,6 +21,7 @@ internal sealed class RecordingHandler : HttpMessageHandler
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        RequestCount++;
         Request = request;
         if (request.Content is not null)
         {

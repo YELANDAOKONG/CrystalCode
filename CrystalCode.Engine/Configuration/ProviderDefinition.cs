@@ -27,7 +27,8 @@ public sealed record ProviderDefinition
         string? integration = null,
         System.Text.Json.JsonElement? body = null,
         bool filesApi = false,
-        System.Text.Json.JsonElement? nativeTools = null)
+        System.Text.Json.JsonElement? nativeTools = null,
+        bool tokenCounting = false)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(protocol);
@@ -53,6 +54,12 @@ public sealed record ProviderDefinition
             throw new ArgumentException(
                 "Thinking display is only valid for the anthropic protocol.",
                 nameof(thinkingDisplay));
+        }
+
+        if (tokenCounting && protocol != ProviderProtocol.Anthropic
+            && protocol != ProviderProtocol.Responses && protocol != ProviderProtocol.Gemini)
+        {
+            throw new ArgumentException($"Protocol '{protocol.Value}' does not support token counting.", nameof(tokenCounting));
         }
 
         if (filesApi && (type != ProviderType.Key || requiresApiKey == false || !IsOfficialFilesEndpoint(protocol, baseUri)))
@@ -114,6 +121,7 @@ public sealed record ProviderDefinition
         NativeTools = NativeToolSettings.Read(nativeTools);
         Body = body is { ValueKind: System.Text.Json.JsonValueKind.Object } ? body.Value.Clone() : null;
         FilesApi = filesApi;
+        TokenCounting = tokenCounting;
         ThinkingDisplay = thinkingDisplay == ThinkingDisplay.Omitted
             ? ThinkingDisplay.Omitted
             : null;
@@ -167,6 +175,9 @@ public sealed record ProviderDefinition
     /// <summary>Gets whether this endpoint explicitly enables the Gemini Files API.</summary>
     public bool FilesApi { get; }
 
+    /// <summary>Whether the endpoint allows explicit input token count requests.</summary>
+    public bool TokenCounting { get; }
+
     /// <summary>
     /// Gets the resource trim limits this endpoint sets, or null to use the global ones.
     /// </summary>
@@ -207,7 +218,8 @@ public sealed record ProviderDefinition
         Integration,
         Body,
         FilesApi,
-        NativeTools);
+        NativeTools,
+        TokenCounting);
 
     public bool TryGetModel(string model, out ModelSettings settings)
     {

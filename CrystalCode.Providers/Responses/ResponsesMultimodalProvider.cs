@@ -1,10 +1,11 @@
 using Crystal.Multimodal.Chat;
 using CrystalCode.Providers.Protocol;
+using CrystalCode.Providers.Protocol.Interfaces;
 
 namespace CrystalCode.Providers.Responses;
 
 public sealed class ResponsesMultimodalProvider
-    : IStreamingMultimodalChatClient, IDisposable
+    : IStreamingMultimodalChatClient, IInputTokenCounter<MultimodalChatRequest>, IDisposable
 {
     private readonly ProtocolMultimodalChatClient _client;
 
@@ -49,6 +50,12 @@ public sealed class ResponsesMultimodalProvider
         MultimodalChatRequest request,
         CancellationToken cancellationToken = default) =>
         _client.StreamAsync(request, cancellationToken);
+
+    bool IInputTokenCounter<MultimodalChatRequest>.CanCountTokens => _client.CanCountTokens;
+
+    Task<int> IInputTokenCounter<MultimodalChatRequest>.CountInputTokensAsync(
+        MultimodalChatRequest request, CancellationToken cancellationToken) =>
+        _client.CountInputTokensAsync(request, cancellationToken);
 
     public void Dispose() => _client.Dispose();
 }

@@ -144,6 +144,7 @@ public sealed class ResponsesClientFactory : IChatClientFactory
                 SessionAffinity: chatGpt && shape?.SessionAffinity != false,
                 PromptCacheKey: chatGpt && shape?.PromptCacheKey == true))
         {
+            TokenCounting = settings.ActiveProvider.TokenCounting,
             RequestBody = settings.EffectiveRequestBody
         };
     }

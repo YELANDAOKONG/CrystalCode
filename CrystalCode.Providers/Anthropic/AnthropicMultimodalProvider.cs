@@ -1,11 +1,12 @@
 using Crystal.Multimodal.Chat;
 using CrystalCode.Providers.Protocol;
+using CrystalCode.Providers.Protocol.Interfaces;
 
 namespace CrystalCode.Providers.Anthropic;
 
 /// <summary>Anthropic Messages adapter with typed image input.</summary>
 public sealed class AnthropicMultimodalProvider
-    : IStreamingMultimodalChatClient, IDisposable
+    : IStreamingMultimodalChatClient, IInputTokenCounter<MultimodalChatRequest>, IDisposable
 {
     private readonly ProtocolMultimodalChatClient _client;
 
@@ -51,6 +52,12 @@ public sealed class AnthropicMultimodalProvider
         MultimodalChatRequest request,
         CancellationToken cancellationToken = default) =>
         _client.StreamAsync(request, cancellationToken);
+
+    bool IInputTokenCounter<MultimodalChatRequest>.CanCountTokens => _client.CanCountTokens;
+
+    Task<int> IInputTokenCounter<MultimodalChatRequest>.CountInputTokensAsync(
+        MultimodalChatRequest request, CancellationToken cancellationToken) =>
+        _client.CountInputTokensAsync(request, cancellationToken);
 
     public void Dispose() => _client.Dispose();
 }

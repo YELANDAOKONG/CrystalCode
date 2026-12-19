@@ -4,7 +4,7 @@ using Crystal.Multimodal.Chat;
 using CrystalCode.Plugins.Clients;
 
 namespace CrystalCode.Providers.Protocol.Interfaces;
-internal interface IMultimodalProtocolCodec
+internal interface IMultimodalProtocolCodec : IProtocolRequestCodec<MultimodalChatRequest>
 {
     string Path { get; }
 
@@ -13,17 +13,6 @@ internal interface IMultimodalProtocolCodec
     bool UsesJsonLines => false;
 
     MultimodalChatCapabilities Capabilities { get; }
-
-    byte[] WriteRequest(
-        ProtocolOptions options,
-        MultimodalChatRequest request,
-        bool stream);
-
-    IReadOnlyList<string> ReservedHeaders => [];
-
-    void AddHeaders(HttpRequestMessage request, string apiKey);
-
-    void AddRequestHeaders(HttpRequestMessage request, ProtocolOptions options) { }
 
     ProviderRequestUsage? ReadRequestUsage(JsonElement root, ProviderRequestUsage previous) => null;
 
@@ -34,12 +23,4 @@ internal interface IMultimodalProtocolCodec
     Func<JsonElement, MultimodalChatResponse?>? StreamCompletionReader => null;
 
     IMultimodalProtocolStreamParser CreateStreamParser();
-
-    Exception CreateException(
-        string message,
-        int? statusCode = null,
-        Exception? innerException = null,
-        string? errorCode = null,
-        TimeSpan? retryAfter = null,
-        string? providerMessage = null);
 }

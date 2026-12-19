@@ -128,6 +128,11 @@ internal sealed class ProtocolChatClient : IStreamingChatClient, IDisposable
         }
     }
 
+    internal bool CanCountTokens => _options.TokenCounting is not null;
+
+    internal Task<int> CountInputTokensAsync(ChatRequest request, CancellationToken cancellationToken) =>
+        ProtocolTokenCounter.CountAsync(_codec, _options, _httpClient, _httpHeaders, request, cancellationToken);
+
     public void Dispose()
     {
         if (_ownsHttpClient)

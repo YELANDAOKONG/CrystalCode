@@ -67,6 +67,8 @@ public sealed record GeminiOptions
     /// </summary>
     public JsonElement? RequestBody { get; init; }
 
+    internal bool TokenCounting { get; init; }
+
     internal ProtocolOptions ToProtocolOptions() =>
         new(
             ApiKey,
@@ -79,6 +81,7 @@ public sealed record GeminiOptions
             Speed)
         {
             RequestContext = RequestContext,
+            TokenCounting = TokenCounting ? TokenCountProtocol.Gemini : null,
             RequestBody = RequestBody
         };
 

@@ -3217,6 +3217,20 @@ The host does not validate field names or values, so the overlay can also change
 fields the codec owns. Disk plugins receive the same object as
 `PluginClientRequest.RequestBody` and apply it themselves.
 An endpoint's own `options` holds protocol settings shared by its models.
+Anthropic, Responses and Gemini accept the boolean `tokenCounting` (default
+off). Replacing an endpoint requires a fresh opt-in. Connections passes this
+setting to the underlying text and multimodal adapters. Only an explicit
+internal `IInputTokenCounter<TRequest>` call sends a count request. No session,
+compaction, display or Files API upload path makes this call.
+
+Counting reuses the configured base URI, headers, timeout, codec, native tools
+and body overlay. Messages and Responses project supported fields onto
+`messages/count_tokens` and `responses/input_tokens`. Gemini wraps the input
+in `generateContentRequest` for `models/{model}:countTokens`. The counter
+returns a nonnegative input count without recording inference usage. It
+propagates caller cancellation and reports timeout, HTTP, transport and
+invalid-response failures to the caller without retry or local estimation.
+
 Anthropic recognizes `thinkingDisplay` with values `summarized` (default)
 and `omitted`. Gemini, Anthropic, and OpenAI Responses recognize the boolean
 `filesApi` option (default off). Enabling it requires an API-key provider

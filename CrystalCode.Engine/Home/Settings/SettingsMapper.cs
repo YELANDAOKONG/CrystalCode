@@ -337,7 +337,8 @@ internal static class SettingsMapper
             entry.Integration,
             BodySettings.Read(entry.Body, $"Provider '{name}'"),
             options.FilesApi,
-            entry.NativeTools);
+            entry.NativeTools,
+            options.TokenCounting);
     }
 
     private static ResourceTrimOverride? ReadResourceTrim(ProviderResourceTrimDocument? document) =>

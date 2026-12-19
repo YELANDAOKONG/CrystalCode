@@ -1,9 +1,10 @@
 using Crystal.Multimodal.Chat;
 using CrystalCode.Providers.Protocol;
+using CrystalCode.Providers.Protocol.Interfaces;
 
 namespace CrystalCode.Providers.Gemini;
 
-public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, IDisposable
+public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, IInputTokenCounter<MultimodalChatRequest>, IDisposable
 {
     internal const int InlineRequestLimit = 100_000_000;
     private readonly ProtocolMultimodalChatClient _client;
@@ -53,6 +54,12 @@ public sealed class GeminiMultimodalProvider : IStreamingMultimodalChatClient, I
         MultimodalChatRequest request,
         CancellationToken cancellationToken = default) =>
         _client.StreamAsync(request, cancellationToken);
+
+    bool IInputTokenCounter<MultimodalChatRequest>.CanCountTokens => _client.CanCountTokens;
+
+    Task<int> IInputTokenCounter<MultimodalChatRequest>.CountInputTokensAsync(
+        MultimodalChatRequest request, CancellationToken cancellationToken) =>
+        _client.CountInputTokensAsync(request, cancellationToken);
 
     public void Dispose() => _client.Dispose();
 }

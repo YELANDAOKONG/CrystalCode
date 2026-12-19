@@ -193,6 +193,7 @@ public sealed class ProviderCatalog
             replacement.Integration,
             BodySettings.Merge(existing.Body, replacement.Body),
             replacement.FilesApi,
-            replacement.NativeTools ?? existing.NativeTools);
+            replacement.NativeTools ?? existing.NativeTools,
+            replacement.TokenCounting);
     }
 }

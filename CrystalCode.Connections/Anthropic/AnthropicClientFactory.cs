@@ -105,6 +105,7 @@ public sealed class AnthropicClientFactory : IChatClientFactory
             speed: settings.Speed,
             modelOptions: model.Options)
         {
+            TokenCounting = settings.ActiveProvider.TokenCounting,
             RequestBody = settings.EffectiveRequestBody
         };
     }

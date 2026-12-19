@@ -129,6 +129,7 @@ public sealed class GeminiClientFactory : IChatClientFactory
             speed: settings.Speed,
             modelOptions: model.Options)
         {
+            TokenCounting = settings.ActiveProvider.TokenCounting,
             RequestBody = settings.EffectiveRequestBody
         };
     }

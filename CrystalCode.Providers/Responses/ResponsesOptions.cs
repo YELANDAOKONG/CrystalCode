@@ -91,6 +91,8 @@ public sealed record ResponsesOptions
     /// </summary>
     public IReadOnlyList<TextToolBinding> TextTools { get; }
 
+    internal bool TokenCounting { get; init; }
+
     internal ProtocolOptions ToProtocolOptions() =>
         new(
             ApiKey,
@@ -103,6 +105,7 @@ public sealed record ResponsesOptions
             Speed)
         {
             RequestContext = RequestContext,
+            TokenCounting = TokenCounting ? TokenCountProtocol.Responses : null,
             RequestBody = RequestBody
         };
 }

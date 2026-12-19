@@ -1554,6 +1554,12 @@ approval declarations take effect is stored under `externalToolApproval`
 in `config.json`. The application never writes
 secrets into the workspace.
 
+The provider catalog accepts `options.tokenCounting` for Anthropic Messages,
+OpenAI Responses and Gemini. This opt-in declares support for the provider's
+input counting API. It defaults to false. Enabling it causes no extra requests
+in any operator surface or headless run and does not change context estimates,
+compaction or recorded usage.
+
 ## Runtime language
 
 All runtime text is English: UI, logs, exceptions, tool outputs authored by

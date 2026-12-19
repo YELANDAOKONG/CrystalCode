@@ -158,6 +158,11 @@ internal sealed class ProtocolMultimodalChatClient
         }
     }
 
+    internal bool CanCountTokens => _options.TokenCounting is not null;
+
+    internal Task<int> CountInputTokensAsync(MultimodalChatRequest request, CancellationToken cancellationToken) =>
+        ProtocolTokenCounter.CountAsync(_codec, _options, _httpClient, _httpHeaders, request, cancellationToken, _maximumRequestBytes);
+
     public void Dispose()
     {
         if (_ownsHttpClient)

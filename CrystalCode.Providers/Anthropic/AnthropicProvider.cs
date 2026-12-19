@@ -1,9 +1,10 @@
 using Crystal.Chat;
 using CrystalCode.Providers.Protocol;
+using CrystalCode.Providers.Protocol.Interfaces;
 
 namespace CrystalCode.Providers.Anthropic;
 
-public sealed class AnthropicProvider : IStreamingChatClient, IDisposable
+public sealed class AnthropicProvider : IStreamingChatClient, IInputTokenCounter<ChatRequest>, IDisposable
 {
     private readonly ProtocolChatClient _client;
 
@@ -38,6 +39,12 @@ public sealed class AnthropicProvider : IStreamingChatClient, IDisposable
 
     public IAsyncEnumerable<ChatStreamEvent> StreamAsync(ChatRequest request, CancellationToken cancellationToken = default) =>
         _client.StreamAsync(request, cancellationToken);
+
+    bool IInputTokenCounter<ChatRequest>.CanCountTokens => _client.CanCountTokens;
+
+    Task<int> IInputTokenCounter<ChatRequest>.CountInputTokensAsync(
+        ChatRequest request, CancellationToken cancellationToken) =>
+        _client.CountInputTokensAsync(request, cancellationToken);
 
     public void Dispose() => _client.Dispose();
 }

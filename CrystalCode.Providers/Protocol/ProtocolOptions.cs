@@ -12,6 +12,8 @@ internal sealed record ProtocolOptions(
     string? ServiceTier = null,
     string? Speed = null)
 {
+    public TokenCountProtocol? TokenCounting { get; init; }
+
     public Func<ProviderRequestContext>? RequestContext { get; init; }
 
     public ProviderRequestContext? ActiveRequest { get; init; }

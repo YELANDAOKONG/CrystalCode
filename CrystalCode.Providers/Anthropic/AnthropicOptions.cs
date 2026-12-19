@@ -83,6 +83,8 @@ public sealed record AnthropicOptions
     /// </summary>
     public JsonElement? RequestBody { get; init; }
 
+    internal bool TokenCounting { get; init; }
+
     internal ProtocolOptions ToProtocolOptions() =>
         new(
             ApiKey,
@@ -95,6 +97,7 @@ public sealed record AnthropicOptions
             Speed)
         {
             RequestContext = RequestContext,
+            TokenCounting = TokenCounting ? TokenCountProtocol.Anthropic : null,
             RequestBody = RequestBody
         };
 }
