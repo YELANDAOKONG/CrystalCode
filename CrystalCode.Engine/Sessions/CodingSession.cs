@@ -9906,16 +9906,24 @@ public sealed class CodingSession : ITurnObserver
             _recall.Close();
         }
 
-        Publish(new StreamReceived(streamEvent));
+        Publish(new StreamReceived(streamEvent)
+        {
+            EstimatedTokens = EstimationScope.Current?.Progress(streamEvent)
+        });
     }
 
     void ITurnObserver.OnRetry(SessionRetryAttempt attempt)
     {
         _recall.Close();
+        EstimationScope.Current?.ResetStream();
         Publish(new RetryScheduled(attempt));
     }
 
-    void ITurnObserver.OnModelRoundStarted() => Publish(new ModelRoundStarted());
+    void ITurnObserver.OnModelRoundStarted()
+    {
+        EstimationScope.Current?.ResetStream();
+        Publish(new ModelRoundStarted());
+    }
 
     void ITurnObserver.OnModelRoundFinished(string reason, TokenUsage? usage)
     {

@@ -2,16 +2,19 @@ using System.Text;
 
 namespace CrystalCode.Engine.Estimation;
 
-internal static class TextFeatures
+internal sealed class TextFeatures
 {
     // Feature units approximate token costs before any per-model calibration.
     internal const int Count = 8;
 
-    public static double[] Measure(string text)
+    private readonly double[] _values = new double[Count];
+    private int _previous = -1;
+    private int _length;
+
+    public static double[] Measure(string text) => new TextFeatures().Append(text);
+
+    public double[] Append(string text)
     {
-        var values = new double[Count];
-        var previous = -1;
-        var length = 0;
         foreach (var rune in text.EnumerateRunes())
         {
             var kind = rune.Value switch
@@ -25,21 +28,21 @@ internal static class TextFeatures
                 >= 0x400 and <= 0x6ff => 6,
                 _ => 7
             };
-            length = previous == kind ? length + 1 : 1;
-            values[kind] += kind switch
+            _length = _previous == kind ? _length + 1 : 1;
+            _values[kind] += kind switch
             {
-                0 => (length - 1) % 5 == 0 ? 1 : 0,
-                1 => (length - 1) % 3 == 0 ? 1 : 0,
+                0 => (_length - 1) % 5 == 0 ? 1 : 0,
+                1 => (_length - 1) % 3 == 0 ? 1 : 0,
                 2 => 0.12,
-                3 => length == 1 ? 0.8 : 0.25,
-                4 => length == 1 ? 0.9 : 0.45,
+                3 => _length == 1 ? 0.8 : 0.25,
+                4 => _length == 1 ? 0.9 : 0.45,
                 5 => 1,
                 6 => 0.45,
                 _ => rune.Utf8SequenceLength * 0.5
             };
-            previous = kind;
+            _previous = kind;
         }
 
-        return values;
+        return _values;
     }
 }

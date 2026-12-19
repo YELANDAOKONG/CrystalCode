@@ -13,7 +13,6 @@ using CrystalCode.Display.Paint;
 using CrystalCode.Display.Shell;
 using CrystalCode.Display.Transcript;
 using CrystalCode.Engine.Approvals;
-using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
@@ -128,7 +127,7 @@ public sealed partial class SessionRenderer : IDisposable
     private bool _showEstimatedTokens;
     private bool _showTodoBar = true;
     private int _todoBarRows = TodoBar.MaximumVisible;
-    private int _streamedCharacters;
+    private int _streamedTokens;
     private TokenUsage? _lastUsage;
     private TokenUsage? _cumulativeUsage;
     private DateTimeOffset? _retryUntil;
@@ -1337,7 +1336,7 @@ public sealed partial class SessionRenderer : IDisposable
             _chrome.ActiveTools = "";
             _sidebarPage = 0;
             _todoItems.Clear();
-            _streamedCharacters = 0;
+            _streamedTokens = 0;
             _chrome.Activity = string.Empty;
             _chrome.Progress = string.Empty;
             _chrome.Elapsed = string.Empty;
@@ -1400,7 +1399,7 @@ public sealed partial class SessionRenderer : IDisposable
             _chrome.ActiveTools = "";
             _toolNames.Clear();
             _toolCallNames.Clear();
-            _streamedCharacters = 0;
+            _streamedTokens = 0;
             SetTurnActivityUnlocked("Running", ProgressText.WaitingForModel);
             _chrome.ToolCount = 0;
             _chrome.Elapsed = string.Empty;
@@ -1408,7 +1407,7 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
-    public void OnStreamEvent(ChatStreamEvent streamEvent)
+    public void OnStreamEvent(ChatStreamEvent streamEvent, int? estimatedTokens = null)
     {
         lock (_gate)
         {
@@ -1417,7 +1416,7 @@ public sealed partial class SessionRenderer : IDisposable
                 case ChatReasoningTextDelta reasoning when reasoning.Text.Length > 0:
                     OpenLiveUnlocked(TranscriptKind.Thinking);
                     var reasoningText = _log.AppendLive(TranscriptKind.Thinking, _reasoningText.Next(reasoning));
-                    _streamedCharacters += reasoning.Text.Length;
+                    _streamedTokens = estimatedTokens ?? 0;
                     SetTurnActivityUnlocked("Thinking", ProgressText.Thinking);
                     if (_log.VerboseThinking && reasoningText.Length > 0)
                     {
@@ -1428,7 +1427,7 @@ public sealed partial class SessionRenderer : IDisposable
                 case ChatTextDelta text when text.Text.Length > 0:
                     OpenLiveUnlocked(TranscriptKind.Assistant);
                     var assistantText = _log.AppendLive(TranscriptKind.Assistant, text.Text);
-                    _streamedCharacters += text.Text.Length;
+                    _streamedTokens = estimatedTokens ?? 0;
                     SetTurnActivityUnlocked("Writing", ProgressText.Writing);
                     if (assistantText.Length > 0)
                     {
@@ -1462,7 +1461,7 @@ public sealed partial class SessionRenderer : IDisposable
         lock (_gate)
         {
             DiscardLiveUnlocked();
-            _streamedCharacters = 0;
+            _streamedTokens = 0;
             _retryUntil = EventTime + attempt.Delay;
             _retryAttempt = attempt.Attempt;
             SetTurnActivityUnlocked("Retrying", ProgressText.Retrying(attempt.Attempt, attempt.Delay));
@@ -1531,7 +1530,7 @@ public sealed partial class SessionRenderer : IDisposable
             _chrome.ActiveTools = string.Join(", ", _toolCallNames.Values.Distinct());
             _chrome.RequestStarted = _toolCallNames.Count == 0 ? EventTime : null;
             _chrome.ToolCount += results.Count;
-            _streamedCharacters = 0;
+            _streamedTokens = 0;
             SetTurnActivityUnlocked("Running", ProgressText.WaitingForModel);
             PaintUnlocked(force: true);
         }
@@ -3716,7 +3715,7 @@ public sealed partial class SessionRenderer : IDisposable
 
     private void RefreshTokenEstimateUnlocked()
     {
-        if (!_showEstimatedTokens
+        if (!_showEstimatedTokens || _streamedTokens == 0
             || (_chrome.Progress != ProgressText.Thinking
                 && _chrome.Progress != ProgressText.Writing))
         {
@@ -3724,8 +3723,7 @@ public sealed partial class SessionRenderer : IDisposable
             return;
         }
 
-        _chrome.TokenEstimate = UsageText.FormatEstimate(
-            TokenEstimator.Characters(_streamedCharacters));
+        _chrome.TokenEstimate = UsageText.FormatEstimate(_streamedTokens);
     }
 
     private bool FallbackStreamVisible(string streamKind) =>

@@ -882,7 +882,7 @@ Top-level fields:
 | `todoBar` | Show the pinned `Todos` bar above the status bar (default `true`; omitted when on) |
 | `theme` | Color theme name: built-in `default` (same as `dark`), `dark`, `light`, or a file `~/.crystal/themes/<name>.json` (omitted when `default`). Set with `/theme`. It can also be an object, `{"name": "night", "approvalColors": false}`. `approvalColors` (default `true`) colors the approval mode in the status bar with the theme's `approval` colors; `false` paints it with `chrome` whatever the theme sets. Edit `config.json`; there is no slash command. The object is written only while `approvalColors` is `false`; otherwise `theme` stays a plain name. A missing or invalid file is reported and the built-in colors stay |
 | `todoBarRows` | Items the pinned `Todos` bar shows before `+N more`, from 3 to 10 (default `4`; omitted when 4). Other values refuse startup |
-| `estimatedTokens` | Show a live four-characters-per-token estimate on the progress row during Thinking and Writing (default `false`) |
+| `estimatedTokens` | Show a live estimate from the selected offline estimator on the progress row during Thinking and Writing (default `false`) |
 | `verboseResults` | Parent switch for success result panels (default `true`; omitted when on). Off hides every success result already on screen, including read, search, skill, edit, write, bash, and background bash. Does not hide Tool cards; those follow `verboseCalls`. Failures stay. `verboseTools` and `verboseCommands` do not draw results while this is off. `crystal run` does not read it |
 | `verboseCalls` | Show Tool cards (default `true`; omitted when on). Off hides every Tool card already on screen: read, search, edit, write, bash, background bash, and external tools such as Apply Patch. Success and failure results stay. Independent of `verboseResults`, `verboseTools`, and `verboseCommands`. `crystal run` does not read it |
 | `verboseTools` | While `verboseResults` is on, show read, search, and skill result panels (default `true`; omitted when on). Edit and write results stay. No visible effect while `verboseResults` is off |
@@ -2370,7 +2370,7 @@ under `/prompts`.
 Unknown `/` text prints `unknown command`. `/cd` with no argument
 prints the current workspace root. `/cd` only accepts a directory
 that already exists. `/tokens` with no argument toggles the live
-progress-row estimate (four characters per token, prefixed with `~`).
+progress-row estimate (prefixed with `~`). Thinking and Writing share a running total for each model attempt.
 It is not provider-billed usage. The choice is written to `config.json`.
 
 `/status full` includes diagnostics for all built-in protocols and plugin
@@ -3468,5 +3468,5 @@ Set `tokenEstimator` in `config.json` using one of these objects.
 The built-in adaptive learner keeps numeric statistics in `~/.crystal/estimators`
 across sessions and workspaces. Close all CrystalCode processes before removing
 that directory to reset all estimator state, including plugin learning.
-Changing the selection keeps existing learning data. The progress display
-controlled by `/tokens` and provider API counting are independent.
+Changing the selection keeps existing learning data. The `/tokens` switch controls visibility of the running estimate. Provider
+API counting remains independent.

@@ -18,6 +18,24 @@ namespace CrystalCode.Engine.Tests.Sessions;
 /// </summary>
 public sealed class CodingSessionHeadlessTests
 {
+    [Theory]
+    [InlineData("classic", 3)]
+    [InlineData("heuristic", 2)]
+    [InlineData("provider", 5)]
+    public async Task StreamProgress_UsesSelectedEstimator(string type, int expected)
+    {
+        var selection = type == "provider" ? new EstimatorSelection(type) : new EstimatorSelection("builtin", type);
+        var client = new ScriptedStreamingClient(TextRound("abcdefghij"));
+        using var session = new HeadlessSession(client, settings: HeadlessSession.ScriptedSettings()
+            .WithTokenEstimator(selection).WithEstimatedTokens(true));
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("first");
+
+        var delta = Assert.Single(session.Observer.Events.OfType<StreamReceived>(),
+            item => item.StreamEvent is ChatTextDelta);
+        Assert.Equal(expected, delta.EstimatedTokens);
+    }
+
     [Fact]
     public async Task Estimator_SelectionOnlyAffectsNextLaunch()
     {

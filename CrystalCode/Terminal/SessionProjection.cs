@@ -216,7 +216,7 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.BeginTurn();
                 break;
             case StreamReceived stream:
-                _renderer.OnStreamEvent(stream.StreamEvent);
+                _renderer.OnStreamEvent(stream.StreamEvent, stream.EstimatedTokens);
                 break;
             case RetryScheduled retry:
                 _renderer.OnRetry(retry.Attempt);

@@ -18,6 +18,7 @@ internal sealed class EstimationScope : IDisposable
     private readonly EstimatorStore? _store;
     private readonly Action<string> _note;
     private ITokenEstimator? _estimator;
+    private StreamEstimate? _stream;
     private readonly AsyncLocal<bool> _estimating = new();
     private ImmutableArray<double> _state = [];
 
@@ -61,6 +62,36 @@ internal sealed class EstimationScope : IDisposable
     }
 
     internal static EstimationScope? Current => Slot.Value;
+
+    internal void ResetStream() => _stream = null;
+
+    internal int? Progress(ChatStreamEvent item)
+    {
+        var delta = item switch
+        {
+            ChatReasoningTextDelta reasoning => reasoning.Text,
+            ChatTextDelta text => text.Text,
+            _ => null
+        };
+        if (string.IsNullOrEmpty(delta))
+        {
+            return null;
+        }
+
+        if (_stream is null)
+        {
+            try
+            {
+                _stream = new StreamEstimate(_estimator, _model, _state);
+            }
+            catch (Exception)
+            {
+                _stream = new StreamEstimate(null, _model, []);
+            }
+        }
+
+        return _stream.Append(delta);
+    }
 
     internal int? Estimate(string text)
     {

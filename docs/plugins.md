@@ -391,6 +391,14 @@ modalities and thinking settings. Text may include private prompts, code and
 tool output. Implementations run in process and must be fast, thread-safe and
 offline. Do not log text or put it in state.
 
+For incremental progress implement `IStreamingTokenEstimator`. `CreateStream`
+receives model facts and the current state. Return a fresh function that
+accepts each new reasoning or writing string and returns the cumulative count.
+A null or invalid result or an exception switches that attempt to classic.
+Without this interface the host estimates buffered text with `Estimate`,
+committing each block once it reaches 256 UTF-16 code units. This bounds
+rescanning but can introduce rounding differences at block boundaries.
+
 Implement `ITrainableTokenEstimator` for host-managed persistence. `Learn`
 receives the model, one complete plain assistant reply, its reported output
 token count and the latest state. Return the same array to skip, or a new

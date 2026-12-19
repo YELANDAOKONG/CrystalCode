@@ -3,6 +3,7 @@ using System.Text.Json;
 
 using Crystal;
 using Crystal.Chat;
+using Crystal.Reasoning;
 using CrystalCode.Engine.Compaction;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Estimation;
@@ -19,6 +20,58 @@ public sealed class EstimatorTests
 {
     private static PluginModel Model(string provider = "provider", string name = "model", string path = "v1") =>
         new(provider, "responses", name, 10000, 4000, "off", false, baseUri: new Uri($"https://example.test/{path}"));
+
+    [Theory]
+    [InlineData("classic")]
+    [InlineData("heuristic")]
+    [InlineData("adaptive")]
+    public void Progress_MatchesWholeTextAcrossSplitRunsAndUnicode(string name)
+    {
+        using var home = new TemporaryHome();
+        using var scope = new EstimationScope(home.Home, Model(), new("builtin", name), () => null, Assert.Fail);
+        const string text = "abcdeFGHIJKLM123456789  {}你好😀\r\n끝";
+        var count = scope.Progress(new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abc"));
+        Assert.Equal(1, count);
+        foreach (var c in text.Skip(3))
+        {
+            count = scope.Progress(new ChatTextDelta(0, 1, ChatRole.Assistant, c.ToString()));
+        }
+
+        Assert.Equal(TokenEstimator.Text(text), count);
+        scope.ResetStream();
+        Assert.Equal(1, scope.Progress(new ChatTextDelta(0, 0, ChatRole.Assistant, "x")));
+    }
+
+    [Fact]
+    public void Progress_FailureFallsBackForTheEntireAttempt()
+    {
+        var stream = new StreamEstimate(new FailingStreamEstimator(), Model(), []);
+        Assert.Equal(10, stream.Append("abcd"));
+        Assert.Equal(3, stream.Append("你好"));
+        Assert.Equal(4, stream.Append("abcd"));
+    }
+
+    [Fact]
+    public void Progress_NonStreamingPluginCommitsBoundedBlocks()
+    {
+        var stream = new StreamEstimate(new LearningEstimator(), Model(), []);
+        Assert.Equal(5, stream.Append("a"));
+        Assert.Equal(5, stream.Append(new string('b', 255)));
+        Assert.Equal(10, stream.Append("c"));
+    }
+
+    [Fact]
+    public void Progress_UsesTheAdaptiveSnapshot()
+    {
+        var estimator = new AdaptiveEstimator();
+        var text = new string('字', 100);
+        var state = estimator.Learn(Model(), text, 60, []);
+        var stream = new StreamEstimate(estimator, Model(), state);
+        stream.Append(text[..50]);
+        var result = stream.Append(text[50..]);
+        Assert.Equal(estimator.Estimate(Model(), text, state), result);
+        Assert.True(result < 100);
+    }
 
     [Fact]
     public void Store_IsolatesEveryIdentityAndMergesUpdates()

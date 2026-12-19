@@ -2485,7 +2485,12 @@ provider-reported usage remains authoritative.
 Engine binds an offline text estimator to the asynchronous turn, including
 child turns with their own model facts, and to post-turn and manual compaction.
 The selection is process-local. Saving a new selection only changes persisted
-settings. The terminal streaming character counter remains independent.
+settings. Thinking and Writing use the same model-bound estimator. Engine
+publishes the running total on text and reasoning deltas in
+`StreamReceived.EstimatedTokens`. Retry and round start reset the accumulator.
+Built-ins preserve run boundaries across deltas, including split surrogate
+pairs. A failed streaming callback falls back to the full classic total for
+that attempt. Progress never trains an estimator or contributes to usage.
 Protocol factories can implement `IProviderTokenEstimator`. The override,
 built-in and disk factory lookup follows chat routing. Auto silently uses
 classic when no factory offers an estimator. An explicit unavailable choice
@@ -3438,7 +3443,7 @@ written.
 still contains them is read, the values are ignored, and the next preference
 save omits both keys. Selection lives in each directory's `prompt.json`.
 
-`estimatedTokens` shows a live four-characters-per-token estimate on
+`estimatedTokens` shows a live offline token estimate on
 the progress row during Thinking and Writing (default `false`). The
 label is prefixed with `~` so it is not mistaken for provider usage.
 `/tokens` toggles it, or sets `on` / `off`. A successful change writes

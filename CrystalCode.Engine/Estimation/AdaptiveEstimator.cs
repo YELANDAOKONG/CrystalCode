@@ -5,7 +5,7 @@ using CrystalCode.Plugins.Models;
 
 namespace CrystalCode.Engine.Estimation;
 
-internal sealed class AdaptiveEstimator : ITrainableTokenEstimator
+internal sealed class AdaptiveEstimator : ITrainableTokenEstimator, IStreamingTokenEstimator
 {
     private const int Width = TextFeatures.Count;
     private const int Offset = Width * Width;
@@ -19,8 +19,16 @@ internal sealed class AdaptiveEstimator : ITrainableTokenEstimator
     public int StateVersion => 1;
 
     public int? Estimate(PluginModel model, string text, ImmutableArray<double> state)
+        => Evaluate(TextFeatures.Measure(text), state);
+
+    public Func<string, int?> CreateStream(PluginModel model, ImmutableArray<double> state)
     {
-        var features = TextFeatures.Measure(text);
+        var features = new TextFeatures();
+        return delta => Evaluate(features.Append(delta), state);
+    }
+
+    private int? Evaluate(double[] features, ImmutableArray<double> state)
+    {
         double total = 0;
         lock (_weights)
         {

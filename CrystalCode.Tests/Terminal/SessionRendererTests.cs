@@ -217,9 +217,9 @@ public sealed class SessionRendererTests
         var renderer = new SessionRenderer { ShowEstimatedTokens = true };
 
         renderer.OnStreamEvent(
-            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abcdefgh"));
+            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abcdefgh"), estimatedTokens: 7);
 
-        Assert.Equal("~2 Tokens", renderer.ChromeTokenEstimate);
+        Assert.Equal("~7 Tokens", renderer.ChromeTokenEstimate);
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed class SessionRendererTests
         var renderer = new SessionRenderer();
 
         renderer.OnStreamEvent(
-            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abcdefgh"));
+            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abcdefgh"), estimatedTokens: 7);
 
         Assert.Equal(string.Empty, renderer.ChromeTokenEstimate);
     }
@@ -238,7 +238,7 @@ public sealed class SessionRendererTests
     {
         var renderer = new SessionRenderer { ShowEstimatedTokens = true };
         renderer.OnStreamEvent(
-            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abcdefgh"));
+            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "abcdefgh"), estimatedTokens: 7);
 
         renderer.ShowEstimatedTokens = false;
 
