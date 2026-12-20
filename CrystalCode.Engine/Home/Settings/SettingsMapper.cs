@@ -305,7 +305,9 @@ internal static class SettingsMapper
                             shape.OmitMaxOutputTokens,
                             shape.SystemAsDeveloper,
                             shape.SessionAffinity,
-                            shape.PromptCacheKey)
+                            shape.PromptCacheKey,
+                            shape.TurnAffinity,
+                            shape.ClientRequestId)
                         : null,
                     body: BodySettings.Read(modelEntry.Body, $"Model '{model}' on provider '{name}'"),
                     nativeTools: modelEntry.NativeTools);
@@ -394,7 +396,9 @@ internal static class SettingsMapper
                         OmitMaxOutputTokens = responses.OmitMaxOutputTokens,
                         SystemAsDeveloper = responses.SystemAsDeveloper,
                         SessionAffinity = responses.SessionAffinity,
-                        PromptCacheKey = responses.PromptCacheKey
+                        PromptCacheKey = responses.PromptCacheKey,
+                        TurnAffinity = responses.TurnAffinity,
+                        ClientRequestId = responses.ClientRequestId
                     }
                     : null,
                 ServiceTiers = settings.ServiceTiers.Count == 0

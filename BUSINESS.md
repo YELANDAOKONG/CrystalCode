@@ -691,8 +691,11 @@ separate library with no terminal code. The product can:
 - send system prompts as developer messages by default for official OpenAI
   Responses models so the provider can cache stable instructions. Models can
   override the format, and compatible gateways can opt in;
-- send session affinity by default for official ChatGPT account Responses
-  calls and allow a per-model opt-in to a prompt cache key;
+- keep official ChatGPT Responses requests on the same session route and
+  reuse a server-provided route within each turn by default. Official OpenAI
+  API-key and ChatGPT models use automatic cache routing on GPT-5.6 and
+  later and a stable prompt cache key otherwise. Operators can override
+  routing and request tracing per model;
 - reuse the live system prompt across ordinary turns. Its default clock
   block shows the local date. Templates can use `{{datetime}}` for the date
   and time or `{{time}}` for the time of day;

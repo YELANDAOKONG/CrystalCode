@@ -22,6 +22,8 @@ internal sealed class ProviderUsageLedger
         _sessionCache = sessionCache;
     }
 
+    public object TurnIdentity { get; } = new();
+
     public string SessionId { get; }
 
     public ProviderUsageLedger NextTurn() => new(SessionId, _sessionCache);

@@ -39,6 +39,8 @@ internal sealed class ChildTurnObserver(
     public ContextAnchor? Anchor { get; private set; }
     public TokenUsage? UsageAfterCompaction { get; private set; } = SessionMapper.ReadUsage(initial.Usage);
     public int ContextWindow { get; set; }
+    public object TurnIdentity { get; } = new();
+
     public TurnResult? Result { get; private set; }
     public int SummaryCalls => _extraModelCalls;
 

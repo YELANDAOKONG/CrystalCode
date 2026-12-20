@@ -18,6 +18,53 @@ namespace CrystalCode.Connections.Tests;
 public sealed class ProviderCredentialTests
 {
     [Theory]
+    [InlineData("gpt-5.5", null, true)]
+    [InlineData("gpt-5.6", null, false)]
+    [InlineData("gpt-5.10-mini", null, false)]
+    [InlineData("gpt-6", null, false)]
+    [InlineData("gpt-6.3-astra", true, true)]
+    [InlineData("gpt-5.5", false, false)]
+    public void ResponsesFactory_UsesModelRoutingUnlessOverridden(string model, bool? setting, bool expected)
+    {
+        var provider = new ProviderDefinition(
+            new ProviderName("api"), ProviderProtocol.Responses, new Uri("https://api.openai.com/v1/"),
+            new Dictionary<string, ModelSettings>
+            {
+                [model] = new(64000, responses: new ResponsesRequestSettings(
+                    PromptCacheKey: setting, TurnAffinity: true, ClientRequestId: true))
+            });
+        var settings = new HarnessSettings(
+            provider.Name, model, CrystalCode.Engine.Approvals.ApprovalMode.Default,
+            HarnessSettings.DefaultCompactionThreshold, new ProviderCatalog([provider]));
+        var shape = ResponsesClientFactory.CreateOptions(settings, new ProviderCredential("test-key")).RequestShape;
+        Assert.Equal(expected, shape.PromptCacheKey);
+        Assert.False(shape.TurnAffinity);
+        Assert.True(shape.ClientRequestId);
+    }
+
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(null, true, false)]
+    [InlineData(false, false, false)]
+    public async Task ResponsesFactory_ScopesTurnRoutingIndependentlyOfRequestIds(
+        bool? turnAffinity, bool auxiliary, bool expected)
+    {
+        var capture = new CaptureInner();
+        var credential = new ProviderCredential(string.Empty, new MarkingHandler { InnerHandler = capture });
+        var settings = AccountSettings(
+            responses: new ResponsesRequestSettings(TurnAffinity: turnAffinity, ClientRequestId: false),
+            baseUri: new Uri("https://api.openai.com/v1/"), integration: "chatgpt");
+        var turn = new object();
+        var client = new ResponsesClientFactory().Create(settings, credential,
+            () => new ProviderRequestContext("main", null, _ => { }, auxiliary) { TurnIdentity = turn });
+        using var disposable = (IDisposable)client;
+        await client.CompleteAsync(new ChatRequest([new ChatMessage(ChatRole.User, "go")]));
+        Assert.Same(expected ? turn : null, capture.TurnIdentity);
+        Assert.Null(capture.ClientRequestId);
+        Assert.NotNull(capture.Affinity);
+    }
+
+    [Theory]
     [InlineData(false, false, null, false)]
     [InlineData(false, true, null, true)]
     [InlineData(true, true, null, true)]
@@ -76,7 +123,7 @@ public sealed class ProviderCredentialTests
         Assert.Equal("user", input[^1].GetProperty("role").GetString());
         Assert.False(root.TryGetProperty("max_output_tokens", out _));
         Assert.Equal(officialEndpoint, root.GetProperty("stream").GetBoolean());
-        Assert.False(root.TryGetProperty("prompt_cache_key", out _));
+        Assert.Equal(officialEndpoint, root.TryGetProperty("prompt_cache_key", out _));
         if (expectDeveloper)
         {
             Assert.False(root.TryGetProperty("instructions", out _));
@@ -241,7 +288,8 @@ public sealed class ProviderCredentialTests
 
         using var body = JsonDocument.Parse(Assert.IsType<string>(capture.Body));
         Assert.False(body.RootElement.GetProperty("stream").GetBoolean());
-        Assert.False(body.RootElement.TryGetProperty("prompt_cache_key", out _));
+        Assert.Equal(endpoint.StartsWith("https://api.openai.com/", StringComparison.Ordinal),
+            body.RootElement.TryGetProperty("prompt_cache_key", out _));
         Assert.Null(capture.Affinity);
         Assert.Null(capture.Thread);
         Assert.Null(capture.ClientRequestId);
@@ -363,6 +411,7 @@ public sealed class ProviderCredentialTests
 
         public string? Affinity { get; private set; }
         public string? Thread { get; private set; }
+        public object? TurnIdentity { get; private set; }
         public string? ClientRequestId { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -375,6 +424,7 @@ public sealed class ProviderCredentialTests
             Body = request.Content is { } content ? await content.ReadAsStringAsync(cancellationToken) : null;
             Affinity = HeaderValue(request, "session-id");
             Thread = HeaderValue(request, "thread-id");
+            TurnIdentity = request.Options.TryGetValue(ProviderHttpRequestOptions.TurnIdentity, out var turn) ? turn : null;
             ClientRequestId = HeaderValue(request, "x-client-request-id");
             const string response = """
                 {"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1200,"output_tokens":5,"input_tokens_details":{"cached_tokens":1024,"cache_write_tokens":100},"output_tokens_details":{"reasoning_tokens":2}}}

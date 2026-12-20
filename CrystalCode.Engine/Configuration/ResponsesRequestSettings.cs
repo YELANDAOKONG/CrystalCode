@@ -18,11 +18,15 @@ namespace CrystalCode.Engine.Configuration;
 /// Send system messages as developer messages in input, overriding <c>SystemAsInstructions</c>.
 /// </param>
 /// <param name="SessionAffinity">Send conversation routing headers on the official ChatGPT endpoint.</param>
-/// <param name="PromptCacheKey">Send a conversation-derived cache key on the official ChatGPT endpoint.</param>
+/// <param name="PromptCacheKey">Send a conversation-derived cache key for official OpenAI API keys and ChatGPT.</param>
+/// <param name="TurnAffinity">Reuse the ChatGPT route within a single turn.</param>
+/// <param name="ClientRequestId">Generate a unique request ID for each attempt.</param>
 public sealed record ResponsesRequestSettings(
     bool? SystemAsInstructions = null,
     bool? IncludeEncryptedReasoning = null,
     bool? OmitMaxOutputTokens = null,
     bool? SystemAsDeveloper = null,
     bool? SessionAffinity = null,
-    bool? PromptCacheKey = null);
+    bool? PromptCacheKey = null,
+    bool? TurnAffinity = null,
+    bool? ClientRequestId = null);

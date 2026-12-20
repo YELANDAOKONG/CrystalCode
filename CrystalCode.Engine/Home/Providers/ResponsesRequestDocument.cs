@@ -15,5 +15,9 @@ internal sealed class ResponsesRequestDocument
 
     public bool? SessionAffinity { get; set; }
 
+    public bool? TurnAffinity { get; set; }
+
+    public bool? ClientRequestId { get; set; }
+
     public bool? PromptCacheKey { get; set; }
 }

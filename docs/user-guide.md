@@ -1208,7 +1208,8 @@ By default, requests carry session routing headers. A resumed conversation
 keeps its identity. Each child Agent has its own thread and shares its
 parent's session affinity. Clearing or forking a session starts with a new
 identity. Resuming an inherited child on a fork uses that fork's route.
-You can opt a model into sending a matching `prompt_cache_key`.
+If ChatGPT returns a turn route, Crystal Code reuses it for later tool
+rounds in that turn. A new turn or child invocation starts without it.
 
 ```json
 {
@@ -1255,11 +1256,24 @@ The former `omitSampling` name is rejected when the file loads. `includeEncrypte
 to `true` and asks for encrypted reasoning so it can be replayed. Another
 protocol rejects a `responses` object.
 
-For the official ChatGPT account endpoint, set `responses.sessionAffinity`
-to `false` to disable the generated routing headers. Set
-`responses.promptCacheKey` to `true` to send the cache key. The defaults
-are `true` and `false` respectively. The switches are independent, and
-their settings apply only to this account integration on the official endpoint.
+For official OpenAI Responses models, omit these per-model `responses`
+switches to use the defaults below. Set a switch to `true` or `false` to
+override it. Custom endpoints keep their existing request format.
+
+| Switch | ChatGPT account | OpenAI API key |
+| --- | --- | --- |
+| `sessionAffinity` sends stable `session-id` and `thread-id` headers | On | Unsupported |
+| `turnAffinity` echoes a server-provided `x-codex-turn-state` within a turn | Follows `sessionAffinity` | Unsupported |
+| `clientRequestId` generates a unique `x-client-request-id` per attempt | Follows `sessionAffinity` | Off |
+| `promptCacheKey` sends a stable `prompt_cache_key` | Model dependent | Model dependent |
+
+[OpenAI cache routing](https://developers.openai.com/api/docs/guides/prompt-caching)
+is automatic for GPT-5.6 and later. Crystal Code omits the key by default
+for these numbered models, including variants such as `gpt-5.6-mini`.
+Earlier models and unrecognized aliases default to sending the key.
+For an alias pointing to a newer model, set `promptCacheKey` to `false`
+to use automatic routing without separating cache accounting by session.
+Explicit request headers and body overrides still take precedence.
 
 A personal and a work account use separate provider names, each with its own
 login. Then run `crystal login chatgpt-personal`.

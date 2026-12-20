@@ -20,6 +20,8 @@ namespace CrystalCode.Providers.Responses;
 /// </param>
 /// <param name="SessionAffinity">Send session and thread routing headers.</param>
 /// <param name="PromptCacheKey">Send a stable key derived from the session identity.</param>
+/// <param name="TurnAffinity">Reuse the ChatGPT route within a single turn.</param>
+/// <param name="ClientRequestId">Generate a unique request ID for each attempt.</param>
 public sealed record ResponsesRequestShape(
     bool SystemAsInstructions = false,
     bool IncludeEncryptedReasoning = true,
@@ -27,7 +29,9 @@ public sealed record ResponsesRequestShape(
     bool SystemAsDeveloper = false,
     bool CompleteOverStream = false,
     bool SessionAffinity = false,
-    bool PromptCacheKey = false)
+    bool PromptCacheKey = false,
+    bool TurnAffinity = false,
+    bool? ClientRequestId = null)
 {
     internal bool UseTopLevelInstructions => SystemAsInstructions && !SystemAsDeveloper;
 

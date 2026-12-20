@@ -27,6 +27,15 @@ internal static class ResponsesRequestRouting
         {
             request.Headers.Add("session-id", Affinity(context));
             request.Headers.Add("thread-id", Thread(context));
+        }
+
+        if (shape.TurnAffinity && context is { IsAuxiliary: false, TurnIdentity: { } turn })
+        {
+            request.Options.Set(ProviderHttpRequestOptions.TurnIdentity, turn);
+        }
+
+        if (shape.ClientRequestId ?? shape.SessionAffinity)
+        {
             var requestId = Guid.NewGuid().ToString("N");
             request.Headers.Add(RequestIdHeader, requestId);
             request.Options.Set(ProviderHttpRequestOptions.AdditionalAttempt, retry =>

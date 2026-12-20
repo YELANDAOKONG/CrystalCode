@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Authentication.Interfaces;
@@ -16,6 +17,8 @@ namespace CrystalCode.Authentication.ChatGpt;
 /// </summary>
 internal sealed class ChatGptAuthHandler : DelegatingHandler
 {
+    private const string TurnHeader = "x-codex-turn-state";
+    private readonly ConditionalWeakTable<object, ChatGptTurnState> _turns = new();
     private static readonly TimeSpan Skew = TimeSpan.FromMinutes(2);
 
     private readonly ProviderName _provider;
@@ -47,20 +50,24 @@ internal sealed class ChatGptAuthHandler : DelegatingHandler
             await request.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var token = await GetAccessTokenAsync(rejected: null, cancellationToken).ConfigureAwait(false);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var login = await GetLoginAsync(rejected: null, cancellationToken).ConfigureAwait(false);
+        var state = request.Options.TryGetValue(ProviderHttpRequestOptions.TurnIdentity, out var turn)
+            && request.RequestUri?.AbsoluteUri == "https://api.openai.com/v1/responses"
+            && !request.Headers.Contains(TurnHeader)
+            ? _turns.GetValue(turn, static _ => new ChatGptTurnState())
+            : null;
         cancellationToken.ThrowIfCancellationRequested();
         request.Options.Set(ProviderHttpRequestOptions.InferenceAttempts, 1);
-        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var response = await SendAttemptAsync(request, login, state, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.Unauthorized)
         {
             return response;
         }
 
         response.Dispose();
-        var renewed = await GetAccessTokenAsync(rejected: token, cancellationToken).ConfigureAwait(false);
+        var renewed = await GetLoginAsync(rejected: login.AccessToken, cancellationToken).ConfigureAwait(false);
         using var retry = await CloneAsync(request, cancellationToken).ConfigureAwait(false);
-        retry.Headers.Authorization = new AuthenticationHeaderValue("Bearer", renewed);
+
         if (request.Options.TryGetValue(ProviderHttpRequestOptions.AdditionalAttempt, out var prepareRetry))
         {
             prepareRetry(retry);
@@ -68,23 +75,57 @@ internal sealed class ChatGptAuthHandler : DelegatingHandler
 
         cancellationToken.ThrowIfCancellationRequested();
         request.Options.Set(ProviderHttpRequestOptions.InferenceAttempts, 2);
-        return await base.SendAsync(retry, cancellationToken).ConfigureAwait(false);
+        return await SendAttemptAsync(retry, renewed, state, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<string> GetAccessTokenAsync(string? rejected, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAttemptAsync(
+        HttpRequestMessage request, ChatGptCredentialRecord login, ChatGptTurnState? state,
+        CancellationToken cancellationToken)
+    {
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
+        var route = state?.Read(login.Subject);
+        if (route is not null)
+        {
+            request.Headers.Add(TurnHeader, route);
+        }
+
+        try
+        {
+            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (state is not null && response.IsSuccessStatusCode
+                && response.Headers.TryGetValues(TurnHeader, out var values)
+                && values.ToArray() is [var value] && value.Length > 0
+                && value.All(c => c is >= '!' and <= '~'))
+            {
+                state.Remember(login.Subject, value);
+            }
+
+            return response;
+        }
+        finally
+        {
+            // A 401 retry must choose its route after resolving the new login.
+            if (route is not null)
+            {
+                request.Headers.Remove(TurnHeader);
+            }
+        }
+    }
+
+    private async Task<ChatGptCredentialRecord> GetLoginAsync(string? rejected, CancellationToken cancellationToken)
     {
         if (rejected is null
             && _cached is { } cached
             && cached.IsFresh(_clock.GetUtcNow(), Skew))
         {
-            return cached.AccessToken;
+            return cached;
         }
 
         var record = await _vault.RunExclusiveAsync(
             token => RenewAsync(rejected, token),
             cancellationToken).ConfigureAwait(false);
         _cached = record;
-        return record.AccessToken;
+        return record;
     }
 
     private async Task<ChatGptCredentialRecord> RenewAsync(string? rejected, CancellationToken cancellationToken)

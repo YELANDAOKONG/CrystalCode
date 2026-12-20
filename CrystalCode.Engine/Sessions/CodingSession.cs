@@ -5120,6 +5120,7 @@ public sealed class CodingSession : ITurnObserver
             },
             IsAuxiliary: auxiliary)
         {
+            TurnIdentity = auxiliary ? null : _events.Child?.TurnIdentity ?? ledger.TurnIdentity,
             NativeTools = SelectNativeTools(settings, purpose, child is not null),
             ReportAttachmentUpload = auxiliary ? null : uploading =>
                 PublishToolEvent(new ActivityChanged(uploading ? SessionActivity.Uploading : SessionActivity.WaitingForModel))

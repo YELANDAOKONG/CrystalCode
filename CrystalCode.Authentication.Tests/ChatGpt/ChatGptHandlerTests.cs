@@ -11,6 +11,32 @@ namespace CrystalCode.Authentication.Tests.ChatGpt;
 public sealed class ChatGptHandlerTests
 {
     [Fact]
+    public async Task Send_ReusesFirstRouteOnlyWithinOneTurnIncludingAuthenticationRetries()
+    {
+        using var fixture = new ChatGptFixture();
+        await fixture.SignInAsync();
+        var inference = new InferenceServer();
+        using var client = Client(fixture, inference);
+
+        async Task SendAsync(object turn, string path = "responses")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"https://api.openai.com/v1/{path}");
+            request.Options.Set(ProviderHttpRequestOptions.TurnIdentity, turn);
+            using var response = await client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+        }
+
+        var main = new object();
+        await SendAsync(main);
+        inference.RejectToken = "access-1";
+        await SendAsync(main);
+        await SendAsync(new object());
+        await SendAsync(main, "responses/input_tokens");
+        await SendAsync(main);
+        Assert.Equal([null, "route-1", "route-1", null, null, "route-1"], inference.Routes);
+    }
+
+    [Fact]
     public async Task Send_AttachesTheSavedAccessToken()
     {
         using var fixture = new ChatGptFixture();
@@ -180,6 +206,8 @@ public sealed class ChatGptHandlerTests
     {
         public List<string> Authorizations { get; } = [];
 
+        public List<string?> Routes { get; } = [];
+
         public List<string> Bodies { get; } = [];
 
         public List<string> RequestIds { get; } = [];
@@ -196,6 +224,7 @@ public sealed class ChatGptHandlerTests
             lock (Authorizations)
             {
                 Authorizations.Add(authorization);
+                Routes.Add(request.Headers.TryGetValues("x-codex-turn-state", out var routes) ? routes.Single() : null);
                 if (request.Headers.TryGetValues("x-client-request-id", out var values))
                 {
                     RequestIds.Add(values.Single());
@@ -208,9 +237,11 @@ public sealed class ChatGptHandlerTests
             }
 
             await Task.Yield();
-            return RejectEverything || authorization == $"Bearer {RejectToken}"
+            var result = RejectEverything || authorization == $"Bearer {RejectToken}"
                 ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
                 : new HttpResponseMessage(HttpStatusCode.OK);
+            result.Headers.Add("x-codex-turn-state", $"route-{Routes.Count}");
+            return result;
         }
     }
 }

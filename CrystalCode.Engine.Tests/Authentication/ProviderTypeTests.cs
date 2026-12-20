@@ -88,7 +88,7 @@ public sealed class ProviderTypeTests
                     "contextWindow": 64000,
                     "responses": {
                       "systemAsInstructions": true, "omitMaxOutputTokens": false, "systemAsDeveloper": true,
-                      "sessionAffinity": false, "promptCacheKey": true
+                      "sessionAffinity": false, "promptCacheKey": true, "turnAffinity": true, "clientRequestId": false
                     }
                   }
                 }
@@ -100,10 +100,13 @@ public sealed class ProviderTypeTests
         var shape = catalog.Get(ProviderName.Parse("account"))[0].Models["model-a"].Responses;
 
         Assert.Equal(new ResponsesRequestSettings(true, null, false,
-            SystemAsDeveloper: true, SessionAffinity: false, PromptCacheKey: true), shape);
+            SystemAsDeveloper: true, SessionAffinity: false, PromptCacheKey: true,
+            TurnAffinity: true, ClientRequestId: false), shape);
         var written = System.Text.Json.JsonSerializer.Serialize(SettingsMapper.WriteProviders(catalog));
         Assert.Contains("\"responses\"", written, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"systemAsDeveloper\":true", written, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"turnAffinity\":true", written, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"clientRequestId\":false", written, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"sessionAffinity\":false", written, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"promptCacheKey\":true", written, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("includeEncryptedReasoning", written, StringComparison.OrdinalIgnoreCase);

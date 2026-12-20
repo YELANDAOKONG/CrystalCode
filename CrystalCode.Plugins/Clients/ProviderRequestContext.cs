@@ -7,6 +7,9 @@ public sealed record ProviderRequestContext(
     Action<ProviderRequestUsage> ReportUsage,
     bool IsAuxiliary = false)
 {
+    /// <summary>Opaque identity shared only by inference requests in one turn.</summary>
+    public object? TurnIdentity { get; init; }
+
     /// <summary>Native tool declarations authorized for this request, if any.</summary>
     public System.Text.Json.JsonElement? NativeTools { get; init; }
 

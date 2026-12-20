@@ -104,6 +104,29 @@ public sealed class ResponsesClientFactory : IChatClientFactory
             null, settings.EffectiveHttpHeaders, CredentialHttp.Factory(credential));
     }
 
+    // OpenAI routes GPT-5.6 and later automatically. A key on those models
+    // partitions cache accounting. Keep stable routing for unversioned aliases.
+    private static bool UsesAutomaticRouting(string model)
+    {
+        if (!model.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var version = model.AsSpan(4);
+        var suffix = version.IndexOf('-');
+        if (suffix >= 0)
+        {
+            version = version[..suffix];
+        }
+
+        var dot = version.IndexOf('.');
+        var major = dot < 0 ? version : version[..dot];
+        return int.TryParse(major, out var generation)
+            && (generation > 5 || (generation == 5 && dot >= 0
+                && int.TryParse(version[(dot + 1)..], out var minor) && minor >= 6));
+    }
+
     internal static ResponsesOptions CreateOptions(
         HarnessSettings settings,
         ProviderCredential credential)
@@ -121,6 +144,8 @@ public sealed class ResponsesClientFactory : IChatClientFactory
         var officialEndpoint = provider.BaseUri.AbsoluteUri is
             "https://api.openai.com/v1/" or "https://api.openai.com/v1";
         var chatGpt = officialEndpoint && accountEndpoint && provider.Integration == "chatgpt";
+        var openAi = officialEndpoint && (!accountEndpoint || chatGpt);
+        var sessionAffinity = chatGpt && shape?.SessionAffinity != false;
         // Honor an existing explicit choice of system-message format.
         var systemAsDeveloper = shape?.SystemAsDeveloper
             ?? (shape?.SystemAsInstructions is null && officialEndpoint);
@@ -141,8 +166,10 @@ public sealed class ResponsesClientFactory : IChatClientFactory
                 shape?.OmitMaxOutputTokens ?? accountEndpoint,
                 SystemAsDeveloper: systemAsDeveloper,
                 CompleteOverStream: accountEndpoint && officialEndpoint,
-                SessionAffinity: chatGpt && shape?.SessionAffinity != false,
-                PromptCacheKey: chatGpt && shape?.PromptCacheKey == true))
+                SessionAffinity: sessionAffinity,
+                PromptCacheKey: openAi && (shape?.PromptCacheKey ?? !UsesAutomaticRouting(settings.Model)),
+                TurnAffinity: chatGpt && (shape?.TurnAffinity ?? sessionAffinity),
+                ClientRequestId: openAi && (shape?.ClientRequestId ?? sessionAffinity)))
         {
             TokenCounting = settings.ActiveProvider.TokenCounting,
             RequestBody = settings.EffectiveRequestBody

@@ -559,9 +559,26 @@ The switch is independent of sampling and reasoning options.
 Official account-backed Responses calls use SSE for complete and streaming
 operations. A complete call consumes the terminal response internally and
 returns one result to callers such as approval review and compaction.
-Connections enables `responses.sessionAffinity` by default and
-`responses.promptCacheKey` on explicit opt-in for the official endpoint
-with the `chatgpt` integration. These switches apply independently.
+On the official OpenAI endpoint, Connections resolves the model's
+`responses.promptCacheKey` for API keys and the `chatgpt` integration.
+Numeric GPT-5.6 and newer model ids (including suffixed variants) default
+to automatic routing without a key. Earlier models and unknown aliases
+default to a stable key. Explicit booleans override this policy.
+
+ChatGPT enables `responses.sessionAffinity` by default. The defaults for
+`responses.turnAffinity` and `responses.clientRequestId` follow that switch.
+Either can be overridden independently. API keys allow explicit opt-in to
+request IDs. Session and turn headers are restricted to ChatGPT.
+
+The engine supplies an opaque identity for each main turn and each child
+invocation. Auxiliary calls have none. Responses forwards this identity
+as an HTTP request option when turn affinity is enabled. The ChatGPT
+authentication handler remembers the first valid `x-codex-turn-state`
+from a successful official Responses inference for that identity and
+login subject. It echoes the value unchanged on later attempts, including
+401 retries for the same login. A subject change clears the route.
+The handler holds turn identities weakly. No route enters saved history,
+usage reports, token counting, or another turn.
 
 The engine captures provider-neutral request context when the adapter starts
 a request. It supplies the current session id, the parent id for child
@@ -574,11 +591,10 @@ Responses owns the wire mapping and parsing. With session affinity enabled,
 `thread-id` identifies the current conversation. Child threads derive their
 wire identity from both the parent and child ids, so forked children keep
 their saved ids but use distinct routes, including for auxiliary calls.
-`x-client-request-id` is fresh on each attempt, including the automatic
+When enabled, `x-client-request-id` is fresh on each attempt, including the automatic
 authentication retry. With the cache key enabled, `prompt_cache_key` uses
 the same affinity value as `session-id`. Existing explicit HTTP headers
-take precedence over generated headers. API-key and custom endpoints
-retain their existing request shape and transport defaults.
+take precedence over generated headers. Custom endpoints retain their existing request shape and transport defaults.
 
 ### CrystalCode.Authentication
 

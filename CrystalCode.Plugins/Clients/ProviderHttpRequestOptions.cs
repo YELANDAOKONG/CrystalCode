@@ -4,6 +4,9 @@ namespace CrystalCode.Plugins.Clients;
 
 public static class ProviderHttpRequestOptions
 {
+    public static HttpRequestOptionsKey<object> TurnIdentity { get; } =
+        new("CrystalCode.Provider.TurnIdentity");
+
     /// <summary>Allows the adapter to prepare a resend by an authentication handler.</summary>
     public static HttpRequestOptionsKey<Action<HttpRequestMessage>> AdditionalAttempt { get; } =
         new("CrystalCode.Provider.AdditionalHttpAttempt");
