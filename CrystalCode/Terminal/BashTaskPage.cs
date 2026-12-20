@@ -263,21 +263,36 @@ internal sealed class BashTaskPage(
         _ => Theme.Accent
     };
 
-    private void PaintControls(PaintLine[] frame, int width)
+    private int PaintControls(PaintLine[] frame, int width)
     {
+        int Place(PaintLine primary, PaintLine secondary)
+        {
+            var plain = primary.Plain + " " + secondary.Plain;
+            if (TextWidth.Measure(plain) <= width)
+            {
+                frame[^1] = new PaintLine(primary.Markup + " " + secondary.Markup, plain);
+                return 1;
+            }
+
+            frame[^2] = primary.Fit(width);
+            frame[^1] = secondary.Fit(width);
+            return 2;
+        }
+
         if (_confirmationTaskId is { } id)
         {
-            frame[^2] = PaintLine.Colored(Theme.Warning, $"  Stop {id} and its children?").Fit(width);
-            frame[^1] = PaintLine.Colored(Theme.Chrome, "  Y Confirm   N Cancel");
-            return;
+            return Place(
+                PaintLine.Colored(Theme.Warning, $"  Stop {id} and its children?"),
+                PaintLine.Colored(Theme.Chrome, "  Y Confirm   N Cancel"));
         }
         var select = _tasks.Count > 1 ? "↑/↓ Select   " : "";
         var end = Following ? "End Live" : "End Bottom";
         var sidebar = ShowSidebar ? "F10/B Hide List" : "F10/B Show List";
         var follow = Following ? "Space Pause Follow" : "Space Resume Follow";
         var actions = Active ? $"{follow}   S Stop   " : "";
-        frame[^2] = PaintLine.Colored(Theme.Chrome, "  " + (Notice ?? $"{actions}C Copy Log   Esc Close")).Fit(width);
-        frame[^1] = PaintLine.Colored(Theme.Muted, $"  {select}PgUp/PgDn Scroll   Home Top   {end}   {sidebar}").Fit(width);
+        return Place(
+            PaintLine.Colored(Theme.Chrome, "  " + (Notice ?? $"{actions}C Copy Log   Esc Close")),
+            PaintLine.Colored(Theme.Muted, $"  {select}PgUp/PgDn Scroll   Home Top   {end}   {sidebar}"));
     }
 
     internal IReadOnlyList<PaintLine> Paint(int width, int height)
@@ -294,16 +309,18 @@ internal sealed class BashTaskPage(
             return frame;
         }
 
-        PaintControls(frame, width);
+        var footerRows = PaintControls(frame, width);
         var showList = ShowSidebar;
         var wide = showList && width >= WideColumns;
         var left = wide ? Math.Min(MaximumListColumns, width / 3) : 0;
         var detail = width - left;
+        var divider = wide ? PaintLine.Colored(Theme.Rule, "│") : PaintLine.Blank;
+        var listWidth = wide ? left - 2 : width;
         var stride = wide ? 3 : 1;
         var count = 0;
         if (showList)
         {
-            count = wide ? (height - 4) / stride : Math.Min(MaximumStackedTasks, _tasks.Count);
+            count = wide ? (height - footerRows - 2) / stride : Math.Min(MaximumStackedTasks, _tasks.Count);
         }
         var first = Math.Clamp(_index - count / 2, 0, Math.Max(0, _tasks.Count - count));
         for (var i = first; i < Math.Min(first + count, _tasks.Count); i++)
@@ -314,10 +331,10 @@ internal sealed class BashTaskPage(
             var status = StatusLabel(entry.Status);
             var label = wide ? entry.Command : $"{status,-9} {entry.Command}";
             frame[taskRow] = Line(i == _index ? Theme.Selected : Theme.Chrome,
-                $" {marker} {label}", wide ? left - 1 : width);
+                $" {marker} {label}", listWidth);
             if (wide)
             {
-                frame[taskRow + 1] = Line(StatusColor(entry.Status), $"   {status}", left - 1);
+                frame[taskRow + 1] = Line(StatusColor(entry.Status), $"   {status}", listWidth);
             }
         }
 
@@ -325,8 +342,9 @@ internal sealed class BashTaskPage(
         void Write(int row, PaintLine line)
         {
             var before = frame[row];
-            var gap = wide ? new string(' ', left - TextWidth.Measure(before.Plain)) : "";
-            frame[row] = new(before.Markup + gap + line.Markup, before.Plain + gap + line.Plain);
+            var gap = wide ? new string(' ', left - 1 - TextWidth.Measure(before.Plain)) : "";
+            frame[row] = new(before.Markup + gap + divider.Markup + line.Markup,
+                before.Plain + gap + divider.Plain + line.Plain);
         }
 
         var elapsed = (task.FinishedUtc ?? DateTimeOffset.UtcNow) - task.StartedUtc;
@@ -341,7 +359,6 @@ internal sealed class BashTaskPage(
         var padding = new string(' ', available - TextWidth.Measure(identity.Plain));
         Write(start, new PaintLine(summary.Markup + padding + identity.Markup, summary.Plain + padding + identity.Plain));
 
-        const int footerRows = 2;
         const int summaryRows = 3;
         const int cardMargin = 2;
         var cardWidth = detail - cardMargin;

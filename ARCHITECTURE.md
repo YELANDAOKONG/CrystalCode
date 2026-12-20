@@ -1739,7 +1739,9 @@ polling. Server and Bridge still request both kinds of tails.
 Ctrl+B opens a separate background task page. By default the task list
 appears for multiple tasks only. F10 or B overrides visibility for the
 terminal session, including across page reopenings, without affecting the
-transcript sidebar. The list sits alongside the log at 100 columns and above
+transcript sidebar. Footer controls share one row when their measured
+width fits, otherwise two. The remaining rows are available to the list
+and output. The list sits alongside the log at 100 columns and above
 it on narrower screens. The page polls snapshots every 250 ms while open,
 keeps selection by task ID, and follows the last 16384 UTF-16 units.
 Space alone toggles following. Pausing or browsing loads the retained log

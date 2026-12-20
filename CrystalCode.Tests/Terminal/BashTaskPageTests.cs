@@ -9,6 +9,37 @@ namespace CrystalCode.Tests.Terminal;
 
 public sealed class BashTaskPageTests
 {
+    private static string Controls(IReadOnlyList<PaintLine> frame) =>
+        frame[^2].Plain.Contains('╯') ? frame[^1].Plain : frame[^2].Plain + frame[^1].Plain;
+
+    private static string LastOutputRow(IReadOnlyList<PaintLine> frame) =>
+        frame[^2].Plain.Contains('╯') ? frame[^3].Plain : frame[^4].Plain;
+
+    [Fact]
+    public void Controls_UseOneRowExactlyWhenTheyFitAndReturnSpaceToOutput()
+    {
+        var task = Entry("task", 0);
+        var page = new BashTaskPage(() => [task], (_, _, _) => null);
+        page.Refresh(true);
+        var wide = page.Paint(178, 24);
+        Assert.Contains("Space Pause Follow", wide[^1].Plain);
+        Assert.Contains("F10/B Show List", wide[^1].Plain);
+        var exact = TextWidth.Measure(wide[^1].Plain);
+        var fitted = page.Paint(exact, 24);
+        Assert.Equal(wide[^1], fitted[^1]);
+        Assert.Contains("╯", fitted[^2].Plain);
+        var narrow = page.Paint(exact - 1, 24);
+        Assert.Contains("Space Pause Follow", narrow[^2].Plain);
+        Assert.Contains("F10/B Show List", narrow[^1].Plain);
+        Assert.Contains("╯", narrow[^3].Plain);
+
+        page.Handle(Key(ConsoleKey.S));
+        var confirmation = page.Paint(80, 24);
+        Assert.Contains("Stop task", confirmation[^1].Plain);
+        Assert.Contains("N Cancel", confirmation[^1].Plain);
+        Assert.Contains("╯", confirmation[^2].Plain);
+    }
+
     private static BackgroundTaskSnapshot Entry(string id, int end) =>
         new(id, "echo [red] \u001b[31mhello", "/work", BackgroundTaskStatus.Running, null,
             DateTimeOffset.UtcNow, null, 0, end);
@@ -27,9 +58,9 @@ public sealed class BashTaskPageTests
         page.Refresh(true);
         var frame = page.Paint(width, 24);
         Assert.Contains(frame, line => line.Plain.Contains("ready"));
-        Assert.Contains("S Stop", frame[^2].Plain);
-        Assert.Contains("C Copy Log", frame[^2].Plain);
-        Assert.Contains("Space Pause Follow", frame[^2].Plain);
+        Assert.Contains("S Stop", Controls(frame));
+        Assert.Contains("C Copy Log", Controls(frame));
+        Assert.Contains("Space Pause Follow", Controls(frame));
         Assert.All(frame, line =>
         {
             Assert.True(TextWidth.Measure(line.Plain) <= width);
@@ -70,9 +101,9 @@ public sealed class BashTaskPageTests
         Assert.Contains(live, row => row.Plain.Contains("━━━"));
         Assert.Contains(live, row => row.Plain.StartsWith(" ╭─ Output · Following", StringComparison.Ordinal));
         Assert.DoesNotContain(live, row => row.Plain.Contains("› "));
-        Assert.Contains("line 150", live[^4].Plain);
-        Assert.Contains("┃", live[^4].Plain);
-        Assert.Contains("╯", live[^3].Plain);
+        Assert.Contains("line 150", LastOutputRow(live));
+        Assert.Contains("┃", LastOutputRow(live));
+        Assert.Contains(live, line => line.Plain.Contains("╯"));
         Assert.Contains("Home Top", live[^1].Plain);
         Assert.Contains("End Live", live[^1].Plain);
         Assert.DoesNotContain("T Top", live[^1].Plain);
@@ -96,12 +127,12 @@ public sealed class BashTaskPageTests
         var finished = page.Paint(width, height);
         Assert.False(page.Following);
         Assert.DoesNotContain(finished, row => row.Plain.Contains("Following") || row.Plain.Contains("Paused"));
-        Assert.DoesNotContain("S Stop", finished[^2].Plain);
-        Assert.DoesNotContain("Space", finished[^2].Plain);
+        Assert.DoesNotContain("S Stop", Controls(finished));
+        Assert.DoesNotContain("Space", Controls(finished));
         Assert.Contains("End Bottom", finished[^1].Plain);
         Assert.DoesNotContain(finished, row => row.Plain.Contains("━━━"));
         Assert.Contains(finished, row => row.Plain.Contains("Exit 0"));
-        Assert.Contains("line 150", finished[^4].Plain);
+        Assert.Contains("line 150", LastOutputRow(finished));
     }
 
     [Theory]
@@ -115,35 +146,35 @@ public sealed class BashTaskPageTests
         page.Refresh(true);
         page.Paint(width, 24);
         page.Handle(new InputWheel(3));
-        Assert.Contains("row 97", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 97", LastOutputRow(page.Paint(width, 24)));
         page.Refresh(true);
-        Assert.Contains("row 97", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 97", LastOutputRow(page.Paint(width, 24)));
         page.Handle(Key(ConsoleKey.PageUp));
         page.Handle(Key(ConsoleKey.PageDown));
         Assert.True(page.Following);
-        Assert.Contains("row 97", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 97", LastOutputRow(page.Paint(width, 24)));
         text += "\nrow 101";
         page.Refresh(true);
-        Assert.Contains("row 101", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 101", LastOutputRow(page.Paint(width, 24)));
 
         page.Handle(new InputWheel(3));
         page.Handle(Key(ConsoleKey.Spacebar));
         Assert.False(page.Following);
-        Assert.Contains("row 98", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 98", LastOutputRow(page.Paint(width, 24)));
         page.Handle(new InputWheel(-20));
         text += "\nrow 102";
         page.Refresh(true);
-        Assert.Contains("row 101", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 101", LastOutputRow(page.Paint(width, 24)));
         page.Handle(Key(ConsoleKey.L));
-        Assert.Contains("row 102", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 102", LastOutputRow(page.Paint(width, 24)));
         Assert.False(page.Following);
         text += "\nrow 103";
         page.Refresh(true);
         page.Handle(new InputWheel(2));
-        Assert.Contains("row 100", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 100", LastOutputRow(page.Paint(width, 24)));
         page.Handle(Key(ConsoleKey.Spacebar));
         Assert.True(page.Following);
-        Assert.Contains("row 103", page.Paint(width, 24)[^4].Plain);
+        Assert.Contains("row 103", LastOutputRow(page.Paint(width, 24)));
     }
 
     [Theory]
@@ -193,7 +224,7 @@ public sealed class BashTaskPageTests
         var space = new ConsoleKeyInfo(' ', key, false, false, false);
         await SendAsync(space);
         Assert.False(page.Following);
-        Assert.Contains("Space Resume Follow", page.Paint(100, 24)[^2].Plain);
+        Assert.Contains("Space Resume Follow", Controls(page.Paint(100, 24)));
         page.Handle(Key(ConsoleKey.DownArrow));
         Assert.False(page.Following);
         text += "\nsecond";
@@ -202,6 +233,28 @@ public sealed class BashTaskPageTests
         await SendAsync(space);
         Assert.True(page.Following);
         Assert.Contains(page.Paint(100, 24), row => row.Plain.Contains("second"));
+    }
+
+    [Theory]
+    [InlineData(100, 32)]
+    [InlineData(178, 33)]
+    public void Sidebar_DividerSpansDetailsOnlyWhenVisible(int width, int column)
+    {
+        var task = Entry("job", 0) with { Command = new string('x', width) };
+        var page = new BashTaskPage(() => [task], (_, _, _) => null);
+        page.Refresh(true);
+        page.Handle(Key(ConsoleKey.B));
+        var frame = page.Paint(width, 24);
+        Assert.All(frame.Skip(2).TakeWhile(line => !line.Plain.Contains("S Stop")), line =>
+        {
+            Assert.Equal('│', line.Plain[column]);
+            Assert.Equal(' ', line.Plain[column - 1]);
+            Assert.True(TextWidth.Measure(line.Plain) <= width);
+        });
+        Assert.DoesNotContain("│", Controls(frame));
+        Assert.DoesNotContain("│", page.Paint(80, 24)[2].Plain);
+        page.Handle(Key(ConsoleKey.F10));
+        Assert.DoesNotContain("│", page.Paint(width, 24)[2].Plain);
     }
 
     [Fact]
