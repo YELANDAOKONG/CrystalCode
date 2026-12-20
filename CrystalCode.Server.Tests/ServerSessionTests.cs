@@ -16,6 +16,22 @@ namespace CrystalCode.Server.Tests;
 public sealed class ServerSessionTests
 {
     [Fact]
+    public async Task DefaultEstimator_PreservesSelectionAndResolvesToClassicWithoutFallback()
+    {
+        await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false),
+            options: options => options with { TokenEstimator = "default" });
+        await fixture.WaitReadyAsync();
+        var http = fixture.Http;
+        var status = await PutAsync(fixture, http, "/estimator", new { type = "builtin", name = "default" });
+        Assert.Equal("default", status.GetProperty("active").GetProperty("name").GetString());
+        Assert.Equal("default", status.GetProperty("configured").GetProperty("name").GetString());
+        Assert.Equal("classic", status.GetProperty("resolved").GetProperty("name").GetString());
+        var preview = await fixture.PostAsync(http, "/estimator/estimate", new { text = "abcdefghij" });
+        Assert.Equal(3, preview.GetProperty("tokens").GetInt32());
+        Assert.False(preview.GetProperty("fallback").GetBoolean());
+    }
+
+    [Fact]
     public async Task Estimator_SeparatesLaunchChoiceSavedChoiceAndReadOnlyPreview()
     {
         await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false),

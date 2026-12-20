@@ -2482,6 +2482,10 @@ characters per token rounded up, and each non-ASCII Unicode scalar counts
 as one token. This is a conservative fallback, not a model tokenizer;
 provider-reported usage remains authoritative.
 
+The built-in `default` selection currently resolves to `classic` without a
+fallback. Both names persist separately so a future change to `default`
+can leave explicit `classic` selections intact. Missing settings use `classic`.
+
 Engine binds an offline text estimator to the asynchronous turn, including
 child turns with their own model facts, and to post-turn and manual compaction.
 The selection is process-local. Saving a new selection only changes persisted

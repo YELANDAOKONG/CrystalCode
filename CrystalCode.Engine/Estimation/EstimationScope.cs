@@ -26,6 +26,7 @@ internal sealed class EstimationScope : IDisposable
         Func<ITokenEstimator?> resolve, Action<string> note)
     {
         _model = model;
+        selection = selection.ResolveDefault();
         _selection = selection;
         _note = note;
         _previous = Slot.Value;

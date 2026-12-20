@@ -19,6 +19,7 @@ namespace CrystalCode.Engine.Tests.Sessions;
 public sealed class CodingSessionHeadlessTests
 {
     [Theory]
+    [InlineData("default", 3)]
     [InlineData("classic", 3)]
     [InlineData("heuristic", 2)]
     [InlineData("provider", 5)]

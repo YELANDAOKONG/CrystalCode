@@ -1612,7 +1612,8 @@ public sealed class DiskSettingsStoreTests
         Assert.Equal("night", store.Load().Theme);
 
         store.Save(store.Load().WithTheme("default"));
-        Assert.DoesNotContain("\"name\"", File.ReadAllText(root.Home.ConfigPath), StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(File.ReadAllText(root.Home.ConfigPath));
+        Assert.False(document.RootElement.GetProperty("theme").TryGetProperty("name", out _));
 
         store.Save(store.Load().WithApprovalColors(true));
         Assert.DoesNotContain("theme", File.ReadAllText(root.Home.ConfigPath), StringComparison.Ordinal);

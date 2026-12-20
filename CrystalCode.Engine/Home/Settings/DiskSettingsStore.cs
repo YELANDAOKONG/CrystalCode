@@ -209,7 +209,7 @@ public sealed class DiskSettingsStore : ISettingsStore
             Theme = WriteTheme(settings),
             ExternalToolApproval = WriteExternalToolApproval(settings.ExternalToolApproval),
             McpToolApproval = WriteMcpToolApproval(settings.McpToolApproval),
-            TokenEstimator = settings.TokenEstimator == EstimatorSelection.Classic ? null : settings.TokenEstimator,
+            TokenEstimator = settings.TokenEstimator,
             EstimatedTokens = settings.EstimatedTokens ? true : null,
             TodoBar = settings.TodoBar ? null : false,
             TodoBarRows = settings.TodoBarRows == HarnessSettings.DefaultTodoBarRows

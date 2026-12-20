@@ -36,6 +36,7 @@ internal static class EstimatorReport
         "plugin" => "Plugin estimator",
         "auto" => "Use the provider when available, otherwise classic",
         "provider" => "Request the provider estimator and report fallback",
+        _ when item.Name == "default" => "Follow the product default (currently classic)",
         _ when item.Name == "adaptive" => "Learn from measured text replies",
         _ when item.Name == "heuristic" => "Use language and code patterns",
         _ => "Four ASCII characters or one non-ASCII scalar per token"

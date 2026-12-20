@@ -190,6 +190,8 @@ public sealed class EstimatorTests
     [InlineData("provider", null, null)]
     [InlineData("auto", null, null)]
     [InlineData("plugin", "custom", "example")]
+    [InlineData("builtin", "classic", null)]
+    [InlineData("builtin", "default", null)]
     [InlineData("builtin", "adaptive", null)]
     [InlineData("builtin", "heuristic", null)]
     public void Selection_RoundTrips(string type, string? name, string? plugin)

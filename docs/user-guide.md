@@ -208,7 +208,7 @@ CLI options:
 | `--context <budget>` | Local context budget for the selected model when it declares more than one. Same text as `/context` (`272k`, `1m`, or an exact token count). A model with one budget, or a budget it does not declare, is rejected. Does not write `contextSelections` |
 | `--tier <token>` | Service-tier token the selected model lists. Does not write `tierSelections` |
 | `--speed <token>`, `--fast <token>` | Speed token the selected model lists. Does not write `speedSelections` |
-| `--estimator <name>` | Select classic, heuristic, adaptive, provider or auto for this launch |
+| `--estimator <name>` | Select default, classic, heuristic, adaptive, provider or auto for this launch |
 | `--estimator-plugin <directory>` | Resolve the name from `--estimator` in this plugin |
 | `--prompt-set <name>` | Force one home prompt set for this process, even when its `prompt.json` says `enabled` false. `default` forces the built-in text. `/promptset` switching is refused and does not write the file. Listing and export stay available |
 | `--prompt-attachments <on\|off>` | `on` follows each attachment's `enabled` flag and `order`. `off` appends nothing and refuses enable, disable, up, and down. Listing stays available |
@@ -391,7 +391,7 @@ checks the directory. `unlimited` removes that one cap.
 | `--context <budget>` | Local context budget for the selected model when it declares more than one. Same text as `/context`. A model with one budget, or a budget it does not declare, exits 1. Does not write `contextSelections` |
 | `--tier <token>` | Service-tier token the selected model lists. A model that does not list it exits 1. Does not write `tierSelections` |
 | `--speed <token>`, `--fast <token>` | Speed token the selected model lists. A model that does not list it exits 1. Does not write `speedSelections` |
-| `--estimator <name>` | Select classic, heuristic, adaptive, provider or auto for this launch |
+| `--estimator <name>` | Select default, classic, heuristic, adaptive, provider or auto for this launch |
 | `--estimator-plugin <directory>` | Resolve the name from `--estimator` in this plugin |
 | `--prompt-set <name>` | Force one home prompt set for this process, even when its `prompt.json` says `enabled` false. `default` forces the built-in text. Does not write the file |
 | `--prompt-attachments <on\|off>` | `on` follows each attachment's `enabled` flag and `order`. `off` appends nothing. Omitted means `on`. Does not write the file |
@@ -3459,7 +3459,8 @@ Set `tokenEstimator` in `config.json` using one of these objects.
 
 | Selection | Value |
 | --- | --- |
-| Original character rule (default and fallback) | `{"type":"builtin","name":"classic"}` |
+| Follow the current default implementation (currently classic) | `{"type":"builtin","name":"default"}` |
+| Pin the original character rule (also used for missing settings and fallback) | `{"type":"builtin","name":"classic"}` |
 | Fixed multilingual and code rules | `{"type":"builtin","name":"heuristic"}` |
 | Learn from plain replies with reported usage | `{"type":"builtin","name":"adaptive"}` |
 | Explicit provider capability | `{"type":"provider"}` |

@@ -4797,7 +4797,7 @@ public sealed class CodingSession : ITurnObserver
     public IReadOnlyList<EstimatorSelection> ListEstimators() =>
         Array.AsReadOnly<EstimatorSelection>(
         [
-            EstimatorSelection.Classic, new("builtin", "heuristic"), new("builtin", "adaptive"),
+            EstimatorSelection.Default, EstimatorSelection.Classic, new("builtin", "heuristic"), new("builtin", "adaptive"),
             new("auto"), new("provider"), .. _plugins.Estimators.Keys.Union(_loadedPlugins.Estimators.Keys)
         ]);
 
@@ -4884,7 +4884,7 @@ public sealed class CodingSession : ITurnObserver
         var tokens = text.Length == 0 ? 0 : scope.Estimate(text);
         var resolved = tokens is null ? EstimatorSelection.Classic : scope.Resolved;
         return new(tokens ?? TokenEstimator.Classic(text), resolved, settings.Provider.Value, settings.Model,
-            choice != EstimatorSelection.Classic && resolved == EstimatorSelection.Classic);
+            choice.ResolveDefault() != EstimatorSelection.Classic && resolved == EstimatorSelection.Classic);
     }
 
     public EstimatorStatistics GetEstimatorStatistics()

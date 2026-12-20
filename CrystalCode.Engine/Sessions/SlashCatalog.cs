@@ -19,7 +19,7 @@ public static class SlashCatalog
         new(SessionVerb.Tier, "tier", [], "Cycle or set the model service tier"),
         new(SessionVerb.Speed, "speed", ["fast"], "Cycle or set the model speed"),
         new(SessionVerb.Estimator, "estimator", [], "Select the offline token estimator for the next launch",
-            ["list", "classic", "heuristic", "adaptive", "auto", "provider", "plugin"]),
+            ["list", "default", "classic", "heuristic", "adaptive", "auto", "provider", "plugin"]),
         new(SessionVerb.Tokens, "tokens", [], "Toggle estimated progress tokens",
             ["on", "off"]),
         new(SessionVerb.Verbose, "verbose", [], "Tool, command, result, call, approval, review, or thinking detail",
