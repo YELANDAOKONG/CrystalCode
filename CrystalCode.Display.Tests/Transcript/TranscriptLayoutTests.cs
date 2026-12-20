@@ -110,6 +110,11 @@ public sealed class TranscriptLayoutTests
         Assert.Contains(open, line => line.Plain.Contains("Child execution failed."));
         log.Toggle(Assert.Single(log.Targets));
         Assert.Equal(closed, log.BuildLines(80));
+        log.Configure(new(ChildNotes: "expanded"));
+        Assert.Contains(log.BuildLines(80), line => line.Plain.Contains("420 tokens"));
+        log.Configure(new(ChildNotes: "hidden"));
+        Assert.Empty(log.BuildLines(80));
+        Assert.Empty(log.Targets);
     }
 
     [Fact]
@@ -298,7 +303,7 @@ public sealed class TranscriptLayoutTests
     [InlineData(185, 52)]
     public void LayoutMenu_FillsScreenAndOnlyOptionsRespondToClicks(int width, int height)
     {
-        var menu = LayoutMenu.Paint(new(), 11, width, height, null);
+        var menu = LayoutMenu.Paint(new(), 12, width, height, null);
         Assert.Equal(height, menu.Count);
         Assert.All(menu, line => Assert.Equal(width, TextWidth.Measure(line.Plain)));
         if (height >= 29)
@@ -311,7 +316,7 @@ public sealed class TranscriptLayoutTests
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density", "Preview Mode", "Output Lines"];
+            "User preview", "Fade in", "Report folding", "Report initial state", "Child notes", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density", "Preview Mode", "Output Lines"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

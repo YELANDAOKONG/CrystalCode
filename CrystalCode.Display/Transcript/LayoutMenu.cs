@@ -4,15 +4,15 @@ namespace CrystalCode.Display.Transcript;
 
 internal static class LayoutMenu
 {
-    internal const int SessionRow = 12;
-    internal const int StatusLineRow = 13;
-    internal const int ResumeRow = 14;
+    internal const int SessionRow = 13;
+    internal const int StatusLineRow = SessionRow + 1;
+    internal const int ResumeRow = StatusLineRow + 1;
     internal const int BashPreviewRow = ResumeRow + 1;
     internal const int BashLinesRow = BashPreviewRow + 1;
 
     internal static readonly SettingsPage Page = new("Transcript layout",
         "Up/Down select    Left/Right change    Click cycle    Esc close", BashLinesRow + 1,
-        (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar and status line"), (ResumeRow, "Session picker"), (BashPreviewRow, "Live Bash"));
+        (0, "Tools and folding"), (5, "Messages"), (11, "Sidebar and status line"), (ResumeRow, "Session picker"), (BashPreviewRow, "Live Bash"));
 
     internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error, bool customStatusLine = false)
     {
@@ -42,6 +42,12 @@ internal static class LayoutMenu
             ("Fade in", On(layout.FadeIn), "Briefly fade in new messages."),
             ("Report folding", On(layout.ReportFolding), "Allow F5 and heading clicks to fold command reports."),
             ("Report initial state", layout.CollapseReports ? "Collapsed" : "Expanded", "Choose how reports start when report folding is on."),
+            ("Child notes", layout.ChildNotes switch
+            {
+                "expanded" => "Expanded",
+                "hidden" => "Hidden",
+                _ => "Collapsed"
+            }, "Choose how child session notes start or hide them entirely."),
             ("Message spacing", Spacing(layout.MessageSpacing), "Add blank lines between visible transcript blocks."),
             ("Sidebar · F10", !layout.TodoSidebar ? "Off" : layout.SidebarDetail ?? (layout.SidebarSession ? "Session" : "Todos"), "Show the right sidebar and choose its active tab."),
             ("Todo spacing", Spacing(layout.TodoSpacing), "Add blank lines between sidebar tasks when space permits."),

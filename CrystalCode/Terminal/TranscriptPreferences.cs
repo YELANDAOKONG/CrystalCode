@@ -9,6 +9,7 @@ internal sealed class TranscriptPreferences(string root)
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly string[] _modes = ["done", "earlier", "off"];
+    private static readonly string[] _childNotes = ["collapsed", "expanded", "hidden"];
     private static readonly string[] _groups = ["single-group", "each", "group", "line"];
     private static readonly int[] _limits = [4, 8, 12, 16, 24, 32, 64, 0];
     private static readonly string[] _densities = ["compact", "comfortable", "spacious"];
@@ -25,6 +26,7 @@ internal sealed class TranscriptPreferences(string root)
             if (File.Exists(_path) && JsonSerializer.Deserialize<TranscriptLayout>(File.ReadAllText(_path), _json) is { } value)
             {
                 if (_modes.Contains(value.Thinking) && _modes.Contains(value.Tools) && _modes.Contains(value.Process)
+                    && _childNotes.Contains(value.ChildNotes)
                     && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
                     && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing)
                     && value.SessionSidebar is null or { Spacing: >= 0 and <= 2, Preset: "Default" or "Full" or "Standard" or "Minimal" or "Custom" }
@@ -93,9 +95,10 @@ internal sealed class TranscriptPreferences(string root)
         6 => layout with { FadeIn = !layout.FadeIn },
         7 => layout with { ReportFolding = !layout.ReportFolding },
         8 => layout with { CollapseReports = !layout.CollapseReports },
-        9 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
-        10 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
-        11 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
+        9 => layout with { ChildNotes = Next(_childNotes, layout.ChildNotes, direction) },
+        10 => layout with { MessageSpacing = Next(_spacing, layout.MessageSpacing, direction) },
+        11 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
+        12 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
         LayoutMenu.ResumeRow => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
         LayoutMenu.BashPreviewRow => layout with { BashPreview = Next(_bashModes, layout.BashPreview, direction) },
         LayoutMenu.BashLinesRow => layout with { BashPreviewLines = Next(_bashLines, layout.BashPreviewLines, direction) },

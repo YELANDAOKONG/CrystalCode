@@ -2542,7 +2542,9 @@ settings. Thinking and Writing use the same model-bound estimator. Engine
 publishes the running total on text and reasoning deltas in
 `StreamReceived.EstimatedTokens`. Retry and round start reset the accumulator.
 The terminal groups saved child notes, including context estimates, in a
-counted Notes block, initially closed regardless of report folding settings.
+counted Notes block. F4 persists `childNotes` in `transcript.json` independently
+of report folding. Changing it resets only Notes overrides. The default
+`collapsed` and `expanded` allow manual toggling. `hidden` omits the entire block.
 The terminal marks the start of a running child's turn after loading its
 archive and before replaying live events so automatic folds follow that turn.
 Built-ins preserve run boundaries across deltas, including split surrogate

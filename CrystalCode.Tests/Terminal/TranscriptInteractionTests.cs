@@ -455,6 +455,7 @@ public sealed class TranscriptInteractionTests
             Assert.False(values.GetProperty("reopenPrevious").GetBoolean());
             Assert.False(values.GetProperty("reportFolding").GetBoolean());
             Assert.False(values.GetProperty("collapseReports").GetBoolean());
+            Assert.Equal("collapsed", values.GetProperty("childNotes").GetString());
             Assert.Equal(16, values.GetProperty("preview").GetInt32());
             Assert.True(values.GetProperty("fadeIn").GetBoolean());
             Assert.False(values.TryGetProperty("fullWidth", out _));
@@ -475,8 +476,11 @@ public sealed class TranscriptInteractionTests
             await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.RightArrow);
+            await Press(renderer, ConsoleKey.UpArrow);
+            await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.Escape);
             using var updated = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            Assert.Equal("expanded", updated.RootElement.GetProperty("childNotes").GetString());
             Assert.True(updated.RootElement.GetProperty("reportFolding").GetBoolean());
             Assert.True(updated.RootElement.GetProperty("collapseReports").GetBoolean());
             Assert.Equal("spacious", updated.RootElement.GetProperty("resumeDensity").GetString());

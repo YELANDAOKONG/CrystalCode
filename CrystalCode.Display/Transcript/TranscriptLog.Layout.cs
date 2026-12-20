@@ -46,6 +46,13 @@ public sealed partial class TranscriptLog
 
     internal void Configure(TranscriptLayout layout)
     {
+        if (Layout?.ChildNotes != layout.ChildNotes)
+        {
+            foreach (var key in _overrides.Keys.Where(key => key.Item2 == "Notes").ToArray())
+            {
+                _overrides.Remove(key);
+            }
+        }
         Layout = layout;
         _syntaxViewport = null;
         _cachedWidth = 0;
@@ -294,8 +301,12 @@ public sealed partial class TranscriptLog
                 rows[i] = 0;
                 if (_entries[i].ChildNoteCount > 0)
                 {
+                    if (layout.ChildNotes == "hidden")
+                    {
+                        continue;
+                    }
                     AddSpacing(i);
-                    if (Header(i, "Notes", $"({_entries[i].ChildNoteCount})", false, quiet: true))
+                    if (Header(i, "Notes", $"({_entries[i].ChildNoteCount})", layout.ChildNotes == "expanded", quiet: true))
                     {
                         AppendBody(i);
                     }
