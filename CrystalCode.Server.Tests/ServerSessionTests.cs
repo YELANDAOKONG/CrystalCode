@@ -744,8 +744,10 @@ public sealed class ServerSessionTests
         Assert.True(queued.GetProperty("turnActive").GetBoolean());
         Assert.True(interrupted.GetProperty("interrupted").GetBoolean());
         Assert.Equal("interrupted", finished.GetProperty("data").GetProperty("reason").GetString());
-        await events.WaitForAsync("message.sent", value => value.GetProperty("data").GetProperty("text").GetString() == "later");
-        await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+        var later = await events.WaitForAsync("message.sent", value => value.GetProperty("data").GetProperty("text").GetString() == "later");
+        await events.WaitForAsync("turn.started", value => value.GetProperty("seq").GetInt64() > later.GetProperty("seq").GetInt64());
+        var followUpInterrupt = await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+        Assert.True(followUpInterrupt.GetProperty("interrupted").GetBoolean());
         await events.WaitForAsync("message.sent", value => value.GetProperty("data").GetProperty("text").GetString() == "last");
     }
 
