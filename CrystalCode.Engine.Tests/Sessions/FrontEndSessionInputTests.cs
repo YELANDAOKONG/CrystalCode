@@ -171,6 +171,7 @@ public sealed class FrontEndSessionInputTests
         Assert.Same(draft, retracted);
 
         var submitted = await session.SubmitDraftAsync(retracted!, queueOnly: false, CancellationToken.None);
+        await session.CompleteTurnAsync(CancellationToken.None);
         Assert.True(submitted.Accepted);
         var sent = Assert.Single(headless.Observer.Events.OfType<UserMessageSent>());
         Assert.Equal(draft.Parts.AsEnumerable(), sent.Content!.Parts.AsEnumerable());
