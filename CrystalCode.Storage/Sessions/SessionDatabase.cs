@@ -21,8 +21,6 @@ public sealed class SessionDatabase
     /// <summary>The current session schema version.</summary>
     public const int SchemaVersion = 7;
 
-    private static readonly object PrepareGate = new();
-    private static readonly HashSet<string> Prepared = new(StringComparer.Ordinal);
     private static readonly IReadOnlyDictionary<long, string> Upgrades = new Dictionary<long, string>
     {
         [3] = TranscriptModel.UpgradeContentParts,
@@ -38,8 +36,12 @@ public sealed class SessionDatabase
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _path = Path.GetFullPath(path);
+        var connection = new SqliteConnectionStringBuilder(SqliteDatabaseFile.ConnectionString(_path))
+        {
+            Mode = SqliteOpenMode.ReadWrite
+        };
         _options = new DbContextOptionsBuilder<SessionDbContext>()
-            .UseSqlite(SqliteDatabaseFile.ConnectionString(_path))
+            .UseSqlite(connection.ToString())
             .AddInterceptors(SqlitePragmaInterceptor.Instance)
             .Options;
     }
@@ -271,34 +273,19 @@ public sealed class SessionDatabase
 
     private SessionDbContext Open()
     {
-        Prepare();
+        SqliteDatabaseFile.EnsureExists(_path);
         var db = new SessionDbContext(_options);
         try
         {
             // One connection for the whole call: each query would otherwise open its own.
             db.Database.OpenConnection();
+            SqliteSchema.Ensure(db, SchemaVersion, Upgrades);
             return db;
         }
         catch
         {
             db.Dispose();
             throw;
-        }
-    }
-
-    private void Prepare()
-    {
-        lock (PrepareGate)
-        {
-            if (Prepared.Contains(_path))
-            {
-                return;
-            }
-
-            SqliteDatabaseFile.EnsureExists(_path);
-            using var db = new SessionDbContext(_options);
-            SqliteSchema.Ensure(db, SchemaVersion, Upgrades);
-            Prepared.Add(_path);
         }
     }
 }

@@ -246,12 +246,14 @@ creation through descriptor disposal, including the file check for read-only
 session queries. This keeps the creator from closing a descriptor while
 SQLite holds POSIX locks on the same database in that process. SQLite opens
 existing files itself. Session locks remain
-per-id OS file locks under `sessions/`. Schema creation is
-serialized by SQLite's immediate write transaction; a nonzero schema version
-outside the supported range is refused. Schemas 3 through 6 upgrade
-transactionally to schema 7 by adding any missing transcript-content,
-reasoning totals and SessionMetrics tables and the Source and Category
-columns on Sessions.
+per-id OS file locks under `sessions/`. Each normal session operation checks
+the schema on its own connection so replacing the file cannot reuse an earlier
+check. Version zero requires an empty SQLite schema. Unsupported versions and
+nonempty unversioned databases are rejected before switching to WAL. Creation
+and upgrades recheck the schema under SQLite's immediate write transaction.
+Schemas 3 through 6 upgrade transactionally to schema 7 by adding any missing
+TranscriptContentParts, ReasoningTotals and SessionMetrics tables and the
+Source and Category columns on Sessions.
 Conversion reads earlier supported schemas without upgrading them.
 The upgrades are documented in [Session storage formats](docs/session-storage.md).
 The native SQLite
