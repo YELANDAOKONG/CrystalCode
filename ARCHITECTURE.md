@@ -5005,7 +5005,13 @@ including a retry, prepares its own request. A completed stream reports
 one assembled candidate. Model calls nested inside a model callback skip
 model hooks to prevent recursion. Resource descriptions and multimodal
 plugin clients project each text block as a message with a fixed ID, order
-and role. The host retains all other blocks and upload handles.
+and role. Auxiliary multimodal requests and completed responses also
+project reasoning text, tool calls and tool results in transcript order.
+These additional request items are read-only in the projected hooks.
+Streaming observations preserve message roles and text block boundaries
+by assembling typed events without retaining attachment payloads.
+Only message blocks consume replacement text. The host retains the
+original reasoning state, typed tool inputs, attachments and upload handles.
 
 The final client decorators wrap built-in and plugin providers before
 any auxiliary projection wrapper. They apply raw Crystal request replacement

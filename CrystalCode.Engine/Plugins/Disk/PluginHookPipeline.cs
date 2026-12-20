@@ -441,11 +441,9 @@ internal sealed class PluginHookPipeline
                     continue;
                 }
 
-                if (preserveTextBlocks && (next.Count != current.Count || next.Where((item, index) =>
-                    item is not PluginModelMessage message || current[index] is not PluginModelMessage original
-                    || message.Id != original.Id || message.Role != original.Role).Any()))
+                if (preserveTextBlocks && !PreservesBlocks(current, next))
                 {
-                    ReportRaw(hook, "model-items", "Multimodal requests must retain text block IDs, order and roles.");
+                    ReportRaw(hook, "model-items", "Only multimodal message text may change.");
                     continue;
                 }
 
@@ -472,6 +470,12 @@ internal sealed class PluginHookPipeline
                     cancellationToken);
                 if (next is null)
                 {
+                    continue;
+                }
+
+                if (preserveTextBlocks && !PreservesBlocks(current, next))
+                {
+                    Report(hook, "model-request", "Only multimodal message text may change.");
                     continue;
                 }
 
@@ -516,6 +520,12 @@ internal sealed class PluginHookPipeline
             return note;
         }
     }
+
+    private static bool PreservesBlocks(IReadOnlyList<PluginModelItem> current, IReadOnlyList<PluginModelItem> next) =>
+        current.Count == next.Count && current.Zip(next).All(pair =>
+            pair.First is PluginModelMessage message
+                ? pair.Second is PluginModelMessage replacement && replacement.Id == message.Id && replacement.Role == message.Role
+                : pair.First == pair.Second);
 
     public async ValueTask OnModelResponseAsync(
         PluginModelPurpose purpose,

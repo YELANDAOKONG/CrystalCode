@@ -795,7 +795,17 @@ model callbacks to prevent recursion. HTTP hooks still apply.
 
 Turn compaction projects the older turns selected for summarization.
 Resource descriptions and multimodal plugin clients expose message text
-blocks individually. Raw hooks can rewrite system text here too, but must
+blocks individually. Their projected requests and completed responses
+also include available reasoning text, tool calls and tool results in order.
+Read `PluginModelReasoning.Text` in `OnModelResponseAsync` for the first
+candidate. Text segments are joined with LF. Opaque provider state alone
+produces an empty string. `TransformModelResponseAsync` receives only
+assistant message text. For live reasoning events use the text or multimodal
+stream callback on `IPluginRawHook`.
+
+In these auxiliary multimodal requests, `RebuildModelAsync` and
+`TransformModelAsync` must pass reasoning and tool items through unchanged.
+Raw hooks can rewrite system text here too, but must
 preserve block IDs, order and roles. The host keeps attachments and other
 non-text blocks in place. These message projections exclude attachment bytes. Full raw requests can contain inline media.
 

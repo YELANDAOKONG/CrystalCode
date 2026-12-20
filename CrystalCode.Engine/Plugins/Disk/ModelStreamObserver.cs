@@ -1,6 +1,4 @@
 using Crystal.Chat;
-using Crystal.Multimodal;
-using Crystal.Multimodal.Chat;
 
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Hooks;
@@ -12,27 +10,6 @@ internal sealed class ModelStreamObserver(PluginHookPipeline hooks, PluginModelP
 {
     private static readonly Dictionary<int, string> NoMedia = [];
     private ChatStreamAssembler? _assembler = new();
-
-    public void Apply(MultimodalChatStreamEvent item)
-    {
-        if (_assembler is null || item is MultimodalMessageContentReceived { Content: not TextContent }
-            or MultimodalReasoningContentReceived { Content: not TextContent } or MultimodalToolCallContentReceived)
-        {
-            return;
-        }
-
-        try
-        {
-            if (MultimodalStreamAdapter.Convert(item) is { } converted)
-            {
-                Apply(converted);
-            }
-        }
-        catch (NotSupportedException)
-        {
-            _assembler = null;
-        }
-    }
 
     public void Apply(ChatStreamEvent item)
     {

@@ -1,6 +1,6 @@
 namespace CrystalCode.Plugins.Hooks;
 
-/// <summary>Reasoning text already present in an outbound model request.</summary>
+/// <summary>Reasoning text from a model request or response. State alone yields empty text.</summary>
 public sealed record PluginModelReasoning : PluginModelItem
 {
     public PluginModelReasoning(string id, string text)

@@ -639,7 +639,8 @@ separate library with no terminal code. The product can:
   revise the text of the outbound model request without changing the saved
   archive. Request and response hooks include primary and extended Review,
   topic naming, resource descriptions, Pursue checks and summaries, and
-  plugin client calls. Rewriting review evidence can affect the verdict.
+  plugin client calls. Multimodal auxiliary hooks see available reasoning
+  text, tool calls and tool results alongside message text. Rewriting review evidence can affect the verdict.
   Ordinary hooks can also replace assistant text before the host uses
   it. A response rewrite can change a review verdict, summary, or stored
   answer. A raw hook can replace the entire text or multimodal request,
