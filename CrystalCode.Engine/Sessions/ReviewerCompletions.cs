@@ -46,7 +46,7 @@ internal static class ReviewerCompletions
             return [];
         }
 
-        return ThinkingCompletions.For(model);
+        return ThinkingCompletions.ForSideModel(model);
     }
 
     public static IReadOnlyList<SlashCompletion> Slot(

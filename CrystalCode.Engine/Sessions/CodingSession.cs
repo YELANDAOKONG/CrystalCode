@@ -317,10 +317,13 @@ public sealed class CodingSession : ITurnObserver
                 }
                 else
                 {
-                    summarySelection = _settings.CompactionModel.Enabled
-                        ? selectedModel.WithSelection(new ProviderName(_settings.CompactionModel.Provider!), _settings.CompactionModel.Model!)
-                            .WithThinkingEffort(_settings.CompactionModel.ThinkingEffort)
-                        : selectedModel;
+                    summarySelection = selectedModel;
+                    if (_settings.CompactionModel.Enabled)
+                    {
+                        var compaction = _settings.CompactionModel;
+                        var selected = selectedModel.WithSelection(new ProviderName(compaction.Provider!), compaction.Model!);
+                        summarySelection = selected.WithThinkingEffort(SideThinking(compaction.ThinkingEffort, selected.ActiveModel));
+                    }
                 }
                 var summaryClient = CreateClient(summarySelection.WithOutputTokenCap(compactionLimits.SummaryOutputCap()), PluginHttpPurpose.Compaction);
                 try
@@ -4997,7 +5000,7 @@ public sealed class CodingSession : ITurnObserver
             describers[kind] = new ResourceDescriber(
                 () => OpenDescriptionClient(kind),
                 system,
-                resource.ThinkingEffort.ToReasoningOptions(selected.ActiveModel),
+                SideThinking(resource.ThinkingEffort, selected.ActiveModel).ToReasoningOptions(selected.ActiveModel),
                 question => prompt.ComposeUser(question, _placeholders));
         }
 
@@ -7693,7 +7696,7 @@ public sealed class CodingSession : ITurnObserver
         var model = _settings.Catalog.GetModel(
             new ProviderName(_settings.ApprovalModel.Provider!),
             _settings.ApprovalModel.Model!);
-        return _settings.ApprovalModel.ThinkingEffort.ToReasoningOptions(model);
+        return SideThinking(_settings.ApprovalModel.ThinkingEffort, model).ToReasoningOptions(model);
     }
 
     private void EnsureApprovalClient()
@@ -7788,7 +7791,7 @@ public sealed class CodingSession : ITurnObserver
             new ModelApprovalReviewer(
                 WithModelHooks(_models.Extended!, PluginModelPurpose.ExtendedReview),
                 system,
-                reviewer.ThinkingEffort.ToReasoningOptions(model),
+                SideThinking(reviewer.ThinkingEffort, model).ToReasoningOptions(model),
                 request => ExtendedApprovalPrompt.UserText(
                     request,
                     CurrentPromptBinding(CurrentPromptContext().WithMode("review")),
@@ -7847,7 +7850,7 @@ public sealed class CodingSession : ITurnObserver
         var request = new ChatRequest(
             [new ChatMessage(ChatRole.System, system), new ChatMessage(ChatRole.User, TopicNamingPrompt.UserText(conversation))],
             [],
-            _settings.TopicModel.ThinkingEffort.ToReasoningOptions(selected.ActiveModel));
+            SideThinking(_settings.TopicModel.ThinkingEffort, selected.ActiveModel).ToReasoningOptions(selected.ActiveModel));
         // Naming events belong to the session and cannot fail the initiating input.
         var capture = _inputCapture.Value;
         _inputCapture.Value = null;
@@ -8069,6 +8072,9 @@ public sealed class CodingSession : ITurnObserver
         return client;
     }
 
+    private ThinkingSelection SideThinking(ThinkingSelection selection, ModelSettings model) =>
+        selection.Value == "session" && !model.AllowsEffort("session") ? _thinkingEffort : selection;
+
     private ReasoningOptions? CompactionReasoning()
     {
         if (!_settings.CompactionModel.Enabled
@@ -8081,7 +8087,7 @@ public sealed class CodingSession : ITurnObserver
         var model = _settings.Catalog.GetModel(
             new ProviderName(_settings.CompactionModel.Provider),
             _settings.CompactionModel.Model);
-        return _settings.CompactionModel.ThinkingEffort.ToReasoningOptions(model);
+        return SideThinking(_settings.CompactionModel.ThinkingEffort, model).ToReasoningOptions(model);
     }
 
     private (int? Window, int? MaxTokens, bool UseMaxTokens) SummaryWriter(HarnessSettings settings)
@@ -8165,6 +8171,7 @@ public sealed class CodingSession : ITurnObserver
             SideModelCompletions.Topic(_settings));
         menu = menu.Select(command => command.Name switch
         {
+            "pursue" => command with { Arguments = SideModelCompletions.Pursue(_settings, command.ArgumentOptions) },
             "agents" => command with { Arguments = AgentCompletions() },
             "mode" => command with { Arguments = ModeCompletions() },
             "theme" => command with { Arguments = ThemeCompletions() },
@@ -9263,7 +9270,7 @@ public sealed class CodingSession : ITurnObserver
         var request = new ChatRequest(
             [new ChatMessage(ChatRole.System, system), new ChatMessage(ChatRole.User, user)],
             [],
-            _settings.PursueModel.ThinkingEffort.ToReasoningOptions(selected.ActiveModel));
+            SideThinking(_settings.PursueModel.ThinkingEffort, selected.ActiveModel).ToReasoningOptions(selected.ActiveModel));
         IStreamingChatClient? client = null;
         var owned = false;
         ChatResponse response;
@@ -9348,6 +9355,12 @@ public sealed class CodingSession : ITurnObserver
                 : _settings.CompactionModel.Enabled
                     ? _settings.ForCompaction(_settings.CompactionModel)
                     : checker;
+            var thinking = _settings.PursueModel.Compaction.HasSelection
+                ? _settings.PursueModel.Compaction.ThinkingEffort
+                : _settings.CompactionModel.Enabled
+                    ? _settings.CompactionModel.ThinkingEffort
+                    : _settings.PursueModel.ThinkingEffort;
+            summarySelection = summarySelection.WithThinkingEffort(SideThinking(thinking, summarySelection.ActiveModel));
         }
         catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or InvalidOperationException)
         {

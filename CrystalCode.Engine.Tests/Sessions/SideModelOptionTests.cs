@@ -172,6 +172,24 @@ public sealed class SideModelOptionTests
     private static SessionChrome LastChrome(HeadlessSession headless) =>
         headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome;
 
+    [Theory]
+    [InlineData("topic")]
+    [InlineData("pursue")]
+    public async Task SessionThinkingIsIndependentOfProviderDefault(string slot)
+    {
+        var settings = Settings().WithSelection(new ProviderName("scripted"), "rich");
+        using var headless = new HeadlessSession(new ScriptedStreamingClient(), settings: settings);
+        await headless.Session.StartAsync(CancellationToken.None);
+        SessionOption Thinking() => headless.Session.ListOptions().Single(option => option.Id == slot + "_thinking");
+
+        foreach (var value in new[] { "high", "session", "default" })
+        {
+            var choice = Thinking().Values.Single(item => item.Value == value);
+            await headless.RunTurnAsync(choice.Command);
+            Assert.Equal(value, Thinking().Current);
+        }
+    }
+
     private static string[] Ids(HeadlessSession headless) =>
         [.. headless.Session.ListOptions().Select(static option => option.Id)];
 

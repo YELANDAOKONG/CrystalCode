@@ -479,6 +479,9 @@ Pursue model settings are offered by `GET /options` and set with
 `PUT /options/{id}`: `pursue_model`, `pursue_thinking`, `pursue_tier`,
 `pursue_speed`, `pursue_context`, and the same suffixes under
 `pursue_compaction_`. Both model pickers use `session` to restore inheritance.
+Side model `*_thinking` options may offer `session` (follow the live session
+gear) independently of `default` (provider behavior). Send the chosen value
+to the same option endpoint. Only offer values listed by the server.
 Tuning depends on the selected model's capabilities; checker tier, speed,
 and context are omitted while it uses the session model. Changes publish
 `options.changed`. Writes need admin scope and are refused while busy.

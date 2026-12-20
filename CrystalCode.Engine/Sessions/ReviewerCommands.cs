@@ -356,7 +356,8 @@ internal sealed class ReviewerCommands(IReviewerHost host)
                 return;
             }
 
-            if (parsed != ThinkingSelection.Default
+            if (parsed.Value != "session"
+                && parsed != ThinkingSelection.Default
                 && parsed != ThinkingSelection.Off
                 && !model.AllowsEffort(parsed.Value))
             {

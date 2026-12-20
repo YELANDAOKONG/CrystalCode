@@ -5152,3 +5152,13 @@ each request. Configured `User-Agent` and `Host` replace client defaults.
 Disk plugin factories receive effective headers in `PluginClientRequest` and
 validate them for their own protocol. Header values must not appear in
 diagnostics.
+
+## Side model thinking selection
+
+The engine stores `session` as a side model thinking selection. CodingSession
+resolves it against the active session gear when building each request, then
+applies the target model's capability checks. An unsupported gear falls back
+to provider behavior without rewriting the selection. If a catalog explicitly
+declares a native effort named `session`, that token keeps its native meaning.
+Checker compaction uses the gear of its selected compaction model or falls
+back to the checker gear when neither compaction model is selected.

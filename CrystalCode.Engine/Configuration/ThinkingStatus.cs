@@ -19,6 +19,11 @@ public static class ThinkingStatus
             return model.ThinkingCanDisable ? "Think Off" : "Think Default";
         }
 
+        if (selection.Value == "session")
+        {
+            return "Think Session";
+        }
+
         if (selection == ThinkingSelection.Default || !model.AllowsEffort(selection.Value))
         {
             return "Think Default";

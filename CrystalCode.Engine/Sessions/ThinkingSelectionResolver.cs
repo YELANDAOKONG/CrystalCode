@@ -49,7 +49,8 @@ internal static class ThinkingSelectionResolver
             return false;
         }
 
-        if (parsed != ThinkingSelection.Default
+        if (parsed.Value != "session"
+            && parsed != ThinkingSelection.Default
             && parsed != ThinkingSelection.Off
             && !model.AllowsEffort(parsed.Value))
         {

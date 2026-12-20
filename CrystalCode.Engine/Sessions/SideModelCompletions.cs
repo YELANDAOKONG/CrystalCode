@@ -15,10 +15,16 @@ internal static class SideModelCompletions
         var options = new List<SlashCompletion>
         {
             new("on", "Turn the compaction model on", ["on"]),
-            new("off", "Turn the compaction model off", ["off"])
+            new("session", "Use the session model", ["session", "off"])
         };
+        options.AddRange(Models(settings, settings.CompactionModel.Provider));
+        return options;
+    }
+
+    private static IReadOnlyList<SlashCompletion> Models(HarnessSettings settings, string? providerName)
+    {
         var provider = settings.Provider;
-        if (settings.CompactionModel.Provider is string stored)
+        if (providerName is string stored)
         {
             try
             {
@@ -32,8 +38,61 @@ internal static class SideModelCompletions
             }
         }
 
-        options.AddRange(ModelCompletions.For(settings.Catalog, provider));
+        return ModelCompletions.For(settings.Catalog, provider);
+    }
+
+    public static IReadOnlyList<SlashCompletion> Pursue(HarnessSettings settings, IReadOnlyList<SlashCompletion> arguments)
+    {
+        var checker = settings.PursueModel;
+        var summary = checker.Compaction;
+        var options = arguments.Where(item => item.Name is not ("model" or "thinking" or "tier" or "speed" or "context" or "compaction")).ToList();
+        options.AddRange(PursueModel(settings, checker.Provider, checker.Model, false));
+        options.Add(new("compaction", "Configure checker compaction", ["compaction"],
+            PursueModel(settings, summary.Provider, summary.Model, true)));
         return options;
+    }
+
+    private static IReadOnlyList<SlashCompletion> PursueModel(
+        HarnessSettings settings, string? provider, string? name, bool compaction)
+    {
+        var inherit = compaction ? "Follow session compaction" : "Use the session model";
+        var options = new List<SlashCompletion>
+        {
+            new("model", "Select a model", ["model"],
+                [new("session", inherit, ["session"]), .. Models(settings, provider)], ArgumentsOptional: true)
+        };
+        if (provider is null && compaction)
+        {
+            return options;
+        }
+
+        ModelSettings model;
+        try
+        {
+            model = provider is null ? settings.ActiveModel : settings.Catalog.GetModel(new ProviderName(provider), name!);
+        }
+        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
+        {
+            return options;
+        }
+
+        Add("thinking", ThinkingCompletions.ForSideModel(model));
+        if (provider is not null)
+        {
+            Add("tier", CatalogSlotCompletions.For(model.ServiceTiers));
+            Add("speed", CatalogSlotCompletions.For(model.Speeds));
+            Add("context", model.ContextWindows.Count > 1 ? ContextWindowSelection.Completions(model) : []);
+        }
+
+        return options;
+
+        void Add(string key, IReadOnlyList<SlashCompletion> choices)
+        {
+            if (choices.Count > 0)
+            {
+                options.Add(new(key, "Cycle or set " + key, [key], choices, ArgumentsOptional: true));
+            }
+        }
     }
 
     public static IReadOnlyList<SlashCompletion> CompactionSlot(HarnessSettings settings, bool serviceTier)
@@ -65,7 +124,7 @@ internal static class SideModelCompletions
 
         try
         {
-            return ThinkingCompletions.For(
+            return ThinkingCompletions.ForSideModel(
                 settings.Catalog.GetModel(
                     new ProviderName(compaction.Provider),
                     compaction.Model));
@@ -104,19 +163,7 @@ internal static class SideModelCompletions
     public static IReadOnlyList<SlashCompletion> Topic(HarnessSettings settings)
     {
         var topic = settings.TopicModel;
-        var provider = topic.Provider is string stored && ProviderName.TryParse(stored, out var parsed) && parsed is not null
-            ? parsed
-            : settings.Provider;
-        IReadOnlyList<SlashCompletion> models;
-        try
-        {
-            models = ModelCompletions.For(settings.Catalog, provider);
-        }
-        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
-        {
-            models = ModelCompletions.For(settings.Catalog, settings.Provider);
-        }
-
+        var models = Models(settings, topic.Provider);
         ModelSettings? model = null;
         try
         {
@@ -151,7 +198,7 @@ internal static class SideModelCompletions
         };
         if (model is not null)
         {
-            AddNested("thinking", "Cycle or set the topic model thinking gear", ThinkingCompletions.For(model));
+            AddNested("thinking", "Cycle or set the topic model thinking gear", ThinkingCompletions.ForSideModel(model));
             if (!topic.UsesSessionModel)
             {
                 AddNested("tier", "Cycle or set the topic model service tier", CatalogSlotCompletions.For(model.ServiceTiers));
@@ -219,7 +266,7 @@ internal static class SideModelCompletions
             };
             if (model is not null)
             {
-                AddNested(nested, "thinking", "Cycle or set the " + word + " model thinking gear", ThinkingCompletions.For(model));
+                AddNested(nested, "thinking", "Cycle or set the " + word + " model thinking gear", ThinkingCompletions.ForSideModel(model));
                 AddNested(nested, "tier", "Cycle or set the " + word + " model service tier", CatalogSlotCompletions.For(model.ServiceTiers));
                 AddNested(nested, "speed", "Cycle or set the " + word + " model speed", CatalogSlotCompletions.For(model.Speeds));
                 AddNested(

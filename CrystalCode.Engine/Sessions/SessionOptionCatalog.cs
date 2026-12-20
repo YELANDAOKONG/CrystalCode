@@ -343,6 +343,15 @@ internal static class SessionOptionCatalog
             values.Add(new SessionOptionValue(effort, ThinkingLabel.For(new ThinkingSelection(effort)), command + " " + effort));
         }
 
+        if (id != "thinking" && !model.AllowsEffort("session"))
+        {
+            values.Add(new SessionOptionValue("session", "Follow session thinking", command + " session"));
+            if (selection.Value == "session")
+            {
+                return new SessionOption(id, name, category, selection.Value, values);
+            }
+        }
+
         var current = selection == ThinkingSelection.Off
             ? model.ThinkingCanDisable ? ThinkingSelection.Off.Value : ThinkingSelection.Default.Value
             : model.AllowsEffort(selection.Value) ? selection.Value : ThinkingSelection.Default.Value;

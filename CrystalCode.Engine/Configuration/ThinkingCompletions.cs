@@ -7,6 +7,11 @@ namespace CrystalCode.Engine.Configuration;
 /// </summary>
 public static class ThinkingCompletions
 {
+    internal static IReadOnlyList<SlashCompletion> ForSideModel(ModelSettings model) =>
+        model.Thinking && !model.AllowsEffort("session")
+            ? [.. For(model), new("session", "Follow session thinking", ["session"])]
+            : For(model);
+
     public static IReadOnlyList<SlashCompletion> For(ModelSettings model)
     {
         ArgumentNullException.ThrowIfNull(model);

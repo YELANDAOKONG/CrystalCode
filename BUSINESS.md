@@ -1587,3 +1587,15 @@ compaction or recorded usage.
 
 All runtime text is English: UI, logs, exceptions, tool outputs authored by
 this product, and approval copy.
+
+## Side model inheritance
+
+Use `model session` for topic naming, the pursue checker, checker compaction
+and session compaction. For session compaction this disables the separate
+model and retains its settings for `/compact model on`. The old `off` spelling
+still works. Review and description switches enable or disable an independent
+model and have no session fallback.
+
+Side models that support thinking offer `thinking session` to follow the
+current session gear independently of model choice. `default` keeps provider
+behavior. Existing settings and defaults stay unchanged.

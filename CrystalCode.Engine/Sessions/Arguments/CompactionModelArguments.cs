@@ -56,7 +56,8 @@ internal static class CompactionModelArguments
             return true;
         }
 
-        return text.Equals("off", StringComparison.OrdinalIgnoreCase);
+        return text.Equals("off", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("session", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool StartsWithSwitch(string text) =>
