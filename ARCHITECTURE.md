@@ -1736,11 +1736,25 @@ compact, expanded), bashPreviewLines (3, 6, 10, 16), bashRefreshMs (100, 200,
 cycles through foreground tails, then folds to one line. Off stops preview
 polling. Server and Bridge still request both kinds of tails.
 
-Ctrl+B opens a separate background task page, split at 100 columns and stacked
-below that. It polls snapshots every 250 ms while open, keeps selection by task
-ID, and follows the last 16384 UTF-16 units. Pausing loads the retained log in
-bounded reads, freezes the view and allows scrolling. Copy reads the current
-retained log and strips terminal controls. Expired offsets require a fresh read.
+Ctrl+B opens a separate background task page. By default the task list
+appears for multiple tasks only. F10 or B overrides visibility for the
+terminal session, including across page reopenings, without affecting the
+transcript sidebar. The list sits alongside the log at 100 columns and above
+it on narrower screens. The page polls snapshots every 250 ms while open,
+keeps selection by task ID, and follows the last 16384 UTF-16 units.
+Space alone toggles following. Pausing or browsing loads the retained log
+in bounded reads. Wheel, paging, Home (T) and End (L) move the viewport
+without changing that preference. Home reveals wrapped command details
+above the first retained row. End reads the latest output even when paused.
+While following, only new output or explicit navigation moves the viewport.
+Resuming jumps to the tail. Completed tasks load the retained log, keep a
+paused reader's position and drop the live controls.
+The right border tracks the viewport within the loaded
+log. An indeterminate bar beside the elapsed time is visible only for
+starting or running tasks. No completion percentage is inferred. Foreground
+previews keep their existing compact footprint without a surrounding frame.
+Copy reads the current retained log and strips terminal controls. Expired
+offsets require a fresh read.
 The operator confirms one task ID with S then Y. SessionFrontEnd binds this
 operator action to a single-tool executor whose invocation policy accepts only
 the confirmed built-in bash_stop call for a still-active session task. This

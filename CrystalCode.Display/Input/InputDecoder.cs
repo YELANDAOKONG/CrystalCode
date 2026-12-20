@@ -612,6 +612,11 @@ public sealed class InputDecoder
 
     private static InputKey FromChar(char value)
     {
+        if (value == ' ')
+        {
+            return new InputKey(ConsoleKey.Spacebar, value, ConsoleModifiers.None);
+        }
+
         if (value == '\t')
         {
             return new InputKey(ConsoleKey.Tab, '\t', ConsoleModifiers.None);

@@ -1,5 +1,6 @@
 using System.Text;
 
+using CrystalCode.Display.Cards;
 using CrystalCode.Display.Input;
 using CrystalCode.Display.Input.Interfaces;
 using CrystalCode.Display.Paint;
@@ -15,12 +16,18 @@ internal sealed class BashTaskPage(
     private const int RefreshMilliseconds = 250;
     private const int TailCharacters = 16_384;
     private const int WideColumns = 100;
-    private const int MaximumListColumns = 44;
+    private const int MaximumListColumns = 34;
     private const int MaximumStackedTasks = 4;
 
     private IReadOnlyList<BackgroundTaskSnapshot> _tasks = [];
     private int _index;
+    private bool _followEnabled = true;
+    private bool _atEnd = true;
+    // Negative offsets reveal wrapped command details above the first output row.
     private int _top;
+    private string _details = "";
+    private List<string> _detailLines = [];
+    private bool _expired;
     private int _rows = 1;
     private int _width;
     private string? _confirmationTaskId;
@@ -33,7 +40,10 @@ internal sealed class BashTaskPage(
 
     private BackgroundTaskSnapshot? Selected => _tasks.Count == 0 ? null : _tasks[_index];
     internal bool Closed { get; private set; }
-    internal bool Following { get; private set; } = true;
+    internal bool? SidebarOverride { get; set; }
+    private bool ShowSidebar => SidebarOverride ?? _tasks.Count > 1;
+    private bool Active => Selected?.Status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running;
+    internal bool Following => Active && _followEnabled;
     internal string? Notice { get; set; }
     internal string? Copy { get; set; }
     internal string? StopId { get; set; }
@@ -61,7 +71,11 @@ internal sealed class BashTaskPage(
         }
         if (Selected?.TaskId != id)
         {
-            Following = true;
+            _atEnd = true;
+            Notice = null;
+        }
+        if (!Active || Selected?.TaskId != id)
+        {
             _confirmationTaskId = null;
         }
         return true;
@@ -87,6 +101,12 @@ internal sealed class BashTaskPage(
             Closed = true;
             return;
         }
+        if (key is ConsoleKey.F10 or ConsoleKey.B)
+        {
+            SidebarOverride = !ShowSidebar;
+            Notice = null;
+            return;
+        }
         if (Selected is not { } task)
         {
             return;
@@ -99,10 +119,14 @@ internal sealed class BashTaskPage(
         {
             case ConsoleKey.UpArrow:
             case ConsoleKey.DownArrow:
-                _index = Math.Clamp(_index + (key == ConsoleKey.UpArrow ? -1 : 1), 0, _tasks.Count - 1);
-                Following = true;
+                var next = Math.Clamp(_index + (key == ConsoleKey.UpArrow ? -1 : 1), 0, _tasks.Count - 1);
+                if (next != _index)
+                {
+                    _index = next;
+                    _atEnd = true;
+                }
                 break;
-            case ConsoleKey.S when task.Status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running:
+            case ConsoleKey.S when Active:
                 _confirmationTaskId = task.TaskId;
                 break;
             case ConsoleKey.C:
@@ -113,15 +137,15 @@ internal sealed class BashTaskPage(
                     Copy = null;
                 }
                 break;
+            case ConsoleKey.L:
             case ConsoleKey.End:
-                Following = true;
+                Load(task, full: !Following);
+                _atEnd = true;
                 break;
-            case ConsoleKey.Spacebar when !Following:
-                Following = true;
-                break;
+            case ConsoleKey.T:
             case ConsoleKey.Home:
-                Pause(task);
-                _top = 0;
+                Browse(task);
+                _top = -_detailLines.Count;
                 break;
             case ConsoleKey.PageUp:
                 Scroll(task, -_rows);
@@ -129,8 +153,16 @@ internal sealed class BashTaskPage(
             case ConsoleKey.PageDown:
                 Scroll(task, _rows);
                 break;
-            case ConsoleKey.Spacebar:
-                Pause(task);
+            case ConsoleKey.Spacebar when Active:
+                _followEnabled = !_followEnabled;
+                if (_followEnabled)
+                {
+                    _atEnd = true;
+                }
+                else
+                {
+                    Browse(task);
+                }
                 break;
             default:
                 if (item is InputWheel wheel)
@@ -141,21 +173,34 @@ internal sealed class BashTaskPage(
         }
     }
 
-    private void Pause(BackgroundTaskSnapshot task)
+    private void Browse(BackgroundTaskSnapshot task)
     {
-        if (!Following)
+        if (!_atEnd)
         {
             return;
         }
-        Load(task, full: true);
+        if (!_fullLog || _loadedTaskId != task.TaskId)
+        {
+            Load(task, full: true);
+        }
         _top = Math.Max(0, _lines.Count - _rows);
-        Following = false;
+        _atEnd = false;
     }
 
     private void Scroll(BackgroundTaskSnapshot task, int delta)
     {
-        Pause(task);
-        _top = Math.Clamp(_top + delta, 0, Math.Max(0, _lines.Count - _rows));
+        if (delta == 0 || _atEnd && delta > 0)
+        {
+            return;
+        }
+        Browse(task);
+        if (_top < 0 && delta > 0)
+        {
+            // Finish paging through long command details before advancing the output.
+            _top = Math.Min(0, _top + delta);
+            return;
+        }
+        _top = Math.Clamp(_top + delta, -_detailLines.Count, Math.Max(0, _lines.Count - _rows));
     }
 
     private string? ReadText(BackgroundTaskSnapshot task, bool full)
@@ -187,18 +232,53 @@ internal sealed class BashTaskPage(
         _loadedTaskId = task.TaskId;
         _fullLog = full;
         _text = text ?? "Log changed. Refreshing...";
-        if (full)
-        {
-            _text = TerminalText.Sanitize("$ " + task.Command + "\n" + task.WorkingDirectory) + "\n"
-                + (task.LogStartOffset > 0 ? "[Earlier output expired]\n" : "") + _text;
-        }
+        _expired = full && task.LogStartOffset > 0;
+        _details = full ? TerminalText.Sanitize("$ " + task.Command + "\n" + task.WorkingDirectory) : "";
         Wrap();
     }
 
-    private void Wrap() => _lines = TextWidth.Wrap(TextWidth.ExpandTabs(_text.TrimEnd('\n')), _width);
+    private void Wrap()
+    {
+        if (_width <= 0)
+        {
+            return;
+        }
+        _lines = TextWidth.Wrap(TextWidth.ExpandTabs(_text.TrimEnd('\n')), _width);
+        _detailLines = _details.Length == 0 ? [] : TextWidth.Wrap(TextWidth.ExpandTabs(_details), _width);
+    }
 
-    private static string StatusLabel(BackgroundTaskStatus status) =>
-        status == BackgroundTaskStatus.TimedOut ? "Timed Out" : status.ToString();
+    private static string StatusLabel(BackgroundTaskStatus status) => status switch
+    {
+        BackgroundTaskStatus.Exited => "Completed",
+        BackgroundTaskStatus.TimedOut => "Timed Out",
+        _ => status.ToString()
+    };
+
+    private static string StatusColor(BackgroundTaskStatus status) => status switch
+    {
+        BackgroundTaskStatus.Exited => Theme.Ok,
+        BackgroundTaskStatus.Failed => Theme.Fail,
+        BackgroundTaskStatus.TimedOut => Theme.Warning,
+        BackgroundTaskStatus.Stopped => Theme.Muted,
+        _ => Theme.Accent
+    };
+
+    private void PaintControls(PaintLine[] frame, int width)
+    {
+        if (_confirmationTaskId is { } id)
+        {
+            frame[^2] = PaintLine.Colored(Theme.Warning, $"  Stop {id} and its children?").Fit(width);
+            frame[^1] = PaintLine.Colored(Theme.Chrome, "  Y Confirm   N Cancel");
+            return;
+        }
+        var select = _tasks.Count > 1 ? "↑/↓ Select   " : "";
+        var end = Following ? "End Live" : "End Bottom";
+        var sidebar = ShowSidebar ? "F10/B Hide List" : "F10/B Show List";
+        var follow = Following ? "Space Pause Follow" : "Space Resume Follow";
+        var actions = Active ? $"{follow}   S Stop   " : "";
+        frame[^2] = PaintLine.Colored(Theme.Chrome, "  " + (Notice ?? $"{actions}C Copy Log   Esc Close")).Fit(width);
+        frame[^1] = PaintLine.Colored(Theme.Muted, $"  {select}PgUp/PgDn Scroll   Home Top   {end}   {sidebar}").Fit(width);
+    }
 
     internal IReadOnlyList<PaintLine> Paint(int width, int height)
     {
@@ -207,61 +287,117 @@ internal sealed class BashTaskPage(
             PaintLine.Colored(style, TextWidth.Truncate(TerminalText.SanitizeLine(text), size));
         var taskCount = _tasks.Count == 1 ? "1 Task" : $"{_tasks.Count} Tasks";
         frame[0] = Line(Theme.Accent, $"  Background Bash    {taskCount}", width);
-        frame[^1] = Line(Theme.Muted, "  ↑/↓ Select   PgUp/PgDn Scroll   Space Pause/Resume   Home Details   End Live", width);
-        frame[^2] = Line(Theme.Chrome, _confirmationTaskId is null
-            ? Notice ?? "  S Stop   C Copy Log   Esc Close"
-            : $"  Stop {_confirmationTaskId} and its children?  Y Confirm   N Cancel", width);
         if (Selected is not { } task)
         {
+            frame[^1] = Line(Theme.Muted, "  Esc Close", width);
             frame[3] = Line(Theme.Muted, "  No background tasks in this session.", width);
             return frame;
         }
 
-        var wide = width >= WideColumns;
+        PaintControls(frame, width);
+        var showList = ShowSidebar;
+        var wide = showList && width >= WideColumns;
         var left = wide ? Math.Min(MaximumListColumns, width / 3) : 0;
         var detail = width - left;
-        var count = wide ? height - 4 : Math.Min(MaximumStackedTasks, _tasks.Count);
+        var stride = wide ? 3 : 1;
+        var count = 0;
+        if (showList)
+        {
+            count = wide ? (height - 4) / stride : Math.Min(MaximumStackedTasks, _tasks.Count);
+        }
         var first = Math.Clamp(_index - count / 2, 0, Math.Max(0, _tasks.Count - count));
         for (var i = first; i < Math.Min(first + count, _tasks.Count); i++)
         {
             var entry = _tasks[i];
             var marker = i == _index ? "›" : " ";
-            frame[2 + i - first] = Line(i == _index ? Theme.Selected : Theme.Muted,
-                $" {marker} {StatusLabel(entry.Status),-9} {entry.Command}", wide ? left - 1 : width);
+            var taskRow = 2 + stride * (i - first);
+            var status = StatusLabel(entry.Status);
+            var label = wide ? entry.Command : $"{status,-9} {entry.Command}";
+            frame[taskRow] = Line(i == _index ? Theme.Selected : Theme.Chrome,
+                $" {marker} {label}", wide ? left - 1 : width);
+            if (wide)
+            {
+                frame[taskRow + 1] = Line(StatusColor(entry.Status), $"   {status}", left - 1);
+            }
         }
 
-        var start = wide ? 2 : 3 + count;
-        void Write(int row, string style, string value)
+        var start = wide || !showList ? 2 : 3 + count;
+        void Write(int row, PaintLine line)
         {
-            var line = Line(style, "  " + value, detail);
             var before = frame[row];
-            var gap = wide ? new string(' ', left - 1 - TextWidth.Measure(before.Plain)) + "│" : "";
+            var gap = wide ? new string(' ', left - TextWidth.Measure(before.Plain)) : "";
             frame[row] = new(before.Markup + gap + line.Markup, before.Plain + gap + line.Plain);
         }
 
         var elapsed = (task.FinishedUtc ?? DateTimeOffset.UtcNow) - task.StartedUtc;
         elapsed = TimeSpan.FromSeconds(Math.Floor(elapsed.TotalSeconds));
         var exit = task.ExitCode is int code ? $"  Exit {code}" : "";
-        Write(start, Theme.Accent, $"{task.TaskId}  {StatusLabel(task.Status)}{exit}  {elapsed:c}");
-        Write(start + 1, Theme.Chrome, "$ " + task.Command);
-        Write(start + 2, Theme.Muted, task.WorkingDirectory);
-        Write(start + 3, Theme.Accent, Following ? "Output · Following" : "Output · Paused");
-        _rows = height - start - 6;
-        if (_width != detail - 2)
+        var activity = Active
+            ? "  " + BashOutputCard.Activity(Environment.TickCount64 / RefreshMilliseconds)
+            : "";
+        var summary = Line(StatusColor(task.Status), $"  {StatusLabel(task.Status)}{exit}  {elapsed:c}{activity}", detail);
+        var available = detail - TextWidth.Measure(summary.Plain) - 2;
+        var identity = Line(Theme.Muted, task.TaskId, available - 1);
+        var padding = new string(' ', available - TextWidth.Measure(identity.Plain));
+        Write(start, new PaintLine(summary.Markup + padding + identity.Markup, summary.Plain + padding + identity.Plain));
+
+        const int footerRows = 2;
+        const int summaryRows = 3;
+        const int cardMargin = 2;
+        var cardWidth = detail - cardMargin;
+        _rows = height - start - summaryRows - footerRows - BashOutputCard.BorderRows;
+        PrepareOutput(task, cardWidth - BashOutputCard.HorizontalInset);
+
+        var row = start + 1;
+        if (_top < 0)
         {
-            _width = detail - 2;
-            Wrap();
+            var visibleDetails = Math.Min(-_top, height - row - footerRows - BashOutputCard.BorderRows - 1);
+            for (var i = 0; i < visibleDetails; i++)
+            {
+                Write(row++, Line(Theme.Muted, "  " + _detailLines[_detailLines.Count + _top + i], detail));
+            }
         }
-        if (Following || _loadedEndOffset < 0)
+        else
         {
-            Load(task, !Following);
-            _top = Math.Max(0, _lines.Count - _rows);
+            Write(row++, Line(Theme.Chrome, "  $ " + task.Command, detail));
+            Write(row++, Line(Theme.Muted, "  " + task.WorkingDirectory, detail));
         }
-        _top = Math.Min(_top, Math.Max(0, _lines.Count - _rows));
-        for (var i = 0; i < _rows; i++)
+
+        var visibleRows = height - row - footerRows - BashOutputCard.BorderRows;
+        var title = task.Status switch
         {
-            Write(start + 4 + i, Theme.Chrome, _top + i < _lines.Count ? _lines[_top + i] : "");
+            BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running => Following ? "Output · Following" : "Output · Paused",
+            _ => "Output"
+        };
+        foreach (var line in BashOutputCard.Paint(_lines, Math.Max(0, _top), visibleRows, cardWidth, title, _expired))
+        {
+            Write(row++, new PaintLine(" " + line.Markup, " " + line.Plain));
         }
         return frame;
+    }
+
+    private void PrepareOutput(BackgroundTaskSnapshot task, int columns)
+    {
+        if (_width != columns)
+        {
+            _width = columns;
+            Wrap();
+        }
+        // Repainting or moving the viewport does not change the operator's follow preference.
+        var changedTask = _loadedTaskId != task.TaskId;
+        var newOutput = task.LogEndOffset != _loadedEndOffset;
+        if (_followEnabled && newOutput)
+        {
+            _atEnd = true;
+        }
+        if (changedTask || _loadedEndOffset < 0 || !Active || Following && _atEnd)
+        {
+            Load(task, full: !Following);
+        }
+        if (_atEnd)
+        {
+            _top = Math.Max(0, _lines.Count - _rows);
+        }
+        _top = Math.Clamp(_top, -_detailLines.Count, Math.Max(0, _lines.Count - _rows));
     }
 }

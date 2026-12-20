@@ -29,12 +29,13 @@ public sealed class BashTaskPageTests
         Assert.Contains(frame, line => line.Plain.Contains("ready"));
         Assert.Contains("S Stop", frame[^2].Plain);
         Assert.Contains("C Copy Log", frame[^2].Plain);
-        Assert.Contains("Space Pause/Resume", frame[^1].Plain);
+        Assert.Contains("Space Pause Follow", frame[^2].Plain);
         Assert.All(frame, line =>
         {
             Assert.True(TextWidth.Measure(line.Plain) <= width);
             Assert.DoesNotContain("\u001b", line.Markup, StringComparison.Ordinal);
         });
+        page.Handle(Key(ConsoleKey.Spacebar));
         page.Handle(Key(ConsoleKey.Home));
         text += "\nnew output";
         tasks[0] = tasks[0] with { LogEndOffset = text.Length };
@@ -43,11 +44,189 @@ public sealed class BashTaskPageTests
         Assert.False(page.Following);
         Assert.DoesNotContain(page.Paint(width, 24), line => line.Plain.Contains("new output"));
         page.Handle(Key(ConsoleKey.End));
+        Assert.False(page.Following);
         Assert.Contains(page.Paint(width, 24), line => line.Plain.Contains("new output"));
         page.Handle(Key(ConsoleKey.C));
         Assert.EndsWith("ready\nnew output", page.Copy);
         page.Handle(Key(ConsoleKey.UpArrow));
-        Assert.Contains(page.Paint(width, 24), line => line.Plain.Contains("second"));
+        var multiple = page.Paint(width, 24);
+        Assert.Contains(multiple, line => line.Plain.Contains("second"));
+        Assert.Contains(multiple, line => line.Plain.Contains("› "));
+        Assert.All(multiple, line => Assert.True(TextWidth.Measure(line.Plain) <= width));
+    }
+
+    [Theory]
+    [InlineData(80, 24)]
+    [InlineData(100, 24)]
+    [InlineData(178, 44)]
+    public void OutputCard_SeparatesMetadataTracksScrollAndStopsActivity(int width, int height)
+    {
+        var text = string.Join("\n", Enumerable.Range(1, 150).Select(i => $"line {i}"));
+        var task = Entry("test", text.Length) with { Command = "echo " + new string('x', 200) + " final" };
+        var page = new BashTaskPage(() => [task], (_, offset, limit) =>
+            new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
+        page.Refresh(true);
+        var live = page.Paint(width, height);
+        Assert.Contains(live, row => row.Plain.Contains("━━━"));
+        Assert.Contains(live, row => row.Plain.StartsWith(" ╭─ Output · Following", StringComparison.Ordinal));
+        Assert.DoesNotContain(live, row => row.Plain.Contains("› "));
+        Assert.Contains("line 150", live[^4].Plain);
+        Assert.Contains("┃", live[^4].Plain);
+        Assert.Contains("╯", live[^3].Plain);
+        Assert.Contains("Home Top", live[^1].Plain);
+        Assert.Contains("End Live", live[^1].Plain);
+        Assert.DoesNotContain("T Top", live[^1].Plain);
+        Assert.DoesNotContain("L Live", live[^1].Plain);
+
+        page.Handle(Key(ConsoleKey.T));
+        Assert.True(page.Following);
+        page.Handle(Key(ConsoleKey.Spacebar));
+        var paused = page.Paint(width, height).Select(line => line.Plain).ToArray();
+        var border = Array.FindIndex(paused, line => line.Contains("╭─ Output · Paused"));
+        Assert.True(border > 0);
+        Assert.Contains(paused[..border], line => line.Contains("final"));
+        Assert.Contains("line 1", paused[border + 1]);
+        Assert.Contains("┃", paused[border + 1]);
+        Assert.DoesNotContain(paused[border..], line => line.Contains("/work"));
+        Assert.All(paused, line => Assert.True(TextWidth.Measure(line) <= width));
+
+        task = task with { Status = BackgroundTaskStatus.Exited, ExitCode = 0, FinishedUtc = DateTimeOffset.UtcNow };
+        page.Refresh(true);
+        page.Handle(Key(ConsoleKey.L));
+        var finished = page.Paint(width, height);
+        Assert.False(page.Following);
+        Assert.DoesNotContain(finished, row => row.Plain.Contains("Following") || row.Plain.Contains("Paused"));
+        Assert.DoesNotContain("S Stop", finished[^2].Plain);
+        Assert.DoesNotContain("Space", finished[^2].Plain);
+        Assert.Contains("End Bottom", finished[^1].Plain);
+        Assert.DoesNotContain(finished, row => row.Plain.Contains("━━━"));
+        Assert.Contains(finished, row => row.Plain.Contains("Exit 0"));
+        Assert.Contains("line 150", finished[^4].Plain);
+    }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(120)]
+    public void Scrolling_DoesNotToggleFollowOrSnapBackOnRepaint(int width)
+    {
+        var text = string.Join("\n", Enumerable.Range(1, 100).Select(n => $"row {n}"));
+        var page = new BashTaskPage(() => [Entry("task", text.Length)],
+            (_, offset, limit) => new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
+        page.Refresh(true);
+        page.Paint(width, 24);
+        page.Handle(new InputWheel(3));
+        Assert.Contains("row 97", page.Paint(width, 24)[^4].Plain);
+        page.Refresh(true);
+        Assert.Contains("row 97", page.Paint(width, 24)[^4].Plain);
+        page.Handle(Key(ConsoleKey.PageUp));
+        page.Handle(Key(ConsoleKey.PageDown));
+        Assert.True(page.Following);
+        Assert.Contains("row 97", page.Paint(width, 24)[^4].Plain);
+        text += "\nrow 101";
+        page.Refresh(true);
+        Assert.Contains("row 101", page.Paint(width, 24)[^4].Plain);
+
+        page.Handle(new InputWheel(3));
+        page.Handle(Key(ConsoleKey.Spacebar));
+        Assert.False(page.Following);
+        Assert.Contains("row 98", page.Paint(width, 24)[^4].Plain);
+        page.Handle(new InputWheel(-20));
+        text += "\nrow 102";
+        page.Refresh(true);
+        Assert.Contains("row 101", page.Paint(width, 24)[^4].Plain);
+        page.Handle(Key(ConsoleKey.L));
+        Assert.Contains("row 102", page.Paint(width, 24)[^4].Plain);
+        Assert.False(page.Following);
+        text += "\nrow 103";
+        page.Refresh(true);
+        page.Handle(new InputWheel(2));
+        Assert.Contains("row 100", page.Paint(width, 24)[^4].Plain);
+        page.Handle(Key(ConsoleKey.Spacebar));
+        Assert.True(page.Following);
+        Assert.Contains("row 103", page.Paint(width, 24)[^4].Plain);
+    }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(120)]
+    public async Task SidebarOverride_PersistsAcrossTaskChangesAndReopening(int width)
+    {
+        using var renderer = new SessionRenderer();
+        var tasks = new List<BackgroundTaskSnapshot> { Entry("one", 0) };
+        renderer.CreateBashPage = () => new BashTaskPage(() => tasks.ToArray(), (_, _, _) => null);
+        async Task SendAsync(ConsoleKeyInfo value) =>
+            Assert.Null(await renderer.DispatchBurstAsync([value], _ => false, default, checkSize: false));
+        var shortcut = new ConsoleKeyInfo('\u0002', ConsoleKey.B, false, false, true);
+        await SendAsync(shortcut);
+        var page = Assert.IsType<BashTaskPage>(renderer.BashPage);
+        Assert.Contains("B Show List", page.Paint(width, 24)[^1].Plain);
+        await SendAsync(Key(ConsoleKey.F10).ToConsoleKeyInfo());
+        Assert.Contains(page.Paint(width, 24), row => row.Plain.Contains("› "));
+        await SendAsync(new ConsoleKeyInfo('b', ConsoleKey.B, false, false, false));
+        tasks.Add(Entry("two", 0));
+        page.Refresh(true);
+        Assert.DoesNotContain(page.Paint(width, 24), row => row.Plain.Contains("› "));
+        await SendAsync(Key(ConsoleKey.DownArrow).ToConsoleKeyInfo());
+        Assert.Contains(page.Paint(width, 24), row => row.Plain.Contains("two"));
+        await SendAsync(shortcut);
+        await SendAsync(shortcut);
+        page = Assert.IsType<BashTaskPage>(renderer.BashPage);
+        Assert.DoesNotContain(page.Paint(width, 24), row => row.Plain.Contains("› "));
+        await SendAsync(Key(ConsoleKey.F10).ToConsoleKeyInfo());
+        Assert.Contains("B Hide List", page.Paint(width, 24)[^1].Plain);
+    }
+
+    [Theory]
+    [InlineData((ConsoleKey)0)]
+    [InlineData(ConsoleKey.Spacebar)]
+    public async Task Space_TogglesFollowWhenReadingLiveOutput(ConsoleKey key)
+    {
+        using var renderer = new SessionRenderer();
+        var text = "first";
+        renderer.CreateBashPage = () => new BashTaskPage(() => [Entry("one", text.Length)],
+            (_, offset, limit) => new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
+        async Task SendAsync(ConsoleKeyInfo value) =>
+            Assert.Null(await renderer.DispatchBurstAsync([value], _ => false, default, checkSize: false));
+        await SendAsync(new ConsoleKeyInfo('\u0002', ConsoleKey.B, false, false, true));
+        var page = Assert.IsType<BashTaskPage>(renderer.BashPage);
+        page.Paint(100, 24);
+        var space = new ConsoleKeyInfo(' ', key, false, false, false);
+        await SendAsync(space);
+        Assert.False(page.Following);
+        Assert.Contains("Space Resume Follow", page.Paint(100, 24)[^2].Plain);
+        page.Handle(Key(ConsoleKey.DownArrow));
+        Assert.False(page.Following);
+        text += "\nsecond";
+        page.Refresh(true);
+        Assert.DoesNotContain(page.Paint(100, 24), row => row.Plain.Contains("second"));
+        await SendAsync(space);
+        Assert.True(page.Following);
+        Assert.Contains(page.Paint(100, 24), row => row.Plain.Contains("second"));
+    }
+
+    [Fact]
+    public void CompletionWhilePaused_RetainsPositionAndMakesFinalOutputAvailable()
+    {
+        var text = string.Join("\n", Enumerable.Range(0, 50));
+        var task = Entry("job", text.Length);
+        var page = new BashTaskPage(() => [task], (_, offset, limit) =>
+            new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
+        page.Refresh(true);
+        page.Paint(80, 24);
+        page.Handle(Key(ConsoleKey.Home));
+        page.Handle(Key(ConsoleKey.Spacebar));
+        page.Handle(Key(ConsoleKey.S));
+        text += "\nfinal output";
+        task = task with { Status = BackgroundTaskStatus.Exited, ExitCode = 0, LogEndOffset = text.Length };
+        page.Refresh(true);
+        page.Handle(Key(ConsoleKey.Y));
+        Assert.Null(page.StopId);
+        page.Handle(Key(ConsoleKey.Spacebar));
+        var frame = page.Paint(80, 24);
+        Assert.DoesNotContain(frame, line => line.Plain.Contains("final output"));
+        Assert.Contains("Home Top", frame[^1].Plain);
+        page.Handle(Key(ConsoleKey.End));
+        Assert.Contains(page.Paint(80, 24), line => line.Plain.Contains("final output"));
     }
 
     [Fact]

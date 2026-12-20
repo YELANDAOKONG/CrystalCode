@@ -49,9 +49,14 @@ separate library with no terminal code. The product can:
   Off, Compact (default), and Expanded, line count and refresh interval.
   F2 expands, cycles foreground calls and folds the preview. The panel disappears
   on completion. Result visibility and folding remain independent.
-- press Ctrl+B to manage running and completed background Bash tasks. Select with
-  Up/Down, scroll with PgUp/PgDn or the wheel, toggle live follow with Space,
-  see the command and retained history with Home and resume with End. C copies
+- press Ctrl+B to manage running and completed background Bash tasks.
+  F10 or B toggles the task list independently of the main sidebar.
+  Select with Up/Down even when the list is hidden. Scroll with PgUp/PgDn
+  or the wheel. Home shows the command and earliest retained output. End
+  jumps to the latest output. T and L are unlisted equivalents. Only Space
+  toggles live following. When enabled, new output returns the view to the
+  bottom. A moving bar shows task activity. The output
+  card's scrollbar shows the position in the displayed log. C copies
   the retained log. S then Y confirms stopping the selected running task.
   Escape returns to the composer. Server and Bridge clients can query both
   foreground and background output tails.

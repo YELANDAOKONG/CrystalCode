@@ -155,6 +155,7 @@ public sealed partial class SessionRenderer : IDisposable
     private DateTimeOffset _startupSpinnerAt;
     private bool _holdSubmission;
     private PursuePage? _pursuePage;
+    private bool? _bashSidebarOverride;
     internal BashTaskPage? BashPage { get; private set; }
     internal Func<BashTaskPage>? CreateBashPage { get; set; }
     internal Func<string, CancellationToken, Task<bool>>? StopBashAsync { get; set; }
@@ -2618,6 +2619,7 @@ public sealed partial class SessionRenderer : IDisposable
         if (BashPage is { } page)
         {
             page.Handle(item);
+            _bashSidebarOverride = page.SidebarOverride;
             if (page.Closed)
             {
                 BashPage = null;
@@ -2645,7 +2647,11 @@ public sealed partial class SessionRenderer : IDisposable
             && BashTaskPage.IsShortcut(item))
         {
             BashPage = CreateBashPage?.Invoke();
-            BashPage?.Refresh(force: true);
+            if (BashPage is { } opened)
+            {
+                opened.SidebarOverride = _bashSidebarOverride;
+                opened.Refresh(force: true);
+            }
             return null;
         }
 
