@@ -340,7 +340,9 @@ internal static class SettingsMapper
             BodySettings.Read(entry.Body, $"Provider '{name}'"),
             options.FilesApi,
             entry.NativeTools,
-            options.TokenCounting);
+            options.TokenCounting,
+            options.FileReuse,
+            options.FileExpiryHours);
     }
 
     private static ResourceTrimOverride? ReadResourceTrim(ProviderResourceTrimDocument? document) =>

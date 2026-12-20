@@ -360,6 +360,11 @@ internal sealed class FileReferencePreparation(
             var stored = await store.TryPublishAsync(
                 lease, content.Length, uploaded.CacheHandle, uploaded.RemoteExpiresUtc, reuseUntil, cancellationToken);
             published = stored is not null;
+            if (published)
+            {
+                uploaded.OnPublished?.Invoke();
+            }
+
             return new PreparedFileReference<T>(
                 uploaded.Reference, published ? lease.Key : null, stored?.EntryToken, IsRemote: true,
                 RemoteExpiresUtc: uploaded.RemoteExpiresUtc);

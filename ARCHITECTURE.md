@@ -341,8 +341,23 @@ the attempt. Its surfaced details omit raw upload errors. A stream may replay
 only before it exposes its first event, including usage or metadata. The
 failed enumerator is disposed before replay. The final expiration pass starts
 again when any slot is replaced. Official Gemini, Anthropic, and OpenAI
-Responses Files API clients use this service with an unknown persistence scope for descriptions and session
-requests, so its uploaded references are valid for the current request only.
+Responses Files API clients share this service across descriptions and
+session requests. Connections derives the scope from protocol, endpoint,
+and an HMAC-SHA256 of provider name, organization, project and ordered
+effective headers keyed by the API key. The upload profile hashes the
+format version, lifetime and MIME type. The store receives only digests,
+public endpoint identity and validated file IDs or Gemini resource paths.
+Gemini reconstructs the URI on the fixed official origin. Cached handles
+must pass the same ID validation as upload responses.
+
+Uploads stay request-owned until SQLite commits a ready reference.
+FileReferencePreparation then invokes OnPublished to remove the file from
+the request cleanup list. A missing expiry or less than five minutes of
+remaining validity prevents publication. Reuse stops five minutes before
+the earlier of the reported expiry and the local lifetime limit. Published
+files expire remotely, including after failed inference or cancellation.
+A cache miss never authorizes access to local content, and a hit still
+requires authorized bytes.
 
 ### CrystalCode.Server
 
@@ -526,17 +541,16 @@ is 2 GB for audio or video and 50 MB for documents. Gemini still enforces
 its model-specific duration, page and context limits. A generation 403 or 404
 only replays when the authoritative file metadata endpoint also reports that
 the specific upload is missing: Gemini answers a deleted or expired file with
-403 `PERMISSION_DENIED` as often as 404. An upload that fails while waiting
-for processing, and every uploaded file after its model request
-finishes, is deleted on a best-effort basis, because these references are valid
-for one request only and would otherwise hold project quota for 48 hours. Description tools use fixed messages for
+403 `PERMISSION_DENIED` as often as 404. The adapter attempts to delete failed
+uploads and request-owned files on exit. Published references use
+Gemini's 48-hour lifecycle. Description tools use fixed messages for
 credential or permission rejection, quota or rate limiting, and upload or
 processing timeouts. The provider response body and raw exception details
 are kept out of those tool results.
 
 The Anthropic Messages and OpenAI Responses transports submit multipart PDF
-and plain-text files to the official `/v1/files` endpoint with a one-hour
-expiry. The request owns the IDs, deletes them on exit, and replays a rejected
+and plain-text files to the official `/v1/files` endpoint with a configurable
+expiry. The adapter deletes unpublished IDs on exit and replays a rejected
 request only when a metadata check confirms a missing ID or an expired
 Anthropic file before the first stream event. Other inference failures retain
 HTTP status, retry delays, recognized error codes, and transport causes. The
@@ -1194,7 +1208,7 @@ prompt budget. An adapter that declares session upload support can accept
 larger files within the declared modality limit and the 100 MB prompt and
 draft budget for large files. The media store accepts the same per-file
 host ceiling when loading saved non-image media. The Gemini adapter
-replaces large or over-budget inline slots with request-only Files API
+replaces large or over-budget inline slots with Files API
 references in wire order, including attachments restored from history.
 The engine publishes Uploading and WaitingForModel through ActivityChanged.
 Terminal paste reads copied local files and Linux audio, video,
@@ -3357,8 +3371,11 @@ Anthropic recognizes `thinkingDisplay` with values `summarized` (default)
 and `omitted`. Gemini, Anthropic, and OpenAI Responses recognize the boolean
 `filesApi` option (default off). Enabling it requires an API-key provider
 using the official HTTPS `/v1` endpoint or Gemini's `/v1beta` endpoint.
-Endpoint replacements opt
-in separately. Unknown endpoint keys fail catalog loading. The API key for `openrouter` belongs in
+With uploads enabled, `fileReuse` defaults to true. `fileExpiryHours`
+defaults to 24 and accepts integers from 1 to 720 for OpenAI or 1 to 2160
+for Anthropic with reuse enabled. Disabling reuse restores the one-hour
+multipart expiry and best-effort cleanup. Gemini controls its own expiry.
+Endpoint replacements opt in separately. Unknown endpoint keys fail catalog loading. The API key for `openrouter` belongs in
 `credentials.json` under that provider name.
 
 ```json

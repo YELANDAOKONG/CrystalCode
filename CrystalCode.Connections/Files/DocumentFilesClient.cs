@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 using Crystal;
 using Crystal.Media;
@@ -16,7 +17,7 @@ using CrystalCode.Providers.Protocol;
 
 namespace CrystalCode.Connections.Files;
 
-/// <summary>Prepares request-owned document IDs for Messages and Responses.</summary>
+/// <summary>Prepares reusable and request-owned document IDs for Messages and Responses.</summary>
 internal sealed class DocumentFilesClient(
     IStreamingMultimodalChatClient model, MultipartFilesClient files, MultimodalFileRequests requests,
     Func<ProviderRequestContext> context, long maximumDocumentBytes, long? combinedDocumentBytes,
@@ -165,11 +166,21 @@ internal sealed class DocumentFilesClient(
 
     private FileRequestAttachment<UploadedFile>[] Prepare(
         FileContent[] slots, IAttachmentContent? description, HashSet<string> owned) =>
-        slots.Select(slot => description is null
-            ? FileRequestAttachment<UploadedFile>.Upload(() => ((InlineMediaSource)slot.File.Source).Data,
-                (stream, token) => UploadAsync(slot, stream, owned, token))
-            : FileRequestAttachment<UploadedFile>.Upload(description, null, static (_, _) => ValueTask.FromResult<UploadedFile?>(null),
-                (stream, token) => UploadAsync(slot, stream, owned, token))).ToArray();
+        slots.Select(slot =>
+        {
+            var scope = files.Reuse?.Scope(slot.File.MimeType.Value);
+            Task<FileUploadResult<UploadedFile>> Upload(Stream stream, CancellationToken token) =>
+                UploadAsync(slot, stream, owned, token);
+            return description is null
+                ? FileRequestAttachment<UploadedFile>.Upload(() => ((InlineMediaSource)slot.File.Source).Data, scope, Decode, Upload)
+                : FileRequestAttachment<UploadedFile>.Upload(description, scope, Decode, Upload);
+        }).ToArray();
+
+    private ValueTask<UploadedFile?> Decode(ImmutableArray<byte> handle, CancellationToken token)
+    {
+        var id = Encoding.UTF8.GetString(handle.AsSpan());
+        return ValueTask.FromResult(files.IsFileId(id) ? new UploadedFile(id, null) : null);
+    }
 
     private async Task<FileUploadResult<UploadedFile>> UploadAsync(
         FileContent slot, Stream stream, HashSet<string> owned, CancellationToken token)
@@ -180,7 +191,8 @@ internal sealed class DocumentFilesClient(
         {
             var uploaded = await files.UploadAsync(stream, slot.File.Source.Length!.Value,
                 slot.File.MimeType.Value, id => owned.Add(id), token);
-            return new FileUploadResult<UploadedFile>(uploaded, RemoteExpiresUtc: uploaded.ExpiresAt);
+            return files.Reuse?.Ready(uploaded, uploaded.Id, uploaded.ExpiresAt, () => owned.Remove(uploaded.Id))
+                ?? new FileUploadResult<UploadedFile>(uploaded, RemoteExpiresUtc: uploaded.ExpiresAt);
         }
         finally
         {

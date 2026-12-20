@@ -6,6 +6,7 @@ using Crystal.Media;
 using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 
+using CrystalCode.Connections.Files;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Providers.Gemini;
@@ -20,7 +21,8 @@ internal sealed class GeminiUploadMultimodalClient(
     HttpClient transport,
     HttpClient filesTransport,
     int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit,
-    Func<Action<bool>?>? reportUpload = null)
+    Func<Action<bool>?>? reportUpload = null,
+    FileReusePolicy? reuse = null)
     : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
 {
     // Gemini accepts up to 100 MB of inline data per request. The limit applies to the whole request,
@@ -110,6 +112,7 @@ internal sealed class GeminiUploadMultimodalClient(
     private FileRequestAttachment<GeminiUploadedFile>[] SessionUploads(
         GeminiSessionFileRequest plan, List<GeminiUploadedFile> uploaded) =>
         plan.Uploads.Select(slot => FileRequestAttachment<GeminiUploadedFile>.Upload(() => slot.Source.Data,
+            reuse?.Scope(slot.MimeType.Value), GeminiFilesClient.Decode,
             (stream, token) => UploadAsync(stream, slot.Source.Length!.Value, slot.MimeType, uploaded, token))).ToArray();
 
     public async Task<MultimodalChatResponse> CompleteWithInlineFileAsync(
@@ -199,7 +202,7 @@ internal sealed class GeminiUploadMultimodalClient(
         {
             var uploaded = new List<GeminiUploadedFile>();
             var attachment = FileRequestAttachment<GeminiUploadedFile>.Upload(
-                content, scope: null, decode: static (_, _) => ValueTask.FromResult<GeminiUploadedFile?>(null),
+                content, reuse?.Scope(mime.Value), GeminiFilesClient.Decode,
                 upload: (stream, token) => UploadAsync(stream, content.Length, mime, uploaded, token));
             try
             {
@@ -246,7 +249,8 @@ internal sealed class GeminiUploadMultimodalClient(
         {
             var file = await files.UploadAsync(stream, length, mime.Value, token);
             uploaded.Add(file);
-            return new FileUploadResult<GeminiUploadedFile>(file, RemoteExpiresUtc: file.ExpiresAt);
+            return reuse?.Ready(file, file.Uri.AbsolutePath, file.ExpiresAt, () => uploaded.Remove(file))
+                ?? new FileUploadResult<GeminiUploadedFile>(file, RemoteExpiresUtc: file.ExpiresAt);
         }
         finally
         {

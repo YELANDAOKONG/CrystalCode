@@ -387,6 +387,34 @@ public sealed class GeminiFilesTests
     }
 
     [Fact]
+    public async Task Factory_ReusesReadyGeminiFileAcrossClientsWithoutSavingUploadUrl()
+    {
+        using var home = new TemporaryDirectory();
+        var active = Active.Replace("\"ACTIVE\"", "\"ACTIVE\",\"expirationTime\":\"2099-01-01T00:00:00Z\"", StringComparison.Ordinal);
+        async Task<HttpResponseMessage> Infer(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Contains(FileUri, await request.Content!.ReadAsStringAsync(token), StringComparison.Ordinal);
+            return Json(Result);
+        }
+
+        var first = new ScriptedTransport((_, _) => Completed(UploadStarted()), (_, _) => Completed(Json(UploadFile(active))), Infer);
+        var second = new ScriptedTransport(Infer);
+        foreach (var transport in new[] { first, second })
+        {
+            var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
+            using var lifetime = (IDisposable)client;
+            var content = new Attachment();
+            await Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client).CompleteWithUploadAsync(Request(content), content);
+            Assert.Equal(0, transport.Pending);
+        }
+
+        var database = Encoding.UTF8.GetString(await File.ReadAllBytesAsync(Path.Combine(home.Root, "references.db")));
+        Assert.DoesNotContain(UploadUri, database, StringComparison.Ordinal);
+        Assert.DoesNotContain(Key, database, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Factory_OptedInDescriptionUsesUploadThenFileDataAndSkipsPersistentReuse()
     {
         using var home = new TemporaryDirectory();
@@ -415,7 +443,7 @@ public sealed class GeminiFilesTests
                 return Json(Result);
             },
             ExpectDelete());
-        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: ForceUpload, reuse: false);
         using var lifetime = (IDisposable)client;
         var content = new Attachment();
         var upload = Assert.IsAssignableFrom<IMultimodalFileUploadClient>(client);
@@ -865,7 +893,7 @@ public sealed class GeminiFilesTests
 
     private static IStreamingMultimodalChatClient CreateClient(
         string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000,
-        Action<bool>? report = null, IPluginRawHook? hook = null)
+        Action<bool>? report = null, IPluginRawHook? hook = null, bool reuse = true)
     {
         var factory = new GeminiClientFactory(_ => transport, inlineRequestLimit);
         var credential = new ProviderCredential(Key);
@@ -879,7 +907,7 @@ public sealed class GeminiFilesTests
             };
         }
 
-        return factory.CreateMultimodal(Settings(filesApi: true), credential,
+        return factory.CreateMultimodal(Settings(filesApi: true, reuse), credential,
             () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
             new MultimodalFileRequests(root));
     }
@@ -894,12 +922,12 @@ public sealed class GeminiFilesTests
         }
     }
 
-    private static HarnessSettings Settings(bool filesApi)
+    private static HarnessSettings Settings(bool filesApi, bool reuse = true)
     {
         var provider = new ProviderDefinition(
             new ProviderName("gemini"), ProviderProtocol.Gemini, new Uri(Host + "/v1beta/"),
             new Dictionary<string, ModelSettings> { ["model"] = new(8192, videoInput: true) },
-            httpHeaders: new Dictionary<string, string?> { ["x-chat-only"] = "preserved" }, filesApi: filesApi);
+            httpHeaders: new Dictionary<string, string?> { ["x-chat-only"] = "preserved" }, filesApi: filesApi, fileReuse: reuse);
         return new HarnessSettings(provider.Name, "model", ApprovalMode.Default, 0.8, new ProviderCatalog([provider]));
     }
 

@@ -10,13 +10,15 @@ namespace CrystalCode.Connections.Files;
 /// <summary>Owns multipart Files API operations on an official API-key endpoint.</summary>
 internal sealed class MultipartFilesClient(
     HttpClient http, ProviderProtocol protocol, string apiKey, TimeSpan timeout,
-    IReadOnlyDictionary<string, string> chatHeaders) : IDisposable
+    IReadOnlyDictionary<string, string> chatHeaders, FileReusePolicy? reuse = null) : IDisposable
 {
     private const int MetadataBytes = 64 * 1024;
-    private const string LifetimeSeconds = "3600";
+    private readonly string _lifetimeSeconds = ((reuse?.LifetimeHours ?? 1) * 3600).ToString(CultureInfo.InvariantCulture);
     private const long MaximumExpirationSeconds = 253402300799;
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(30);
     private readonly bool _anthropic = protocol == ProviderProtocol.Anthropic;
+
+    public FileReusePolicy? Reuse { get; } = reuse;
 
     internal static HttpClient CreateTransport() =>
         new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -41,13 +43,13 @@ internal sealed class MultipartFilesClient(
             form.Add(file, "file", mimeType == "application/pdf" ? "document.pdf" : "document.txt");
             if (_anthropic)
             {
-                form.Add(new StringContent(LifetimeSeconds), "expires_in_seconds");
+                form.Add(new StringContent(_lifetimeSeconds), "expires_in_seconds");
             }
             else
             {
                 form.Add(new StringContent("user_data"), "purpose");
                 form.Add(new StringContent("created_at"), "expires_after[anchor]");
-                form.Add(new StringContent(LifetimeSeconds), "expires_after[seconds]");
+                form.Add(new StringContent(_lifetimeSeconds), "expires_after[seconds]");
             }
 
             request.Content = form;
@@ -156,7 +158,7 @@ internal sealed class MultipartFilesClient(
         return request;
     }
 
-    private bool IsFileId(string id) =>
+    internal bool IsFileId(string id) =>
         id.Length is > 5 and <= 256
         && id.StartsWith(_anthropic ? "file_" : "file-", StringComparison.Ordinal)
         && id.AsSpan(5).IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") < 0;

@@ -30,6 +30,28 @@ public sealed class DocumentFilesTests
     private const string Messages = """{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}""";
     private const string Responses = """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}]}""";
 
+    [Fact]
+    public void ReuseScope_SeparatesAuthorizationMimeTypeAndRetention()
+    {
+        FileReferenceScope Scope(string project = "a", string mime = "text/plain", int hours = 24)
+        {
+            var provider = new ProviderDefinition(new ProviderName("test"), ProviderProtocol.Responses,
+                new Uri("https://api.openai.com/v1/"), new Dictionary<string, ModelSettings> { ["model"] = new(8192) },
+                filesApi: true, fileExpiryHours: hours);
+            var policy = FileReusePolicy.Create(provider, Key,
+                new Dictionary<string, string> { ["OpenAI-Project"] = project });
+            return Assert.IsType<FileReusePolicy>(policy).Scope(mime);
+        }
+
+        var original = Scope();
+        Assert.Equal(original.AuthorizationScope, Scope().AuthorizationScope);
+        Assert.NotEqual(original.AuthorizationScope, Scope(project: "b").AuthorizationScope);
+        Assert.False(original.UploadProfile.SequenceEqual(Scope(mime: "application/pdf").UploadProfile));
+        Assert.False(original.UploadProfile.SequenceEqual(Scope(hours: 6).UploadProfile));
+        Assert.Throws<ArgumentException>(() => Scope(hours: 721));
+        Assert.Throws<ArgumentException>(() => Scope(hours: 0));
+    }
+
     [Theory]
     [InlineData(true, "application/pdf")]
     [InlineData(false, "text/plain")]
@@ -308,17 +330,78 @@ public sealed class DocumentFilesTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Complete_ReusesAcrossClientsAndRepairsMissingReference(bool anthropic)
+    {
+        var home = Directory.CreateTempSubdirectory();
+        var uploads = 0;
+        var calls = 0;
+        var deletes = 0;
+        var prefix = anthropic ? "file_" : "file-";
+        var document = Request(Document(21 * 1024 * 1024, "application/pdf"));
+        try
+        {
+            for (var round = 0; round < 4; round++)
+            {
+                using var transport = new HttpClient(new TestTransport(async (request, token) =>
+                {
+                    if (request.Method == HttpMethod.Delete)
+                    {
+                        deletes++;
+                        return Json("{}");
+                    }
+
+                    if (request.Method == HttpMethod.Get)
+                    {
+                        return Json("{}", HttpStatusCode.NotFound);
+                    }
+
+                    if (request.RequestUri!.AbsolutePath == "/v1/files")
+                    {
+                        var form = Assert.IsType<MultipartFormDataContent>(request.Content);
+                        var expiry = form.Single(part => part.Headers.ContentDisposition!.Name!.Contains("seconds", StringComparison.Ordinal));
+                        Assert.Equal("86400", await expiry.ReadAsStringAsync(token));
+                        var id = prefix + ++uploads;
+                        return Json(anthropic
+                            ? $$"""{"id":"{{id}}","expires_at":"2099-01-01T00:00:00Z"}"""
+                            : $$"""{"id":"{{id}}","expires_at":4070908800}""");
+                    }
+
+                    var body = await request.Content!.ReadAsStringAsync(token);
+                    Assert.Contains(prefix + uploads, body, StringComparison.Ordinal);
+                    return ++calls == 2 ? Json("{}", HttpStatusCode.BadRequest) : Json(anthropic ? Messages : Responses);
+                }));
+                using var client = CreateClient(anthropic, transport, home: home.FullName, key: round == 3 ? "rotated" : Key);
+                await client.CompleteAsync(document);
+            }
+
+            Assert.Equal(3, uploads);
+            Assert.Equal(5, calls);
+            Assert.Equal(0, deletes);
+        }
+        finally
+        {
+            home.Delete(recursive: true);
+        }
+    }
+
     private static DocumentFilesClient CreateClient(bool anthropic, HttpClient transport, Action<bool>? report = null,
-        Func<MultimodalChatRequest, bool, int>? measure = null)
+        Func<MultimodalChatRequest, bool, int>? measure = null, string? home = null, string key = Key)
     {
         var endpoint = new Uri(anthropic ? "https://api.anthropic.com/v1/" : "https://api.openai.com/v1/");
+        var headers = new Dictionary<string, string> { ["OpenAI-Project"] = "project", ["x-chat-only"] = "test" };
+        var provider = new ProviderDefinition(new ProviderName("test"),
+            anthropic ? ProviderProtocol.Anthropic : ProviderProtocol.Responses, endpoint,
+            new Dictionary<string, ModelSettings> { ["model"] = new(8192) }, filesApi: true, fileReuse: home is not null);
         IStreamingMultimodalChatClient model = anthropic
-            ? new AnthropicMultimodalProvider(new AnthropicOptions(Key, "model", endpoint), transport)
-            : new ResponsesMultimodalProvider(new ResponsesOptions(Key, "model", endpoint), transport);
+            ? new AnthropicMultimodalProvider(new AnthropicOptions(key, "model", endpoint), transport)
+            : new ResponsesMultimodalProvider(new ResponsesOptions(key, "model", endpoint), transport);
         return new DocumentFilesClient(model,
             new MultipartFilesClient(transport, anthropic ? ProviderProtocol.Anthropic : ProviderProtocol.Responses,
-                Key, TimeSpan.FromSeconds(10), new Dictionary<string, string> { ["OpenAI-Project"] = "project", ["x-chat-only"] = "test" }),
-            new MultimodalFileRequests(Path.GetTempPath()),
+                key, TimeSpan.FromSeconds(10), headers, FileReusePolicy.Create(provider, key, headers)),
+            new MultimodalFileRequests(home ?? Path.GetTempPath()),
             () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
             anthropic ? 100_000_000 : 49_999_999, anthropic ? null : 50_000_000, measure, measure is null ? null : 1);
     }

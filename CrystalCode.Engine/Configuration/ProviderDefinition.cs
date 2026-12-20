@@ -28,7 +28,9 @@ public sealed record ProviderDefinition
         System.Text.Json.JsonElement? body = null,
         bool filesApi = false,
         System.Text.Json.JsonElement? nativeTools = null,
-        bool tokenCounting = false)
+        bool tokenCounting = false,
+        bool fileReuse = true,
+        int? fileExpiryHours = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(protocol);
@@ -120,7 +122,17 @@ public sealed record ProviderDefinition
         HttpHeaders = HeaderSettings.Copy(httpHeaders);
         NativeTools = NativeToolSettings.Read(nativeTools);
         Body = body is { ValueKind: System.Text.Json.JsonValueKind.Object } ? body.Value.Clone() : null;
+        if (fileExpiryHours is { } hours && (!filesApi || !fileReuse || protocol == ProviderProtocol.Gemini
+            || hours < 1 || hours > (protocol == ProviderProtocol.Anthropic ? 2160 : 720)))
+        {
+            throw new ArgumentException(
+                "File expiry requires reusable uploads and must be 1 to 720 hours for OpenAI or 1 to 2160 hours for Anthropic.",
+                nameof(fileExpiryHours));
+        }
+
         FilesApi = filesApi;
+        FileReuse = fileReuse;
+        FileExpiryHours = fileExpiryHours;
         TokenCounting = tokenCounting;
         ThinkingDisplay = thinkingDisplay == ThinkingDisplay.Omitted
             ? ThinkingDisplay.Omitted
@@ -175,6 +187,10 @@ public sealed record ProviderDefinition
     /// <summary>Gets whether this endpoint explicitly enables the Gemini Files API.</summary>
     public bool FilesApi { get; }
 
+    public bool FileReuse { get; }
+
+    public int? FileExpiryHours { get; }
+
     /// <summary>Whether the endpoint allows explicit input token count requests.</summary>
     public bool TokenCounting { get; }
 
@@ -219,7 +235,9 @@ public sealed record ProviderDefinition
         Body,
         FilesApi,
         NativeTools,
-        TokenCounting);
+        TokenCounting,
+        FileReuse,
+        FileExpiryHours);
 
     public bool TryGetModel(string model, out ModelSettings settings)
     {

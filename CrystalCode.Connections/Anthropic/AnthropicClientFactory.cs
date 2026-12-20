@@ -72,7 +72,8 @@ public sealed class AnthropicClientFactory : IChatClientFactory
         }
 
         var files = new MultipartFilesClient(MultipartFilesClient.CreateTransport(), ProviderProtocol.Anthropic,
-            credential.ApiKey, options.RequestTimeout, settings.EffectiveHttpHeaders);
+            credential.ApiKey, options.RequestTimeout, settings.EffectiveHttpHeaders,
+            FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders));
         return new DocumentFilesClient(model, files, fileRequests, requestContext,
             ResourceKinds.MaximumSessionUploadBytes, null, model.MeasureRequest, MaximumRequestBytes);
     }

@@ -435,6 +435,7 @@ public sealed class DiskSettingsStoreTests
     {
         using var root = new TemporaryHome();
         Directory.CreateDirectory(root.Root);
+        var reuseOption = protocol == "gemini" ? ", \"fileReuse\": false" : ", \"fileExpiryHours\": 6";
         var extraOption = protocol == "anthropic" ? ", \"thinkingDisplay\": \"omitted\"" : string.Empty;
         File.WriteAllText(Path.Combine(root.Root, "providers.json"),
             $$"""
@@ -442,7 +443,7 @@ public sealed class DiskSettingsStoreTests
               "test": {
                 "protocol": "{{protocol}}",
                 "baseUri": "{{endpoint}}",
-                "options": { "filesApi": true, "tokenCounting": true{{extraOption}} },
+                "options": { "filesApi": true, "tokenCounting": true{{extraOption}}{{reuseOption}} },
                 "models": { "model": { "contextWindow": 1024 } }
               }
             }
@@ -452,6 +453,16 @@ public sealed class DiskSettingsStoreTests
         var options = SettingsMapper.WriteProviders(new ProviderCatalog([provider])).GetProperty("test").GetProperty("options");
 
         Assert.True(provider.FilesApi);
+        Assert.Equal(protocol != "gemini", provider.FileReuse);
+        if (protocol == "gemini")
+        {
+            Assert.False(options.GetProperty("fileReuse").GetBoolean());
+        }
+        else
+        {
+            Assert.Equal(6, options.GetProperty("fileExpiryHours").GetInt32());
+        }
+
         Assert.True(provider.TokenCounting);
         Assert.True(options.GetProperty("tokenCounting").GetBoolean());
         Assert.True(options.GetProperty("filesApi").GetBoolean());

@@ -58,10 +58,9 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   and Ollama Chat.
 - Persistence of audio, video, and document results from viewing tools,
   and audio or video model output. Image model output is under High priority (Image generation).
-- Provider file uploads and reference lookup before model requests. The local
-  reference store, preparation flow, and opt-in description upload path
-  for official Gemini endpoints are implemented. Adoption by other
-  providers and credential scope derivation remain deferred.
+- Remote file reuse for providers beyond the official Gemini, Anthropic,
+  and OpenAI Responses API-key endpoints remains deferred. Those three
+  support scoped reuse for session attachments and descriptions.
 - Provider features the adapters do not use yet: Gemini continuation tokens
   for output past the per-request cap; Anthropic
   `between_tools` thinking, `display: updates`, and the `fast-mode` beta

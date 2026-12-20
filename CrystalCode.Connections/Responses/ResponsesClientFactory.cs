@@ -90,7 +90,8 @@ public sealed class ResponsesClientFactory : IChatClientFactory
         }
 
         var files = new MultipartFilesClient(MultipartFilesClient.CreateTransport(), ProviderProtocol.Responses,
-            credential.ApiKey, options.RequestTimeout, settings.EffectiveHttpHeaders);
+            credential.ApiKey, options.RequestTimeout, settings.EffectiveHttpHeaders,
+            FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders));
         return new DocumentFilesClient(model, files, fileRequests, requestContext,
             CombinedDocumentBytes - 1, CombinedDocumentBytes);
     }

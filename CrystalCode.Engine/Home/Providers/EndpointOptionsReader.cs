@@ -10,7 +10,7 @@ namespace CrystalCode.Engine.Home.Providers;
 /// </summary>
 internal static class EndpointOptionsReader
 {
-    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi, bool TokenCounting) Read(
+    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi, bool TokenCounting, bool FileReuse, int? FileExpiryHours) Read(
         string provider,
         ProviderProtocol protocol,
         JsonElement? options)
@@ -20,7 +20,7 @@ internal static class EndpointOptionsReader
         if (options is null
             || options.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
-            return default;
+            return (null, false, false, true, null);
         }
 
         if (options.Value.ValueKind != JsonValueKind.Object)
@@ -31,6 +31,8 @@ internal static class EndpointOptionsReader
 
         ThinkingDisplay? display = null;
         var filesApi = false;
+        var fileReuse = true;
+        int? fileExpiryHours = null;
         var tokenCounting = false;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var property in options.Value.EnumerateObject())
@@ -59,8 +61,21 @@ internal static class EndpointOptionsReader
                 continue;
             }
 
+            if (property.Name.Equals("fileExpiryHours", StringComparison.OrdinalIgnoreCase)
+                && (protocol == ProviderProtocol.Anthropic || protocol == ProviderProtocol.Responses))
+            {
+                if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out var hours))
+                {
+                    throw new InvalidOperationException($"Provider '{provider}' option 'fileExpiryHours' must be an integer.");
+                }
+
+                fileExpiryHours = hours;
+                continue;
+            }
+
+            var isReuse = property.Name.Equals("fileReuse", StringComparison.OrdinalIgnoreCase);
             var isCounting = property.Name.Equals("tokenCounting", StringComparison.OrdinalIgnoreCase);
-            if ((isCounting || property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase))
+            if ((isReuse || isCounting || property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase))
                 && (protocol == ProviderProtocol.Gemini || protocol == ProviderProtocol.Anthropic || protocol == ProviderProtocol.Responses))
             {
                 if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -69,7 +84,11 @@ internal static class EndpointOptionsReader
                         $"Provider '{provider}' option '{property.Name}' must be a JSON boolean.");
                 }
 
-                if (isCounting)
+                if (isReuse)
+                {
+                    fileReuse = property.Value.GetBoolean();
+                }
+                else if (isCounting)
                 {
                     tokenCounting = property.Value.GetBoolean();
                 }
@@ -85,7 +104,7 @@ internal static class EndpointOptionsReader
                 $"Option '{property.Name}' is not valid for protocol '{protocol.Value}' on provider '{provider}'.");
         }
 
-        return (display == ThinkingDisplay.Summarized ? null : display, filesApi, tokenCounting);
+        return (display == ThinkingDisplay.Summarized ? null : display, filesApi, tokenCounting, fileReuse, fileExpiryHours);
     }
 
     public static JsonElement? Write(ProviderDefinition endpoint)
@@ -94,6 +113,16 @@ internal static class EndpointOptionsReader
         if (endpoint.FilesApi)
         {
             options["filesApi"] = true;
+        }
+
+        if (!endpoint.FileReuse)
+        {
+            options["fileReuse"] = false;
+        }
+
+        if (endpoint.FileExpiryHours is { } hours)
+        {
+            options["fileExpiryHours"] = hours;
         }
 
         if (endpoint.TokenCounting)

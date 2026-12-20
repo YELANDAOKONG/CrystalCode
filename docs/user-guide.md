@@ -1352,15 +1352,37 @@ credentials. Files above 20 MiB are uploaded. Anthropic also uploads
 documents when the encoded request would exceed 128 MB and allows up to
 100 MB per file. OpenAI Responses requires files under 50 MB and permits
 50 MB total per model request, counting documents replayed from history.
-Both set a one-hour remote expiry and attempt to remove their temporary
-files on completion, failure, or cancellation.
+#### Reuse uploaded files
 
-The Gemini Files API has a shared **20 GB storage quota per project**.
-Gemini automatically deletes uploaded files after **48 hours**. Each request
-that uses the Files API uploads a fresh copy. CrystalCode deletes
-that copy when the request finishes, fails, or is cancelled, so repeated large
-uploads do not fill the quota. If the delete itself fails, the file stays
-until Gemini expires it.
+When `filesApi` is enabled, Crystal Code reuses an uploaded file across
+requests, sessions and restarts in the same Crystal home. It verifies the
+local content and checks the provider, endpoint, key, project, organization,
+headers, MIME type and expiry settings before reusing a reference.
+Only references with a known expiry are cached. Reuse ends five minutes
+early. If the provider confirms a missing file, Crystal Code can upload
+it again and retry once before any response event has been delivered.
+
+Gemini files count against the shared 20 GB project quota until they
+expire after 48 hours. OpenAI and Anthropic uploads expire after 24 hours
+by default. For a shorter lifetime, set the provider's `options` like this:
+
+```json
+{
+  "filesApi": true,
+  "fileReuse": true,
+  "fileExpiryHours": 6
+}
+```
+
+Use whole hours from 1 to 720 for OpenAI or 1 to 2160 for Anthropic.
+Omit `fileExpiryHours` for Gemini or when reuse is disabled.
+
+For sensitive attachments or limited storage, set `"fileReuse": false`.
+Crystal Code then skips the reference cache and attempts to delete each
+new upload when the request ends, including on failure and cancellation.
+OpenAI and Anthropic use a one-hour fallback expiry in this mode. Changing
+settings or clearing a conversation does not delete previously cached
+remote files. They remain subject to their original expiry.
 
 Starting the upload, sending the file, and waiting for Gemini to process it
 each have their own time limit, which is the provider's request timeout. Sending

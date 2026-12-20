@@ -1446,8 +1446,9 @@ transfer the referenced local media with the session. The command preserves
 the source session and its saved paths. The CLI and JSON session shape are
 documented in [Session storage formats](docs/session-storage.md).
 Remote file references have a local cache and a preparation service available
-to in-process multimodal client factories. Gemini description uploads use a
-request-local reference. Persistent reuse awaits a defined credential scope.
+to in-process multimodal client factories. Official Gemini, Anthropic,
+and OpenAI Responses uploads can reuse references within the same Crystal
+home and credential scope. The cache stores no API keys or upload URLs.
 Prompts may be replaced in
 `~/.crystal/prompts` and the project's `.crystal/prompts`. Provider and model
 definitions live in `~/.crystal/providers.json` and in `.json` files under
@@ -1509,9 +1510,14 @@ For the official API-key Gemini endpoint, set
 Gemini sends a file inline while the complete JSON request, including base64
 data, prompts, and other JSON fields, stays within its 100 MB inline limit, so a
 file above 20 MiB uploads only when that request would exceed it.
-The file is uploaded to Gemini for the side request and deleted when the
-request ends, or when its upload fails. If the delete fails, Gemini removes it
-under its own Files API lifecycle. The upload path accepts up to 2 GB
+When Files API uploads are enabled, Gemini, Anthropic, and OpenAI Responses
+reuse identical authorized attachments across requests and sessions by
+default. Reuse requires matching provider, credentials, headers, and upload
+settings. Gemini files expire after 48 hours. Anthropic and OpenAI uploads
+request a 24-hour expiry by default, configurable with `options.fileExpiryHours`.
+Set `options.fileReuse` to false for per-request uploads and best-effort
+deletion on exit. Changing this setting does not delete earlier uploads.
+The Gemini upload path accepts up to 2 GB
 for audio and video and 50 MB for documents, subject to Gemini model limits.
 Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
 MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8

@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 
 using CrystalCode.Providers.Gemini;
@@ -391,27 +393,46 @@ internal sealed class GeminiFilesClient(
 
     private static string ReadName(JsonElement file)
     {
-        if (file.ValueKind != JsonValueKind.Object || GetString(file, "name") is not { } name
-            || !name.StartsWith(FilePrefix, StringComparison.Ordinal))
+        if (file.ValueKind != JsonValueKind.Object || GetString(file, "name") is not { } name)
         {
             throw InvalidMetadata();
+        }
+
+        return IsFileName(name) ? name : throw InvalidMetadata();
+    }
+
+    internal static ValueTask<GeminiUploadedFile?> Decode(ImmutableArray<byte> handle, CancellationToken token)
+    {
+        var path = Encoding.UTF8.GetString(handle.AsSpan());
+        var name = path.StartsWith("/v1beta/", StringComparison.Ordinal) ? path[8..]
+            : path.StartsWith("/v1/", StringComparison.Ordinal) ? path[4..] : string.Empty;
+        return ValueTask.FromResult(IsFileName(name)
+            ? new GeminiUploadedFile(name, new Uri(FilesEndpoint, path), null)
+            : null);
+    }
+
+    private static bool IsFileName(string name)
+    {
+        if (!name.StartsWith(FilePrefix, StringComparison.Ordinal))
+        {
+            return false;
         }
 
         var id = name.AsSpan(FilePrefix.Length);
         if (id.Length is < 1 or > MaximumFileIdLength || id[0] == '-' || id[^1] == '-')
         {
-            throw InvalidMetadata();
+            return false;
         }
 
         foreach (var character in id)
         {
             if (character is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '-'))
             {
-                throw InvalidMetadata();
+                return false;
             }
         }
 
-        return name;
+        return true;
     }
 
     private static string? GetString(JsonElement value, string name) =>

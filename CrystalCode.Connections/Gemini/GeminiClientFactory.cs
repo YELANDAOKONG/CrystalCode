@@ -1,6 +1,7 @@
 using Crystal.Chat;
 using Crystal.Multimodal.Chat;
 
+using CrystalCode.Connections.Files;
 using CrystalCode.Engine.Authentication;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
@@ -92,7 +93,8 @@ public sealed class GeminiClientFactory : IChatClientFactory
             var provider = new GeminiMultimodalProvider(options, transport, settings.EffectiveHttpHeaders);
             var files = new GeminiFilesClient(filesTransport, credential.ApiKey, options.RequestTimeout);
             return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport, filesTransport, _inlineRequestLimit,
-                () => requestContext().ReportAttachmentUpload);
+                () => requestContext().ReportAttachmentUpload,
+                FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders));
         }
         catch
         {

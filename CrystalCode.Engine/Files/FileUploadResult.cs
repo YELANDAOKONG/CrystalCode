@@ -9,5 +9,8 @@ public sealed record FileUploadResult<T>(
     DateTimeOffset? ReuseUntilUtc = null,
     DateTimeOffset? RemoteExpiresUtc = null) where T : class
 {
+    /// <summary>Relinquish request cleanup only after the cache commits the reference.</summary>
+    public Action? OnPublished { get; init; }
+
     public override string ToString() => nameof(FileUploadResult<>);
 }

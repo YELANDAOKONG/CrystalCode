@@ -26,14 +26,24 @@ public sealed class FileRequestAttachment<T> where T : class
         Func<ReadOnlyMemory<byte>> getBytes,
         Func<Stream, CancellationToken, Task<FileUploadResult<T>>> upload)
     {
+        return Upload(getBytes, null, static (_, _) => ValueTask.FromResult<T?>(null), upload);
+    }
+
+    public static FileRequestAttachment<T> Upload(
+        Func<ReadOnlyMemory<byte>> getBytes,
+        FileReferenceScope? scope,
+        Func<ImmutableArray<byte>, CancellationToken, ValueTask<T?>> decode,
+        Func<Stream, CancellationToken, Task<FileUploadResult<T>>> upload)
+    {
         ArgumentNullException.ThrowIfNull(getBytes);
+        ArgumentNullException.ThrowIfNull(decode);
         ArgumentNullException.ThrowIfNull(upload);
         return new FileRequestAttachment<T>((preparation, token) =>
         {
             token.ThrowIfCancellationRequested();
             var bytes = getBytes();
             var content = new StoredAttachmentContent(bytes, SHA256.HashData(bytes.Span).ToImmutableArray());
-            return preparation.PrepareAsync<T>(content, null, static (_, _) => ValueTask.FromResult<T?>(null), upload, token);
+            return preparation.PrepareAsync(content, scope, decode, upload, token);
         });
     }
 
