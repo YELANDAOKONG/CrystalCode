@@ -36,6 +36,11 @@ public static class TokenEstimator
             return estimated;
         }
 
+        return Classic(value);
+    }
+
+    internal static int Classic(string value)
+    {
         var asciiCharacters = 0;
         var nonAsciiScalars = 0;
         foreach (var rune in value.EnumerateRunes())

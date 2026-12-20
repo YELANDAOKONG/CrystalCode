@@ -74,15 +74,42 @@ public sealed class EstimatorTests
     }
 
     [Fact]
-    public void Store_IsolatesEveryIdentityAndMergesUpdates()
+    public async Task Store_ConcurrentCommitRecomputesAndResetRejectsOldTurns()
+    {
+        using var home = new TemporaryHome();
+        EstimatorStore Open() => new(home.Home, Model(), "builtin", "adaptive", 1);
+        var first = Open();
+        var second = Open();
+        await first.UpdateAsync(_ => [1]);
+        using var started = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var pending = Task.Run(async () => await first.UpdateAsync(state =>
+        {
+            started.Set();
+            Assert.True(resume.Wait(TimeSpan.FromSeconds(5)));
+            return [state[0] + 1];
+        }));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+        await second.UpdateAsync(state => [state[0] + 2]);
+        resume.Set();
+        Assert.Equal(4, (await pending)[0]);
+        second.Reset();
+        Assert.Empty(await first.UpdateAsync(_ => [99]));
+        Assert.Empty(Open().Read());
+        await Open().UpdateAsync(_ => [5]);
+        Assert.Equal(5, Open().Read()[0]);
+    }
+
+    [Fact]
+    public async Task Store_IsolatesEveryIdentityAndMergesUpdates()
     {
         using var home = new TemporaryHome();
         EstimatorStore Store(PluginModel? model = null, string owner = "builtin", string name = "adaptive", int version = 1) =>
             new(home.Home, model ?? Model(), owner, name, version);
         var first = Store();
         var second = Store();
-        first.Update(_ => [1]);
-        second.Update(state => [state[0] + 2]);
+        await first.UpdateAsync(_ => [1]);
+        await second.UpdateAsync(state => [state[0] + 2]);
         Assert.Equal(3, first.Read()[0]);
         Assert.Empty(Store(Model("other")).Read());
         Assert.Empty(Store(Model(name: "other")).Read());
@@ -90,17 +117,27 @@ public sealed class EstimatorTests
         Assert.Empty(Store(owner: "plugin").Read());
         Assert.Empty(Store(name: "other").Read());
         Assert.Empty(Store(version: 2).Read());
-        first.Update(_ => [double.NaN]);
+        await first.UpdateAsync(_ => [double.NaN]);
         Assert.Equal(3, second.Read()[0]);
         var file = Assert.Single(Directory.GetFiles(Path.Combine(home.Root, "estimators"), "*.json"));
+        File.WriteAllText(file, "[8]");
+        Assert.Equal(8, first.Read()[0]);
+        await second.UpdateAsync(state => [state[0] + 1], _ => 0.25);
+        await second.UpdateAsync(state => state);
+        Assert.Equal(9, first.Read()[0]);
+        var stats = first.Statistics(1);
+        Assert.Equal(1, stats.AcceptedSamples);
+        Assert.Equal(1, stats.RejectedSamples);
+        Assert.Equal(0.25, stats.MeanAbsolutePercentageError);
+        Assert.NotNull(stats.LastUpdated);
         File.WriteAllText(file, "broken");
         Assert.Empty(second.Read());
-        first.Update(_ => [4]);
+        await first.UpdateAsync(_ => [4]);
         Assert.Equal(4, second.Read()[0]);
     }
 
     [Fact]
-    public void Plugin_LearnsOnlyCleanOutputAndRestoresState()
+    public async Task Plugin_LearnsOnlyCleanOutputAndRestoresState()
     {
         using var home = new TemporaryHome();
         var plugin = new LearningEstimator();
@@ -109,9 +146,9 @@ public sealed class EstimatorTests
         using (Open())
         {
             Assert.Equal(5, TokenEstimator.Text("test"));
-            EstimationScope.Current!.Observe(Response(12, 1));
+            await EstimationScope.Current!.ObserveAsync(Response(12, 1));
             Assert.Equal(5, TokenEstimator.Text("test"));
-            EstimationScope.Current.Observe(Response(12, 0));
+            await EstimationScope.Current.ObserveAsync(Response(12, 0));
             Assert.Equal(12, TokenEstimator.Text("test"));
             using (new EstimationScope(home.Home, Model(), EstimatorSelection.Classic, () => null, Assert.Fail))
             {

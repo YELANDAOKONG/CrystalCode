@@ -146,6 +146,12 @@ public sealed class ServerParityTests
         ["SessionId"] = "envelope sessionId",
         ["MoveSession"] = "PUT /sessions/{id}/category",
         ["ListSavedSessions"] = "GET /sessions",
+        ["ListEstimators"] = "GET /estimators",
+        ["GetEstimator"] = "GET /estimator",
+        ["SetEstimator"] = "PUT /estimator",
+        ["EstimateTokens"] = "POST /estimator/estimate",
+        ["GetEstimatorStatistics"] = "GET /estimator/statistics",
+        ["ResetEstimatorStatistics"] = "DELETE /estimator/statistics",
         ["ListModels"] = "GET /models",
         ["ListOptions"] = "GET /options",
         ["ListAgents"] = "GET /agents",
@@ -241,7 +247,9 @@ public sealed class ServerParityTests
     [Fact]
     public void Info_ListsEveryRoute()
     {
-        Assert.Equal(44, ServerEndpoints.Operations.Count);
+        Assert.Equal(50, ServerEndpoints.Operations.Count);
+        Assert.Contains("POST /estimator/estimate", ServerEndpoints.Operations);
+        Assert.Contains("DELETE /estimator/statistics", ServerEndpoints.Operations);
         Assert.Contains("GET /session/stats", ServerEndpoints.Operations);
         Assert.Contains("session.stats.changed", ServerEndpoints.ServerEventTypes);
         Assert.Contains("PUT /sessions/{id}/category", ServerEndpoints.Operations);

@@ -33,7 +33,8 @@ internal static class SessionOptionCatalog
         ApprovalMode approval,
         string promptSet,
         IReadOnlyList<string> promptSets,
-        bool nativeToolsEnabled = true)
+        bool nativeToolsEnabled = true,
+        SessionOption? estimator = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var model = settings.ActiveModel;
@@ -218,6 +219,11 @@ internal static class SessionOptionCatalog
             settings.MicroCompaction.Enabled,
             "/compact micro"));
         options.Add(Switch("estimated_tokens", "Estimated tokens", "_crystal_display", settings.EstimatedTokens, "/tokens"));
+        if (estimator is not null)
+        {
+            options.Add(estimator);
+        }
+
         return options;
     }
 

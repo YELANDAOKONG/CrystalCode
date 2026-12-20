@@ -37,6 +37,21 @@ public sealed class CodingSessionHeadlessTests
     }
 
     [Fact]
+    public async Task EstimatorList_ShowsActiveResolvedAndNextLaunchInDocument()
+    {
+        using var session = new HeadlessSession(new ScriptedStreamingClient(),
+            settings: HeadlessSession.ScriptedSettings().WithTokenEstimator(new("auto")));
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.Session.SubmitAsync("/estimator adaptive", CancellationToken.None);
+        await session.Session.SubmitAsync("/estimator list", CancellationToken.None);
+        var document = session.Observer.Events.OfType<DocumentWritten>().Last().Document;
+        Assert.Equal("Token estimators", document.Title);
+        Assert.Contains("Next launch", document.ToText());
+        Assert.Contains("Resolved", document.ToText());
+        Assert.Contains("plugin scripted custom", document.ToText());
+    }
+
+    [Fact]
     public async Task Estimator_SelectionOnlyAffectsNextLaunch()
     {
         var text = new string('字', 100);
@@ -64,7 +79,8 @@ public sealed class CodingSessionHeadlessTests
         await session.Session.StartAsync(CancellationToken.None);
         await session.RunTurnAsync("first");
         var file = Assert.Single(Directory.GetFiles(Path.Combine(session.Home.Root, "estimators"), "*.json"));
-        Assert.Equal("[7]", File.ReadAllText(file));
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        Assert.Equal("[7]", saved.RootElement.GetProperty("State").GetRawText());
     }
 
     [Fact]
@@ -77,8 +93,14 @@ public sealed class CodingSessionHeadlessTests
         await session.Session.StartAsync(CancellationToken.None);
         await session.RunTurnAsync("first");
         var file = Assert.Single(Directory.GetFiles(Path.Combine(session.Home.Root, "estimators"), "*.json"));
-        var state = System.Text.Json.JsonSerializer.Deserialize<double[]>(File.ReadAllText(file));
-        Assert.Contains(state!, value => value > 0);
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        Assert.Contains(saved.RootElement.GetProperty("State").EnumerateArray(), value => value.GetDouble() > 0);
+        var stats = session.Session.GetEstimatorStatistics();
+        Assert.Equal(1, stats.AcceptedSamples);
+        Assert.Equal(2d / 3, stats.MeanAbsolutePercentageError!.Value, 6);
+        Assert.Equal(0, session.Session.ResetEstimatorStatistics().AcceptedSamples);
+        using var cleared = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+        Assert.Empty(cleared.RootElement.GetProperty("State").EnumerateArray());
     }
 
     [Fact]

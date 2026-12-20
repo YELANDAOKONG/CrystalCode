@@ -16,6 +16,59 @@ namespace CrystalCode.Server.Tests;
 public sealed class ServerSessionTests
 {
     [Fact]
+    public async Task Estimator_SeparatesLaunchChoiceSavedChoiceAndReadOnlyPreview()
+    {
+        await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false),
+            options: options => options with { TokenEstimator = "adaptive" });
+        await fixture.WaitReadyAsync();
+        var http = fixture.Http;
+        var catalog = await fixture.GetAsync(http, "/estimators");
+        Assert.Contains(catalog.GetProperty("estimators").EnumerateArray(), item => item.GetProperty("type").GetString() == "provider");
+        var saved = await PutAsync(fixture, http, "/estimator", new { type = "builtin", name = "heuristic" });
+        Assert.Equal("adaptive", saved.GetProperty("active").GetProperty("name").GetString());
+        Assert.Equal("heuristic", saved.GetProperty("configured").GetProperty("name").GetString());
+        Assert.True(saved.GetProperty("restartRequired").GetBoolean());
+        var preview = await fixture.PostAsync(http, "/estimator/estimate",
+            new { text = "abcdefghij", provider = "ollama", model = "qwen3:8b", estimator = new { type = "builtin", name = "classic" } });
+        Assert.Equal(3, preview.GetProperty("tokens").GetInt32());
+        Assert.False(preview.GetProperty("fallback").GetBoolean());
+        var stats = await fixture.GetAsync(http, "/estimator/statistics");
+        Assert.True(stats.GetProperty("supported").GetBoolean());
+        Assert.Equal(0, stats.GetProperty("samples").GetInt64());
+        Assert.False(Directory.Exists(Path.Combine(fixture.Home, "estimators")));
+        var reset = await http.DeleteAsync("/estimator/statistics");
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        var options = await PutAsync(fixture, http, "/options/token_estimator", new { value = "provider" });
+        Assert.Equal("provider", Option(options, "token_estimator").GetProperty("current").GetString());
+        var status = await fixture.GetAsync(http, "/estimator");
+        Assert.Equal("adaptive", status.GetProperty("resolved").GetProperty("name").GetString());
+        Assert.Equal("provider", status.GetProperty("configured").GetProperty("type").GetString());
+        var invalid = await http.PostAsync("/estimator/estimate", ServerFixture.Body(new { text = "test", model = "unknown" }));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
+    public async Task Estimator_ScopesAndBusyRefusal()
+    {
+        var model = new ScriptedModel(true);
+        await using var fixture = await ServerFixture.StartAsync(model);
+        await fixture.WaitReadyAsync();
+        var issued = await fixture.PostAsync(fixture.Http, "/auth/tokens", new { scope = "operate" });
+        using var work = fixture.Client("work", issued.GetProperty("token").GetString());
+        var denied = await work.PutAsync("/options/token_estimator", ServerFixture.Body(new { value = "auto" }));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await work.DeleteAsync("/estimator/statistics")).StatusCode);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "long task" });
+        await model.Held.Task.WaitAsync(ServerFixture.Wait);
+        var estimate = await fixture.PostAsync(work, "/estimator/estimate", new { text = "你好", estimator = new { type = "provider" } });
+        Assert.Equal(2, estimate.GetProperty("tokens").GetInt32());
+        Assert.True(estimate.GetProperty("fallback").GetBoolean());
+        var refused = await fixture.Http.PutAsync("/estimator", ServerFixture.Body(new { type = "auto" }));
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+    }
+
+    [Fact]
     public async Task Snapshot_ProgressKeepsAdvancingUntilTurnEnds()
     {
         var model = new ScriptedModel(true);
@@ -23,7 +76,8 @@ public sealed class ServerSessionTests
         await fixture.WaitReadyAsync();
         using var events = await fixture.OpenEventsAsync(fixture.Http);
         await fixture.PostAsync(fixture.Http, "/input", new { text = "hi" });
-        await events.WaitForAsync("stream.text");
+        var chunk = await events.WaitForAsync("stream.text");
+        Assert.Equal(2, chunk.GetProperty("data").GetProperty("estimatedTokens").GetInt32());
         var first = (await fixture.GetAsync(fixture.Http, "/snapshot")).GetProperty("progress");
         Assert.Equal("writing", first.GetProperty("phase").GetString());
         await Task.Delay(TimeSpan.FromMilliseconds(20));

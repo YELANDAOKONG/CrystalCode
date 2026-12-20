@@ -1284,7 +1284,8 @@ public sealed class CodingSession : ITurnObserver
             _approval,
             _promptResolution.PromptSet,
             [PromptSetNames.Default, .. _promptResolution.AvailableSets.Where(static name => name != PromptSetNames.Default)],
-            !Volatile.Read(ref _disabledNativeTools).Contains(_settings.Provider));
+            !Volatile.Read(ref _disabledNativeTools).Contains(_settings.Provider),
+            EstimatorOption());
 
     /// <summary>The child Agent settings and definitions <c>/agents</c> lists.</summary>
     public AgentCatalogReport ListAgents()
@@ -4773,13 +4774,13 @@ public sealed class CodingSession : ITurnObserver
         BindCompactor();
     }
 
-    private EstimationScope BeginEstimation(HarnessSettings settings)
+    private EstimationScope BeginEstimation(HarnessSettings settings, EstimatorSelection? requested = null, bool quiet = false)
     {
         var provider = settings.ActiveProvider;
         var model = PluginModelFacts.Describe(provider, settings.Model, settings.ActiveModel,
             ReferenceEquals(settings, _settings) ? _thinkingEffort.Value : settings.ThinkingEffort.Value,
             settings.ServiceTier, settings.Speed);
-        var selection = _startupEstimator;
+        var selection = requested ?? _startupEstimator;
         return new EstimationScope(_home, model, selection, () =>
         {
             if (selection.Type == "plugin")
@@ -4790,34 +4791,148 @@ public sealed class CodingSession : ITurnObserver
             var factory = _loadedPlugins.EstimatorFactory(provider.Protocol.Value,
                 () => _plugins.Clients.FirstOrDefault(client => client.CanCreate(provider.Protocol)));
             return (factory as IProviderTokenEstimator)?.TokenEstimator;
-        }, Note);
+        }, quiet ? static _ => { } : Note);
+    }
+
+    public IReadOnlyList<EstimatorSelection> ListEstimators() =>
+        Array.AsReadOnly<EstimatorSelection>(
+        [
+            EstimatorSelection.Classic, new("builtin", "heuristic"), new("builtin", "adaptive"),
+            new("auto"), new("provider"), .. _plugins.Estimators.Keys.Union(_loadedPlugins.Estimators.Keys)
+        ]);
+
+    private SessionOption EstimatorOption()
+    {
+        var choices = ListEstimators();
+        var saved = _persisted.TokenEstimator;
+        var values = choices.Select(item => new SessionOptionValue(item.ToString(), item.ToString(),
+            "/estimator " + item)).ToList();
+        if (!choices.Contains(saved))
+        {
+            values.Add(new(saved.ToString(), saved + " (unavailable)", ""));
+        }
+
+        return new SessionOption("token_estimator", "Token estimator (next launch)", "model_config",
+            saved.ToString(), values.AsReadOnly(), Description: "Changing the estimator requires a restart.");
+    }
+
+    public EstimatorStatus GetEstimator()
+    {
+        using var scope = BeginEstimation(_settings, quiet: true);
+        return new(_startupEstimator, _persisted.TokenEstimator, scope.Resolved, _settings.Provider.Value, _settings.Model);
+    }
+
+    public EstimatorStatus SetEstimator(EstimatorSelection selection)
+    {
+        RequireEstimatorIdle();
+        if (!ListEstimators().Contains(selection))
+        {
+            throw new ArgumentException("Unknown token estimator.");
+        }
+
+        var next = _persisted.WithTokenEstimator(selection);
+        try
+        {
+            _settingsStore.Save(next);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Could not save the token estimator selection.");
+        }
+
+        _persisted = next;
+        PublishOptions();
+        return GetEstimator();
+    }
+
+    public TokenEstimate EstimateTokens(string text, EstimatorSelection? estimator = null,
+        string? provider = null, string? model = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length > 1_048_576)
+        {
+            throw new ArgumentException("Text exceeds the estimator limit.");
+        }
+
+        if (estimator is not null && !ListEstimators().Contains(estimator))
+        {
+            throw new ArgumentException("Unknown token estimator.");
+        }
+
+        var settings = _settings;
+        if (provider is not null || model is not null)
+        {
+            if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(model))
+            {
+                throw new ArgumentException("Specify both provider and model.");
+            }
+
+            try
+            {
+                var name = new ProviderName(provider);
+                _settings.Catalog.GetModelProvider(name, model);
+                settings = _settings.WithSelection(name, model);
+            }
+            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or InvalidOperationException)
+            {
+                throw new ArgumentException("Unknown provider or model.");
+            }
+        }
+
+        var choice = estimator ?? _startupEstimator;
+        using var scope = BeginEstimation(settings, choice, quiet: true);
+        var tokens = text.Length == 0 ? 0 : scope.Estimate(text);
+        var resolved = tokens is null ? EstimatorSelection.Classic : scope.Resolved;
+        return new(tokens ?? TokenEstimator.Classic(text), resolved, settings.Provider.Value, settings.Model,
+            choice != EstimatorSelection.Classic && resolved == EstimatorSelection.Classic);
+    }
+
+    public EstimatorStatistics GetEstimatorStatistics()
+    {
+        using var scope = BeginEstimation(_settings, quiet: true);
+        return scope.Statistics(reset: false);
+    }
+
+    public EstimatorStatistics ResetEstimatorStatistics()
+    {
+        RequireEstimatorIdle();
+        using var scope = BeginEstimation(_settings, quiet: true);
+        return scope.Statistics(reset: true);
+    }
+
+    private void RequireEstimatorIdle()
+    {
+        if (SettingsBusy || _compactSource is not null)
+        {
+            throw new InvalidOperationException("Finish the current operation before changing estimator settings.");
+        }
     }
 
     private void ChangeEstimator(string argument)
     {
-        EstimatorSelection[] choices =
-        [
-            EstimatorSelection.Classic, new("builtin", "heuristic"), new("builtin", "adaptive"),
-            new("auto"), new("provider"), .. _plugins.Estimators.Keys.Union(_loadedPlugins.Estimators.Keys)
-        ];
-        var selection = choices.FirstOrDefault(item => item.ToString() == argument.Trim());
-        if (selection is null)
+        var choices = ListEstimators();
+        if (argument.Trim() is "" or "list")
         {
-            if (argument.Trim() is not ("" or "list"))
-            {
-                Error("Unknown token estimator. Use /estimator list to see the available choices.");
-                return;
-            }
-
-            Note($"Current estimator  {_startupEstimator}  Next launch  {_persisted.TokenEstimator}");
-            Note("Available estimators  " + string.Join(" | ", choices.Select(item => item.ToString())));
+            Publish(new DocumentWritten(EstimatorReport.Build(GetEstimator(), choices)));
             return;
         }
 
-        var next = _persisted.WithTokenEstimator(selection);
-        _settingsStore.Save(next);
-        _persisted = next;
-        Note($"Token estimator on next launch  {selection}");
+        var selection = choices.FirstOrDefault(item => item.ToString() == argument.Trim());
+        if (selection is null)
+        {
+            Error("Unknown token estimator. Use /estimator list to see the available choices.");
+            return;
+        }
+
+        try
+        {
+            SetEstimator(selection);
+            Note($"Token estimator on next launch  {selection}");
+        }
+        catch (InvalidOperationException exception)
+        {
+            Error(exception.Message);
+        }
     }
 
     private PluginModel CurrentPluginModel() =>

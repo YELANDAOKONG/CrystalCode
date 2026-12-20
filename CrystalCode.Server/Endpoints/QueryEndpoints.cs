@@ -120,6 +120,48 @@ internal static class QueryEndpoints
                 WireWriter.Pending(writer, "pending", value.Pending);
             }));
 
+        app.MapGet("/estimators", async Task<IResult> (HttpContext context) =>
+            await Query(context, server, static session => session.ListEstimators(), EstimatorWire.List));
+        app.MapGet("/estimator", async Task<IResult> (HttpContext context) =>
+            await Query(context, server, static session => session.GetEstimator(), EstimatorWire.Status));
+        app.MapGet("/estimator/statistics", async Task<IResult> (HttpContext context) =>
+            await Query(context, server, static session => session.GetEstimatorStatistics(), EstimatorWire.Statistics));
+        app.MapPut("/estimator", (HttpContext context, CancellationToken token) =>
+            ServerEndpoints.Mutate(context, server, ServerScope.Admin, token, async (body, runner, client) =>
+            {
+                var choice = EstimatorWire.Selection(body);
+                var status = await runner.InvokeAsync(session => session.SetEstimator(choice), client);
+                return RequestOutcome.Ok(Json.Write(writer => EstimatorWire.Status(writer, status)));
+            }));
+        app.MapDelete("/estimator/statistics", (HttpContext context, CancellationToken token) =>
+            ServerEndpoints.Mutate(context, server, ServerScope.Admin, token, async (_, runner, client) =>
+            {
+                var stats = await runner.InvokeAsync(session => session.ResetEstimatorStatistics(), client);
+                return RequestOutcome.Ok(Json.Write(writer => EstimatorWire.Statistics(writer, stats)));
+            }));
+        app.MapPost("/estimator/estimate", async Task<IResult> (HttpContext context, CancellationToken token) =>
+        {
+            if (AccessGuard.Scope(context) < ServerScope.Operate)
+            {
+                return Json.Problem(403, "This request needs the operate scope.");
+            }
+
+            var (body, error) = await Json.ReadAsync(context.Request, token);
+            if (error is not null)
+            {
+                return Json.Problem(400, error);
+            }
+
+            try
+            {
+                return await Query(context, server, session => EstimatorWire.Estimate(session, body), EstimatorWire.Count);
+            }
+            catch (ArgumentException exception)
+            {
+                return Json.Problem(400, exception.Message);
+            }
+        });
+
         app.MapGet("/options", async Task<IResult> (HttpContext context) =>
             await Query(context, server, static session => (Options: session.ListOptions(), Pending: session.PendingSettings), static (writer, value) =>
             {
@@ -154,8 +196,6 @@ internal static class QueryEndpoints
                     return RequestOutcome.Error(403, $"This option needs the {ServerScopes.Name(needed)} scope.");
                 }
 
-                // The option's own command, so validation, next-turn rules, and
-                // config.json writes match the terminal.
                 var result = await runner.SubmitAsync(command, client);
                 if (!result.Accepted)
                 {

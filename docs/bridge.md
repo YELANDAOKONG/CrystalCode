@@ -594,12 +594,19 @@ trust is refused with an error, and `/resume`, `/resume all` (including alias
 remain available with extensions but no forms; slash child inspection always
 requires extension notifications.
 
+Text and thought chunks can carry the running attempt estimate in
+`_meta.crystal.estimatedTokens`. The estimator extension results follow
+[the HTTP estimator field definitions](server.md#offline-token-estimation).
+The extension requests work independently of the config option filter.
+
 ## Configuration
 
 `configOptions` come from the engine's option catalog (`SessionOptionsChanged`),
 in this order. Each value names the slash command that selects it, and
-`session/set_config_option` and `session/set_mode` run that command, so
-validation and `config.json` writes match the terminal exactly. While a
+`session/set_config_option` and `session/set_mode` run that command.
+The `token_estimator` select shows the saved choice
+for the next launch. Enable it in the Bridge option list or select all options.
+Validation and `config.json` writes match the terminal. While a
 turn or compaction runs, a mode, approval level, work or reviewer thinking,
 context, tier, speed, model, extended trigger, primary review inclusion, or
 web tool (`/web`) choice applies on the next turn. Options keep showing the active value,
@@ -715,6 +722,7 @@ configured declarations and does not add tools to a model.
 | `image_model`, `audio_model`, `video_model`, `document_model` | `_crystal_describe` | catalog models that declare that input | `/describe <kind> model --select <provider> <model>` |
 | `image_thinking`, `image_tier`, `image_speed`, `image_context`, and the same for `audio`, `video`, and `document` | `_crystal_describe` | that model's gears, tiers plus unset, speeds plus unset, and declared budgets | `/describe <kind> thinking\|tier\|speed\|context` |
 | `micro_compaction` | `_crystal_compaction` | switch | `/compact micro on\|off` |
+| `token_estimator` | `model_config` | select | Save for next launch while idle |
 | `estimated_tokens` | `_crystal_display` | switch | `/tokens on\|off` |
 
 These dedicated model pickers display `unset` before selection. Choosing a
@@ -840,6 +848,12 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 | `_crystal/export {format, system}` | `TryExport` markdown or json; returns `fileName`, `mediaType`, `text` |
 | `_crystal/compact {full}` | `/compact` or `/compact full` |
 | `_crystal/status {full}`, `_crystal/stats {scope}`, `_crystal/tools` | the command, answered with the structured report values |
+| `_crystal/estimators/list` | Structured estimator choices under `estimators` |
+| `_crystal/estimator/get` | Active, configured and resolved choices, provider, model and restart flag |
+| `_crystal/estimator/set` | Alongside `sessionId`, send `type` and any `name` and `plugin` from a listed choice. Returns the same result as get |
+| `_crystal/estimator/estimate` | Send `text`, optionally `estimator` and a `provider` and `model` pair. Read-only, up to 1,048,576 UTF-16 units. Debug logs redact the parameters |
+| `_crystal/estimator/statistics` | Fetch active learner statistics |
+| `_crystal/estimator/reset` | Clear the active learner's per-model statistics and weights while idle |
 | `_crystal/models` | `ListModels`; the fields of `GET /models`, with `pending`. No base address, header, or key |
 | `_crystal/agents`, `_crystal/skills`, `_crystal/mcp`, `_crystal/plugins` | `ListAgents`, `ListSkills`, `ListMcp`, `ListPlugins`; the fields of the matching `GET` route |
 | `_crystal/tasks`, `_crystal/tasks/logs {taskId, offset, limit}` | `ListBackgroundTasks`, `TryReadBackgroundTaskLog`; the fields of `GET /tasks` and its logs route. An unknown task is `-32002`; a bad offset or limit, or an offset that left the bounded log, is `-32602` |

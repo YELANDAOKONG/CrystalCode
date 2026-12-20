@@ -2506,13 +2506,28 @@ sample. Bounded ridge regression shrinks weights toward one. Samples below
 Only completed single-candidate, single assistant text responses with positive
 output usage and no reported reasoning tokens are eligible.
 
-`estimators/<digest>.json` holds finite numeric state only. The digest covers
+`estimators/<digest>.json` holds finite numeric state, aggregate sample counts,
+mean absolute relative error measured against the previous fit and the UTC
+update time. Older arrays load with empty statistics and upgrade on update.
+No request or response text is stored. The digest covers
 format, estimator owner, name and state version, provider, protocol, endpoint
-without credentials, query or fragment, and model. Writers take an exclusive
-sibling lock, reload before learning and replace the file atomically with
+without credentials, query or fragment, and model. Writers compute outside the lock, then verify the revision under an exclusive
+sibling lock. A concurrent commit causes a bounded retry against fresh state.
+The winner replaces the file atomically with
 owner-only permissions on Unix. Prolonged contention skips a sample. Malformed
 JSON starts cold. A failed learner or storage operation falls back to classic
 for the operation. The store is independent of saved sessions and their deletion.
+
+Server and Bridge invoke the same CodingSession operations for offline
+previews, settings and statistics. Preview opens a quiet estimation scope
+without invoking a chat client or observing a sample. It accepts an optional
+catalog model and estimator selection for that call only. Settings and reset
+require an idle session. The token_estimator option displays the saved
+selection and publishes changes through SessionOptionsChanged. The startup
+strategy remains fixed. Reset atomically replaces the active learner's state and statistics with
+an empty snapshot and a new generation under that same lock. Samples from
+turns bound before the reset cannot repopulate the cleared state. Stream estimates appear on HTTP
+text and reasoning events and in ACP chunk metadata.
 
 When that size crosses
 the lesser of the configured fraction of the model context window and

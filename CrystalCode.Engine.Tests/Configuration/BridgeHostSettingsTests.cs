@@ -39,7 +39,7 @@ public sealed class BridgeHostSettingsTests
         var settings = new BridgeHostSettings(true, ["all"]);
 
         Assert.Equal(BridgeHostSettings.AvailableOptions, settings.Effective);
-        Assert.Equal(70, settings.Effective.Count);
+        Assert.Equal(71, settings.Effective.Count);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class BridgeHostSettingsTests
                 "audio_model_enabled", "audio_model", "audio_thinking", "audio_tier", "audio_speed", "audio_context",
                 "video_model_enabled", "video_model", "video_thinking", "video_tier", "video_speed", "video_context",
                 "document_model_enabled", "document_model", "document_thinking", "document_tier", "document_speed", "document_context",
-                "micro_compaction", "estimated_tokens"],
+                "micro_compaction", "estimated_tokens", "token_estimator"],
             BridgeHostSettings.AvailableOptions);
         Assert.All(BridgeHostSettings.DefaultOptions, id => Assert.Contains(id, BridgeHostSettings.AvailableOptions));
     }

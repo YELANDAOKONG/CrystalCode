@@ -88,7 +88,8 @@ public sealed record BridgeHostSettings
             "document_speed",
             "document_context",
             "micro_compaction",
-            "estimated_tokens"
+            "estimated_tokens",
+            "token_estimator"
         ]);
 
     /// <summary>The options offered while no custom list is on.</summary>

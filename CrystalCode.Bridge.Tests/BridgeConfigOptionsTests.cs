@@ -13,6 +13,34 @@ public sealed class BridgeConfigOptionsTests
     private static readonly string[] BuiltIn = ["mode", "model", "thinking", "approval", "agents"];
 
     [Fact]
+    public async Task Estimator_ExtensionsAndConfigOptionShareTheSavedChoice()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false),
+            options: options => options with { TokenEstimator = "adaptive" }, configOptions: ["token_estimator"]);
+        var sessionId = await fixture.OpenAsync();
+        var catalog = await fixture.RequestAsync("_crystal/estimators/list", new { sessionId });
+        Assert.True(catalog.GetProperty("result").GetProperty("estimators").GetArrayLength() >= 5);
+        var saved = await fixture.RequestAsync("_crystal/estimator/set", new { sessionId, type = "provider" });
+        Assert.True(saved.GetProperty("result").GetProperty("restartRequired").GetBoolean());
+        var updated = await fixture.RequestAsync("session/set_config_option",
+            new { sessionId, configId = "token_estimator", value = "heuristic" });
+        var option = Assert.Single(updated.GetProperty("result").GetProperty("configOptions").EnumerateArray());
+        Assert.Equal("heuristic", option.GetProperty("currentValue").GetString());
+        var info = (await fixture.RequestAsync("_crystal/estimator/get", new { sessionId })).GetProperty("result");
+        Assert.Equal("adaptive", info.GetProperty("active").GetProperty("name").GetString());
+        Assert.Equal("heuristic", info.GetProperty("configured").GetProperty("name").GetString());
+        var estimate = await fixture.RequestAsync("_crystal/estimator/estimate",
+            new { sessionId, text = "abcdefghij", estimator = new { type = "builtin", name = "classic" } });
+        Assert.Equal(3, estimate.GetProperty("result").GetProperty("tokens").GetInt32());
+        var stats = await fixture.RequestAsync("_crystal/estimator/statistics", new { sessionId });
+        Assert.Equal(0, stats.GetProperty("result").GetProperty("samples").GetInt32());
+        var reset = await fixture.RequestAsync("_crystal/estimator/reset", new { sessionId });
+        Assert.True(reset.GetProperty("result").GetProperty("supported").GetBoolean());
+        var invalid = await fixture.RequestAsync("_crystal/estimator/estimate", new { sessionId, text = 3 });
+        Assert.Equal(-32602, invalid.GetProperty("error").GetProperty("code").GetInt32());
+    }
+
+    [Fact]
     public async Task ByDefault_OnlyTheBuiltInOptionsAreOffered()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));

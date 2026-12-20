@@ -375,7 +375,7 @@ and that name is noted once. A sink from an older catalog ignores later
 calls. If `AttachStatus` throws, that sink is closed and any text it already
 published is removed. The plugin does not choose color, markup, or an extra row.
 
-### Offline token estimators
+### Token estimators
 
 Use `CrystalCode.Plugins.Estimation.Interfaces`. A standalone estimator implements
 `ITokenEstimator`. Register instances with `PluginContribution.WithTokenEstimators`.
@@ -403,8 +403,8 @@ Implement `ITrainableTokenEstimator` for host-managed persistence. `Learn`
 receives the model, one complete plain assistant reply, its reported output
 token count and the latest state. Return the same array to skip, or a new
 immutable array of up to 4096 finite doubles containing aggregate statistics.
-Empty means cold start. Keep updates pure and brief because the writer lock is
-held. Bump `StateVersion` when the representation changes. No path, credential,
+Empty means cold start. Keep updates pure and brief. The host runs callbacks outside the file lock
+and may repeat them against newer state if a concurrent session commits first. Bump `StateVersion` when the representation changes. No path, credential,
 file locking or serialization is required from the plugin.
 
 ### Syntax tokenizers

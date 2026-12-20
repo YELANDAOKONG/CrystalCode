@@ -34,7 +34,13 @@ public sealed class BridgeExtensionTests
         Assert.Contains("_crystal/session/fork", extensions);
         Assert.Contains("_crystal/tasks/logs", extensions);
         Assert.Contains("_crystal/session/set_category", extensions);
-        Assert.Equal(36, extensions.Length);
+        Assert.Contains("_crystal/estimators/list", extensions);
+        Assert.Contains("_crystal/estimator/get", extensions);
+        Assert.Contains("_crystal/estimator/set", extensions);
+        Assert.Contains("_crystal/estimator/estimate", extensions);
+        Assert.Contains("_crystal/estimator/statistics", extensions);
+        Assert.Contains("_crystal/estimator/reset", extensions);
+        Assert.Equal(42, extensions.Length);
         Assert.Contains("_crystal/queue", crystal.GetProperty("eventKinds").EnumerateArray().Select(static value => value.GetString()));
         Assert.Equal("rfd", crystal.GetProperty("fork").GetString());
         Assert.False(crystal.TryGetProperty("subagents", out _));
@@ -376,8 +382,10 @@ public sealed class BridgeExtensionTests
         Assert.Equal("review", listed.GetProperty("prompts")[0].GetProperty("name").GetString());
         Assert.True(sent.TryGetProperty("result", out _));
         Assert.Equal(-32002, missing.GetProperty("error").GetProperty("code").GetInt32());
-        await fixture.WaitForUpdateAsync("agent_message_chunk", static update =>
+        var chunk = await fixture.WaitForUpdateAsync("agent_message_chunk", static update =>
             update.GetProperty("content").GetProperty("text").GetString() == "quick done");
+        var metadata = chunk.GetProperty("params").GetProperty("update").GetProperty("_meta").GetProperty("crystal");
+        Assert.Equal(3, metadata.GetProperty("estimatedTokens").GetInt32());
     }
 
     [Fact]

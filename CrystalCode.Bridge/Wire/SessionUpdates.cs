@@ -298,7 +298,7 @@ internal sealed class SessionUpdates
                     CompactionEnd(finished);
                     break;
                 case StreamReceived stream:
-                    Stream(stream.StreamEvent);
+                    Stream(stream.StreamEvent, stream.EstimatedTokens);
                     break;
                 case ModelRoundClosed:
                     _round++;
@@ -922,8 +922,16 @@ internal sealed class SessionUpdates
     private static string AttachmentUri(ResourceKind kind, int number, string name) =>
         $"crystal-resource://attachment/{ResourceKinds.Word(kind)}/{number}/{Uri.EscapeDataString(name)}";
 
-    private void Stream(ChatStreamEvent streamEvent)
+    private void Stream(ChatStreamEvent streamEvent, int? estimatedTokens)
     {
+        void Progress(Utf8JsonWriter writer)
+        {
+            if (estimatedTokens is int count)
+            {
+                writer.WriteNumber("estimatedTokens", count);
+            }
+        }
+
         switch (streamEvent)
         {
             case ChatTextDelta text when text.Text.Length > 0:
@@ -931,7 +939,7 @@ internal sealed class SessionUpdates
                 {
                     TextContent(writer, AttachmentMarkerText.Display(text.Text));
                     writer.WriteString("messageId", MessageId("agent", text.CandidateIndex));
-                });
+                }, Progress);
                 break;
             case ChatReasoningTextDelta reasoning when reasoning.Text.Length > 0:
                 var thought = _thoughtText.Next(reasoning);
@@ -939,7 +947,7 @@ internal sealed class SessionUpdates
                 {
                     TextContent(writer, thought);
                     writer.WriteString("messageId", MessageId("thought", reasoning.CandidateIndex));
-                });
+                }, Progress);
                 break;
             case ChatToolCallDelta call:
                 StreamingCall(call);

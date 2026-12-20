@@ -11,6 +11,16 @@ public sealed class BridgeDebugLogTests
     private const string Key = "sk-debug-log-secret-value";
 
     [Fact]
+    public void EstimatorPreview_RedactsEvenShortText()
+    {
+        var log = ProtocolLog.Sanitize(
+            """{"method":"_crystal/estimator/estimate","params":{"text":"private draft"}}""");
+        Assert.DoesNotContain("private draft", log);
+        Assert.Contains(ProtocolLog.Redacted, log);
+        Assert.Contains("_crystal/estimator/estimate", log);
+    }
+
+    [Fact]
     public async Task Debug_LogsBothDirections()
     {
         var debug = new StringWriter();

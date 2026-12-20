@@ -34,6 +34,8 @@ public static class ServerEndpoints
         "POST /auth/tokens", "DELETE /auth/tokens/{id}", "POST /shutdown",
         "GET /sessions", "PUT /sessions/{id}/category", "GET /models", "GET /options", "GET /agents", "GET /skills", "GET /mcp",
         "GET /plugins", "GET /tasks", "GET /tasks/{id}/logs", "PUT /options/{id}",
+        "GET /estimators", "GET /estimator", "PUT /estimator", "POST /estimator/estimate",
+        "GET /estimator/statistics", "DELETE /estimator/statistics",
         "GET /pursue", "GET /pursue/checks", "GET /pursue/checks/{id}",
         "GET /pursue/configuration", "PUT /pursue/limits/{name}"
     ];

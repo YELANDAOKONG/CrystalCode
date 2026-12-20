@@ -196,6 +196,10 @@ public static class WireEvents
                 break;
             case StreamReceived stream:
                 Stream(writer, stream.StreamEvent);
+                if (stream.EstimatedTokens is int estimatedTokens)
+                {
+                    writer.WriteNumber("estimatedTokens", estimatedTokens);
+                }
                 break;
             case ToolCallsIssued calls:
                 WireWriter.Calls(writer, "calls", calls.Calls);

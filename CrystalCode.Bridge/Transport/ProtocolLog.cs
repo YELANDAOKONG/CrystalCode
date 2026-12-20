@@ -99,10 +99,13 @@ internal sealed class ProtocolLog
         switch (value.ValueKind)
         {
             case JsonValueKind.Object:
+                var estimate = value.TryGetProperty("method", out var method)
+                    && method.ValueKind == JsonValueKind.String
+                    && method.ValueEquals("_crystal/estimator/estimate");
                 writer.WriteStartObject();
                 foreach (var property in value.EnumerateObject())
                 {
-                    if (SensitiveNames.Contains(property.Name))
+                    if (SensitiveNames.Contains(property.Name) || estimate && property.NameEquals("params"))
                     {
                         writer.WriteString(property.Name, Redacted);
                         continue;

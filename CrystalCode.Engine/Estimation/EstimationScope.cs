@@ -26,6 +26,7 @@ internal sealed class EstimationScope : IDisposable
         Func<ITokenEstimator?> resolve, Action<string> note)
     {
         _model = model;
+        _selection = selection;
         _note = note;
         _previous = Slot.Value;
         Slot.Value = this;
@@ -58,6 +59,38 @@ internal sealed class EstimationScope : IDisposable
         catch (Exception)
         {
             Disable();
+        }
+    }
+
+    private readonly EstimatorSelection _selection;
+
+    internal EstimatorSelection Resolved => _estimator is null ? EstimatorSelection.Classic :
+        _selection.Type == "auto" ? new("provider") : _selection;
+
+    internal EstimatorStatistics Statistics(bool reset)
+    {
+        if (_store is null || _estimator is not ITrainableTokenEstimator learner)
+        {
+            if (reset)
+            {
+                throw new InvalidOperationException("The active estimator has no learning state.");
+            }
+
+            return new(false);
+        }
+
+        try
+        {
+            if (reset)
+            {
+                _store.Reset();
+            }
+
+            return _store.Statistics(learner.StateVersion);
+        }
+        catch (Exception)
+        {
+            throw new InvalidOperationException("Estimator statistics are unavailable.");
         }
     }
 
@@ -122,7 +155,7 @@ internal sealed class EstimationScope : IDisposable
         return null;
     }
 
-    internal void Observe(ChatResponse response)
+    internal async ValueTask ObserveAsync(ChatResponse response, CancellationToken cancellationToken = default)
     {
         if (_estimator is not ITrainableTokenEstimator learner || _store is null
             || response.Usage is not { OutputTokenCount: > 0, ReasoningTokenCount: null or 0 } usage
@@ -135,7 +168,25 @@ internal sealed class EstimationScope : IDisposable
 
         try
         {
-            _state = _store.Update(state => learner.Learn(_model, message.Text, usage.OutputTokenCount, state));
+            _state = await _store.UpdateAsync(
+                state => learner.Learn(_model, message.Text, usage.OutputTokenCount, state),
+                state =>
+                {
+                    try
+                    {
+                        return learner.Estimate(_model, message.Text, state) is int predicted && predicted > 0
+                            ? Math.Abs((double)predicted / usage.OutputTokenCount - 1) : null;
+                    }
+                    catch (Exception)
+                    {
+                        // An optional measurement must not discard a successful learning update.
+                        return null;
+                    }
+                }, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The turn owns cancellation. An interrupted sample is optional.
         }
         catch (Exception)
         {

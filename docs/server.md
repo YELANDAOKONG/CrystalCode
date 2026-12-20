@@ -370,6 +370,12 @@ form. Send exactly one of `content` and `text`.
 | `GET /sessions?all=true\|false&category=…` | observe | `ListSavedSessions`: saved sessions with content, newest first, for this workspace or every workspace. Omit `category` to include all categories or pass a value from `GET /info` → `sessionCategories`. Each has `id`, `workspace`, `mode`, `source` (creation entry or `unknown`), `category` (effective `interactive`, `automation`, or `archived`), `defaultCategory` (what reset restores), `createdUtc`, `updatedUtc`, `userTurns`, `preview` (the first user message), `topic` (the session topic, or `null`), `current`, and `open` (another process, or this one, holds it). Resume one with `/resume <id>` through `POST /input` |
 | `PUT /sessions/{id}/category` | admin | Send `{"category":"archived"}` to move or `{"category":null}` to reset. Accepts an optional `clientRequestId`. Returns `{}` on success. Invalid categories return 400. Missing or locked sessions return 409. The current session can be moved. Read the list again to refresh the category and lock snapshot. |
 | `GET /models` | observe | `ListModels`: every catalog model with `provider`, `model`, `protocol`, `current`, `credentialReady`, `contextWindows`, `thinking`, `thinkingCanDisable`, `thinkingEfforts`, `serviceTiers`, `speeds`, `imageInput`, `maxTokens`, and `type` (`default` for an API key provider, `authentication` for an account provider whose `credentialReady` is true only while signed in), plus `pending`. No base address, header, or key |
+| `GET /estimators` | observe | `estimators` array of structured choices |
+| `GET /estimator` | observe | `active`, `configured`, `resolved`, `restartRequired`, `provider`, `model` |
+| `PUT /estimator` | admin | Save a choice for the next launch while idle. Returns the same fields as GET |
+| `POST /estimator/estimate` | operate | Offline text preview, including during a turn |
+| `GET /estimator/statistics` | observe | Aggregate learning statistics for the active learner and model |
+| `DELETE /estimator/statistics` | admin | Reset the active learner and model while idle. Returns the cleared statistics |
 | `GET /options` | observe | `ListOptions`: the same option list as `options.changed`, plus `pending` |
 | `PUT /options/{id}` | operate, or the scope of the option's command | `{"value"}`: a listed `value` as a string, or `true`/`false` for a switch. Runs that value's slash command, so validation, next-turn rules, and `config.json` writes match the terminal. Returns `pending` (the change applies on the next turn), `options`, and `pendingSettings`. 404 for an unknown option, 400 for a value it does not offer or one with no command, 403 when the command needs `admin`, 409 with the engine's text when the engine refuses it |
 | `GET /agents` | observe | `ListAgents`: `enabled`, `concurrency`, `limits` (`modelCalls`, `toolCalls`, `durationSeconds`; null is unlimited), `agents` (`name`, `description`, `custom`, `model` with null for inherit, `tools` or null for the default set), and `notes` |
@@ -433,12 +439,40 @@ admin scope. Clients that previously sent `off` to a model picker now use its
 switch, and clients that picked a model through `extended_approval` now use
 `extended_model`.
 
-## Pursue configuration
+## Offline token estimation
+
+Send a selection object from `GET /estimators` directly to `PUT /estimator`,
+for example `{"type":"builtin","name":"adaptive"}`. The `token_estimator`
+option in `GET /options` is the configured next launch choice. To write it
+use `PUT /options/token_estimator` with a listed value such as
+`{"value":"heuristic"}`. The change is visible through `options.changed`.
+`active` is the launch strategy, `resolved` its model-specific implementation,
+and `restartRequired` indicates a difference between launch and saved choices.
+
+Send `{"text":"hello"}` to `POST /estimator/estimate`. Optional `provider` and
+`model` must appear together and identify a configured model. Optional
+`estimator` is a selection object. The response has `tokens`, `estimated`
+(true), `estimator` (actual choice), `provider`, `model` and `fallback`
+(true when classic replaced another choice). Preview does not save the
+selection, train a learner or make a provider request. The HTTP body limit
+applies. Text and reasoning stream events also carry `estimatedTokens`
+when available, cumulative for the model attempt.
+
+Statistics include `supported`, `samples`, `acceptedSamples`, `rejectedSamples`
+and, when available, `stateVersion`, `lastUpdated` (UTC) and
+`meanAbsolutePercentageError` (fraction, 0.1 means 10%). Only eligible
+plain replies offered to the learner are counted. Existing learning data
+without statistics begins with zero recorded samples. Reset is shared by all
+workspaces using this identity. A busy session or unsupported reset returns 409.
+
+## Native tools
 
 The `native_tools` switch in `GET /options` reports the current provider's
 session setting. An admin can send `{"value":false}` or `{"value":true}` to
 `PUT /options/native_tools`. Enabling the switch leaves declarations and
 global scope restrictions intact. No settings file changes.
+
+## Pursue configuration
 
 Pursue model settings are offered by `GET /options` and set with
 `PUT /options/{id}`: `pursue_model`, `pursue_thinking`, `pursue_tier`,

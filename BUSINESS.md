@@ -1561,7 +1561,11 @@ available. The `/estimator` command saves a selection for the next launch.
 Training is limited to the selected learner, using reported plain-text reply
 counts. Numeric statistics persist in the Crystal home across workspaces,
 separately for each estimator, endpoint, provider, protocol and model.
-This never triggers a network count or changes billing totals.
+Server and Bridge clients can preview text, inspect the active and saved
+choices, change the next launch selection, inspect aggregate training
+statistics and reset learning for the active estimator and model. A reset
+affects all workspaces sharing that identity. Preview does not train the
+estimator. This never triggers a network count or changes billing totals.
 
 The provider catalog accepts `options.tokenCounting` for Anthropic Messages,
 OpenAI Responses and Gemini. This opt-in declares support for the provider's

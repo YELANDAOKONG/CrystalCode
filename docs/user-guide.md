@@ -3449,7 +3449,8 @@ command line. They appear in process lists.
 
 ## Offline context estimation
 
-Use `/estimator list` to see available choices. `/estimator adaptive` saves
+Use `/estimator list` to see the current model, active strategy, any
+resolved fallback, a different next-launch choice and a table of methods. `/estimator adaptive` saves
 the choice for the next launch. Use `crystal --estimator heuristic`
 for a single launch. For a plugin, use `/estimator plugin math custom` or
 `crystal --estimator-plugin math --estimator custom`.
@@ -3464,6 +3465,10 @@ Set `tokenEstimator` in `config.json` using one of these objects.
 | Explicit provider capability | `{"type":"provider"}` |
 | Provider when available, otherwise classic | `{"type":"auto"}` |
 | Registered plugin estimator | `{"type":"plugin","plugin":"math","name":"custom"}` |
+
+Server and Bridge support [offline previews and estimator settings](server.md#offline-token-estimation)
+and [ACP configuration](bridge.md#configuration). Both expose aggregate statistics
+and can reset one active learner without deleting other models' data.
 
 The built-in adaptive learner keeps numeric statistics in `~/.crystal/estimators`
 across sessions and workspaces. Close all CrystalCode processes before removing

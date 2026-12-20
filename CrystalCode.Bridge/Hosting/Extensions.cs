@@ -47,6 +47,12 @@ internal static class Extensions
         "_crystal/status",
         "_crystal/stats",
         "_crystal/tools",
+        "_crystal/estimators/list",
+        "_crystal/estimator/get",
+        "_crystal/estimator/set",
+        "_crystal/estimator/estimate",
+        "_crystal/estimator/statistics",
+        "_crystal/estimator/reset",
         "_crystal/models",
         "_crystal/agents",
         "_crystal/skills",
@@ -208,6 +214,24 @@ internal static class Extensions
                     : "/stats", "stats", origin);
             case "_crystal/tools":
                 return await ReportAsync(bridge, "/tools", "tools", origin);
+            case "_crystal/estimators/list":
+                return await EstimatorAsync(runner, origin, session => session.ListEstimators(),
+                    EstimatorWire.List);
+            case "_crystal/estimator/get":
+                return await EstimatorAsync(runner, origin, session => session.GetEstimator(),
+                    EstimatorWire.Status);
+            case "_crystal/estimator/set":
+                return await EstimatorAsync(runner, origin, session => session.SetEstimator(EstimatorWire.Selection(parameters)),
+                    EstimatorWire.Status);
+            case "_crystal/estimator/estimate":
+                return await EstimatorAsync(runner, origin, session => EstimatorWire.Estimate(session, parameters),
+                    EstimatorWire.Count);
+            case "_crystal/estimator/statistics":
+                return await EstimatorAsync(runner, origin, session => session.GetEstimatorStatistics(),
+                    EstimatorWire.Statistics);
+            case "_crystal/estimator/reset":
+                return await EstimatorAsync(runner, origin, session => session.ResetEstimatorStatistics(),
+                    EstimatorWire.Statistics);
             case "_crystal/models":
                 var (models, pending) = await QueryAsync(runner, static value => (value.ListModels(), value.PendingSettings), origin);
                 return Result(writer => CatalogWire.Models(writer, models, pending));
@@ -280,6 +304,24 @@ internal static class Extensions
         catch (InvalidOperationException)
         {
             throw JsonRpcException.NotFound("The session is not active.");
+        }
+    }
+
+    private static async Task<JsonRpcReply> EstimatorAsync<T>(SessionRunner runner, string origin,
+        Func<CodingSession, T> operation, Action<Utf8JsonWriter, T> write)
+    {
+        try
+        {
+            var result = await runner.InvokeAsync(operation, origin);
+            return Result(writer => write(writer, result));
+        }
+        catch (ArgumentException exception)
+        {
+            throw JsonRpcException.InvalidParams(exception.Message);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw JsonRpcException.Refused("estimator_refused", exception.Message);
         }
     }
 
