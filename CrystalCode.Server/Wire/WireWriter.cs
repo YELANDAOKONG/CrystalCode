@@ -14,6 +14,7 @@ using CrystalCode.Engine.Sessions.Children;
 using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Engine.Tools.External;
 using CrystalCode.Engine.Tools.Todos;
 
@@ -947,12 +948,12 @@ public static class WireWriter
                 writer.WriteNumber("httpAttempts", usage.HttpAttempts);
                 writer.WriteNumber("requestCount", usage.RequestCount);
                 writer.WriteNumber("usageReports", usage.UsageReports);
-                WriteUsageCount(writer, "inputTokens", usage.InputTokens);
-                WriteUsageCount(writer, "outputTokens", usage.OutputTokens);
-                WriteUsageCount(writer, "reasoningTokens", usage.ReasoningTokens);
-                WriteUsageCount(writer, "cacheReadTokens", usage.CacheReadTokens);
-                WriteUsageCount(writer, "cacheWriteTokens", usage.CacheWriteTokens);
-                WriteUsageCount(writer, "uncachedInputTokens", usage.UncachedInputTokens);
+                NullableNumber(writer, "inputTokens", usage.InputTokens);
+                NullableNumber(writer, "outputTokens", usage.OutputTokens);
+                NullableNumber(writer, "reasoningTokens", usage.ReasoningTokens);
+                NullableNumber(writer, "cacheReadTokens", usage.CacheReadTokens);
+                NullableNumber(writer, "cacheWriteTokens", usage.CacheWriteTokens);
+                NullableNumber(writer, "uncachedInputTokens", usage.UncachedInputTokens);
                 writer.WriteStartObject("coverage");
                 writer.WriteNumber("inputTokens", usage.Coverage.InputTokens);
                 writer.WriteNumber("outputTokens", usage.Coverage.OutputTokens);
@@ -1022,12 +1023,12 @@ public static class WireWriter
         writer.WriteNumber("userTurns", report.UserTurns);
         writer.WriteNumber("modelCalls", report.ModelCalls);
         writer.WriteNumber("toolCalls", report.ToolCalls);
-        WriteUsageCount(writer, "inputTokens", report.InputTokens);
-        WriteUsageCount(writer, "outputTokens", report.OutputTokens);
-        WriteUsageCount(writer, "reasoningTokens", report.ReasoningTokens);
-        WriteUsageCount(writer, "totalTokens", report.TotalTokens);
-        WriteUsageCount(writer, "averageTokensPerSession", report.AverageTokensPerSession);
-        WriteUsageCount(writer, "medianTokensPerSession", report.MedianTokensPerSession);
+        NullableNumber(writer, "inputTokens", report.InputTokens);
+        NullableNumber(writer, "outputTokens", report.OutputTokens);
+        NullableNumber(writer, "reasoningTokens", report.ReasoningTokens);
+        NullableNumber(writer, "totalTokens", report.TotalTokens);
+        NullableNumber(writer, "averageTokensPerSession", report.AverageTokensPerSession);
+        NullableNumber(writer, "medianTokensPerSession", report.MedianTokensPerSession);
         if (report.TokenTrackedSessions is { } tokenSessions)
         {
             writer.WriteNumber("tokenTrackedSessions", tokenSessions);
@@ -1102,8 +1103,8 @@ public static class WireWriter
         writer.WriteNumber("toolCalls", stats.ToolCalls);
         writer.WriteStartObject("context");
         writer.WriteNumber("capacity", stats.ContextWindow);
-        WriteUsageCount(writer, "usedTokens", stats.UsedTokens);
-        WriteUsageCount(writer, "remainingTokens", stats.RemainingTokens);
+        NullableNumber(writer, "usedTokens", stats.UsedTokens);
+        NullableNumber(writer, "remainingTokens", stats.RemainingTokens);
         Percent("usedPercent", stats.UsedPercent);
         Percent("remainingPercent", stats.RemainingPercent);
         writer.WriteBoolean("estimated", stats.EstimatedContextTokens.HasValue);
@@ -1145,10 +1146,10 @@ public static class WireWriter
         void Tokens(string name, TokenUsage? usage, SessionCacheUsage? cache, long? reasoning)
         {
             writer.WriteStartObject(name);
-            WriteUsageCount(writer, "inputTokens", usage?.InputTokenCount);
-            WriteUsageCount(writer, "outputTokens", usage?.OutputTokenCount);
-            WriteUsageCount(writer, "reasoningTokens", usage?.ReasoningTokenCount ?? reasoning);
-            WriteUsageCount(writer, "totalTokens", usage?.TotalTokenCount);
+            NullableNumber(writer, "inputTokens", usage?.InputTokenCount);
+            NullableNumber(writer, "outputTokens", usage?.OutputTokenCount);
+            NullableNumber(writer, "reasoningTokens", usage?.ReasoningTokenCount ?? reasoning);
+            NullableNumber(writer, "totalTokens", usage?.TotalTokenCount);
             if (cache is null)
             {
                 writer.WriteNull("cache");
@@ -1227,12 +1228,12 @@ public static class WireWriter
     private static void CacheFields(Utf8JsonWriter writer, SessionCacheUsage cache)
     {
         writer.WriteNumber("requestCount", cache.RequestCount);
-        WriteUsageCount(writer, "inputTokens", cache.InputTokens);
-        WriteUsageCount(writer, "missTokens", cache.GetMissTokens());
-        WriteUsageCount(writer, "readTokens", cache.ReadTokens);
+        NullableNumber(writer, "inputTokens", cache.InputTokens);
+        NullableNumber(writer, "missTokens", cache.GetMissTokens());
+        NullableNumber(writer, "readTokens", cache.ReadTokens);
         writer.WriteNumber("inputReports", cache.InputReports);
         writer.WriteNumber("missReports", cache.MissReports);
-        WriteUsageCount(writer, "writeTokens", cache.WriteTokens);
+        NullableNumber(writer, "writeTokens", cache.WriteTokens);
         writer.WriteNumber("readReports", cache.ReadReports);
         writer.WriteNumber("writeReports", cache.WriteReports);
         writer.WriteNumber("comparableRequests", cache.ComparableRequests);
@@ -1263,7 +1264,29 @@ public static class WireWriter
         }
     }
 
-    private static void WriteUsageCount(Utf8JsonWriter writer, string name, long? count)
+    public static void BackgroundTask(Utf8JsonWriter writer, BackgroundTaskSnapshot task)
+    {
+        writer.WriteString("id", task.TaskId);
+        writer.WriteString("command", task.Command);
+        writer.WriteString("workingDirectory", task.WorkingDirectory);
+        writer.WriteString("status", task.Status switch
+        {
+            BackgroundTaskStatus.Starting => "starting",
+            BackgroundTaskStatus.Running => "running",
+            BackgroundTaskStatus.Exited => "exited",
+            BackgroundTaskStatus.Failed => "failed",
+            BackgroundTaskStatus.TimedOut => "timed_out",
+            BackgroundTaskStatus.Stopped => "stopped",
+            _ => throw new InvalidOperationException("Unknown background task status.")
+        });
+        NullableNumber(writer, "exitCode", task.ExitCode);
+        writer.WriteString("startedUtc", task.StartedUtc);
+        Date(writer, "finishedUtc", task.FinishedUtc);
+        writer.WriteNumber("logStartOffset", task.LogStartOffset);
+        writer.WriteNumber("logEndOffset", task.LogEndOffset);
+    }
+
+    private static void NullableNumber(Utf8JsonWriter writer, string name, long? count)
     {
         if (count is long value)
         {

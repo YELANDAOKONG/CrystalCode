@@ -84,6 +84,8 @@ internal sealed class SessionUpdates
         typeof(ActivityChanged),
         typeof(LoadingProgressed),
         typeof(UserMessageRecalled),
+        typeof(BashPreviewChanged),
+        typeof(BackgroundTaskChanged),
         typeof(QueueChanged),
         typeof(SideQuestionSnapshot),
         typeof(PursueChanged),
@@ -254,6 +256,23 @@ internal sealed class SessionUpdates
                     _crystal("_crystal/recalled", writer =>
                     {
                         CrystalWire.MessageContent(writer, recalled.Content ?? SessionContent.Literal(recalled.Text), draft: true);
+                    });
+                    break;
+                case BashPreviewChanged preview:
+                    _crystal("_crystal/bash/preview", writer =>
+                    {
+                        writer.WriteString("id", preview.Id);
+                        writer.WriteString("text", preview.Text);
+                        writer.WriteBoolean("finished", preview.Finished);
+                    });
+                    break;
+                case BackgroundTaskChanged change:
+                    _crystal("_crystal/bash/task", writer =>
+                    {
+                        writer.WriteStartObject("task");
+                        CatalogWire.BackgroundTask(writer, change.Task);
+                        writer.WriteEndObject();
+                        writer.WriteString("text", change.Text);
                     });
                     break;
                 case QueueChanged queue:

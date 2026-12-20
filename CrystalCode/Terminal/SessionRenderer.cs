@@ -2157,7 +2157,7 @@ public sealed partial class SessionRenderer : IDisposable
                 lock (_gate)
                 {
                     page.Notice = stopped ? "Stop requested." : "Task is no longer active.";
-                    page.Refresh(force: true);
+                    page.Refresh();
                     PaintUnlocked(force: true);
                 }
             }
@@ -2650,7 +2650,7 @@ public sealed partial class SessionRenderer : IDisposable
             if (BashPage is { } opened)
             {
                 opened.SidebarOverride = _bashSidebarOverride;
-                opened.Refresh(force: true);
+                opened.Refresh();
             }
             return null;
         }
@@ -3864,7 +3864,7 @@ public sealed partial class SessionRenderer : IDisposable
                 var sidebarTimeDue = _paintedTabs is { } tabs && _log.Layout is { TodoSidebar: true, SessionSidebar: { } options } layout
                     && tabs.Active(layout.SidebarSession, layout.SidebarDetail) == "Session"
                     && options.Visible("Session", "Duration") && now - _lastPaint >= TimeSpan.FromSeconds(1);
-                if ((BashPage?.Refresh() ?? RefreshBash()) || sidebarTimeDue || sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                if (BashFrameDue(Environment.TickCount64) || sidebarTimeDue || sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);

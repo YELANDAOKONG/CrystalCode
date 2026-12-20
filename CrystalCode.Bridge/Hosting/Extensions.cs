@@ -79,6 +79,8 @@ internal static class Extensions
         "_crystal/attachmentsInvalidated",
         "_crystal/activity",
         "_crystal/recalled",
+        "_crystal/bash/preview",
+        "_crystal/bash/task",
         "_crystal/queue",
         "_crystal/side",
         "_crystal/pursue",

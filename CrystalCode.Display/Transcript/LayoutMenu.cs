@@ -9,10 +9,9 @@ internal static class LayoutMenu
     internal const int ResumeRow = 14;
     internal const int BashPreviewRow = ResumeRow + 1;
     internal const int BashLinesRow = BashPreviewRow + 1;
-    internal const int BashRefreshRow = BashLinesRow + 1;
 
     internal static readonly SettingsPage Page = new("Transcript layout",
-        "Up/Down select    Left/Right change    Click cycle    Esc close", BashRefreshRow + 1,
+        "Up/Down select    Left/Right change    Click cycle    Esc close", BashLinesRow + 1,
         (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar and status line"), (ResumeRow, "Session picker"), (BashPreviewRow, "Live Bash"));
 
     internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error, bool customStatusLine = false)
@@ -60,8 +59,7 @@ internal static class LayoutMenu
                 "expanded" => "Expanded",
                 _ => "Compact"
             }, "Choose how foreground Bash output appears. F2 expands, cycles or folds it."),
-            ("Output Lines", $"{layout.BashPreviewLines}", "Maximum lines in an expanded Bash preview."),
-            ("Refresh Interval", $"{layout.BashRefreshMs} ms", "Time between foreground Bash output checks.")
+            ("Output Lines", $"{layout.BashPreviewLines}", "Maximum lines in an expanded Bash preview.")
         ];
         return Page.Paint(items, selected, width, height, error);
     }

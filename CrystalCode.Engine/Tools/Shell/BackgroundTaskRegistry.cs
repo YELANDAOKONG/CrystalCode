@@ -2,6 +2,8 @@ using System.Text.Json;
 
 using Crystal.Tools;
 
+using CrystalCode.Engine.Events;
+
 namespace CrystalCode.Engine.Tools.Shell;
 
 /// <summary>
@@ -16,12 +18,23 @@ public sealed class BackgroundTaskRegistry : IDisposable
     private bool _disposed;
     private readonly List<ForegroundOutput> _foreground = [];
 
+    private readonly BashEventPump? _pump;
+
+    internal BackgroundTaskRegistry(Workspace workspace, int? timeoutSeconds, Action<SessionEvent> publish)
+        : this(workspace, timeoutSeconds)
+    {
+        _pump = new BashEventPump(publish);
+    }
+
+    internal Task FinishReportingAsync() => _pump?.CompleteAsync() ?? Task.CompletedTask;
+
     internal ForegroundOutput Track(string callId)
     {
-        var output = new ForegroundOutput(callId, Remove);
+        var output = new ForegroundOutput(callId, Remove, _pump);
         lock (_gate)
         {
             _foreground.Add(output);
+            output.Signal();
         }
         return output;
 
@@ -102,6 +115,7 @@ public sealed class BackgroundTaskRegistry : IDisposable
             }
 
             _tasks.Add(taskId, task);
+            task.ReportTo(_pump);
             snapshot = task.Snapshot();
             return true;
         }
@@ -273,6 +287,7 @@ public sealed class BackgroundTaskRegistry : IDisposable
             }
 
             _disposed = true;
+            _ = FinishReportingAsync();
             foreach (var task in _tasks.Values)
             {
                 task.Stop();

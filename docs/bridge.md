@@ -456,6 +456,8 @@ Crystal-aware client can tell sources apart. Child events also carry
 | `ActivityChanged` | `_crystal/activity` (loading tools, loading plugins, compacting, naming topic, waiting for model, checking objective, waiting for task) |
 | `LoadingProgressed` | `_crystal/loading` with `kind` (`tool_set`, `plugin`, or `mcp_server`) and `name` |
 | `QueueChanged` | `_crystal/queue` |
+| `BashPreviewChanged` | `_crystal/bash/preview` with foreground call `id`, replacement tail `text` and removal flag `finished`. |
+| `BackgroundTaskChanged` | `_crystal/bash/task` with `task` and `text` as in [bash.task](server.md). Recover gaps with `_crystal/tasks/logs`. |
 | `PursueChanged`, `PursueChecked` | `_crystal/pursue` (`pursue`, same fields as `crystal server`) and `_crystal/pursueChecked` (`index`, `verdict`, `reason`, `nextStep`, `evidence`, `usage`); only for a client that opted in under `clientCapabilities._meta.crystal`. `_crystal/snapshot` carries `pursue`. Other clients see the engine's `Note` lines. `/pursue start` and `resume` are one prompt turn: the prompt is answered once, when the whole run ends |
 | `NoteWritten`, `ErrorWritten` | With notices: `notice` info or error. Without notices: prompt-origin notes become `agent_message_chunk` reports with kind `note`, errors become `agent_message_chunk`, and background notes are omitted. Failed model turns include structured `failure` in opted-in `_meta.crystal` and always include its readable details in the text |
 | `ModelsReported` | `/model` sends one plain `agent_message_chunk` with report kind `models`. Subscribed clients receive `_crystal/report` with `kind: "models"` and the same `models` array as [Server](server.md) `report.models`. |
@@ -856,7 +858,7 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 | `_crystal/estimator/reset` | Clear the active learner's per-model statistics and weights while idle |
 | `_crystal/models` | `ListModels`; the fields of `GET /models`, with `pending`. No base address, header, or key |
 | `_crystal/agents`, `_crystal/skills`, `_crystal/mcp`, `_crystal/plugins` | `ListAgents`, `ListSkills`, `ListMcp`, `ListPlugins`; the fields of the matching `GET` route |
-| `_crystal/bash/previews` | `ListBashPreviews` returns `previews` with the same `id`, `background` and `text` fields as [GET /bash/previews](server.md). Poll for active tails. Escape control sequences before display. |
+| `_crystal/bash/previews` | `ListBashPreviews` returns `previews` with the same `id`, `background` and `text` fields as [GET /bash/previews](server.md). Use on open or reconnect. Escape control sequences before display. |
 | `_crystal/tasks`, `_crystal/tasks/logs {taskId, offset, limit}` | `ListBackgroundTasks`, `TryReadBackgroundTaskLog`; the fields of `GET /tasks` and its logs route. An unknown task is `-32002`; a bad offset or limit, or an offset that left the bounded log, is `-32602` |
 
 The Crystal extension uses the same ordered text and attachment parts as

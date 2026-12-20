@@ -20,7 +20,7 @@ public sealed class BashTaskPageTests
     {
         var task = Entry("task", 0);
         var page = new BashTaskPage(() => [task], (_, _, _) => null);
-        page.Refresh(true);
+        page.Refresh();
         var wide = page.Paint(178, 24);
         Assert.Contains("Space Pause Follow", wide[^1].Plain);
         Assert.Contains("F10/B Show List", wide[^1].Plain);
@@ -55,7 +55,7 @@ public sealed class BashTaskPageTests
         var tasks = new List<BackgroundTaskSnapshot> { Entry("first", text.Length) };
         var page = new BashTaskPage(() => tasks.ToArray(), (_, offset, limit) =>
             new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
-        page.Refresh(true);
+        page.Refresh();
         var frame = page.Paint(width, 24);
         Assert.Contains(frame, line => line.Plain.Contains("ready"));
         Assert.Contains("S Stop", Controls(frame));
@@ -71,7 +71,7 @@ public sealed class BashTaskPageTests
         text += "\nnew output";
         tasks[0] = tasks[0] with { LogEndOffset = text.Length };
         tasks.Insert(0, Entry("second", 0));
-        page.Refresh(true);
+        page.Refresh();
         Assert.False(page.Following);
         Assert.DoesNotContain(page.Paint(width, 24), line => line.Plain.Contains("new output"));
         page.Handle(Key(ConsoleKey.End));
@@ -96,7 +96,7 @@ public sealed class BashTaskPageTests
         var task = Entry("test", text.Length) with { Command = "echo " + new string('x', 200) + " final" };
         var page = new BashTaskPage(() => [task], (_, offset, limit) =>
             new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
-        page.Refresh(true);
+        page.Refresh();
         var live = page.Paint(width, height);
         Assert.Contains(live, row => row.Plain.Contains("━━━"));
         Assert.Contains(live, row => row.Plain.StartsWith(" ╭─ Output · Following", StringComparison.Ordinal));
@@ -122,7 +122,7 @@ public sealed class BashTaskPageTests
         Assert.All(paused, line => Assert.True(TextWidth.Measure(line) <= width));
 
         task = task with { Status = BackgroundTaskStatus.Exited, ExitCode = 0, FinishedUtc = DateTimeOffset.UtcNow };
-        page.Refresh(true);
+        page.Refresh();
         page.Handle(Key(ConsoleKey.L));
         var finished = page.Paint(width, height);
         Assert.False(page.Following);
@@ -143,18 +143,18 @@ public sealed class BashTaskPageTests
         var text = string.Join("\n", Enumerable.Range(1, 100).Select(n => $"row {n}"));
         var page = new BashTaskPage(() => [Entry("task", text.Length)],
             (_, offset, limit) => new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
-        page.Refresh(true);
+        page.Refresh();
         page.Paint(width, 24);
         page.Handle(new InputWheel(3));
         Assert.Contains("row 97", LastOutputRow(page.Paint(width, 24)));
-        page.Refresh(true);
+        page.Refresh();
         Assert.Contains("row 97", LastOutputRow(page.Paint(width, 24)));
         page.Handle(Key(ConsoleKey.PageUp));
         page.Handle(Key(ConsoleKey.PageDown));
         Assert.True(page.Following);
         Assert.Contains("row 97", LastOutputRow(page.Paint(width, 24)));
         text += "\nrow 101";
-        page.Refresh(true);
+        page.Refresh();
         Assert.Contains("row 101", LastOutputRow(page.Paint(width, 24)));
 
         page.Handle(new InputWheel(3));
@@ -163,13 +163,13 @@ public sealed class BashTaskPageTests
         Assert.Contains("row 98", LastOutputRow(page.Paint(width, 24)));
         page.Handle(new InputWheel(-20));
         text += "\nrow 102";
-        page.Refresh(true);
+        page.Refresh();
         Assert.Contains("row 101", LastOutputRow(page.Paint(width, 24)));
         page.Handle(Key(ConsoleKey.L));
         Assert.Contains("row 102", LastOutputRow(page.Paint(width, 24)));
         Assert.False(page.Following);
         text += "\nrow 103";
-        page.Refresh(true);
+        page.Refresh();
         page.Handle(new InputWheel(2));
         Assert.Contains("row 100", LastOutputRow(page.Paint(width, 24)));
         page.Handle(Key(ConsoleKey.Spacebar));
@@ -195,7 +195,7 @@ public sealed class BashTaskPageTests
         Assert.Contains(page.Paint(width, 24), row => row.Plain.Contains("› "));
         await SendAsync(new ConsoleKeyInfo('b', ConsoleKey.B, false, false, false));
         tasks.Add(Entry("two", 0));
-        page.Refresh(true);
+        page.Refresh();
         Assert.DoesNotContain(page.Paint(width, 24), row => row.Plain.Contains("› "));
         await SendAsync(Key(ConsoleKey.DownArrow).ToConsoleKeyInfo());
         Assert.Contains(page.Paint(width, 24), row => row.Plain.Contains("two"));
@@ -228,7 +228,7 @@ public sealed class BashTaskPageTests
         page.Handle(Key(ConsoleKey.DownArrow));
         Assert.False(page.Following);
         text += "\nsecond";
-        page.Refresh(true);
+        page.Refresh();
         Assert.DoesNotContain(page.Paint(100, 24), row => row.Plain.Contains("second"));
         await SendAsync(space);
         Assert.True(page.Following);
@@ -242,7 +242,7 @@ public sealed class BashTaskPageTests
     {
         var task = Entry("job", 0) with { Command = new string('x', width) };
         var page = new BashTaskPage(() => [task], (_, _, _) => null);
-        page.Refresh(true);
+        page.Refresh();
         page.Handle(Key(ConsoleKey.B));
         var frame = page.Paint(width, 24);
         Assert.All(frame.Skip(2).TakeWhile(line => !line.Plain.Contains("S Stop")), line =>
@@ -264,14 +264,14 @@ public sealed class BashTaskPageTests
         var task = Entry("job", text.Length);
         var page = new BashTaskPage(() => [task], (_, offset, limit) =>
             new BackgroundTaskLog(text.Substring(offset, limit), offset + limit, false, false));
-        page.Refresh(true);
+        page.Refresh();
         page.Paint(80, 24);
         page.Handle(Key(ConsoleKey.Home));
         page.Handle(Key(ConsoleKey.Spacebar));
         page.Handle(Key(ConsoleKey.S));
         text += "\nfinal output";
         task = task with { Status = BackgroundTaskStatus.Exited, ExitCode = 0, LogEndOffset = text.Length };
-        page.Refresh(true);
+        page.Refresh();
         page.Handle(Key(ConsoleKey.Y));
         Assert.Null(page.StopId);
         page.Handle(Key(ConsoleKey.Spacebar));

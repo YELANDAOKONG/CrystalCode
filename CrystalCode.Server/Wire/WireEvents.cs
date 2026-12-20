@@ -43,6 +43,8 @@ public static class WireEvents
         [typeof(CacheUsageChanged)] = "cache-usage.changed",
         [typeof(ContextEstimated)] = "context.estimated",
         [typeof(QueueChanged)] = "queue.changed",
+        [typeof(BashPreviewChanged)] = "bash.preview",
+        [typeof(BackgroundTaskChanged)] = "bash.task",
         [typeof(TodosChanged)] = "todos.changed",
         [typeof(PursueChanged)] = "pursue.changed",
         [typeof(PursueChecked)] = "pursue.checked",
@@ -234,6 +236,17 @@ public static class WireEvents
                 break;
             case QueueChanged queue:
                 WireWriter.Queue(writer, "items", queue.Content);
+                break;
+            case BashPreviewChanged preview:
+                writer.WriteString("id", preview.Id);
+                writer.WriteString("text", preview.Text);
+                writer.WriteBoolean("finished", preview.Finished);
+                break;
+            case BackgroundTaskChanged change:
+                writer.WriteStartObject("task");
+                WireWriter.BackgroundTask(writer, change.Task);
+                writer.WriteEndObject();
+                writer.WriteString("text", change.Text);
                 break;
             case TodosChanged todos:
                 WireWriter.Todos(writer, "items", todos.Items);

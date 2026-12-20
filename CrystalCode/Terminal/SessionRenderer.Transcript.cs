@@ -209,7 +209,7 @@ public sealed partial class SessionRenderer
         {
             _bashExpanded = null;
             _bashIndex = 0;
-            _nextBashRead = 0;
+            InvalidateBash();
         }
         _log.Configure(layout);
         _preferences?.Save(layout);

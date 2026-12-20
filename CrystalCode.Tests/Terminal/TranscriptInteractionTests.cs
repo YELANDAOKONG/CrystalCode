@@ -16,7 +16,7 @@ public sealed class TranscriptInteractionTests
     private static async Task SelectResumeDensity(SessionRenderer renderer)
     {
         await Press(renderer, ConsoleKey.F4);
-        for (var index = 0; index < 4; index++)
+        for (var index = 0; index < 3; index++)
         {
             await Press(renderer, ConsoleKey.UpArrow);
         }
@@ -31,7 +31,7 @@ public sealed class TranscriptInteractionTests
             using var renderer = new SessionRenderer();
             renderer.LoadLayout(root.FullName);
             await Press(renderer, ConsoleKey.F4);
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 2; i++)
             {
                 await Press(renderer, ConsoleKey.UpArrow);
                 await Press(renderer, ConsoleKey.RightArrow);
@@ -40,11 +40,12 @@ public sealed class TranscriptInteractionTests
             using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
             Assert.Equal("expanded", json.RootElement.GetProperty("bashPreview").GetString());
             Assert.Equal(10, json.RootElement.GetProperty("bashPreviewLines").GetInt32());
-            Assert.Equal(500, json.RootElement.GetProperty("bashRefreshMs").GetInt32());
+            Assert.False(json.RootElement.TryGetProperty("bashRefreshMs", out _));
             using var restored = new SessionRenderer();
             restored.LoadLayout(root.FullName);
             restored.ReadBash = () => [new("call", false, "ready")];
-            Assert.True(restored.RefreshBash());
+            Assert.False(restored.BashFrameDue(0));
+            Assert.True(restored.BashFrameDue(300));
             Assert.Contains("F2 Fold", restored.BashLines(80)[0].Plain);
         }
         finally
@@ -54,12 +55,32 @@ public sealed class TranscriptInteractionTests
     }
 
     [Fact]
+    public void BashPreview_DelaysEachCallWithoutRestartingOnOutput()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+        renderer.ReadBash = () => [new("short", false, ""), new("long", false, "first")];
+        Assert.False(renderer.BashFrameDue(0));
+        renderer.ReadBash = () => [new("long", false, "latest"), new("later", false, "")];
+        renderer.InvalidateBash();
+        Assert.False(renderer.BashFrameDue(150));
+        Assert.False(renderer.BashFrameDue(299));
+        Assert.Empty(renderer.BashLines(80));
+        Assert.True(renderer.BashFrameDue(300));
+        Assert.EndsWith("latest", Assert.Single(renderer.BashLines(80)).Plain);
+        Assert.Contains("1/1", Assert.Single(renderer.BashLines(80)).Plain);
+        Assert.True(renderer.BashFrameDue(450));
+        Assert.Contains("1/2", Assert.Single(renderer.BashLines(80)).Plain);
+    }
+
+    [Fact]
     public async Task BashPreview_ExpandsCyclesAndSanitizes()
     {
         using var renderer = new SessionRenderer();
         renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         renderer.ReadBash = () => [new("call", false, "first\n\u001b[31mlast"), new("task", true, "background"), new("second", false, "another call")];
-        Assert.True(renderer.RefreshBash());
+        Assert.False(renderer.BashFrameDue(0));
+        Assert.True(renderer.BashFrameDue(300));
         var compact = Assert.Single(renderer.BashLines(80)).Plain;
         Assert.Contains("F2 Expand", compact);
         Assert.EndsWith("last", compact);

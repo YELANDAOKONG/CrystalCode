@@ -1725,16 +1725,22 @@ The session registry tracks foreground Bash from launch to tool completion.
 ProcessOutputReader drains both streams as before and copies chunks in observed
 order into a separate bounded tail. The final tool result keeps its original
 stdout-then-stderr prefix. ListBashPreviews snapshots running calls and tasks
-(up to 8192 UTF-16 units each), reusing background logs. No output events,
-history entries, input channel, or new process lifetime are introduced.
-Clients may miss short calls and buffered output between polls.
+(up to 8192 UTF-16 units each), reusing background logs. The session coalesces
+dirty sources for 80 ms after the first change. A single consumer snapshots
+each source outside the queue lock and publishes outside all output locks.
+BashPreviewChanged replaces or clears one foreground tail. BackgroundTaskChanged
+carries task state and up to 8192 new UTF-16 units ending at LogEndOffset.
+Clients can recover gaps from the retained log. Short calls may finish within
+one batch. Output events are transient and do not enter conversation history.
 
-The terminal polls while reading keys. Its transient overlay yields to prompts
-and pickers and sanitizes output before paint. F4 saves bashPreview (off,
-compact, expanded), bashPreviewLines (3, 6, 10, 16), bashRefreshMs (100, 200,
-500, 1000) in transcript.json. Defaults are compact, 6 and 200. F2 expands,
-cycles through foreground tails, then folds to one line. Off stops preview
-polling. Server and Bridge still request both kinds of tails.
+The terminal invalidates the corresponding view on events and reads its
+snapshot on the next frame. Each foreground call becomes visible 300 ms
+after first observation if still active. Output does not reset the delay.
+Its transient overlay yields to prompts and
+pickers and sanitizes output before paint. F4 saves bashPreview (off,
+compact, expanded) and bashPreviewLines (3, 6, 10, 16) in transcript.json.
+Defaults are compact and 6. F2 expands, cycles through foreground tails,
+then folds to one line. Off skips foreground reads.
 
 Ctrl+B opens a separate background task page. By default the task list
 appears for multiple tasks only. F10 or B overrides visibility for the
@@ -1742,7 +1748,7 @@ terminal session, including across page reopenings, without affecting the
 transcript sidebar. Footer controls share one row when their measured
 width fits, otherwise two. The remaining rows are available to the list
 and output. The list sits alongside the log at 100 columns and above
-it on narrower screens. The page polls snapshots every 250 ms while open,
+it on narrower screens. The page reads snapshots on open and task events,
 keeps selection by task ID, and follows the last 16384 UTF-16 units.
 Space alone toggles following. Pausing or browsing loads the retained log
 in bounded reads. Wheel, paging, Home (T) and End (L) move the viewport

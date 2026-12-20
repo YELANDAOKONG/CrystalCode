@@ -613,6 +613,29 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
+    public async Task BackgroundOutput_StreamsAndRemainsQueryable()
+    {
+        var model = new ScriptedModel(false,
+            ToolRound("call-1", "bash_start", """{"command":"printf served"}"""), TextRound("done"));
+        await using var fixture = await ServerFixture.StartAsync(model);
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "run it" });
+        var opened = await events.WaitForAsync("interaction.opened");
+        var id = opened.GetProperty("data").GetProperty("interaction").GetProperty("id").GetString();
+        await fixture.PostAsync(fixture.Http, "/interactions/" + id, new { choice = "once" });
+
+        var change = await events.WaitForAsync("bash.task", item =>
+            item.GetProperty("data").GetProperty("text").GetString() == "served");
+        var task = change.GetProperty("data").GetProperty("task");
+        Assert.Equal(6, task.GetProperty("logEndOffset").GetInt32());
+        var log = await fixture.GetAsync(fixture.Http, "/tasks/" + task.GetProperty("id").GetString() + "/logs");
+        Assert.Equal("served", log.GetProperty("text").GetString());
+        await events.WaitForAsync("bash.task", item =>
+            item.GetProperty("data").GetProperty("task").GetProperty("status").GetString() == "exited");
+    }
+
+    [Fact]
     public async Task Approval_IsAnsweredByAClientAndRunsTheTool()
     {
         var model = new ScriptedModel(false, ToolRound("call-1", "bash", """{"command":"echo served"}"""), TextRound("done"));

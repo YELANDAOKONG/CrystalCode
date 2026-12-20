@@ -180,28 +180,33 @@ internal static class CatalogWire
         foreach (var task in tasks)
         {
             writer.WriteStartObject();
-            writer.WriteString("id", task.TaskId);
-            writer.WriteString("command", task.Command);
-            writer.WriteString("workingDirectory", task.WorkingDirectory);
-            writer.WriteString("status", task.Status switch
-            {
-                BackgroundTaskStatus.Starting => "starting",
-                BackgroundTaskStatus.Running => "running",
-                BackgroundTaskStatus.Exited => "exited",
-                BackgroundTaskStatus.Failed => "failed",
-                BackgroundTaskStatus.TimedOut => "timed_out",
-                BackgroundTaskStatus.Stopped => "stopped",
-                _ => throw new InvalidOperationException("Unknown background task status.")
-            });
-            Number(writer, "exitCode", task.ExitCode);
-            writer.WriteString("startedUtc", task.StartedUtc);
-            CrystalWire.Date(writer, "finishedUtc", task.FinishedUtc);
-            writer.WriteNumber("logStartOffset", task.LogStartOffset);
-            writer.WriteNumber("logEndOffset", task.LogEndOffset);
+            BackgroundTask(writer, task);
             writer.WriteEndObject();
         }
 
         writer.WriteEndArray();
+    }
+
+    public static void BackgroundTask(Utf8JsonWriter writer, BackgroundTaskSnapshot task)
+    {
+        writer.WriteString("id", task.TaskId);
+        writer.WriteString("command", task.Command);
+        writer.WriteString("workingDirectory", task.WorkingDirectory);
+        writer.WriteString("status", task.Status switch
+        {
+            BackgroundTaskStatus.Starting => "starting",
+            BackgroundTaskStatus.Running => "running",
+            BackgroundTaskStatus.Exited => "exited",
+            BackgroundTaskStatus.Failed => "failed",
+            BackgroundTaskStatus.TimedOut => "timed_out",
+            BackgroundTaskStatus.Stopped => "stopped",
+            _ => throw new InvalidOperationException("Unknown background task status.")
+        });
+        Number(writer, "exitCode", task.ExitCode);
+        writer.WriteString("startedUtc", task.StartedUtc);
+        CrystalWire.Date(writer, "finishedUtc", task.FinishedUtc);
+        writer.WriteNumber("logStartOffset", task.LogStartOffset);
+        writer.WriteNumber("logEndOffset", task.LogEndOffset);
     }
 
     public static void Log(Utf8JsonWriter writer, BackgroundTaskLog log)

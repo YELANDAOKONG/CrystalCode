@@ -1,5 +1,6 @@
 using Crystal.Tools;
 
+using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Shell;
 
@@ -14,16 +15,22 @@ public sealed class BashToolTests
     {
         using var root = new TemporaryWorkspace();
         var workspace = new Workspace(root.Path);
-        using var registry = new BackgroundTaskRegistry(workspace);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var changes = new List<SessionEvent>();
+        using var registry = new BackgroundTaskRegistry(workspace, 10, change =>
+        {
+            changes.Add(change);
+            if (change is BashPreviewChanged { Id: "call", Text: "ready", Finished: false })
+            {
+                ready.TrySetResult();
+            }
+        });
         var tool = new BashTool(workspace, 10) { Registry = registry };
         var running = tool.InvokeAsync(JsonToolCall("call", BashTool.ToolName,
             """{"command":"printf ready >&2; while [ ! -f release ]; do sleep 0.05; done; printf done"}"""));
         try
         {
-            for (var index = 0; index < 250 && registry.Previews().SingleOrDefault()?.Text != "ready"; index++)
-            {
-                await Task.Delay(20);
-            }
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(new BashPreview("call", false, "ready"), Assert.Single(registry.Previews()));
         }
         finally
@@ -31,13 +38,39 @@ public sealed class BashToolTests
             File.WriteAllText(Path.Combine(root.Path, "release"), "");
         }
         Assert.Equal("exit 0\ndone\nready", (await running).Text);
+        await registry.FinishReportingAsync();
+        Assert.Equal(new BashPreviewChanged("call", "", true), changes[^1]);
         Assert.Empty(registry.Previews());
+    }
+
+    [Fact]
+    public async Task BackgroundEvents_BoundBurstsAndPreserveQueryableLog()
+    {
+        using var root = new TemporaryWorkspace();
+        var changes = new List<SessionEvent>();
+        using var registry = new BackgroundTaskRegistry(new Workspace(root.Path), 10, changes.Add);
+        Assert.True(registry.TryStart("printf '%020000d' 1", out var task, out var error), error);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await registry.WaitAnyAsync([task.TaskId], includeCompleted: true, timeout.Token);
+        await registry.FinishReportingAsync();
+
+        var previous = 0;
+        foreach (var change in changes.Cast<BackgroundTaskChanged>())
+        {
+            var end = change.Task.LogEndOffset;
+            Assert.Equal(Math.Min(end - previous, BashPreview.Capacity), change.Text.Length);
+            Assert.True(registry.TryReadLogs(task.TaskId, end - change.Text.Length, BashPreview.Capacity, out var log));
+            Assert.StartsWith(change.Text, log.Text);
+            previous = end;
+        }
+        Assert.Equal(20000, previous);
+        Assert.Equal(BackgroundTaskStatus.Exited, Assert.IsType<BackgroundTaskChanged>(changes[^1]).Task.Status);
     }
 
     [Fact]
     public void Preview_RetainsOnlyTail()
     {
-        using var output = new ForegroundOutput("call", _ => { });
+        using var output = new ForegroundOutput("call", _ => { }, null);
         output.Append(new string('x', BashPreview.Capacity));
         output.Append("end");
         Assert.Equal(BashPreview.Capacity, output.Snapshot().Text.Length);

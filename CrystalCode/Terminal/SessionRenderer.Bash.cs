@@ -7,26 +7,71 @@ public sealed partial class SessionRenderer
 {
     internal Func<IReadOnlyList<BashPreview>>? ReadBash { get; set; }
 
+    private const int BashRevealDelayMs = 300;
+    private readonly Dictionary<string, long> _bashRevealAt = new(StringComparer.Ordinal);
+    private long _nextBashReveal = long.MaxValue;
     private BashPreview[] _bash = [];
-    private long _nextBashRead;
+    private int _bashDirty = 1;
+    private int _tasksDirty;
+
     private int _bashIndex;
     private bool? _bashExpanded;
 
     private bool BashExpanded => _bashExpanded ?? _log.Layout?.BashPreview == "expanded";
 
-    internal bool RefreshBash()
+    internal void InvalidateBash() => Interlocked.Exchange(ref _bashDirty, 1);
+    internal void InvalidateTasks() => Interlocked.Exchange(ref _tasksDirty, 1);
+
+    internal bool BashFrameDue(long now)
+    {
+        if (BashPage is { } page)
+        {
+            return Interlocked.Exchange(ref _tasksDirty, 0) != 0 ? page.Refresh() : page.AnimationDue();
+        }
+        if (Interlocked.Exchange(ref _bashDirty, 0) == 0 && now < _nextBashReveal)
+        {
+            return false;
+        }
+        return RefreshBash(now);
+    }
+
+    private bool RefreshBash(long now)
     {
         if (ReadBash is null || _log.Layout is not { } layout)
         {
             return false;
         }
-        if (Environment.TickCount64 < _nextBashRead)
+        IReadOnlyList<BashPreview> active = layout.BashPreview == "off" ? [] : ReadBash();
+        foreach (var id in _bashRevealAt.Keys)
         {
-            return false;
+            if (!active.Any(item => !item.Background && item.Id == id))
+            {
+                _bashRevealAt.Remove(id);
+            }
         }
-        _nextBashRead = Environment.TickCount64 + layout.BashRefreshMs;
-        BashPreview[] next = layout.BashPreview == "off" ? []
-            : [.. ReadBash().Where(item => !item.Background)];
+
+        // Recheck the live registry at the deadline even for a silent command.
+        _nextBashReveal = long.MaxValue;
+        var visible = new List<BashPreview>();
+        foreach (var item in active)
+        {
+            if (item.Background)
+            {
+                continue;
+            }
+            if (!_bashRevealAt.TryGetValue(item.Id, out var deadline))
+            {
+                deadline = now + BashRevealDelayMs;
+                _bashRevealAt.Add(item.Id, deadline);
+            }
+            if (deadline > now)
+            {
+                _nextBashReveal = Math.Min(_nextBashReveal, deadline);
+                continue;
+            }
+            visible.Add(item);
+        }
+        var next = visible.ToArray();
         if (_bash.SequenceEqual(next))
         {
             return false;

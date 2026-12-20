@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 
+using CrystalCode.Engine.Events;
+
 namespace CrystalCode.Engine.Tools.Shell;
 
 /// <summary>
@@ -20,6 +22,8 @@ internal sealed class BackgroundBashTask
     private int _logStartOffset;
     private bool _stopRequested;
     private string? _startError;
+    private Action? _signal;
+    private BackgroundTaskSnapshot? _reported;
 
     public BackgroundBashTask(
         string taskId,
@@ -94,6 +98,34 @@ internal sealed class BackgroundBashTask
             {
                 return _status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running;
             }
+        }
+    }
+
+    internal void ReportTo(BashEventPump? pump)
+    {
+        lock (_gate)
+        {
+            if (pump is not null)
+            {
+                _signal = pump.Register(ReadChange);
+                _signal();
+            }
+        }
+    }
+
+    private BackgroundTaskChanged? ReadChange()
+    {
+        lock (_gate)
+        {
+            var task = Snapshot();
+            if (task == _reported)
+            {
+                return null;
+            }
+            var start = Math.Max(_reported?.LogEndOffset ?? 0, task.LogEndOffset - BashPreview.Capacity);
+            start = Math.Max(start, task.LogStartOffset);
+            _reported = task;
+            return new(task, _output.ToString(start - task.LogStartOffset, task.LogEndOffset - start));
         }
     }
 
@@ -245,6 +277,7 @@ internal sealed class BackgroundBashTask
     {
         lock (_gate)
         {
+            _signal?.Invoke();
             var maximum = WorkspaceLimits.MaximumBackgroundTaskOutputCharacters;
             if (text.Length >= maximum)
             {
@@ -288,6 +321,7 @@ internal sealed class BackgroundBashTask
                 : status;
             _exitCode = exitCode;
             _finishedUtc = DateTimeOffset.UtcNow;
+            _signal?.Invoke();
         }
     }
 }

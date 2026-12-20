@@ -349,7 +349,7 @@ internal static class QueryEndpoints
                 foreach (var task in tasks)
                 {
                     writer.WriteStartObject();
-                    Task(writer, task);
+                    WireWriter.BackgroundTask(writer, task);
                     writer.WriteEndObject();
                 }
 
@@ -471,28 +471,6 @@ internal static class QueryEndpoints
         };
         var match = option.Values.FirstOrDefault(entry => string.Equals(entry.Value, text, StringComparison.Ordinal));
         return match is null || match.Command.Length == 0 ? null : match.Command;
-    }
-
-    private static void Task(Utf8JsonWriter writer, BackgroundTaskSnapshot task)
-    {
-        writer.WriteString("id", task.TaskId);
-        writer.WriteString("command", task.Command);
-        writer.WriteString("workingDirectory", task.WorkingDirectory);
-        writer.WriteString("status", task.Status switch
-        {
-            BackgroundTaskStatus.Starting => "starting",
-            BackgroundTaskStatus.Running => "running",
-            BackgroundTaskStatus.Exited => "exited",
-            BackgroundTaskStatus.Failed => "failed",
-            BackgroundTaskStatus.TimedOut => "timed_out",
-            BackgroundTaskStatus.Stopped => "stopped",
-            _ => throw new InvalidOperationException("Unknown background task status.")
-        });
-        Number(writer, "exitCode", task.ExitCode);
-        writer.WriteString("startedUtc", task.StartedUtc);
-        WireWriter.Date(writer, "finishedUtc", task.FinishedUtc);
-        writer.WriteNumber("logStartOffset", task.LogStartOffset);
-        writer.WriteNumber("logEndOffset", task.LogEndOffset);
     }
 
     private static async Task<IResult> Query<T>(

@@ -390,6 +390,23 @@ public sealed class BridgeExtensionTests
     }
 
     [Fact]
+    public async Task BashPreview_NotifiesOptedInClientWhenCallFinishes()
+    {
+        var model = new ScriptedModel(false,
+            ScriptedModel.ToolRound("call-1", "bash", """{"command":"printf bridged"}"""),
+            ScriptedModel.TextRound("done"));
+        await using var fixture = await BridgeFixture.StartAsync(model);
+        fixture.OnRequest = static (method, _) => method == "session/request_permission" ? BridgeProtocolTests.Selected("once") : null;
+        var id = await fixture.OpenAsync(Notified);
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "run it" } } });
+
+        var change = await fixture.WaitForAsync(static message => Method(message) == "_crystal/bash/preview"
+            && message.GetProperty("params").GetProperty("finished").GetBoolean());
+        Assert.Equal("call-1", change.GetProperty("params").GetProperty("id").GetString());
+        Assert.Equal(id, change.GetProperty("params").GetProperty("sessionId").GetString());
+    }
+
+    [Fact]
     public async Task Catalogs_AnswerWithStructuredValues()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));

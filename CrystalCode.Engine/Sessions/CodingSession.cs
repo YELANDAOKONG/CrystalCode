@@ -1054,7 +1054,8 @@ public sealed class CodingSession : ITurnObserver
             () => _approval.Value);
         _backgroundTasks = new BackgroundTaskRegistry(
             _workspace,
-            settings.BackgroundBashTimeoutSeconds);
+            settings.BackgroundBashTimeoutSeconds,
+            Publish);
         frontEnd.BindConfirmedBashStop?.Invoke(_backgroundTasks.StopConfirmedAsync);
         _thinkingEffort = settings.ThinkingEffort;
         _grants = new GrantStore(home);
@@ -2421,6 +2422,7 @@ public sealed class CodingSession : ITurnObserver
         await _notifier.StopAsync();
         await ClosePluginSessionAsync(cancellationToken);
         await _backgroundTasks.StopAllAsync();
+        await _backgroundTasks.FinishReportingAsync();
         await _mcp.DisposeAsync();
         _mcp = McpCatalog.Empty;
         await FlushPromptHistoryAsync();

@@ -13,7 +13,7 @@ internal sealed class BashTaskPage(
     Func<IReadOnlyList<BackgroundTaskSnapshot>> list,
     Func<string, int, int, BackgroundTaskLog?> read)
 {
-    private const int RefreshMilliseconds = 250;
+    private const int AnimationMilliseconds = 250;
     private const int TailCharacters = 16_384;
     private const int WideColumns = 100;
     private const int MaximumListColumns = 34;
@@ -36,7 +36,7 @@ internal sealed class BashTaskPage(
     private bool _fullLog;
     private string _text = "";
     private List<string> _lines = [];
-    private long _nextRefresh;
+    private long _nextAnimation;
 
     private BackgroundTaskSnapshot? Selected => _tasks.Count == 0 ? null : _tasks[_index];
     internal bool Closed { get; private set; }
@@ -51,13 +51,18 @@ internal sealed class BashTaskPage(
     internal static bool IsShortcut(IInputEvent item) =>
         item is InputKey { Key: ConsoleKey.B, Modifiers: ConsoleModifiers.Control };
 
-    internal bool Refresh(bool force = false)
+    internal bool AnimationDue()
     {
-        if (!force && Environment.TickCount64 < _nextRefresh)
+        if (!Active || Environment.TickCount64 < _nextAnimation)
         {
             return false;
         }
-        _nextRefresh = Environment.TickCount64 + RefreshMilliseconds;
+        _nextAnimation = Environment.TickCount64 + AnimationMilliseconds;
+        return true;
+    }
+
+    internal bool Refresh()
+    {
         var id = Selected?.TaskId;
         _tasks = list();
         _index = 0;
@@ -351,7 +356,7 @@ internal sealed class BashTaskPage(
         elapsed = TimeSpan.FromSeconds(Math.Floor(elapsed.TotalSeconds));
         var exit = task.ExitCode is int code ? $"  Exit {code}" : "";
         var activity = Active
-            ? "  " + BashOutputCard.Activity(Environment.TickCount64 / RefreshMilliseconds)
+            ? "  " + BashOutputCard.Activity(Environment.TickCount64 / AnimationMilliseconds)
             : "";
         var summary = Line(StatusColor(task.Status), $"  {StatusLabel(task.Status)}{exit}  {elapsed:c}{activity}", detail);
         var available = detail - TextWidth.Measure(summary.Plain) - 2;

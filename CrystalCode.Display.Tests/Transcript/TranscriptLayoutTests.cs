@@ -15,7 +15,7 @@ public sealed class TranscriptLayoutTests
         var menu = LayoutMenu.Paint(new(BashPreview: mode), LayoutMenu.BashPreviewRow, 100, 36, null);
         Assert.Contains(menu, row => row.Plain.Contains("Preview Mode") && row.Plain.Contains(label));
         Assert.Contains(menu, row => row.Plain.Contains("Output Lines") && row.Plain.Contains("6"));
-        Assert.Contains(menu, row => row.Plain.Contains("Refresh Interval") && row.Plain.Contains("200 ms"));
+        Assert.DoesNotContain(menu, row => row.Plain.Contains("Refresh Interval"));
     }
 
     [Fact]
@@ -293,7 +293,7 @@ public sealed class TranscriptLayoutTests
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density", "Preview Mode", "Output Lines", "Refresh Interval"];
+            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density", "Preview Mode", "Output Lines"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

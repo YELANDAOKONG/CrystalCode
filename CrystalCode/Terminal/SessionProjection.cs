@@ -204,6 +204,12 @@ internal sealed class SessionProjection : ISessionObserver
             case QueueChanged queue:
                 _renderer.SetQueue(queue.Content);
                 break;
+            case BashPreviewChanged:
+                _renderer.InvalidateBash();
+                break;
+            case BackgroundTaskChanged:
+                _renderer.InvalidateTasks();
+                break;
             case TodosChanged todos:
                 _renderer.SetTodos(
                     [
