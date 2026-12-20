@@ -856,6 +856,7 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 | `_crystal/estimator/reset` | Clear the active learner's per-model statistics and weights while idle |
 | `_crystal/models` | `ListModels`; the fields of `GET /models`, with `pending`. No base address, header, or key |
 | `_crystal/agents`, `_crystal/skills`, `_crystal/mcp`, `_crystal/plugins` | `ListAgents`, `ListSkills`, `ListMcp`, `ListPlugins`; the fields of the matching `GET` route |
+| `_crystal/bash/previews` | `ListBashPreviews` returns `previews` with the same `id`, `background` and `text` fields as [GET /bash/previews](server.md). Poll for active tails. Escape control sequences before display. |
 | `_crystal/tasks`, `_crystal/tasks/logs {taskId, offset, limit}` | `ListBackgroundTasks`, `TryReadBackgroundTaskLog`; the fields of `GET /tasks` and its logs route. An unknown task is `-32002`; a bad offset or limit, or an offset that left the bounded log, is `-32602` |
 
 The Crystal extension uses the same ordered text and attachment parts as

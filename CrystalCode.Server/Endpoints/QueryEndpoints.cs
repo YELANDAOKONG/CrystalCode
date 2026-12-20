@@ -327,6 +327,21 @@ internal static class QueryEndpoints
                 WireWriter.Strings(writer, "notes", report.Notes);
             }));
 
+        app.MapGet("/bash/previews", async Task<IResult> (HttpContext context) =>
+            await Query(context, server, static session => session.ListBashPreviews(), static (writer, previews) =>
+            {
+                writer.WriteStartArray("previews");
+                foreach (var preview in previews)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("id", preview.Id);
+                    writer.WriteBoolean("background", preview.Background);
+                    writer.WriteString("text", preview.Text);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            }));
+
         app.MapGet("/tasks", async Task<IResult> (HttpContext context) =>
             await Query(context, server, static session => session.ListBackgroundTasks(), static (writer, tasks) =>
             {

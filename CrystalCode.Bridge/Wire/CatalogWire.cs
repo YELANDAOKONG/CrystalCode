@@ -160,6 +160,20 @@ internal static class CatalogWire
         CrystalWire.Strings(writer, "notes", report.Notes);
     }
 
+    public static void Previews(Utf8JsonWriter writer, IReadOnlyList<BashPreview> previews)
+    {
+        writer.WriteStartArray("previews");
+        foreach (var preview in previews)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", preview.Id);
+            writer.WriteBoolean("background", preview.Background);
+            writer.WriteString("text", preview.Text);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
     public static void Tasks(Utf8JsonWriter writer, IReadOnlyList<BackgroundTaskSnapshot> tasks)
     {
         writer.WriteStartArray("tasks");

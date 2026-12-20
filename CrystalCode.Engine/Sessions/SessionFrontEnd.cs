@@ -22,6 +22,9 @@ public sealed record SessionFrontEnd(
     ISessionChooser Sessions,
     IWorkspaceTrustPrompt Trust)
 {
+    /// <summary>Bind an operator action for one explicitly confirmed background task.</summary>
+    public Action<Func<string, CancellationToken, Task<bool>>>? BindConfirmedBashStop { get; init; }
+
     /// <summary>Receives the current syntax service after plugin startup or replacement.</summary>
     public Action<SyntaxService>? SyntaxReady { get; init; }
 

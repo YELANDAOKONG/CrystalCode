@@ -13,6 +13,9 @@ internal sealed class TranscriptPreferences(string root)
     private static readonly int[] _limits = [4, 8, 12, 16, 24, 32, 64, 0];
     private static readonly string[] _densities = ["compact", "comfortable", "spacious"];
     private static readonly int[] _spacing = [0, 1, 2];
+    private static readonly string[] _bashModes = ["off", "compact", "expanded"];
+    private static readonly int[] _bashLines = [3, 6, 10, 16];
+    private static readonly int[] _bashIntervals = [100, 200, 500, 1000];
     private readonly string _path = Path.Combine(root, "transcript.json");
     internal string? Error { get; private set; }
 
@@ -26,7 +29,8 @@ internal sealed class TranscriptPreferences(string root)
                     && _groups.Contains(value.ToolGrouping) && _limits.Contains(value.Preview)
                     && _spacing.Contains(value.MessageSpacing) && _spacing.Contains(value.TodoSpacing)
                     && value.SessionSidebar is null or { Spacing: >= 0 and <= 2, Preset: "Default" or "Full" or "Standard" or "Minimal" or "Custom" }
-                    && _densities.Contains(value.ResumeDensity))
+                    && _bashModes.Contains(value.BashPreview) && _bashLines.Contains(value.BashPreviewLines)
+                    && _bashIntervals.Contains(value.BashRefreshMs) && _densities.Contains(value.ResumeDensity))
                 {
                     return value;
                 }
@@ -94,6 +98,9 @@ internal sealed class TranscriptPreferences(string root)
         10 => CycleSidebar(layout, tabs ?? new(false, false), direction, includeOff: true),
         11 => layout with { TodoSpacing = Next(_spacing, layout.TodoSpacing, direction) },
         LayoutMenu.ResumeRow => layout with { ResumeDensity = Next(_densities, layout.ResumeDensity, direction) },
+        LayoutMenu.BashPreviewRow => layout with { BashPreview = Next(_bashModes, layout.BashPreview, direction) },
+        LayoutMenu.BashLinesRow => layout with { BashPreviewLines = Next(_bashLines, layout.BashPreviewLines, direction) },
+        LayoutMenu.BashRefreshRow => layout with { BashRefreshMs = Next(_bashIntervals, layout.BashRefreshMs, direction) },
         _ => layout
     };
 

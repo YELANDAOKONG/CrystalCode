@@ -6,6 +6,18 @@ namespace CrystalCode.Display.Tests.Transcript;
 
 public sealed class TranscriptLayoutTests
 {
+    [Theory]
+    [InlineData("off", "Off")]
+    [InlineData("compact", "Compact")]
+    [InlineData("expanded", "Expanded")]
+    public void LiveBash_FormatsModeAndPreservesUnits(string mode, string label)
+    {
+        var menu = LayoutMenu.Paint(new(BashPreview: mode), LayoutMenu.BashPreviewRow, 100, 36, null);
+        Assert.Contains(menu, row => row.Plain.Contains("Preview Mode") && row.Plain.Contains(label));
+        Assert.Contains(menu, row => row.Plain.Contains("Output Lines") && row.Plain.Contains("6"));
+        Assert.Contains(menu, row => row.Plain.Contains("Refresh Interval") && row.Plain.Contains("200 ms"));
+    }
+
     [Fact]
     public void GroupOrder_IgnoresMissingAndRepeatedNamesAndAppendsNewSections()
     {
@@ -271,13 +283,17 @@ public sealed class TranscriptLayoutTests
         var menu = LayoutMenu.Paint(new(), 11, width, height, null);
         Assert.Equal(height, menu.Count);
         Assert.All(menu, line => Assert.Equal(width, TextWidth.Measure(line.Plain)));
-        Assert.Contains("Tools and folding", menu[height == 24 ? 1 : 2].Plain);
-        Assert.Contains(menu, line => line.Plain.Contains("Messages"));
-        Assert.Contains(menu, line => line.Plain.Contains("Sidebar and status line  ─"));
+        if (height >= 29)
+        {
+            Assert.Contains(menu, line => line.Plain.Contains("Tools and folding"));
+            Assert.Contains(menu, line => line.Plain.Contains("Messages"));
+            Assert.Contains(menu, line => line.Plain.Contains("Sidebar and status line  ─"));
+            Assert.Contains(menu, line => line.Plain.Contains("Live Bash"));
+        }
         Assert.Contains("Esc", menu[^2].Plain);
         Assert.Contains("╯", menu[^1].Plain);
         string[] labels = ["Tool display", "Thinking", "Tool calls", "Process", "Reopen previous",
-            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density"];
+            "User preview", "Fade in", "Report folding", "Report initial state", "Message spacing", "Sidebar · F10", "Todo spacing", "Session sidebar", "Status line", "Resume density", "Preview Mode", "Output Lines", "Refresh Interval"];
         var count = 0;
         for (var row = 0; row < height; row++)
         {

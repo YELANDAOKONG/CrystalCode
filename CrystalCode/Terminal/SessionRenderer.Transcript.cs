@@ -205,6 +205,12 @@ public sealed partial class SessionRenderer
         {
             _sidebarPage = 0;
         }
+        if (_log.Layout?.BashPreview != layout.BashPreview)
+        {
+            _bashExpanded = null;
+            _bashIndex = 0;
+            _nextBashRead = 0;
+        }
         _log.Configure(layout);
         _preferences?.Save(layout);
     }
@@ -224,6 +230,11 @@ public sealed partial class SessionRenderer
             return false;
         }
         var key = item is InputKey { Modifiers: ConsoleModifiers.None } input ? input.Key : default;
+        if (key == ConsoleKey.F2 && _menuRow < 0 && _picker is null && !ChildViewActive)
+        {
+            CycleBash();
+            return true;
+        }
         if (key is ConsoleKey.F3 or ConsoleKey.F4)
         {
             var visibility = key == ConsoleKey.F3;

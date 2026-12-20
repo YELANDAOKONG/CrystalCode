@@ -7,9 +7,13 @@ internal static class LayoutMenu
     internal const int SessionRow = 12;
     internal const int StatusLineRow = 13;
     internal const int ResumeRow = 14;
+    internal const int BashPreviewRow = ResumeRow + 1;
+    internal const int BashLinesRow = BashPreviewRow + 1;
+    internal const int BashRefreshRow = BashLinesRow + 1;
+
     internal static readonly SettingsPage Page = new("Transcript layout",
-        "Up/Down select    Left/Right change    Click cycle    Esc close", ResumeRow + 1,
-        (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar and status line"), (ResumeRow, "Session picker"));
+        "Up/Down select    Left/Right change    Click cycle    Esc close", BashRefreshRow + 1,
+        (0, "Tools and folding"), (5, "Messages"), (10, "Sidebar and status line"), (ResumeRow, "Session picker"), (BashPreviewRow, "Live Bash"));
 
     internal static IReadOnlyList<PaintLine> Paint(TranscriptLayout layout, int selected, int width, int height, string? error, bool customStatusLine = false)
     {
@@ -49,7 +53,15 @@ internal static class LayoutMenu
                 "compact" => "Compact",
                 "spacious" => "Spacious",
                 _ => "Comfortable"
-            }, "Change the spacing and workspace layout in /resume.")
+            }, "Change the spacing and workspace layout in /resume."),
+            ("Preview Mode", layout.BashPreview switch
+            {
+                "off" => "Off",
+                "expanded" => "Expanded",
+                _ => "Compact"
+            }, "Choose how foreground Bash output appears. F2 expands, cycles or folds it."),
+            ("Output Lines", $"{layout.BashPreviewLines}", "Maximum lines in an expanded Bash preview."),
+            ("Refresh Interval", $"{layout.BashRefreshMs} ms", "Time between foreground Bash output checks.")
         ];
         return Page.Paint(items, selected, width, height, error);
     }

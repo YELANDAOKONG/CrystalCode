@@ -114,6 +114,15 @@ internal sealed class BackgroundBashTask
         }
     }
 
+    internal BashPreview Preview()
+    {
+        lock (_gate)
+        {
+            var length = Math.Min(_output.Length, BashPreview.Capacity);
+            return new(TaskId, true, _output.ToString(_output.Length - length, length));
+        }
+    }
+
     public BackgroundTaskLog ReadLogs(int offset, int limit)
     {
         lock (_gate)

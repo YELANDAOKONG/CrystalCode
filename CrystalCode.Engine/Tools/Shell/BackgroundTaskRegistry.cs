@@ -1,3 +1,7 @@
+using System.Text.Json;
+
+using Crystal.Tools;
+
 namespace CrystalCode.Engine.Tools.Shell;
 
 /// <summary>
@@ -10,6 +14,38 @@ public sealed class BackgroundTaskRegistry : IDisposable
     private readonly Workspace _workspace;
     private readonly int? _timeoutSeconds;
     private bool _disposed;
+    private readonly List<ForegroundOutput> _foreground = [];
+
+    internal ForegroundOutput Track(string callId)
+    {
+        var output = new ForegroundOutput(callId, Remove);
+        lock (_gate)
+        {
+            _foreground.Add(output);
+        }
+        return output;
+
+        void Remove(ForegroundOutput item)
+        {
+            lock (_gate)
+            {
+                _foreground.Remove(item);
+            }
+        }
+    }
+
+    internal IReadOnlyList<BashPreview> Previews(bool includeBackground = true)
+    {
+        lock (_gate)
+        {
+            if (!includeBackground)
+            {
+                return [.. _foreground.Select(item => item.Snapshot())];
+            }
+            return [.. _foreground.Select(item => item.Snapshot()),
+                .. _tasks.Values.Where(task => task.IsActive).Select(task => task.Preview())];
+        }
+    }
 
     public BackgroundTaskRegistry(
         Workspace workspace,
@@ -176,6 +212,21 @@ public sealed class BackgroundTaskRegistry : IDisposable
 
         await Task.WhenAny(waits).WaitAsync(cancellationToken);
         return true;
+    }
+
+    internal async Task<bool> StopConfirmedAsync(string taskId, CancellationToken cancellationToken)
+    {
+        var call = new ToolCall(Guid.NewGuid().ToString("N"), BackgroundBashStopTool.ToolName,
+            JsonSerializer.Serialize(new { taskId }), ToolInputKind.Json);
+        // The operator confirmed this exact call. Never dispatch a replacement or a different task.
+        var executor = new ToolExecutor(new ToolCatalog([new BackgroundBashStopTool(this)]),
+            new ToolExecutionOptions(ToolExecutionMode.Serial, 1),
+            (candidate, _) => ValueTask.FromResult(candidate == call && TryGetSnapshot(taskId, out var task)
+                && task.Status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running
+                ? ToolInvocationDecision.Execute
+                : ToolInvocationDecision.Reject(new ToolOutput("Task is no longer active.", ToolResultStatus.Failure))));
+        var results = await executor.ExecuteAsync([call], cancellationToken);
+        return results[0].Status == ToolResultStatus.Success;
     }
 
     public async Task<BackgroundTaskSnapshot?> StopAsync(

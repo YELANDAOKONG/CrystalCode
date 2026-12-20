@@ -13,6 +13,68 @@ namespace CrystalCode.Tests.Terminal;
 
 public sealed class TranscriptInteractionTests
 {
+    private static async Task SelectResumeDensity(SessionRenderer renderer)
+    {
+        await Press(renderer, ConsoleKey.F4);
+        for (var index = 0; index < 4; index++)
+        {
+            await Press(renderer, ConsoleKey.UpArrow);
+        }
+    }
+
+    [Fact]
+    public async Task LiveBash_SavesLowercaseModeAndNumericSettings()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var renderer = new SessionRenderer();
+            renderer.LoadLayout(root.FullName);
+            await Press(renderer, ConsoleKey.F4);
+            for (var i = 0; i < 3; i++)
+            {
+                await Press(renderer, ConsoleKey.UpArrow);
+                await Press(renderer, ConsoleKey.RightArrow);
+            }
+            await Press(renderer, ConsoleKey.Escape);
+            using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "transcript.json")));
+            Assert.Equal("expanded", json.RootElement.GetProperty("bashPreview").GetString());
+            Assert.Equal(10, json.RootElement.GetProperty("bashPreviewLines").GetInt32());
+            Assert.Equal(500, json.RootElement.GetProperty("bashRefreshMs").GetInt32());
+            using var restored = new SessionRenderer();
+            restored.LoadLayout(root.FullName);
+            restored.ReadBash = () => [new("call", false, "ready")];
+            Assert.True(restored.RefreshBash());
+            Assert.Contains("F2 Fold", restored.BashLines(80)[0].Plain);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task BashPreview_ExpandsCyclesAndSanitizes()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+        renderer.ReadBash = () => [new("call", false, "first\n\u001b[31mlast"), new("task", true, "background"), new("second", false, "another call")];
+        Assert.True(renderer.RefreshBash());
+        var compact = Assert.Single(renderer.BashLines(80)).Plain;
+        Assert.Contains("F2 Expand", compact);
+        Assert.EndsWith("last", compact);
+        await Press(renderer, ConsoleKey.F2);
+        var panel = renderer.BashLines(80);
+        Assert.Equal(3, panel.Count);
+        Assert.Contains("F2 Next", panel[0].Plain);
+        Assert.All(panel, line => Assert.DoesNotContain("\u001b", line.Markup, StringComparison.Ordinal));
+        await Press(renderer, ConsoleKey.F2);
+        Assert.Contains("F2 Fold", renderer.BashLines(80)[0].Plain);
+        Assert.Contains("another call", renderer.BashLines(80).Last().Plain);
+        await Press(renderer, ConsoleKey.F2);
+        Assert.Single(renderer.BashLines(80));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -72,8 +134,7 @@ public sealed class TranscriptInteractionTests
         async Task OpenOrder(SessionRenderer target, bool configure)
         {
             target.LoadLayout(root.FullName);
-            await Press(target, ConsoleKey.F4);
-            await Press(target, ConsoleKey.UpArrow);
+            await SelectResumeDensity(target);
             await Press(target, ConsoleKey.UpArrow);
             await Press(target, ConsoleKey.UpArrow);
             await Press(target, ConsoleKey.Enter);
@@ -97,8 +158,7 @@ public sealed class TranscriptInteractionTests
         {
             using var renderer = new SessionRenderer();
             renderer.LoadLayout(root.FullName);
-            await Press(renderer, ConsoleKey.F4);
-            await Press(renderer, ConsoleKey.UpArrow);
+            await SelectResumeDensity(renderer);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.Enter);
@@ -150,8 +210,7 @@ public sealed class TranscriptInteractionTests
             renderer.SetStatusLine(saved.Enabled, saved.Fields, saved.Rules, saved.DropOrder, saved.TitleCase);
         };
         renderer.SeedComposer("draft");
-        await Press(renderer, ConsoleKey.F4);
-        await Press(renderer, ConsoleKey.UpArrow);
+        await SelectResumeDensity(renderer);
         await Press(renderer, ConsoleKey.UpArrow);
         await Press(renderer, ConsoleKey.Enter);
         var menu = renderer.PaintStatusLineMenu(80, 24);
@@ -381,8 +440,7 @@ public sealed class TranscriptInteractionTests
             Assert.Equal(0, values.GetProperty("messageSpacing").GetInt32());
             Assert.Equal(1, values.GetProperty("todoSpacing").GetInt32());
             Assert.Equal("comfortable", values.GetProperty("resumeDensity").GetString());
-            await Press(renderer, ConsoleKey.F4);
-            await Press(renderer, ConsoleKey.UpArrow);
+            await SelectResumeDensity(renderer);
             await Press(renderer, ConsoleKey.RightArrow);
             await Press(renderer, ConsoleKey.UpArrow);
             await Press(renderer, ConsoleKey.UpArrow);

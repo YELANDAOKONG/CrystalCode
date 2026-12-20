@@ -45,6 +45,8 @@ public sealed class BashTool : ITool
             Describe(timeoutSeconds));
     }
 
+    internal BackgroundTaskRegistry? Registry { get; init; }
+
     public ToolDefinition Definition { get; }
 
     public async ValueTask<ToolOutput> InvokeAsync(
@@ -90,7 +92,8 @@ public sealed class BashTool : ITool
             timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
         }
 
-        var output = ProcessOutputReader.ReadAsync(process, timeout.Token);
+        using var preview = Registry?.Track(call.CallId);
+        var output = ProcessOutputReader.ReadAsync(process, preview, timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token);

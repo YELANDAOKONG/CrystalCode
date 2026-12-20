@@ -10,6 +10,41 @@ namespace CrystalCode.Engine.Tests.Tools.Shell;
 public sealed class BashToolTests
 {
     [Fact]
+    public async Task Preview_ShowsPartialOutputUntilExit_WithoutChangingResult()
+    {
+        using var root = new TemporaryWorkspace();
+        var workspace = new Workspace(root.Path);
+        using var registry = new BackgroundTaskRegistry(workspace);
+        var tool = new BashTool(workspace, 10) { Registry = registry };
+        var running = tool.InvokeAsync(JsonToolCall("call", BashTool.ToolName,
+            """{"command":"printf ready >&2; while [ ! -f release ]; do sleep 0.05; done; printf done"}"""));
+        try
+        {
+            for (var index = 0; index < 250 && registry.Previews().SingleOrDefault()?.Text != "ready"; index++)
+            {
+                await Task.Delay(20);
+            }
+            Assert.Equal(new BashPreview("call", false, "ready"), Assert.Single(registry.Previews()));
+        }
+        finally
+        {
+            File.WriteAllText(Path.Combine(root.Path, "release"), "");
+        }
+        Assert.Equal("exit 0\ndone\nready", (await running).Text);
+        Assert.Empty(registry.Previews());
+    }
+
+    [Fact]
+    public void Preview_RetainsOnlyTail()
+    {
+        using var output = new ForegroundOutput("call", _ => { });
+        output.Append(new string('x', BashPreview.Capacity));
+        output.Append("end");
+        Assert.Equal(BashPreview.Capacity, output.Snapshot().Text.Length);
+        Assert.EndsWith("end", output.Snapshot().Text);
+    }
+
+    [Fact]
     public async Task InvokeAsync_RunsCommandInWorkspaceRoot()
     {
         using var root = new TemporaryWorkspace();

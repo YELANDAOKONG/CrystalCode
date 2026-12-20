@@ -16,4 +16,7 @@ internal sealed record TranscriptLayout(
     string? SidebarDetail = null,
     bool ReportFolding = false,
     bool CollapseReports = false,
-    SessionSidebarOptions? SessionSidebar = null);
+    SessionSidebarOptions? SessionSidebar = null,
+    string BashPreview = "compact",
+    int BashPreviewLines = 6,
+    int BashRefreshMs = 200);

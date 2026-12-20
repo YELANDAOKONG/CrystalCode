@@ -155,6 +155,9 @@ public sealed partial class SessionRenderer : IDisposable
     private DateTimeOffset _startupSpinnerAt;
     private bool _holdSubmission;
     private PursuePage? _pursuePage;
+    internal BashTaskPage? BashPage { get; private set; }
+    internal Func<BashTaskPage>? CreateBashPage { get; set; }
+    internal Func<string, CancellationToken, Task<bool>>? StopBashAsync { get; set; }
     private PursueState? _pursue;
     private readonly ShellChrome _pursueChrome = new();
     private DateTimeOffset? _pursueRetryUntil;
@@ -236,6 +239,7 @@ public sealed partial class SessionRenderer : IDisposable
     {
         lock (_gate)
         {
+            BashPage = null;
             _pursuePage = new PursuePage();
             _pursuePage.Update(_pursue);
             _picker = null;
@@ -243,16 +247,17 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
-    internal bool ClosePursuePage()
+    internal bool CloseInspector()
     {
         lock (_gate)
         {
-            if (_pursuePage is null || _composerPaused || _overlayWidget is not null || _modalOverlay.Count > 0)
+            if ((_pursuePage is null && BashPage is null) || _composerPaused || _overlayWidget is not null || _modalOverlay.Count > 0)
             {
                 return false;
             }
 
             _pursuePage = null;
+            BashPage = null;
             PaintUnlocked(force: true);
             return true;
         }
@@ -379,7 +384,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             lock (_gate)
             {
-                return _pursuePage is not null || _resumePicker is not null || _overlayWidget is not null || _modalOverlay.Count > 0;
+                return BashPage is not null || _pursuePage is not null || _resumePicker is not null || _overlayWidget is not null || _modalOverlay.Count > 0;
             }
         }
     }
@@ -1094,7 +1099,9 @@ public sealed partial class SessionRenderer : IDisposable
         {
             CommitLiveUnlocked();
             AddHelpUnlocked(
+                "F2           Expand, cycle or fold foreground Bash output",
                 "F3           Transcript content visibility",
+                "Ctrl+B       Background Bash tasks and logs",
                 "F7           Inspect child sessions; Esc returns to parent",
                 "F8           Full-screen editor; F8 or Ctrl+S applies, Esc cancels",
                 "Enter        Submit; queue while working",
@@ -1174,6 +1181,7 @@ public sealed partial class SessionRenderer : IDisposable
         lock (_gate)
         {
             CommitLiveUnlocked();
+            BashPage = null;
             _pursuePage = null;
             _fullPageOverlay = true;
             _pageScroll = 0;
@@ -1853,7 +1861,7 @@ public sealed partial class SessionRenderer : IDisposable
                 && _side is not null
                 && !SideQuestionWidget.IsEmpty(_side)
                 && !_fullPageOverlay
-                && _pursuePage is null)
+                && BashPage is null && _pursuePage is null)
             {
                 _sideOpen = true;
             }
@@ -1897,7 +1905,7 @@ public sealed partial class SessionRenderer : IDisposable
             lock (_gate)
             {
                 return _composer.IsEmpty
-                    && _pursuePage is null
+                    && BashPage is null && _pursuePage is null
                     && _quickPicker is null
                     && _editor is null
                     && !_fullPageOverlay
@@ -1975,7 +1983,7 @@ public sealed partial class SessionRenderer : IDisposable
     {
         lock (_gate)
         {
-            if (ClosePursuePage())
+            if (CloseInspector())
             {
                 return true;
             }
@@ -2079,6 +2087,8 @@ public sealed partial class SessionRenderer : IDisposable
             bool pasteAttachment;
             bool clearSide;
             bool cancelSide;
+            BashTaskPage? page;
+            string? stopId;
             lock (_gate)
             {
                 // Motion cannot page or edit the composer. Measure the screen once per burst.
@@ -2103,6 +2113,7 @@ public sealed partial class SessionRenderer : IDisposable
                     cancelSide = _sideCancelRequested;
                     _sideCancelRequested = false;
                     if (submitted is not null || pasteAttachment || clearSide || cancelSide || _quickOpenRequested
+                        || BashPage?.StopId is not null || BashPage?.Copy is not null
                         || _pendingCopy is not null || _pendingVisibility is not null || _statusMenu.Pending is not null)
                     {
                         break;
@@ -2113,7 +2124,14 @@ public sealed partial class SessionRenderer : IDisposable
                 _statusMenu.Pending = null;
                 visibility = _pendingVisibility;
                 _pendingVisibility = null;
-                copy = _pendingCopy;
+                page = BashPage;
+                stopId = page?.StopId;
+                copy = page?.Copy ?? _pendingCopy;
+                if (page is not null)
+                {
+                    page.Copy = null;
+                    page.StopId = null;
+                }
                 _pendingCopy = null;
                 if (!motionOnly)
                 {
@@ -2132,12 +2150,30 @@ public sealed partial class SessionRenderer : IDisposable
                 PersistVisibility(change.Target, change.Enabled);
             }
 
+            if (stopId is not null && page is not null)
+            {
+                var stopped = StopBashAsync is not null && await StopBashAsync(stopId, cancellationToken);
+                lock (_gate)
+                {
+                    page.Notice = stopped ? "Stop requested." : "Task is no longer active.";
+                    page.Refresh(force: true);
+                    PaintUnlocked(force: true);
+                }
+            }
+
             if (copy is not null)
             {
                 var copied = await CopyTextAsync(copy, cancellationToken);
                 lock (_gate)
                 {
-                    CopyNotice(copied ? "Markdown copied." : "Clipboard unavailable. Could not copy Markdown.");
+                    if (page is null)
+                    {
+                        CopyNotice(copied ? "Markdown copied." : "Clipboard unavailable. Could not copy Markdown.");
+                    }
+                    else
+                    {
+                        page.Notice = copied ? "Log copied." : "Clipboard unavailable.";
+                    }
                     PaintUnlocked(force: true);
                 }
             }
@@ -2579,6 +2615,16 @@ public sealed partial class SessionRenderer : IDisposable
             return null;
         }
 
+        if (BashPage is { } page)
+        {
+            page.Handle(item);
+            if (page.Closed)
+            {
+                BashPage = null;
+            }
+            return null;
+        }
+
         if (_pursuePage is { } pursuit)
         {
             var command = pursuit.Handle(item);
@@ -2592,6 +2638,14 @@ public sealed partial class SessionRenderer : IDisposable
 
         if (!_fullPageOverlay && !_sideOpen && !_holdSubmission && HandleTranscript(item))
         {
+            return null;
+        }
+
+        if (!_fullPageOverlay && !_sideOpen && !_holdSubmission && !ChildViewActive
+            && BashTaskPage.IsShortcut(item))
+        {
+            BashPage = CreateBashPage?.Invoke();
+            BashPage?.Refresh(force: true);
             return null;
         }
 
@@ -2876,7 +2930,9 @@ public sealed partial class SessionRenderer : IDisposable
         AddHelpUnlocked(
             "/btw         Side question; not saved. Esc or Ctrl+C closes, X clears",
             "Enter        Submit; queue while working",
+            "F2           Expand, cycle or fold foreground Bash output",
             "F3           Transcript content visibility",
+            "Ctrl+B       Background Bash tasks and logs",
             "F4           Transcript layout and folding preferences",
             "F5           Browse cards; C selects messages for Markdown copy",
             "/copy range  Arrows move, Shift or Space extends, Up/Down at edges changes message",
@@ -3030,9 +3086,9 @@ public sealed partial class SessionRenderer : IDisposable
             return;
         }
 
-        if (_pursuePage is not null && !_composerPaused && _overlayWidget is null && _modalOverlay.Count == 0)
+        if ((BashPage is not null || _pursuePage is not null) && !_composerPaused && _overlayWidget is null && _modalOverlay.Count == 0)
         {
-            _painter.PaintFrame(PursueFrameUnlocked(width, height, now), width, height,
+            _painter.PaintFrame(BashPage?.Paint(width, height) ?? PursueFrameUnlocked(width, height, now), width, height,
                 resetFrame: width != _paintedWidth || height != _paintedHeight);
             _paintedWidth = width;
             _paintedHeight = height;
@@ -3596,7 +3652,7 @@ public sealed partial class SessionRenderer : IDisposable
             return lines;
         }
 
-        return _picker is null ? [] : _picker.Paint(width);
+        return _picker is null ? BashLines(width) : _picker.Paint(width);
     }
 
     private IReadOnlyList<PaintLine> QueueLines(int width)
@@ -3802,7 +3858,7 @@ public sealed partial class SessionRenderer : IDisposable
                 var sidebarTimeDue = _paintedTabs is { } tabs && _log.Layout is { TodoSidebar: true, SessionSidebar: { } options } layout
                     && tabs.Active(layout.SidebarSession, layout.SidebarDetail) == "Session"
                     && options.Visible("Session", "Duration") && now - _lastPaint >= TimeSpan.FromSeconds(1);
-                if (sidebarTimeDue || sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
+                if ((BashPage?.Refresh() ?? RefreshBash()) || sidebarTimeDue || sizeChanged || startupDue || noticeExpired || ScrollDrag(Environment.TickCount64) || _chrome.SpinnerDue(now) || SideSpinnerDue(now)
                     || _pursuePage is not null && _pursueChrome.SpinnerDue(now))
                 {
                     PaintUnlocked(force: true);

@@ -158,6 +158,7 @@ public sealed class ServerParityTests
         ["ListSkills"] = "GET /skills",
         ["ListMcp"] = "GET /mcp",
         ["ListPlugins"] = "GET /plugins",
+        ["ListBashPreviews"] = "GET /bash/previews",
         ["ListBackgroundTasks"] = "GET /tasks",
         ["GetPursue"] = "GET /pursue",
         ["GetPursueConfiguration"] = "GET /pursue/configuration",

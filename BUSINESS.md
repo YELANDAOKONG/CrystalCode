@@ -45,6 +45,16 @@ separate library with no terminal code. The product can:
 - stream a model turn with tool calls, and queue follow-ups while it runs;
 - configure per-turn model-call, tool-call, and wall-clock budgets, including
   unlimited budgets;
+- inspect running foreground Bash above the terminal composer. F4 controls
+  Off, Compact (default), and Expanded, line count and refresh interval.
+  F2 expands, cycles foreground calls and folds the preview. The panel disappears
+  on completion. Result visibility and folding remain independent.
+- press Ctrl+B to manage running and completed background Bash tasks. Select with
+  Up/Down, scroll with PgUp/PgDn or the wheel, toggle live follow with Space,
+  see the command and retained history with Home and resume with End. C copies
+  the retained log. S then Y confirms stopping the selected running task.
+  Escape returns to the composer. Server and Bridge clients can query both
+  foreground and background output tails.
 - configure the built-in bash per-command timeout, including unlimited;
 - start session-local background shell tasks in Work, inspect their status and
   bounded logs, and stop them with child-process cleanup;
@@ -448,7 +458,7 @@ separate library with no terminal code. The product can:
   only on the Todos tab, including after resume.
   The composer and status line keep the full terminal width.
   F4 groups settings by tools and folding, messages, sidebar and status line,
-  and session picker. F4 > Status line controls the custom line, title case,
+  session picker, and live Bash. F4 > Status line controls the custom line, title case,
   field selection and field order. Reset has the same effect as
   `/statusline reset`. Both preserve the custom line and title case switches.
   Bare `/statusline` stays a text report.
@@ -1062,11 +1072,6 @@ implemented in the current build.
   approval, trust, the workspace fence, and `ToolInvocationPolicy` stay as
   they are. Current behavior stands: the built-in adapters emit only text,
   reasoning, and tool calls.
-- Live Bash output in the terminal. Foreground `bash` output should stream as
-  it arrives, and operators should be able to inspect `bash_start` output while
-  a background task runs. The operator interaction and how live output
-  coexists with transcript cards are not defined. Preserve bounded logs,
-  terminal safety, existing tool results, and session-local task lifecycle.
 - Native text-input questions. The built-in question tool should support a
   free-form text-input question directly, without presenting “Type your own
   answer” as a choice the operator must select first. The question shape,

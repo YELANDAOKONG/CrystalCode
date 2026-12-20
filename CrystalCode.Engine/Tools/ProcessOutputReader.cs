@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 
+using CrystalCode.Engine.Tools.Shell;
+
 namespace CrystalCode.Engine.Tools;
 
 /// <summary>
@@ -10,9 +12,10 @@ internal static class ProcessOutputReader
 {
     public static async Task<string> ReadAsync(
         Process process,
+        ForegroundOutput? preview,
         CancellationToken cancellationToken)
     {
-        var streams = await ReadStreamsAsync(process, cancellationToken);
+        var streams = await ReadStreamsAsync(process, preview, cancellationToken);
         if (streams.Stderr.Length == 0)
         {
             return ToolOutputText.Truncate(streams.Stdout);
@@ -24,13 +27,17 @@ internal static class ProcessOutputReader
                 : streams.Stdout + ToolOutputText.LineSeparator + streams.Stderr);
     }
 
-    public static async Task<Streams> ReadStreamsAsync(
+    public static Task<Streams> ReadStreamsAsync(Process process, CancellationToken cancellationToken) =>
+        ReadStreamsAsync(process, null, cancellationToken);
+
+    private static async Task<Streams> ReadStreamsAsync(
         Process process,
+        ForegroundOutput? preview,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(process);
-        var stdoutTask = ReadStreamAsync(process.StandardOutput, cancellationToken);
-        var stderrTask = ReadStreamAsync(process.StandardError, cancellationToken);
+        var stdoutTask = ReadStreamAsync(process.StandardOutput, preview, cancellationToken);
+        var stderrTask = ReadStreamAsync(process.StandardError, preview, cancellationToken);
         await Task.WhenAll(stdoutTask, stderrTask);
         return new Streams(await stdoutTask, await stderrTask);
     }
@@ -39,6 +46,7 @@ internal static class ProcessOutputReader
 
     private static async Task<string> ReadStreamAsync(
         StreamReader reader,
+        ForegroundOutput? preview,
         CancellationToken cancellationToken)
     {
         var retained = new StringBuilder();
@@ -52,6 +60,7 @@ internal static class ProcessOutputReader
                 return retained.ToString();
             }
 
+            preview?.Append(buffer.AsSpan(0, count));
             var remaining = limit - retained.Length;
             if (remaining > 0)
             {

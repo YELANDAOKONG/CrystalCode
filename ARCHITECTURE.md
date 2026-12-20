@@ -1721,6 +1721,31 @@ Built-in Plan still has no edit, multi_edit, write, apply_patch, or bash. An ext
 keeps a Write + Workspace floor, so Plan is not built-in reads only
 once such a tool is installed. Approval still runs.
 
+The session registry tracks foreground Bash from launch to tool completion.
+ProcessOutputReader drains both streams as before and copies chunks in observed
+order into a separate bounded tail. The final tool result keeps its original
+stdout-then-stderr prefix. ListBashPreviews snapshots running calls and tasks
+(up to 8192 UTF-16 units each), reusing background logs. No output events,
+history entries, input channel, or new process lifetime are introduced.
+Clients may miss short calls and buffered output between polls.
+
+The terminal polls while reading keys. Its transient overlay yields to prompts
+and pickers and sanitizes output before paint. F4 saves bashPreview (off,
+compact, expanded), bashPreviewLines (3, 6, 10, 16), bashRefreshMs (100, 200,
+500, 1000) in transcript.json. Defaults are compact, 6 and 200. F2 expands,
+cycles through foreground tails, then folds to one line. Off stops preview
+polling. Server and Bridge still request both kinds of tails.
+
+Ctrl+B opens a separate background task page, split at 100 columns and stacked
+below that. It polls snapshots every 250 ms while open, keeps selection by task
+ID, and follows the last 16384 UTF-16 units. Pausing loads the retained log in
+bounded reads, freezes the view and allows scrolling. Copy reads the current
+retained log and strips terminal controls. Expired offsets require a fresh read.
+The operator confirms one task ID with S then Y. SessionFrontEnd binds this
+operator action to a single-tool executor whose invocation policy accepts only
+the confirmed built-in bash_stop call for a still-active session task. This
+does not grant any model call permission or add a remote stop route.
+
 Background Bash tasks are owned by the live session. `bash_start` returns a
 task ID without waiting for process exit. `bash_status` reports the task state,
 `bash_logs` reads the bounded output buffer by offset, and `bash_stop` kills the

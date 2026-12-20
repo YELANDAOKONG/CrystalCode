@@ -275,6 +275,7 @@ public sealed class InputDecoder
             'D' => ConsoleKey.LeftArrow,
             'H' => ConsoleKey.Home,
             'F' => ConsoleKey.End,
+            'Q' => ConsoleKey.F2,
             'R' => ConsoleKey.F3,
             'S' => ConsoleKey.F4,
             _ => default
@@ -500,6 +501,7 @@ public sealed class InputDecoder
 
         var arrow = final switch
         {
+            'Q' when body.Length == 0 => ConsoleKey.F2,
             'R' when body.Length == 0 => ConsoleKey.F3,
             'A' => ConsoleKey.UpArrow,
             'B' => ConsoleKey.DownArrow,
@@ -542,6 +544,7 @@ public sealed class InputDecoder
             4 or 8 => ConsoleKey.End,
             5 => ConsoleKey.PageUp,
             6 => ConsoleKey.PageDown,
+            12 => ConsoleKey.F2,
             13 => ConsoleKey.F3,
             14 => ConsoleKey.F4,
             15 => ConsoleKey.F5,

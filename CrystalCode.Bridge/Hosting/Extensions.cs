@@ -58,6 +58,7 @@ internal static class Extensions
         "_crystal/skills",
         "_crystal/mcp",
         "_crystal/plugins",
+        "_crystal/bash/previews",
         "_crystal/tasks",
         "_crystal/pursue/get",
         "_crystal/pursue/configuration",
@@ -247,6 +248,9 @@ internal static class Extensions
             case "_crystal/plugins":
                 var plugins = await QueryAsync(runner, static value => value.ListPlugins(), origin);
                 return Result(writer => CatalogWire.Plugins(writer, plugins));
+            case "_crystal/bash/previews":
+                var previews = await QueryAsync(runner, static value => value.ListBashPreviews(), origin);
+                return Result(writer => CatalogWire.Previews(writer, previews));
             case "_crystal/tasks":
                 var tasks = await QueryAsync(runner, static value => value.ListBackgroundTasks(), origin);
                 return Result(writer => CatalogWire.Tasks(writer, tasks));

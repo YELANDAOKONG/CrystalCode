@@ -63,6 +63,7 @@ internal sealed class TerminalHost
             new SessionPicker(renderer),
             new TrustPrompt(renderer))
         {
+            BindConfirmedBashStop = stop => renderer.StopBashAsync = stop,
             SyntaxReady = syntaxCache.SetService,
             ChooseChildAsync = new ChildPicker(renderer).ChooseAsync,
             ReloadTheme = projection.ReloadTheme,
@@ -81,6 +82,9 @@ internal sealed class TerminalHost
             throw;
         }
         renderer.LoadQuickPromptsAsync = new QuickPromptStore(launch.Home).LoadAsync;
+        renderer.ReadBash = () => session.ListBashPreviews(includeBackground: false);
+        renderer.CreateBashPage = () => new BashTaskPage(session.ListBackgroundTasks,
+            (id, offset, limit) => session.TryReadBackgroundTaskLog(id, offset, limit, out var log) ? log : null);
         renderer.ChildSessionsEnabled = session.AgentsEnabled;
         renderer.PursueConfiguration = session.GetPursueConfiguration;
         renderer.QueueQuickPromptAsync = (text, token) => session.SubmitQuickPromptAsync(text, true, token);
@@ -198,7 +202,7 @@ internal sealed class TerminalHost
         Console.CancelKeyPress += (sender, args) =>
         {
             args.Cancel = true;
-            if (_renderer.ClosePursuePage())
+            if (_renderer.CloseInspector())
             {
                 _idleCancels = 0;
                 return;

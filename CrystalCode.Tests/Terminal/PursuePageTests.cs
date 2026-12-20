@@ -231,7 +231,7 @@ public sealed class PursuePageTests(ITestOutputHelper output)
         Assert.False(projection.ReturnToParent());
         renderer.PauseComposer();
         renderer.SetOverlay(["Approval"]);
-        Assert.False(renderer.ClosePursuePage());
+        Assert.False(renderer.CloseInspector());
         await Dispatch(renderer, ConsoleKey.Escape);
         Assert.True(renderer.PursuePageOpen);
         renderer.ClearOverlay();

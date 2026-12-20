@@ -113,7 +113,7 @@ public static class WorkspaceCatalog
                 .CreateTools(workspace, todos, prompt, catalog));
         if (catalog == HostToolCatalog.Work)
         {
-            ApplyBashTimeout(tools, workspace, bashTimeoutSeconds);
+            ConfigureBash(tools, workspace, bashTimeoutSeconds, backgroundTasks);
             if (backgroundTasks is not null)
             {
                 tools.Add(new BackgroundBashStartTool(backgroundTasks));
@@ -181,10 +181,11 @@ public static class WorkspaceCatalog
             _ => throw new ArgumentOutOfRangeException(nameof(catalog))
         };
 
-    private static void ApplyBashTimeout(
+    private static void ConfigureBash(
         List<ITool> tools,
         Workspace workspace,
-        int? timeoutSeconds)
+        int? timeoutSeconds,
+        BackgroundTaskRegistry? registry)
     {
         for (var index = 0; index < tools.Count; index++)
         {
@@ -193,7 +194,7 @@ public static class WorkspaceCatalog
                 continue;
             }
 
-            tools[index] = new BashTool(workspace, timeoutSeconds);
+            tools[index] = new BashTool(workspace, timeoutSeconds) { Registry = registry };
             return;
         }
     }

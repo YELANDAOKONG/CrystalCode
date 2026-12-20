@@ -1055,6 +1055,7 @@ public sealed class CodingSession : ITurnObserver
         _backgroundTasks = new BackgroundTaskRegistry(
             _workspace,
             settings.BackgroundBashTimeoutSeconds);
+        frontEnd.BindConfirmedBashStop?.Invoke(_backgroundTasks.StopConfirmedAsync);
         _thinkingEffort = settings.ThinkingEffort;
         _grants = new GrantStore(home);
         _trust = new WorkspaceTrustStore(home);
@@ -1416,6 +1417,10 @@ public sealed class CodingSession : ITurnObserver
 
         return new PluginCatalogReport(_settings.Plugins, plugins, _loadedPlugins.Notes);
     }
+
+    /// <summary>Reads transient output tails for running Bash commands.</summary>
+    public IReadOnlyList<BashPreview> ListBashPreviews(bool includeBackground = true) =>
+        _backgroundTasks.Previews(includeBackground);
 
     /// <summary>The session's background Bash tasks, newest first. They are not persisted.</summary>
     public IReadOnlyList<BackgroundTaskSnapshot> ListBackgroundTasks() => _backgroundTasks.List();

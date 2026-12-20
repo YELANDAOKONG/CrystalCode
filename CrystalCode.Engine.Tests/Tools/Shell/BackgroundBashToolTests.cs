@@ -10,6 +10,19 @@ namespace CrystalCode.Engine.Tests.Tools.Shell;
 public sealed class BackgroundBashToolTests
 {
     [Fact]
+    public async Task ConfirmedStop_TargetsOnlyTheActiveBackgroundTask()
+    {
+        using var root = new TemporaryWorkspace();
+        using var registry = new BackgroundTaskRegistry(new Workspace(root.Path));
+        Assert.True(registry.TryStart("sleep 30", out var task, out _));
+        Assert.Empty(registry.Previews(includeBackground: false));
+        Assert.False(await registry.StopConfirmedAsync("unknown", default));
+        Assert.True(await registry.StopConfirmedAsync(task.TaskId, default));
+        Assert.Equal(BackgroundTaskStatus.Stopped, Assert.Single(registry.List()).Status);
+        Assert.False(await registry.StopConfirmedAsync(task.TaskId, default));
+    }
+
+    [Fact]
     public async Task StartStatusAndLogs_ReportTaskLifecycle()
     {
         using var root = new TemporaryWorkspace();
@@ -57,6 +70,9 @@ public sealed class BackgroundBashToolTests
         var taskId = ReadValue(started.Text, "task_id");
         var beat = Path.Combine(root.Path, "beat.txt");
         await ShellHeartbeat.WaitUntilWritingAsync(beat);
+        var preview = Assert.Single(registry.Previews());
+        Assert.True(preview.Background);
+        Assert.Equal(taskId, preview.Id);
         var stopped = await stop.InvokeAsync(
             JsonToolCall(
                 "2",

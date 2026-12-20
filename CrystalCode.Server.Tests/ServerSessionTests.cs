@@ -467,6 +467,8 @@ public sealed class ServerSessionTests
         Assert.False(skills.GetProperty("enabled").GetBoolean());
         Assert.False(mcp.GetProperty("enabled").GetBoolean());
         Assert.Equal(JsonValueKind.Array, plugins.GetProperty("plugins").ValueKind);
+        var previews = await fixture.GetAsync(fixture.Http, "/bash/previews");
+        Assert.Empty(previews.GetProperty("previews").EnumerateArray());
         Assert.Empty(tasks.GetProperty("tasks").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }

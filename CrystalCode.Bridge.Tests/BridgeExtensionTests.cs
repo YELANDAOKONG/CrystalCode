@@ -40,7 +40,8 @@ public sealed class BridgeExtensionTests
         Assert.Contains("_crystal/estimator/estimate", extensions);
         Assert.Contains("_crystal/estimator/statistics", extensions);
         Assert.Contains("_crystal/estimator/reset", extensions);
-        Assert.Equal(42, extensions.Length);
+        Assert.Contains("_crystal/bash/previews", extensions);
+        Assert.Equal(43, extensions.Length);
         Assert.Contains("_crystal/queue", crystal.GetProperty("eventKinds").EnumerateArray().Select(static value => value.GetString()));
         Assert.Equal("rfd", crystal.GetProperty("fork").GetString());
         Assert.False(crystal.TryGetProperty("subagents", out _));
@@ -410,6 +411,8 @@ public sealed class BridgeExtensionTests
         Assert.False(skills.GetProperty("enabled").GetBoolean());
         Assert.False(mcp.GetProperty("enabled").GetBoolean());
         Assert.Equal(JsonValueKind.Array, plugins.GetProperty("plugins").ValueKind);
+        var previews = (await fixture.RequestAsync("_crystal/bash/previews", new { sessionId = id })).GetProperty("result");
+        Assert.Empty(previews.GetProperty("previews").EnumerateArray());
         Assert.Empty(tasks.GetProperty("tasks").EnumerateArray());
     }
 

@@ -84,6 +84,7 @@ public sealed class BridgeParityTests
         ["ListSkills"] = "_crystal/skills",
         ["ListMcp"] = "_crystal/mcp",
         ["ListPlugins"] = "_crystal/plugins",
+        ["ListBashPreviews"] = "_crystal/bash/previews",
         ["ListBackgroundTasks"] = "_crystal/tasks",
         ["GetPursue"] = "_crystal/pursue/get",
         ["GetPursueConfiguration"] = "_crystal/pursue/configuration",
