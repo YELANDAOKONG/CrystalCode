@@ -30,7 +30,9 @@ public sealed record ProviderDefinition
         System.Text.Json.JsonElement? nativeTools = null,
         bool tokenCounting = false,
         bool fileReuse = true,
-        int? fileExpiryHours = null)
+        int? fileExpiryHours = null,
+        string fileUploadStrategy = "auto",
+        int fileUploadThreshold = DefaultFileUploadThreshold)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(protocol);
@@ -130,6 +132,14 @@ public sealed record ProviderDefinition
                 nameof(fileExpiryHours));
         }
 
+        if (fileUploadStrategy is not ("auto" or "always" or "largeOnly"))
+        {
+            throw new ArgumentException("File upload strategy must be auto, always or largeOnly.", nameof(fileUploadStrategy));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fileUploadThreshold);
+        FileUploadStrategy = fileUploadStrategy;
+        FileUploadThreshold = fileUploadThreshold;
         FilesApi = filesApi;
         FileReuse = fileReuse;
         FileExpiryHours = fileExpiryHours;
@@ -184,7 +194,13 @@ public sealed record ProviderDefinition
     /// </summary>
     public ThinkingDisplay? ThinkingDisplay { get; }
 
-    /// <summary>Gets whether this endpoint explicitly enables the Gemini Files API.</summary>
+    public const int DefaultFileUploadThreshold = 256 * 1024;
+
+    public string FileUploadStrategy { get; }
+
+    public int FileUploadThreshold { get; }
+
+    /// <summary>Gets whether this endpoint explicitly enables the Files API.</summary>
     public bool FilesApi { get; }
 
     public bool FileReuse { get; }
@@ -237,7 +253,9 @@ public sealed record ProviderDefinition
         NativeTools,
         TokenCounting,
         FileReuse,
-        FileExpiryHours);
+        FileExpiryHours,
+        FileUploadStrategy,
+        FileUploadThreshold);
 
     public bool TryGetModel(string model, out ModelSettings settings)
     {

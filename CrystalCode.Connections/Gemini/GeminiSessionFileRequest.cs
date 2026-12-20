@@ -5,6 +5,7 @@ using Crystal.Multimodal;
 using Crystal.Multimodal.Chat;
 using Crystal.Multimodal.Tools;
 
+using CrystalCode.Connections.Files;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Providers.Gemini;
 
@@ -20,14 +21,16 @@ internal sealed class GeminiSessionFileRequest
     private readonly Slot[] _uploads;
 
     public GeminiSessionFileRequest(
-        MultimodalChatRequest request, GeminiMultimodalProvider model, int limit, bool stream)
+        MultimodalChatRequest request, GeminiMultimodalProvider model, int limit, bool stream, FileUploadPolicy policy)
     {
         _request = request;
         var candidates = request.Items.SelectMany((item, index) => Slots(item, index)).ToArray();
-        var required = candidates.Where(slot => slot.Source.Length > ResourceKinds.MaximumAttachmentBytes).ToArray();
+        bool Required(Slot slot) =>
+            slot.Source.Length > ResourceKinds.MaximumAttachmentBytes || policy.ShouldUpload(slot.Source.Length);
+        var required = candidates.Where(Required).ToArray();
         _uploads = required;
         var measured = required.Length == 0 ? request : Replace(_ => Placeholder);
-        var inlineBytes = candidates.Sum(slot => slot.Source.Length <= ResourceKinds.MaximumAttachmentBytes
+        var inlineBytes = candidates.Sum(slot => !Required(slot)
             ? EncodedLength(slot.Source.Length!.Value) : 0);
         if (inlineBytes <= limit && model.MeasureRequest(measured, stream) <= limit)
         {

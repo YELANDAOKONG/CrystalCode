@@ -35,6 +35,18 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
         _officialEndpoint = officialEndpoint;
         _textTools = textTools ?? [];
         _shape = shape ?? new ResponsesRequestShape();
+        var inputs = Capabilities.Inputs.ToList();
+        if (_shape.AudioInput)
+        {
+            inputs.Add(new MultimodalContentCapability(ContentModality.Audio, [MediaSourceKind.Inline]));
+        }
+
+        if (_shape.HostedVideoInput)
+        {
+            inputs.Add(new MultimodalContentCapability(ContentModality.Video, [MediaSourceKind.Uri]));
+        }
+
+        Capabilities = new MultimodalChatCapabilities(inputs, Capabilities.Outputs, supportsTools: true, supportsReasoningOptions: true);
         _textCodec = new ResponsesCodec(vendorName, _textTools, _shape);
     }
 
@@ -245,8 +257,16 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
                 writer.WriteString("text", text.Text);
                 break;
             case ImageContent image when role != MultimodalChatRole.Assistant:
-                writer.WriteString("type", "input_image");
-                writer.WriteString("image_url", ImageUrl(image.Image));
+                WriteInputImage(writer, image.Image);
+                break;
+            case AudioContent audio when role == MultimodalChatRole.User && _shape.AudioInput:
+                WriteInputAudio(writer, audio.Audio);
+                break;
+            case VideoContent video when role == MultimodalChatRole.User && _shape.HostedVideoInput
+                && ProviderFileSource.TryGetId(video.Video.Source, out var videoId):
+                writer.WriteString("type", "input_video_reference");
+                writer.WriteString("execution", "server");
+                writer.WriteString("file_id", videoId);
                 break;
             case ImageContent:
                 throw new NotSupportedException(
@@ -335,8 +355,10 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
                     writer.WriteString("text", text.Text);
                     break;
                 case ImageContent image:
-                    writer.WriteString("type", "input_image");
-                    writer.WriteString("image_url", ImageUrl(image.Image));
+                    WriteInputImage(writer, image.Image);
+                    break;
+                case AudioContent audio when _shape.AudioInput:
+                    WriteInputAudio(writer, audio.Audio);
                     break;
                 case FileContent file:
                     WriteInputFile(writer, file.File);
@@ -393,11 +415,44 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
             _ => "document"
         };
 
-    private string ImageUrl(ImageMedia image)
+    private static void WriteInputAudio(Utf8JsonWriter writer, AudioMedia audio)
     {
+        writer.WriteString("type", "input_audio");
+        var mime = AudioType(audio.MimeType.Value);
+        if (ProviderFileSource.TryGetId(audio.Source, out var id))
+        {
+            writer.WriteString("file_id", id);
+        }
+        else if (audio.Source is InlineMediaSource inline)
+        {
+            writer.WriteString("audio_url", $"data:{mime};base64,{System.Convert.ToBase64String(inline.Data.Span)}");
+        }
+        else
+        {
+            throw new NotSupportedException("Responses audio requires inline data or an uploaded file.");
+        }
+    }
+
+    internal static string AudioType(string mime) => mime switch
+    {
+        "audio/mp3" => "audio/mpeg",
+        "audio/m4a" => "audio/mp4",
+        "audio/wav" or "audio/mpeg" or "audio/mp4" or "audio/webm" or "audio/ogg" => mime,
+        _ => throw new NotSupportedException($"Responses does not support audio type '{mime}'.")
+    };
+
+    private void WriteInputImage(Utf8JsonWriter writer, ImageMedia image)
+    {
+        writer.WriteString("type", "input_image");
         var type = MediaTypes.RequireOnOfficialEndpoint(
             _officialEndpoint, _vendorName, "image", image.MimeType.Value, MediaTypes.OpenAIImages);
-        return image.Source switch
+        if (ProviderFileSource.TryGetId(image.Source, out var id))
+        {
+            writer.WriteString("file_id", id);
+            return;
+        }
+
+        writer.WriteString("image_url", image.Source switch
         {
             InlineMediaSource inline =>
                 $"data:{type};base64,{System.Convert.ToBase64String(inline.Data.Span)}",
@@ -407,7 +462,7 @@ internal sealed class ResponsesMultimodalCodec : IMultimodalProtocolCodec
                 "Responses image URIs must use HTTP or HTTPS."),
             _ => throw new NotSupportedException(
                 $"Responses does not support image source {image.Source.Kind.Value}.")
-        };
+        });
     }
 
     private void WriteTools(

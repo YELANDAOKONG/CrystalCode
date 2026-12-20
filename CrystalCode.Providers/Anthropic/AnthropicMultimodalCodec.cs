@@ -288,6 +288,11 @@ internal sealed class AnthropicMultimodalCodec : IMultimodalProtocolCodec
             _officialEndpoint, _vendorName, "image", image.MimeType.Value, MediaTypes.AnthropicImages);
         return image.Source switch
         {
+            var source when ProviderFileSource.TryGetId(source, out var id) => new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject { ["type"] = "file", ["file_id"] = id }
+            },
             InlineMediaSource inline => new JsonObject
             {
                 ["type"] = "image",

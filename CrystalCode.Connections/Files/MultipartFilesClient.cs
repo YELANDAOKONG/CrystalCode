@@ -10,13 +10,16 @@ namespace CrystalCode.Connections.Files;
 /// <summary>Owns multipart Files API operations on an official API-key endpoint.</summary>
 internal sealed class MultipartFilesClient(
     HttpClient http, ProviderProtocol protocol, string apiKey, TimeSpan timeout,
-    IReadOnlyDictionary<string, string> chatHeaders, FileReusePolicy? reuse = null) : IDisposable
+    IReadOnlyDictionary<string, string> chatHeaders, FileReusePolicy? reuse = null,
+    FileUploadPolicy policy = default) : IDisposable
 {
     private const int MetadataBytes = 64 * 1024;
     private readonly string _lifetimeSeconds = ((reuse?.LifetimeHours ?? 1) * 3600).ToString(CultureInfo.InvariantCulture);
     private const long MaximumExpirationSeconds = 253402300799;
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(30);
     private readonly bool _anthropic = protocol == ProviderProtocol.Anthropic;
+
+    public FileUploadPolicy Policy { get; } = policy;
 
     public FileReusePolicy? Reuse { get; } = reuse;
 
@@ -26,10 +29,23 @@ internal sealed class MultipartFilesClient(
     public async Task<UploadedFile> UploadAsync(Stream stream, long length, string mimeType,
         Action<string> track, CancellationToken cancellationToken)
     {
-        if (mimeType is not ("application/pdf" or "text/plain"))
+        var fileName = mimeType switch
         {
-            throw new NotSupportedException("The Files API client accepts PDF and plain-text documents.");
-        }
+            "application/pdf" => "document.pdf",
+            "text/plain" => "document.txt",
+            "image/jpeg" => "image.jpg",
+            "image/png" => "image.png",
+            "image/webp" => "image.webp",
+            "image/gif" => "image.gif",
+            "audio/mpeg" => "audio.mp3",
+            "audio/mp4" => "audio.m4a",
+            "audio/wav" or "audio/webm" or "audio/ogg" => "audio." + mimeType[6..],
+            "video/quicktime" => "video.mov",
+            "video/mp4" or "video/webm" or "video/avi" or "video/mpeg" or "video/wmv" => "video." + mimeType[6..],
+            "video/3gpp" => "video.3gp",
+            "video/x-flv" => "video.flv",
+            _ => throw new NotSupportedException($"Unsupported file upload type '{mimeType}'.")
+        };
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
@@ -40,14 +56,14 @@ internal sealed class MultipartFilesClient(
             using var file = new StreamContent(stream);
             file.Headers.ContentType = new MediaTypeHeaderValue(mimeType);
             file.Headers.ContentLength = length;
-            form.Add(file, "file", mimeType == "application/pdf" ? "document.pdf" : "document.txt");
+            form.Add(file, "file", fileName);
             if (_anthropic)
             {
                 form.Add(new StringContent(_lifetimeSeconds), "expires_in_seconds");
             }
             else
             {
-                form.Add(new StringContent("user_data"), "purpose");
+                form.Add(new StringContent(mimeType.StartsWith("image/", StringComparison.Ordinal) ? "vision" : "user_data"), "purpose");
                 form.Add(new StringContent("created_at"), "expires_after[anchor]");
                 form.Add(new StringContent(_lifetimeSeconds), "expires_after[seconds]");
             }

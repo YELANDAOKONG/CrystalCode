@@ -387,29 +387,92 @@ public sealed class DocumentFilesTests
         }
     }
 
+    [Theory]
+    [InlineData(true, "image/png", "image")]
+    [InlineData(false, "image/png", "input_image")]
+    [InlineData(false, "audio/wav", "input_audio")]
+    [InlineData(false, "video/mp4", "input_video_reference")]
+    public async Task Complete_EncodesHostedMedia(bool anthropic, string mime, string type)
+    {
+        var id = anthropic ? "file_uploaded" : "file-uploaded";
+        var uploads = 0;
+        using var transport = new HttpClient(new TestTransport(async (request, token) =>
+        {
+            if (request.Method == HttpMethod.Delete)
+            {
+                return Json("{}");
+            }
+
+            if (request.RequestUri!.AbsolutePath == "/v1/files")
+            {
+                uploads++;
+                var form = Assert.IsType<MultipartFormDataContent>(request.Content);
+                Assert.Equal(mime, form.First().Headers.ContentType!.MediaType);
+                if (!anthropic)
+                {
+                    Assert.Equal(type == "input_image" ? "vision" : "user_data", await form.ElementAt(1).ReadAsStringAsync(token));
+                }
+
+                return Json($$"""{"id":"{{id}}"}""");
+            }
+
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var part = json.RootElement.GetProperty(anthropic ? "messages" : "input")[0].GetProperty("content")[1];
+            Assert.Equal(type, part.GetProperty("type").GetString());
+            Assert.Equal(id, (anthropic ? part.GetProperty("source") : part).GetProperty("file_id").GetString());
+            if (type == "input_video_reference")
+            {
+                Assert.Equal("server", part.GetProperty("execution").GetString());
+                Assert.Equal("video_read", json.RootElement.GetProperty("tools")[0].GetProperty("type").GetString());
+            }
+
+            return Json(anthropic ? Messages : Responses);
+        }));
+        using var client = CreateClient(anthropic, transport, media: true);
+        var source = new InlineMediaSource(new byte[256 * 1024]);
+        var format = new MediaMimeType(mime);
+        MultimodalContent part = mime switch
+        {
+            "video/mp4" => new VideoContent(new VideoMedia(source, format)),
+            "audio/wav" => new AudioContent(new AudioMedia(source, format)),
+            _ => new ImageContent(new ImageMedia(source, format))
+        };
+        await client.CompleteAsync(Request(part));
+        Assert.Equal(1, uploads);
+    }
+
     private static DocumentFilesClient CreateClient(bool anthropic, HttpClient transport, Action<bool>? report = null,
-        Func<MultimodalChatRequest, bool, int>? measure = null, string? home = null, string key = Key)
+        Func<MultimodalChatRequest, bool, int>? measure = null, string? home = null, string key = Key, bool media = false)
     {
         var endpoint = new Uri(anthropic ? "https://api.anthropic.com/v1/" : "https://api.openai.com/v1/");
         var headers = new Dictionary<string, string> { ["OpenAI-Project"] = "project", ["x-chat-only"] = "test" };
         var provider = new ProviderDefinition(new ProviderName("test"),
             anthropic ? ProviderProtocol.Anthropic : ProviderProtocol.Responses, endpoint,
             new Dictionary<string, ModelSettings> { ["model"] = new(8192) }, filesApi: true, fileReuse: home is not null);
+        ProviderRequestContext Context() => new("test", null, _ => { })
+        {
+            ReportAttachmentUpload = report,
+            NativeTools = media && !anthropic
+                ? JsonSerializer.SerializeToElement(new[] { new { type = "video_read", execution = "server" } })
+                : null
+        };
         IStreamingMultimodalChatClient model = anthropic
             ? new AnthropicMultimodalProvider(new AnthropicOptions(key, "model", endpoint), transport)
-            : new ResponsesMultimodalProvider(new ResponsesOptions(key, "model", endpoint), transport);
+            : new ResponsesMultimodalProvider(new ResponsesOptions(key, "model", endpoint,
+                requestShape: new ResponsesRequestShape { AudioInput = media, HostedVideoInput = media })
+                { RequestContext = Context }, transport);
         return new DocumentFilesClient(model,
             new MultipartFilesClient(transport, anthropic ? ProviderProtocol.Anthropic : ProviderProtocol.Responses,
-                key, TimeSpan.FromSeconds(10), headers, FileReusePolicy.Create(provider, key, headers)),
+                key, TimeSpan.FromSeconds(10), headers, FileReusePolicy.Create(provider, key, headers), FileUploadPolicy.From(provider)),
             new MultimodalFileRequests(home ?? Path.GetTempPath()),
-            () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
+            Context,
             anthropic ? 100_000_000 : 49_999_999, anthropic ? null : 50_000_000, measure, measure is null ? null : 1);
     }
 
     private static FileContent Document(int size, string mime) =>
         new(new FileMedia(new InlineMediaSource(new byte[size]), new MediaMimeType(mime)));
 
-    private static MultimodalChatRequest Request(FileContent file) =>
+    private static MultimodalChatRequest Request(MultimodalContent file) =>
         new([new MultimodalMessage(MultimodalChatRole.User, [new TextContent("before"), file, new TextContent("after")])]);
 
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>

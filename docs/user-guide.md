@@ -83,7 +83,7 @@ High priority, and not in this build: a NuGet package; MCP resources, prompts, e
 fetching model-list information from a provider, a full code review, child Agent configuration, and provider-specific
 custom-format tools such as OpenAI's `apply_patch`. Low priority, and not in
 this build: .NET CLI tool support and other packaging support. An operating-system
-sandbox, audio and video description beyond Gemini, non-text model output, editing provider
+sandbox, audio and video description beyond Gemini and Responses, non-text model output, editing provider
 definitions in the TUI,
 and switchable thinking-chain compression remain deferred. That last one
 would, after each thinking pass, ask a model to compress and summarize
@@ -1136,14 +1136,14 @@ gateway endpoint is not checked, because it may accept more types. Responses als
 accepts JPEG, PNG, GIF, and WebP images, and `document` blocks for PDF (inline
 or HTTP(S) URL) and plain text. A model refusal on Chat Completions arrives as
 its own field and ends the turn as a content filter, with the refusal text
-kept. No command attaches files yet.
+kept. Use `/attach` to add a file.
 
 Gemini and Ollama native adapters accept inline images in user messages.
 Gemini also accepts an image, audio, video, or file given by URL (HTTP, HTTPS,
 or `gs://`). Tool images are sent on Gemini `functionResponse` parts and on the
 Ollama tool message `images` array. Gemini tool media require a model that
 accepts multimodal function responses. The Gemini adapter can carry audio,
-video, and file content, but no command attaches them yet.
+video, and file content.
 
 `thinkingEffort` is a host setting, not a model field. Changing
 models never fails: if the model does not support thinking, requests
@@ -1317,8 +1317,8 @@ CLI `--provider` and `--model` override that selection for one run;
 
 ### Files API for descriptions and session attachments
 
-For an official Gemini Developer API provider using an API key, set
-`"filesApi": true` in the endpoint's `options` object. Edit the file that
+For an official Gemini, OpenAI Responses or Anthropic Messages API-key
+provider, enable uploads in the provider's `options`. Edit the file that
 defines the provider, either `~/.crystal/providers.json` or a
 [split provider file](#split-provider-files) such as
 `~/.crystal/providers/gemini.json` or `~/.crystal/providers/work/gemini.json`.
@@ -1329,10 +1329,8 @@ add a `gemini` entry with `"protocol": "gemini"` in one of these files. Use
 and select an eligible Gemini model with `/describe`.
 
 `describe_audio`, `describe_video`, and `describe_document` accept files larger
-than 20 MiB. Gemini takes up to 100 MB of inline data per request, so CrystalCode
-sends the file inline when the complete JSON request, including base64 data and
-prompts, fits. Otherwise it uploads the file and waits for Gemini to make it
-available before requesting a description. Sizes are limited to 2 GB
+than 20 MiB. Gemini also checks the full encoded request against its
+100 MB inline budget. Description upload limits are 2 GB
 for audio and video and 50 MB for documents, before Gemini's model-specific
 limits.
 
@@ -1346,12 +1344,43 @@ budget. The terminal shows **Uploading** during transfer and processing.
 
 Set `"filesApi": true` on an official Anthropic Messages provider
 (`https://api.anthropic.com/v1/`) or an official OpenAI Responses provider
-(`https://api.openai.com/v1/`) to enable uploads for PDF and UTF-8
+(`https://api.openai.com/v1/`) to enable uploads for images, PDF and UTF-8
 documents in conversations and `describe_document`. Both use API-key
 credentials. Files above 20 MiB are uploaded. Anthropic also uploads
 documents when the encoded request would exceed 128 MB and allows up to
 100 MB per file. OpenAI Responses requires files under 50 MB and permits
 50 MB total per model request, counting documents replayed from history.
+#### Choose when to upload
+
+With `filesApi` enabled, this example shows the default policy for conversations,
+replayed attachments, supported tool results and description requests.
+
+```json
+{
+  "filesApi": true,
+  "fileUploadStrategy": "auto",
+  "fileUploadThreshold": 262144
+}
+```
+
+- `auto` uploads supported attachments at or above the threshold in bytes.
+- `always` uploads every eligible local attachment.
+- `largeOnly` uploads only when required by the adapter or request budget.
+
+The threshold never overrides mandatory uploads. Images remain limited
+to 20 MiB. Enable the relevant model flags (`imageInput`, `audioInput`,
+`videoInput`, `fileInput`) for the formats the model actually accepts.
+Gemini supports all four. Messages supports images and documents.
+
+Responses supports images, documents, WAV, MP3, M4A and OGG audio, and
+hosted video in user messages. Its audio and video upload limit here is
+100 MB per attachment. For video, enable `videoInput` and `filesApi`, and
+include `{"type":"video_read","execution":"server"}` in the model's
+`nativeTools`. Hosted video always requires upload. For `describe_video`,
+include `resourceDescription` in `nativeToolScopes` along with the scopes
+you want to keep (normally `turn` and `child`). This authorizes configured
+native tools in that scope. Check the model's supported formats before use.
+
 #### Reuse uploaded files
 
 When `filesApi` is enabled, Crystal Code reuses an uploaded file across

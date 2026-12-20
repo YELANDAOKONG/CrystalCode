@@ -1502,14 +1502,14 @@ returns a text description from that model. `describe_audio`,
 `describe_video`, and `describe_document` are available on Plan and Work while
 `audioModel`, `videoModel`, or `documentModel` is on. Each takes a file and
 an optional question, and returns a text description from that model.
-The host's inline file limit is 20 MiB. Image description uses inline delivery.
+The host's inline file limit is 20 MiB. Images remain subject to this limit even when uploaded.
 For audio, video, and documents, an in-process description client can support
 larger inputs by declaring an upload limit for the selected model and modality.
 For the official API-key Gemini endpoint, set
 `options.filesApi` to `true` in the provider catalog to enable this path.
-Gemini sends a file inline while the complete JSON request, including base64
-data, prompts, and other JSON fields, stays within its 100 MB inline limit, so a
-file above 20 MiB uploads only when that request would exceed it.
+Both sessions and descriptions use the adapter upload policy. By default
+files of 256 KiB or more are uploaded when supported. Operators can change
+the threshold or select always or largeOnly. Protocol limits still apply.
 When Files API uploads are enabled, Gemini, Anthropic, and OpenAI Responses
 reuse identical authorized attachments across requests and sessions by
 default. Reuse requires matching provider, credentials, headers, and upload
@@ -1522,8 +1522,9 @@ for audio and video and 50 MB for documents, subject to Gemini model limits.
 Audio accepts WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts
 MP4, MOV, WebM, AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8
 plain text. Only an adapter that accepts that input can serve it: Gemini
-serves audio, video, and documents, and Anthropic and OpenAI Responses serve
-documents. The official API-key Anthropic and OpenAI Responses endpoints also
+serves audio, video, and documents. Responses accepts configured audio and
+hosted user video with authorized server video reads. Anthropic and Responses
+both accept images and documents. The official API-key Anthropic and OpenAI Responses endpoints also
 accept `options.filesApi` for PDF and UTF-8 text. They upload documents above
 20 MiB for descriptions and ordinary sessions. Anthropic also uploads documents
 when the encoded request would exceed its 128 MB budget. Anthropic accepts

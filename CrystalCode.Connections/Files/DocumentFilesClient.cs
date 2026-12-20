@@ -13,21 +13,40 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Files;
 using CrystalCode.Engine.Files.Interfaces;
 using CrystalCode.Plugins.Clients;
-using CrystalCode.Providers.Protocol;
+
 
 namespace CrystalCode.Connections.Files;
 
-/// <summary>Prepares reusable and request-owned document IDs for Messages and Responses.</summary>
+/// <summary>Prepares reusable and request-owned media IDs for Messages and Responses.</summary>
 internal sealed class DocumentFilesClient(
     IStreamingMultimodalChatClient model, MultipartFilesClient files, MultimodalFileRequests requests,
     Func<ProviderRequestContext> context, long maximumDocumentBytes, long? combinedDocumentBytes,
     Func<MultimodalChatRequest, bool, int>? measure = null, int? maximumRequestBytes = null)
     : IMultimodalFileUploadClient, IDisposable
 {
-    public MultimodalChatCapabilities Capabilities => model.Capabilities;
+    // Hosted video accepts inline bytes at this wrapper's boundary. Only the
+    // underlying wire codec requires a previously uploaded reference.
+    public MultimodalChatCapabilities Capabilities { get; } = new(
+        model.Capabilities.Inputs.Select(input => input.Modality == ContentModality.Video
+            ? new MultimodalContentCapability(ContentModality.Video, [MediaSourceKind.Inline])
+            : input),
+        model.Capabilities.Outputs, model.Capabilities.SupportsTools, model.Capabilities.SupportsReasoningOptions);
 
-    public long? GetMaximumUploadBytes(ContentModality modality) =>
-        modality == ContentModality.File ? maximumDocumentBytes : null;
+    public long? GetMaximumUploadBytes(ContentModality modality)
+    {
+        if (!Capabilities.Inputs.Any(input => input.Modality == modality))
+        {
+            return null;
+        }
+
+        return modality.Value switch
+        {
+            "image" => ResourceKinds.MaximumAttachmentBytes,
+            "audio" or "video" => ResourceKinds.MaximumSessionUploadBytes,
+            "file" => maximumDocumentBytes,
+            _ => null
+        };
+    }
 
     public long? GetMaximumSessionUploadBytes(ContentModality modality) => GetMaximumUploadBytes(modality);
 
@@ -116,38 +135,54 @@ internal sealed class DocumentFilesClient(
         }
     }
 
-    private FileContent[] SelectUploads(MultimodalChatRequest request, bool stream, IAttachmentContent? description)
+    private UploadSlot[] SelectUploads(MultimodalChatRequest request, bool stream, IAttachmentContent? description)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var documents = request.Items.SelectMany(Parts).OfType<FileContent>()
-            .Where(file => file.File.Source is InlineMediaSource or ReplayableStreamMediaSource)
+        var slots = request.Items.SelectMany(Parts)
+            .Where(part => GetMaximumUploadBytes(part.Modality) is not null)
+            .Select(UploadSlot.From).OfType<UploadSlot>()
+            .Where(slot => slot.Source is InlineMediaSource or ReplayableStreamMediaSource)
             .ToArray();
-        if (description is not null && (documents.Length != 1
-            || documents[0].File.Source is not ReplayableStreamMediaSource || documents[0].File.Source.Length != description.Length))
+        if (description is not null && (slots.Length != 1
+            || slots[0].Source is not ReplayableStreamMediaSource || slots[0].Source.Length != description.Length))
         {
-            throw new ArgumentException("A description upload requires one validated document.", nameof(request));
+            throw new ArgumentException("A description upload requires one validated attachment.", nameof(request));
         }
 
-        if (documents.Any(file => file.File.Source.Length > maximumDocumentBytes)
-            || (combinedDocumentBytes is { } combined && documents.Sum(file => file.File.Source.Length ?? 0) > combined))
+        if (slots.Any(slot => slot.Source.Length > GetMaximumUploadBytes(slot.Part.Modality))
+            || (combinedDocumentBytes is { } combined && slots.Where(slot => slot.Part is FileContent)
+                .Sum(slot => slot.Source.Length ?? 0) > combined))
         {
-            throw new FilesApiException("The documents exceed the provider's request size limit.", 413);
+            throw new FilesApiException("The attachments exceed the provider's request size limit.", 413);
         }
 
-        var required = documents.Where(file => file.File.Source is ReplayableStreamMediaSource
-            || file.File.Source.Length > ResourceKinds.MaximumAttachmentBytes)
-            .Distinct<FileContent>(ReferenceEqualityComparer.Instance).ToArray();
-        if (measure is null || maximumRequestBytes is not { } budget || documents.Length == 0)
+        if (slots.Any(slot => slot.Part is VideoContent))
+        {
+            if (request.Items.OfType<MultimodalToolResult>().Any(result => result.Contents.Any(part => part is VideoContent)))
+            {
+                throw new NotSupportedException("Responses video references require a user message.");
+            }
+
+            if (context().NativeTools is not { } tools || !tools.EnumerateArray().Any(tool =>
+                tool.TryGetProperty("type", out var type) && type.ToString() == "video_read"
+                && tool.TryGetProperty("execution", out var execution) && execution.ToString() == "server"))
+            {
+                throw new NotSupportedException("Hosted video requires an enabled video_read native tool with server execution.");
+            }
+        }
+
+        bool Required(UploadSlot slot) => slot.Source is ReplayableStreamMediaSource || slot.Part is VideoContent
+            || slot.Source.Length > ResourceKinds.MaximumAttachmentBytes || files.Policy.ShouldUpload(slot.Source.Length);
+        var required = slots.Where(Required).DistinctBy(slot => slot.Part, ReferenceEqualityComparer.Instance).ToArray();
+        if (measure is null || maximumRequestBytes is not { } budget || slots.Length == 0)
         {
             return required;
         }
 
-        // Avoid encoding an already-known oversized payload before testing the reference form.
-        var inlineBytes = documents.Where(file => file.File.Source is InlineMediaSource
-            && file.File.Source.Length <= ResourceKinds.MaximumAttachmentBytes).Sum(file =>
+        var inlineBytes = slots.Where(slot => !Required(slot)).Sum(slot =>
         {
-            var length = file.File.Source.Length!.Value;
-            return file.File.MimeType.Value == "application/pdf" ? (length + 2) / 3 * 4 : length;
+            var length = slot.Source.Length!.Value;
+            return slot.Mime == "text/plain" ? length : (length + 2) / 3 * 4;
         });
         var placeholder = new string('a', 256);
         if (inlineBytes <= budget && measure(WithReferences(request, required, _ => placeholder), stream) <= budget)
@@ -155,7 +190,7 @@ internal sealed class DocumentFilesClient(
             return required;
         }
 
-        var all = documents.Distinct<FileContent>(ReferenceEqualityComparer.Instance).ToArray();
+        var all = slots.DistinctBy(slot => slot.Part, ReferenceEqualityComparer.Instance).ToArray();
         if (measure(WithReferences(request, all, _ => placeholder), stream) > budget)
         {
             throw new FilesApiException("The model request is too large. Trim older attachments or reduce the input.", 413);
@@ -165,14 +200,14 @@ internal sealed class DocumentFilesClient(
     }
 
     private FileRequestAttachment<UploadedFile>[] Prepare(
-        FileContent[] slots, IAttachmentContent? description, HashSet<string> owned) =>
+        UploadSlot[] slots, IAttachmentContent? description, HashSet<string> owned) =>
         slots.Select(slot =>
         {
-            var scope = files.Reuse?.Scope(slot.File.MimeType.Value);
+            var scope = files.Reuse?.Scope(slot.Mime);
             Task<FileUploadResult<UploadedFile>> Upload(Stream stream, CancellationToken token) =>
                 UploadAsync(slot, stream, owned, token);
             return description is null
-                ? FileRequestAttachment<UploadedFile>.Upload(() => ((InlineMediaSource)slot.File.Source).Data, scope, Decode, Upload)
+                ? FileRequestAttachment<UploadedFile>.Upload(() => ((InlineMediaSource)slot.Source).Data, scope, Decode, Upload)
                 : FileRequestAttachment<UploadedFile>.Upload(description, scope, Decode, Upload);
         }).ToArray();
 
@@ -183,14 +218,14 @@ internal sealed class DocumentFilesClient(
     }
 
     private async Task<FileUploadResult<UploadedFile>> UploadAsync(
-        FileContent slot, Stream stream, HashSet<string> owned, CancellationToken token)
+        UploadSlot slot, Stream stream, HashSet<string> owned, CancellationToken token)
     {
         var report = context().ReportAttachmentUpload;
         report?.Invoke(true);
         try
         {
-            var uploaded = await files.UploadAsync(stream, slot.File.Source.Length!.Value,
-                slot.File.MimeType.Value, id => owned.Add(id), token);
+            var uploaded = await files.UploadAsync(stream, slot.Source.Length!.Value,
+                slot.Mime, id => owned.Add(id), token);
             return files.Reuse?.Ready(uploaded, uploaded.Id, uploaded.ExpiresAt, () => owned.Remove(uploaded.Id))
                 ?? new FileUploadResult<UploadedFile>(uploaded, RemoteExpiresUtc: uploaded.ExpiresAt);
         }
@@ -240,30 +275,26 @@ internal sealed class DocumentFilesClient(
     }
 
     private static MultimodalChatRequest WithReferences(
-        MultimodalChatRequest request, FileContent[] slots, Func<int, string> fileId)
+        MultimodalChatRequest request, UploadSlot[] slots, Func<int, string> fileId)
     {
         if (slots.Length == 0)
         {
             return request;
         }
 
-        var references = new Dictionary<FileContent, FileContent>(ReferenceEqualityComparer.Instance);
+        var references = new Dictionary<MultimodalContent, MultimodalContent>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < slots.Length; index++)
         {
-            var part = slots[index];
-            var file = part.File;
-            references.Add(part, new FileContent(new FileMedia(
-                ProviderFileSource.Create(fileId(index), file.Source.Length), file.MimeType, file.FileName)));
+            references.Add(slots[index].Part, slots[index].WithId(fileId(index)));
         }
 
-        MultimodalContent Replace(MultimodalContent part) =>
-            part is FileContent file && references.TryGetValue(file, out var replacement) ? replacement : part;
+        MultimodalContent Replace(MultimodalContent part) => references.GetValueOrDefault(part, part);
 
         var items = request.Items.Select(item => item switch
         {
-            MultimodalMessage message when message.Contents.Any(part => part is FileContent file && references.ContainsKey(file)) =>
+            MultimodalMessage message when message.Contents.Any(references.ContainsKey) =>
                 new MultimodalMessage(message.Role, message.Contents.Select(Replace)),
-            MultimodalToolResult result when result.Contents.Any(part => part is FileContent file && references.ContainsKey(file)) =>
+            MultimodalToolResult result when result.Contents.Any(references.ContainsKey) =>
                 new MultimodalToolResult(result.CallId, result.Contents.Select(Replace), result.Status),
             _ => item
         });

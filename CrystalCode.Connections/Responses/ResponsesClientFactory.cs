@@ -91,7 +91,8 @@ public sealed class ResponsesClientFactory : IChatClientFactory
 
         var files = new MultipartFilesClient(MultipartFilesClient.CreateTransport(), ProviderProtocol.Responses,
             credential.ApiKey, options.RequestTimeout, settings.EffectiveHttpHeaders,
-            FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders));
+            FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders),
+            FileUploadPolicy.From(settings.ActiveProvider));
         return new DocumentFilesClient(model, files, fileRequests, requestContext,
             CombinedDocumentBytes - 1, CombinedDocumentBytes);
     }
@@ -170,7 +171,11 @@ public sealed class ResponsesClientFactory : IChatClientFactory
                 SessionAffinity: sessionAffinity,
                 PromptCacheKey: openAi && (shape?.PromptCacheKey ?? !UsesAutomaticRouting(settings.Model)),
                 TurnAffinity: chatGpt && (shape?.TurnAffinity ?? sessionAffinity),
-                ClientRequestId: openAi && (shape?.ClientRequestId ?? sessionAffinity)))
+                ClientRequestId: openAi && (shape?.ClientRequestId ?? sessionAffinity))
+            {
+                AudioInput = model.AudioInput,
+                HostedVideoInput = model.VideoInput && provider.FilesApi
+            })
         {
             TokenCounting = settings.ActiveProvider.TokenCounting,
             RequestBody = settings.EffectiveRequestBody

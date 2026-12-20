@@ -66,9 +66,8 @@ The constraints are in `BUSINESS.md` under Deferred product work.
   `between_tools` thinking, `display: updates`, and the `fast-mode` beta
   header (an operator can send that header through `httpHeaders`); Anthropic
   `anthropic-version` stays at `2023-06-01`, which the API still accepts.
-- Audio and video description beyond Gemini. Other adapters need their own
-  audio and video encoders. Official Gemini supports opt-in Files API uploads
-  for `describe_audio` and `describe_video`; see BUSINESS.md.
+- Audio and video description for additional adapters beyond Gemini and
+  Responses, subject to each protocol's media support.
 - Document description beyond PDF and UTF-8 text, and Files API support
   for providers beyond official Gemini, Anthropic Messages, and OpenAI
   Responses. See BUSINESS.md for the existing opt-ins.

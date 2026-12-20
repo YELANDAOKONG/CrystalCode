@@ -43,6 +43,31 @@ public sealed class GeminiFilesTests
     private const string Result = """{"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}""";
 
     [Theory]
+    [InlineData("always", 32, true)]
+    [InlineData("auto", 262143, false)]
+    [InlineData("auto", 262144, true)]
+    [InlineData("largeOnly", 262144, false)]
+    public async Task ImageUploadUsesConfiguredStrategy(string strategy, int length, bool uploaded)
+    {
+        using var home = new TemporaryDirectory();
+        async Task<HttpResponseMessage> Infer(HttpRequestMessage request, CancellationToken token)
+        {
+            var body = await request.Content!.ReadAsStringAsync(token);
+            Assert.Contains(uploaded ? "fileData" : "inlineData", body, StringComparison.Ordinal);
+            return Json(Result);
+        }
+
+        var transport = uploaded
+            ? new ScriptedTransport((_, _) => Completed(UploadStarted()), (_, _) => Completed(Json(UploadFile(Active))), Infer, ExpectDelete())
+            : new ScriptedTransport(Infer);
+        var client = CreateClient(home.Root, transport, strategy: strategy);
+        using var lifetime = (IDisposable)client;
+        var image = new ImageContent(new ImageMedia(new InlineMediaSource(new byte[length]), new MediaMimeType("image/png")));
+        await client.CompleteAsync(new MultimodalChatRequest([new MultimodalMessage(MultimodalChatRole.User, [image])]));
+        Assert.Equal(0, transport.Pending);
+    }
+
+    [Theory]
     [InlineData(21 * 1024 * 1024, GeminiUploadMultimodalClient.DefaultInlineRequestLimit)]
     [InlineData(1024, 1000)]
     public async Task SessionStream_UploadsLargeOrOverBudgetHistoryAndReportsUploadActivity(int length, int limit)
@@ -541,7 +566,7 @@ public sealed class GeminiFilesTests
                 },
                 DescribeAsync)
             : new ScriptedTransport(DescribeAsync);
-        var client = CreateClient(home.Root, transport);
+        var client = CreateClient(home.Root, transport, strategy: "largeOnly");
         using var lifetime = (IDisposable)client;
         var describer = new ResourceDescriber(() => client, "system", null, _ => prompt);
 
@@ -602,7 +627,7 @@ public sealed class GeminiFilesTests
 
         var transport = new ScriptedTransport(steps.ToArray());
         // An 80 MB file encodes to about 107 MB, which exceeds the limit, so it must upload.
-        var client = CreateClient(home.Root, transport, inlineRequestLimit: 100_000_000);
+        var client = CreateClient(home.Root, transport, inlineRequestLimit: 100_000_000, strategy: "largeOnly");
         using var lifetime = (IDisposable)client;
         var describer = new ResourceDescriber(() => client, "system", null, _ => "describe");
 
@@ -893,7 +918,7 @@ public sealed class GeminiFilesTests
 
     private static IStreamingMultimodalChatClient CreateClient(
         string root, ScriptedTransport transport, int inlineRequestLimit = 20_000_000,
-        Action<bool>? report = null, IPluginRawHook? hook = null, bool reuse = true)
+        Action<bool>? report = null, IPluginRawHook? hook = null, bool reuse = true, string strategy = "auto")
     {
         var factory = new GeminiClientFactory(_ => transport, inlineRequestLimit);
         var credential = new ProviderCredential(Key);
@@ -907,7 +932,7 @@ public sealed class GeminiFilesTests
             };
         }
 
-        return factory.CreateMultimodal(Settings(filesApi: true, reuse), credential,
+        return factory.CreateMultimodal(Settings(filesApi: true, reuse, strategy), credential,
             () => new ProviderRequestContext("test", null, _ => { }) { ReportAttachmentUpload = report },
             new MultimodalFileRequests(root));
     }
@@ -922,12 +947,12 @@ public sealed class GeminiFilesTests
         }
     }
 
-    private static HarnessSettings Settings(bool filesApi, bool reuse = true)
+    private static HarnessSettings Settings(bool filesApi, bool reuse = true, string strategy = "auto")
     {
         var provider = new ProviderDefinition(
             new ProviderName("gemini"), ProviderProtocol.Gemini, new Uri(Host + "/v1beta/"),
             new Dictionary<string, ModelSettings> { ["model"] = new(8192, videoInput: true) },
-            httpHeaders: new Dictionary<string, string?> { ["x-chat-only"] = "preserved" }, filesApi: filesApi, fileReuse: reuse);
+            httpHeaders: new Dictionary<string, string?> { ["x-chat-only"] = "preserved" }, filesApi: filesApi, fileReuse: reuse, fileUploadStrategy: strategy);
         return new HarnessSettings(provider.Name, "model", ApprovalMode.Default, 0.8, new ProviderCatalog([provider]));
     }
 

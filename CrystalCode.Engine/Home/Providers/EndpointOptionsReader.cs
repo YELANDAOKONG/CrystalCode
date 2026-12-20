@@ -10,7 +10,8 @@ namespace CrystalCode.Engine.Home.Providers;
 /// </summary>
 internal static class EndpointOptionsReader
 {
-    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi, bool TokenCounting, bool FileReuse, int? FileExpiryHours) Read(
+    public static (ThinkingDisplay? ThinkingDisplay, bool FilesApi, bool TokenCounting, bool FileReuse, int? FileExpiryHours,
+        string FileUploadStrategy, int FileUploadThreshold) Read(
         string provider,
         ProviderProtocol protocol,
         JsonElement? options)
@@ -20,7 +21,7 @@ internal static class EndpointOptionsReader
         if (options is null
             || options.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
-            return (null, false, false, true, null);
+            return (null, false, false, true, null, "auto", ProviderDefinition.DefaultFileUploadThreshold);
         }
 
         if (options.Value.ValueKind != JsonValueKind.Object)
@@ -32,6 +33,8 @@ internal static class EndpointOptionsReader
         ThinkingDisplay? display = null;
         var filesApi = false;
         var fileReuse = true;
+        var strategy = "auto";
+        var threshold = ProviderDefinition.DefaultFileUploadThreshold;
         int? fileExpiryHours = null;
         var tokenCounting = false;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -73,6 +76,28 @@ internal static class EndpointOptionsReader
                 continue;
             }
 
+            if (property.Name.Equals("fileUploadStrategy", StringComparison.OrdinalIgnoreCase))
+            {
+                if (property.Value.ValueKind != JsonValueKind.String ||
+                    property.Value.GetString() is not ("auto" or "always" or "largeOnly"))
+                {
+                    throw new InvalidOperationException($"Provider '{provider}' fileUploadStrategy must be auto, always or largeOnly.");
+                }
+
+                strategy = property.Value.GetString()!;
+                continue;
+            }
+
+            if (property.Name.Equals("fileUploadThreshold", StringComparison.OrdinalIgnoreCase))
+            {
+                if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out threshold) || threshold <= 0)
+                {
+                    throw new InvalidOperationException($"Provider '{provider}' fileUploadThreshold must be a positive byte count.");
+                }
+
+                continue;
+            }
+
             var isReuse = property.Name.Equals("fileReuse", StringComparison.OrdinalIgnoreCase);
             var isCounting = property.Name.Equals("tokenCounting", StringComparison.OrdinalIgnoreCase);
             if ((isReuse || isCounting || property.Name.Equals("filesApi", StringComparison.OrdinalIgnoreCase))
@@ -104,7 +129,7 @@ internal static class EndpointOptionsReader
                 $"Option '{property.Name}' is not valid for protocol '{protocol.Value}' on provider '{provider}'.");
         }
 
-        return (display == ThinkingDisplay.Summarized ? null : display, filesApi, tokenCounting, fileReuse, fileExpiryHours);
+        return (display == ThinkingDisplay.Summarized ? null : display, filesApi, tokenCounting, fileReuse, fileExpiryHours, strategy, threshold);
     }
 
     public static JsonElement? Write(ProviderDefinition endpoint)
@@ -113,6 +138,16 @@ internal static class EndpointOptionsReader
         if (endpoint.FilesApi)
         {
             options["filesApi"] = true;
+        }
+
+        if (endpoint.FileUploadStrategy != "auto")
+        {
+            options["fileUploadStrategy"] = endpoint.FileUploadStrategy;
+        }
+
+        if (endpoint.FileUploadThreshold != ProviderDefinition.DefaultFileUploadThreshold)
+        {
+            options["fileUploadThreshold"] = endpoint.FileUploadThreshold;
         }
 
         if (!endpoint.FileReuse)

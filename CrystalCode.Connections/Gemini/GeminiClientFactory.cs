@@ -94,7 +94,8 @@ public sealed class GeminiClientFactory : IChatClientFactory
             var files = new GeminiFilesClient(filesTransport, credential.ApiKey, options.RequestTimeout);
             return new GeminiUploadMultimodalClient(provider, files, fileRequests, transport, filesTransport, _inlineRequestLimit,
                 () => requestContext().ReportAttachmentUpload,
-                FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders));
+                FileReusePolicy.Create(settings.ActiveProvider, credential.ApiKey, settings.EffectiveHttpHeaders),
+                FileUploadPolicy.From(settings.ActiveProvider));
         }
         catch
         {

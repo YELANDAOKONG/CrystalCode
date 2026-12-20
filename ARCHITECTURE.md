@@ -548,8 +548,8 @@ credential or permission rejection, quota or rate limiting, and upload or
 processing timeouts. The provider response body and raw exception details
 are kept out of those tool results.
 
-The Anthropic Messages and OpenAI Responses transports submit multipart PDF
-and plain-text files to the official `/v1/files` endpoint with a configurable
+The Anthropic Messages and OpenAI Responses transports submit multipart media
+and documents to the official `/v1/files` endpoint with a configurable
 expiry. The adapter deletes unpublished IDs on exit and replays a rejected
 request only when a metadata check confirms a missing ID or an expired
 Anthropic file before the first stream event. Other inference failures retain
@@ -1142,8 +1142,7 @@ the bytes using `ResourceFile` and sends it to the configured side model with
 the resolved `<kind>.system` and `<kind>.user` templates and the side model's
 thinking gear. The tool returns the reply as text. Files up to 20 MiB are
 eligible for inline delivery as `ImageContent`, `AudioContent`, `VideoContent`,
-or `FileContent` (with the file name). Image description uses inline delivery.
-For audio, video, and documents, an upload-capable client can choose the
+or `FileContent` (with the file name). An upload-capable client chooses the
 transport for validated inline input. Files above the host's 20 MiB inline limit require
 the in-process client to implement
 `IMultimodalFileUploadClient` and report a limit for the selected modality
@@ -1155,20 +1154,25 @@ inference. The snapshot lives through the call and any retry. The official
 Gemini Developer API client can opt in to this upload capability through
 `options.filesApi`. It measures the final JSON body for inline audio, video,
 and documents, including base64, prompts and request overrides, against
-Gemini's 100 MB inline request limit. A file above the host's 20 MiB limit is
-first tried inline when its base64 size can fit, and uploaded only when the
-measured body exceeds the limit. A body at or under it is sent inline, and the
-already validated buffer is uploaded before inference otherwise. Audio accepts
+Gemini's 100 MB inline request limit. Connections applies the same
+`fileUploadStrategy` to descriptions and ordinary attachments. The default
+`auto` uploads at or above `fileUploadThreshold` (262144 raw bytes).
+`always` selects every eligible part. `largeOnly` preserves mandatory
+uploads and request budget checks. Gemini can still inline larger
+description files when the policy and encoded budget permit it. Audio accepts
 WAV, MP3, AIFF, AAC, OGG, FLAC, and M4A. Video accepts MP4, MOV, WebM,
 AVI, FLV, MPEG, WMV, and 3GPP. A document is a PDF or UTF-8 plain text, the
 two formats every file-capable adapter accepts. Text must be valid UTF-8
 without disallowed control bytes. Large text is validated through EOF with
-a bounded streaming decoder. The side request has no tools and is not written into the session
+a bounded streaming decoder. The side request has no local tools and is not written into the session
 transcript. The side client is created only when the model declares that input
 (`ResourceKinds.Accepts`) and the adapter declares the matching modality
-(`ResourceKinds.Modality`). Gemini declares audio, video, and file, Anthropic
-and Responses declare file, and an adapter that does not fails the tool call
-with a plain message. A model that declares only the matching input gets a
+(`ResourceKinds.Modality`). Engine uses client capabilities and the
+upload interface without checking provider names. Messages and Responses
+encode hosted images alongside documents. Responses also supports
+`input_audio` as a data URL or file ID. Its upload wrapper accepts local
+video and supplies `input_video_reference` only for a user message with
+an authorized server `video_read` tool. A model that declares only the matching input gets a
 side client without declaring `imageInput`. The engine holds no provider or
 console code for this path.
 `ViewResourceTool` implements `view_image`, `view_audio`, `view_video`, and
@@ -1264,7 +1268,7 @@ Selected service tiers and speeds are
 also published on both contracts; a custom protocol factory must apply a
 non-null slot or reject it when the client is created. Built-in adapters
 accept text and image input, and emit only text, reasoning, and tool
-calls. The Gemini adapter additionally accepts audio, video, and file input
+calls. Gemini and Responses additionally accept audio, video, and file input
 as described above. Audio or video model output remains TODO. Image generation is high-priority product work and is not in this build;
 see BUSINESS.md. MCP
 media transport is TODO.

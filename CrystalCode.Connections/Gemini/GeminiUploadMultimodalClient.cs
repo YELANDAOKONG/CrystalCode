@@ -22,7 +22,8 @@ internal sealed class GeminiUploadMultimodalClient(
     HttpClient filesTransport,
     int inlineRequestLimit = GeminiUploadMultimodalClient.DefaultInlineRequestLimit,
     Func<Action<bool>?>? reportUpload = null,
-    FileReusePolicy? reuse = null)
+    FileReusePolicy? reuse = null,
+    FileUploadPolicy policy = default)
     : IStreamingMultimodalChatClient, IMultimodalFileUploadClient, IDisposable
 {
     // Gemini accepts up to 100 MB of inline data per request. The limit applies to the whole request,
@@ -35,6 +36,7 @@ internal sealed class GeminiUploadMultimodalClient(
 
     public long? GetMaximumUploadBytes(ContentModality modality) => modality.Value switch
     {
+        "image" => Engine.Configuration.ResourceKinds.MaximumAttachmentBytes,
         "audio" or "video" => MediaLimit,
         "file" => DocumentLimit,
         _ => null
@@ -46,7 +48,7 @@ internal sealed class GeminiUploadMultimodalClient(
         MultimodalChatRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var plan = new GeminiSessionFileRequest(request, model, inlineRequestLimit, stream: false);
+        var plan = new GeminiSessionFileRequest(request, model, inlineRequestLimit, stream: false, policy);
         var uploaded = new List<GeminiUploadedFile>();
         try
         {
@@ -72,7 +74,7 @@ internal sealed class GeminiUploadMultimodalClient(
         MultimodalChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var plan = new GeminiSessionFileRequest(request, model, inlineRequestLimit, stream: true);
+        var plan = new GeminiSessionFileRequest(request, model, inlineRequestLimit, stream: true, policy);
         var uploaded = new List<GeminiUploadedFile>();
         try
         {
@@ -130,6 +132,17 @@ internal sealed class GeminiUploadMultimodalClient(
             return await model.CompleteAsync(request, cancellationToken);
         }
 
+        if (user.Contents.Any(part => part switch
+            {
+                AudioContent audio => policy.ShouldUpload(audio.Audio.Source.Length),
+                VideoContent video => policy.ShouldUpload(video.Video.Source.Length),
+                FileContent file => policy.ShouldUpload(file.File.Source.Length),
+                _ => false
+            }))
+        {
+            return await CompleteDescriptionAsync(request, getContent(), tryInline: false, cancellationToken);
+        }
+
         var response = await model.CompleteIfRequestFitsAsync(request, inlineRequestLimit, cancellationToken);
         if (response is not null)
         {
@@ -175,7 +188,7 @@ internal sealed class GeminiUploadMultimodalClient(
         }
 
         var mime = UploadMimeType(media);
-        return tryInline && Base64Length(content.Length) <= inlineRequestLimit
+        return tryInline && !policy.ShouldUpload(content.Length) && Base64Length(content.Length) <= inlineRequestLimit
             ? CompleteInlineOrUploadAsync()
             : UploadAndCompleteAsync();
 

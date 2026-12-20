@@ -342,7 +342,9 @@ internal static class SettingsMapper
             entry.NativeTools,
             options.TokenCounting,
             options.FileReuse,
-            options.FileExpiryHours);
+            options.FileExpiryHours,
+            options.FileUploadStrategy,
+            options.FileUploadThreshold);
     }
 
     private static ResourceTrimOverride? ReadResourceTrim(ProviderResourceTrimDocument? document) =>

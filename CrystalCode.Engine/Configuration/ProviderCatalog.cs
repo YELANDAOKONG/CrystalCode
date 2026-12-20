@@ -196,6 +196,8 @@ public sealed class ProviderCatalog
             replacement.NativeTools ?? existing.NativeTools,
             replacement.TokenCounting,
             replacement.FileReuse,
-            replacement.FileExpiryHours);
+            replacement.FileExpiryHours,
+            replacement.FileUploadStrategy,
+            replacement.FileUploadThreshold);
     }
 }

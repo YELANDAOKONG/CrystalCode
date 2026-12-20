@@ -82,7 +82,7 @@ public sealed class ResourceDescriber
         AttachmentSnapshot? snapshot = null;
         try
         {
-            // Image descriptions use the bounded inline request even with an upload-capable client.
+            // Images stay within the host limit. The ordinary multimodal client selects inline or hosted input.
             var allowsUpload = kind != ResourceKind.Image;
             await using var stream = ResourceFile.Open(fullPath);
             var length = stream.Length;

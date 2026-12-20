@@ -33,6 +33,9 @@ public sealed record ResponsesRequestShape(
     bool TurnAffinity = false,
     bool? ClientRequestId = null)
 {
+    public bool AudioInput { get; init; }
+    public bool HostedVideoInput { get; init; }
+
     internal bool UseTopLevelInstructions => SystemAsInstructions && !SystemAsDeveloper;
 
     internal string MessageRole(string role) =>

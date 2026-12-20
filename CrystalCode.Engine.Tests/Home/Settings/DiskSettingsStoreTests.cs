@@ -443,7 +443,7 @@ public sealed class DiskSettingsStoreTests
               "test": {
                 "protocol": "{{protocol}}",
                 "baseUri": "{{endpoint}}",
-                "options": { "filesApi": true, "tokenCounting": true{{extraOption}}{{reuseOption}} },
+                "options": { "filesApi": true, "tokenCounting": true, "fileUploadStrategy": "always", "fileUploadThreshold": 1024{{extraOption}}{{reuseOption}} },
                 "models": { "model": { "contextWindow": 1024 } }
               }
             }
@@ -453,6 +453,8 @@ public sealed class DiskSettingsStoreTests
         var options = SettingsMapper.WriteProviders(new ProviderCatalog([provider])).GetProperty("test").GetProperty("options");
 
         Assert.True(provider.FilesApi);
+        Assert.Equal("always", options.GetProperty("fileUploadStrategy").GetString());
+        Assert.Equal(1024, options.GetProperty("fileUploadThreshold").GetInt32());
         Assert.Equal(protocol != "gemini", provider.FileReuse);
         if (protocol == "gemini")
         {
