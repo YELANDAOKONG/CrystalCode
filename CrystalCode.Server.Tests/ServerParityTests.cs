@@ -248,7 +248,8 @@ public sealed class ServerParityTests
     [Fact]
     public void Info_ListsEveryRoute()
     {
-        Assert.Equal(50, ServerEndpoints.Operations.Count);
+        Assert.Equal(51, ServerEndpoints.Operations.Count);
+        Assert.Contains("GET /bash/previews", ServerEndpoints.Operations);
         Assert.Contains("POST /estimator/estimate", ServerEndpoints.Operations);
         Assert.Contains("DELETE /estimator/statistics", ServerEndpoints.Operations);
         Assert.Contains("GET /session/stats", ServerEndpoints.Operations);
