@@ -244,8 +244,19 @@ public sealed partial class TranscriptLog
             }
         }
 
+        AppendEntry(new TranscriptEntry(kind, text, widget, toolName, review, callId) { Markdown = source, ReportTitle = reportTitle });
+    }
+
+    internal void AddChildNotes(IReadOnlyList<string> notes)
+    {
+        CommitLive();
+        var text = TerminalText.Sanitize(string.Join("\n", notes));
+        AppendEntry(new TranscriptEntry(TranscriptKind.Note, text) { ChildNoteCount = notes.Count });
+    }
+
+    private void AppendEntry(TranscriptEntry entry)
+    {
         StartFade();
-        var entry = new TranscriptEntry(kind, text, widget, toolName, review, callId) { Markdown = source, ReportTitle = reportTitle };
         _entries.Add(entry);
         if (_cachedWidth > 0 && Layout is null)
         {

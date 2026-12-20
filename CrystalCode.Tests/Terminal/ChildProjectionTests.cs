@@ -2,6 +2,7 @@ using System.Reflection;
 
 using Crystal;
 using Crystal.Chat;
+using Crystal.Reasoning;
 using Crystal.Tools;
 
 using CrystalCode.Display.Cards;
@@ -28,6 +29,31 @@ namespace CrystalCode.Tests.Terminal;
 [Collection(ConsoleStateCollection.Name)]
 public sealed class ChildProjectionTests
 {
+    [Fact]
+    public void ChildReplay_OpensLiveThinkingAndKeepsSavedNotesClosed()
+    {
+        using var renderer = new SessionRenderer();
+        renderer.LoadLayout(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var projection = new SessionProjection(renderer);
+        projection.OnEvent(new SessionStarted(new SessionChrome("parent", "/workspace", false,
+            ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)));
+        var child = new ChildSessionDocument
+        {
+            Id = "child", Agent = "explore", Status = "running",
+            Notes = ["Estimated context: ~420 tokens", "Retry 1"]
+        };
+        var invocation = Guid.NewGuid();
+        projection.OnEvent(new ChildSessionChanged(child, invocation));
+        projection.OnEvent(new ChildEventReceived(child.Id, invocation, new StreamReceived(
+            new ChatReasoningTextDelta(0, 0, 0, ReasoningTextKind.Trace, "live reasoning"))));
+        projection.OnEvent(new ChildViewRequested(child.Id));
+
+        var text = TranscriptText(renderer);
+        Assert.Contains("live reasoning", text, StringComparison.Ordinal);
+        Assert.Contains("Notes  (2)", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Estimated context", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ReturnToParent_ReplaysOriginalProgressTimeAcrossHiddenDeltas()
     {

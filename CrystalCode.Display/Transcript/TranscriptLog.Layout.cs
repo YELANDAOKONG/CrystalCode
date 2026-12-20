@@ -292,6 +292,16 @@ public sealed partial class TranscriptLog
             else if (i < count && rows[i] == -1)
             {
                 rows[i] = 0;
+                if (_entries[i].ChildNoteCount > 0)
+                {
+                    AddSpacing(i);
+                    if (Header(i, "Notes", $"({_entries[i].ChildNoteCount})", false, quiet: true))
+                    {
+                        AppendBody(i);
+                    }
+                    continue;
+                }
+
                 if (layout.ReportFolding && _entries[i].ReportTitle is { } report)
                 {
                     AddSpacing(i);

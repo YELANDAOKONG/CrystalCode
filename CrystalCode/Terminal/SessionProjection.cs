@@ -602,6 +602,10 @@ internal sealed class SessionProjection : ISessionObserver
             ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty
         }));
         _renderer.ReplayTime = _childChanges[id].Since;
+        if (child.Status == "running")
+        {
+            _renderer.BeginTurn();
+        }
         _renderer.SetProgress(ChildSessionFold.IsActive(child) ? child.Status : string.Empty);
         _renderer.SetTodos(
             [
@@ -609,10 +613,7 @@ internal sealed class SessionProjection : ISessionObserver
                     TodoList.StatusMark(todo.Status),
                     todo.Content))
             ]);
-        foreach (var note in child.Notes)
-        {
-            _renderer.WriteNote(note);
-        }
+        _renderer.WriteChildNotes(child.Notes);
         Project(new UsageChanged(ChildSessionFold.Usage(child.Usage), ChildSessionFold.Usage(child.CumulativeUsage), model.Context ?? 0, false));
         if (_childEvents.TryGetValue(id, out var events))
         {

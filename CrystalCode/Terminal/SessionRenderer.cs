@@ -1044,6 +1044,21 @@ public sealed partial class SessionRenderer : IDisposable
         Add(TranscriptKind.User, text, expandLegacyMarkers: false, markdown: markdown);
     }
 
+    internal void WriteChildNotes(IReadOnlyList<string> notes)
+    {
+        if (notes.Count == 0)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            CommitLiveUnlocked();
+            _log.AddChildNotes(notes);
+            PaintUnlocked(force: true);
+        }
+    }
+
     public void WriteNote(string text)
     {
         Add(TranscriptKind.Note, text);

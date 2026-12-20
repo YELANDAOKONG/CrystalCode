@@ -95,6 +95,24 @@ public sealed class TranscriptLayoutTests
     }
 
     [Fact]
+    public void ChildNotes_StartClosedAndToggleTogetherWithoutReportFolding()
+    {
+        var log = new TranscriptLog();
+        log.Configure(new());
+        log.AddChildNotes(["Estimated context: ~420 tokens", "Retry 1", "Child execution failed."]);
+        var closed = log.BuildLines(80).ToArray();
+        Assert.Contains(closed, line => line.Plain.Contains("Notes  (3)"));
+        Assert.DoesNotContain(closed, line => line.Plain.Contains("Estimated context"));
+        log.Toggle(Assert.Single(log.Targets));
+        var open = log.BuildLines(80);
+        Assert.Contains(open, line => line.Plain.Contains("420 tokens"));
+        Assert.Contains(open, line => line.Plain.Contains("Retry 1"));
+        Assert.Contains(open, line => line.Plain.Contains("Child execution failed."));
+        log.Toggle(Assert.Single(log.Targets));
+        Assert.Equal(closed, log.BuildLines(80));
+    }
+
+    [Fact]
     public void Reports_RequireOptInAndKeepIndividualOverridesAcrossResize()
     {
         var log = new TranscriptLog();
