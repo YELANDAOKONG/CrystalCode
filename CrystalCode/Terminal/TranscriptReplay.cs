@@ -24,11 +24,12 @@ public static class TranscriptReplay
             switch (item)
             {
                 case ChatMessage message when TryMapMessage(message, out var messageKind, out var messageText):
-                    if (messageText.Length > 0)
+                    var draft = messageKind == TranscriptKind.User ? ComposerContent.ToDraft(SessionContent.FromMessage(message)) : null;
+                    if (messageText.Length > 0 || draft is { Attachments.Length: > 0 })
                     {
                         lines.Add(new TranscriptLine(messageKind, messageText)
                         {
-                            Markdown = messageKind == TranscriptKind.User ? SessionContent.FromMessage(message).Text : null
+                            UserDraft = draft
                         });
                     }
 
@@ -70,7 +71,7 @@ public static class TranscriptReplay
         out TranscriptKind kind,
         out string text)
     {
-        text = message.Role == ChatRole.User ? ComposerContent.Display(SessionContent.FromMessage(message)) : message.Text;
+        text = message.Role == ChatRole.User ? ComposerContent.SentText(SessionContent.FromMessage(message)) : message.Text;
         if (message.Role == ChatRole.User
             && message.Text.StartsWith(PursuePrompt.ContinuationMarker, StringComparison.Ordinal))
         {

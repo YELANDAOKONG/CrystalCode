@@ -1,3 +1,4 @@
+using CrystalCode.Display.Composer;
 using CrystalCode.Display.Transcript;
 
 namespace CrystalCode.Terminal;
@@ -11,5 +12,5 @@ public sealed record TranscriptLine(
     string? ToolName = null,
     string? CallId = null)
 {
-    internal string? Markdown { get; init; }
+    internal ComposerDraft? UserDraft { get; init; }
 }

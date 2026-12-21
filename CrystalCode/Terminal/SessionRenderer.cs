@@ -1039,9 +1039,27 @@ public sealed partial class SessionRenderer : IDisposable
         }
     }
 
-    public void WriteUser(string text, string? markdown = null)
+    public void WriteUser(string text) => WriteUser(ComposerDraft.Literal(text));
+
+    internal void WriteUser(ComposerDraft draft)
     {
-        Add(TranscriptKind.User, text, expandLegacyMarkers: false, markdown: markdown);
+        lock (_gate)
+        {
+            CommitLiveUnlocked();
+            AddUserUnlocked(draft);
+            PaintUnlocked(force: true);
+        }
+    }
+
+    private void AddUserUnlocked(ComposerDraft draft)
+    {
+        _log.AddUser(draft);
+        if (!Framed)
+        {
+            var labels = string.Join(' ', draft.Attachments.Select(a => a.Label));
+            var text = labels.Length == 0 ? draft.Text : string.IsNullOrWhiteSpace(draft.Text) ? labels : $"{draft.Text}\n\n{labels}";
+            WriteFallback(TranscriptKind.User, text);
+        }
     }
 
     internal void WriteChildNotes(IReadOnlyList<string> notes)
@@ -1403,7 +1421,12 @@ public sealed partial class SessionRenderer : IDisposable
             _scrollAnchor.Reset();
             foreach (var line in TranscriptReplay.Lines(items))
             {
-                _log.Add(line.Kind, line.Text, toolName: line.ToolName, callId: line.CallId, markdown: line.Markdown);
+                if (line.UserDraft is { } draft)
+                {
+                    AddUserUnlocked(draft);
+                    continue;
+                }
+                _log.Add(line.Kind, line.Text, toolName: line.ToolName, callId: line.CallId);
                 WriteFallback(line.Kind, line.Text, line.ToolName);
             }
             _log.FinishFade();
@@ -1942,7 +1965,7 @@ public sealed partial class SessionRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(content);
         lock (_gate)
         {
-            _log.RemoveUserBeforeNotes(ComposerContent.Display(content));
+            _log.RemoveUserBeforeNotes(ComposerContent.SentText(content));
             _suppressInterruptedNote = true;
             if (restoreComposer)
             {
@@ -3010,13 +3033,13 @@ public sealed partial class SessionRenderer : IDisposable
         _picker = SlashPicker.Refresh(_composer.Text, _slashOptions, _picker);
     }
 
-    private void Add(TranscriptKind kind, string text, bool expandLegacyMarkers = true, string? markdown = null)
+    private void Add(TranscriptKind kind, string text)
     {
         lock (_gate)
         {
             CommitLiveUnlocked();
-            var displayText = expandLegacyMarkers ? AttachmentMarkerText.Display(text) : text;
-            _log.Add(kind, displayText, markdown: markdown);
+            var displayText = AttachmentMarkerText.Display(text);
+            _log.Add(kind, displayText);
             WriteFallback(kind, displayText);
             PaintUnlocked(force: true);
         }

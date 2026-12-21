@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using CrystalCode.Display.Composer;
 using Spectre.Console.Rendering;
 
 namespace CrystalCode.Display.Transcript;
@@ -16,4 +18,5 @@ public sealed record TranscriptEntry(
     internal int ChildNoteCount { get; init; }
     internal string? ReportTitle { get; init; }
     internal string? Markdown { get; init; }
+    internal ImmutableArray<ComposerAttachment> Attachments { get; init; } = [];
 }

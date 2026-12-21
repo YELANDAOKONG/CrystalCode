@@ -341,8 +341,17 @@ public sealed partial class TranscriptLog
                     });
                     _committedLines.Add(PanelLines.Top(TranscriptCard.BorderColor(TranscriptKind.User), label, width, TranscriptKind.User));
                     _committedLines.AddRange(body.Skip(1).Take(shown));
+                    PanelLines.AppendAttachments(_committedLines, _entries[i], width, collapsed: !open);
                     _committedLines.Add(body[^1]);
-                    rows[i] = shown + 2;
+                    rows[i] = _committedLines.Count - _targets[^1].Row;
+                }
+                else if (!_entries[i].Attachments.IsEmpty)
+                {
+                    var start = _committedLines.Count;
+                    _committedLines.AddRange(body.Take(body.Count - 1));
+                    PanelLines.AppendAttachments(_committedLines, _entries[i], width, collapsed: false);
+                    _committedLines.Add(body[^1]);
+                    rows[i] = _committedLines.Count - start;
                 }
                 else
                 {

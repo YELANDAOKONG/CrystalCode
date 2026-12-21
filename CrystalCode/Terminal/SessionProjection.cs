@@ -112,7 +112,7 @@ internal sealed class SessionProjection : ISessionObserver
                 break;
             case UserMessageSent user:
                 var content = user.Content ?? SessionContent.Literal(user.Text);
-                _renderer.WriteUser(ComposerContent.Display(content), content.Text);
+                _renderer.WriteUser(ComposerContent.ToDraft(content));
                 break;
             case UserMessageRecalled recalled:
                 _renderer.RestoreRecalledMessage(recalled.Content ?? SessionContent.Literal(recalled.Text), restoreComposer: !replay);

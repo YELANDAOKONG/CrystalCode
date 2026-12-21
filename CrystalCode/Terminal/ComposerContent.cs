@@ -58,6 +58,10 @@ internal static class ComposerContent
         return new SessionContent(parts);
     }
 
+    public static string SentText(SessionContent content) =>
+        string.IsNullOrWhiteSpace(content.Text) && content.Parts.Any(static part => part is SessionAttachmentPart)
+            ? string.Empty : content.Text;
+
     public static string Display(SessionContent content)
     {
         var text = new StringBuilder();

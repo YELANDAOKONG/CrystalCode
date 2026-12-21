@@ -3809,8 +3809,12 @@ reload (`/tools on|off`, approval and tool set changes, plugin changes,
 settings or workspace root have already changed.
 
 `UserMessageSent`, `UserMessageRecalled`, and `QueueChanged` carry
-ordered session content. During terminal replay, the host renders numbered
-labels from the attachment parts in their original positions. The
+ordered session content. Live and replayed terminal user cards show ordered,
+type-colored attachment labels below the literal text, separated by a blank
+row only when text is present. Labels are excluded from Markdown copy and
+preview line counts. A collapsed preview keeps one label row with `+N more`
+for overflow; otherwise labels wrap as units. Recall
+restores the attachment parts at their original positions in the editor. The
 transcript codec owns decoding older marker strings. Display owns the
 attachment row and text editor and has no dependency on the Engine.
 

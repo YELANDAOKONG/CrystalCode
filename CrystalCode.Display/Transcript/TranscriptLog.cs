@@ -1,4 +1,5 @@
 using System.Text;
+using CrystalCode.Display.Composer;
 using CrystalCode.Display.Paint;
 using Spectre.Console.Rendering;
 
@@ -59,7 +60,12 @@ public sealed partial class TranscriptLog
             if (height > 0 && !string.IsNullOrWhiteSpace(entry.Markdown))
             {
                 var gap = _spacedEntries.Contains(index) ? Layout?.MessageSpacing ?? 0 : 0;
-                messages.Add(new MessageTarget(entry, row, height - gap));
+                var target = new MessageTarget(entry, row, height - gap);
+                if (!entry.Attachments.IsEmpty && Layout is { Preview: > 0 } layout && !_overrides.GetValueOrDefault((index, "Message")))
+                {
+                    target = target with { Height = Math.Min(target.Height, layout.Preview + 2) };
+                }
+                messages.Add(target);
             }
             row += height;
         }
@@ -216,6 +222,23 @@ public sealed partial class TranscriptLog
             _verboseTools,
             _verboseCommands);
         return display.Length == 0 ? null : display;
+    }
+
+    internal void AddUser(ComposerDraft draft)
+    {
+        if (draft.Attachments.IsEmpty)
+        {
+            Add(TranscriptKind.User, draft.Text);
+            return;
+        }
+
+        CommitLive();
+        var text = string.IsNullOrWhiteSpace(draft.Text) ? string.Empty : TerminalText.Sanitize(draft.Text);
+        AppendEntry(new TranscriptEntry(TranscriptKind.User, text)
+        {
+            Markdown = draft.Text,
+            Attachments = draft.Attachments
+        });
     }
 
     public void Add(
@@ -792,6 +815,11 @@ public sealed partial class TranscriptLog
                 lines.AddRange(WidgetPaint.CardLines(resultCard, width, TranscriptCard.Background(entry.Kind)));
                 return lines;
             }
+        }
+
+        if (!entry.Attachments.IsEmpty)
+        {
+            return PanelLines.UserMessage(entry, width, includeAttachments: Layout is null);
         }
 
         var panel = PanelLines.TryCreate(entry.Kind, entry.Text, width);

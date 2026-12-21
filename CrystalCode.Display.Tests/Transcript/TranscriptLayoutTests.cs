@@ -6,6 +6,44 @@ namespace CrystalCode.Display.Tests.Transcript;
 
 public sealed class TranscriptLayoutTests
 {
+    [Fact]
+    public void Attachments_StayColoredBelowPreviewAndWrapOnExpansion()
+    {
+        var log = new TranscriptLog();
+        log.Configure(new(Preview: 1, FadeIn: false));
+        log.AddUser(new("first\nsecond", [new(0, "Image", 3), new(0, "Audio", 1),
+            new(0, "Video", 2), new(0, "Document", 4)]));
+        var closed = log.BuildLines(36).ToArray();
+        Assert.Equal(5, closed.Length);
+        Assert.Contains("1 of 2 lines", closed[0].Plain);
+        Assert.Contains("[Image #3] [Audio #1] +2 more", closed[3].Plain);
+        Assert.Contains($"[{Theme.Image}][[Image #3]]", closed[3].Markup);
+        Assert.Contains($"[{Theme.Custom}][[Audio #1]]", closed[3].Markup);
+        Assert.Contains($"[{Theme.Muted}]+2 more", closed[3].Markup);
+        Assert.Equal("first\nsecond", Assert.Single(log.Messages(36)).Entry.Markdown);
+
+        log.Toggle(Assert.Single(log.Targets));
+        var open = log.BuildLines(36).ToArray();
+        Assert.Equal(7, open.Length);
+        Assert.Contains("[Video #2] [Document #4]", open[5].Plain);
+        Assert.Contains($"[{Theme.Plan}][[Video #2]]", open[5].Markup);
+        Assert.Contains($"[{Theme.Accent}][[Document #4]]", open[5].Markup);
+        Assert.All(open, line => Assert.Equal(36, line.Plain.Length));
+    }
+
+    [Fact]
+    public void Attachments_AloneHaveNoSpacerOrPreview()
+    {
+        var log = new TranscriptLog();
+        log.Configure(new(Preview: 1, FadeIn: false));
+        log.AddUser(new(" ", [new(0, "Image", 9), new(1, "Document", 2)]));
+        var lines = log.BuildLines(26).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.Contains("[Image #9]", lines[1].Plain);
+        Assert.Contains("[Document #2]", lines[2].Plain);
+        Assert.Empty(log.Targets);
+    }
+
     [Theory]
     [InlineData("off", "Off")]
     [InlineData("compact", "Compact")]

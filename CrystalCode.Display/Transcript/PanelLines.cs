@@ -46,6 +46,72 @@ internal static class PanelLines
     internal static List<PaintLine> Create(TranscriptKind kind, string text, int width) =>
         TryCreate(kind, text, width) ?? [];
 
+    internal static List<PaintLine> UserMessage(TranscriptEntry entry, int width, bool includeAttachments)
+    {
+        var panelWidth = PanelWidth(width);
+        var body = new List<WrappedSegment>();
+        Wrap(entry.Text, ContentWidth(panelWidth), 0, body);
+        var lines = new List<PaintLine>(body.Count + 2);
+        WriteChrome(lines, entry.Kind, panelWidth, body, footer: includeAttachments ? entry : null);
+        return lines;
+    }
+
+    internal static void AppendAttachments(List<PaintLine> lines, TranscriptEntry entry, int width, bool collapsed)
+    {
+        var attachments = entry.Attachments;
+        if (attachments.IsEmpty)
+        {
+            return;
+        }
+
+        var available = ContentWidth(PanelWidth(width));
+        var border = TranscriptCard.BorderColor(entry.Kind);
+        if (entry.Text.Length > 0)
+        {
+            lines.Add(Body(border, Theme.User, string.Empty, available, entry.Kind));
+        }
+
+        var plain = new StringBuilder();
+        var markup = new StringBuilder();
+        var overflow = collapsed && attachments.Sum(a => a.Label.Length + 1) - 1 > available;
+        for (var i = 0; i < attachments.Length; i++)
+        {
+            var attachment = attachments[i];
+            var label = attachment.Label;
+            var used = plain.Length == 0 ? 0 : plain.Length + 1;
+            if (overflow && used + label.Length + $" +{attachments.Length - i - 1} more".Length > available)
+            {
+                AddLabel($"+{attachments.Length - i} more", Theme.Muted);
+                break;
+            }
+            if (used > 0 && used + label.Length > available)
+            {
+                Flush();
+            }
+            AddLabel(label, attachment.Color);
+        }
+        Flush();
+
+        void AddLabel(string text, string color)
+        {
+            if (plain.Length > 0)
+            {
+                plain.Append(' ');
+                markup.Append(' ');
+            }
+            text = TextWidth.Truncate(text, available);
+            plain.Append(text);
+            markup.Append('[').Append(color).Append(']').Append(MarkupText.Escape(text)).Append("[/]");
+        }
+
+        void Flush()
+        {
+            lines.Add(Body(border, Theme.User, plain.ToString(), available, entry.Kind, markup.ToString()));
+            plain.Clear();
+            markup.Clear();
+        }
+    }
+
     internal static void Wrap(string text, int contentWidth, int origin, List<WrappedSegment> into)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -83,7 +149,8 @@ internal static class PanelLines
         TranscriptKind kind,
         int panelWidth,
         IReadOnlyList<WrappedSegment> body,
-        string? borderColor = null)
+        string? borderColor = null,
+        TranscriptEntry? footer = null)
     {
         var header = TranscriptCard.Header(kind) ?? string.Empty;
         var border = borderColor ?? TranscriptCard.BorderColor(kind);
@@ -95,6 +162,10 @@ internal static class PanelLines
             lines.Add(Body(border, color, body[i].Text, contentWidth, kind));
         }
 
+        if (footer is not null)
+        {
+            AppendAttachments(lines, footer, panelWidth, collapsed: false);
+        }
         lines.Add(Bottom(border, panelWidth, kind));
     }
 
@@ -120,7 +191,7 @@ internal static class PanelLines
         return Rule(border, rule, kind);
     }
 
-    internal static PaintLine Body(string border, string color, string content, int contentWidth, TranscriptKind kind)
+    internal static PaintLine Body(string border, string color, string content, int contentWidth, TranscriptKind kind, string? styled = null)
     {
         var columns = TextWidth.Measure(content);
         if (columns > contentWidth)
@@ -134,7 +205,11 @@ internal static class PanelLines
         var markup = new StringBuilder();
         markup.Append(' ', OuterPad);
         markup.Append('[').Append(border).Append("]│[/] ");
-        if (content.Length > 0)
+        if (styled is not null)
+        {
+            markup.Append(styled);
+        }
+        else if (content.Length > 0)
         {
             markup.Append('[').Append(color).Append(']')
                 .Append(MarkupText.Escape(content))

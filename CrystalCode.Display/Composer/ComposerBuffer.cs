@@ -848,7 +848,7 @@ public sealed class ComposerBuffer
                 cursor = plain.Length + separator.Length;
             }
 
-            var color = index == _selectedAttachment ? Theme.Selected : Theme.Image;
+            var color = index == _selectedAttachment ? Theme.Selected : _attachments[index].Color;
             label = TextWidth.Truncate(label, Math.Max(1, available - overflow.Length));
             plain.Append(separator).Append(label);
             markup.Append(separator).Append($"[{color}]{MarkupText.Escape(label)}[/]");
