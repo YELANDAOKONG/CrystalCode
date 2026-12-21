@@ -72,6 +72,24 @@ public sealed class ProviderCatalogOverlayTests
     }
 
     [Fact]
+    public void Overlay_RepeatedProtocolRoutesEachModelToItsEndpoint()
+    {
+        var builtIn = new ProviderCatalog([Endpoint(ProviderProtocol.Gemini, "default", "gemini-pro")]);
+        var release = new Uri("https://example.test/v1/release/");
+        var beta = new Uri("https://example.test/v1/beta/");
+
+        var merged = builtIn.Overlay([
+            new ProviderDefinition(Name, ProviderProtocol.Gemini, release,
+                new Dictionary<string, ModelSettings> { ["gemini-pro"] = Model() }),
+            new ProviderDefinition(Name, ProviderProtocol.Gemini, beta,
+                new Dictionary<string, ModelSettings> { ["gemini-next"] = Model() })]);
+
+        Assert.Equal(release, merged.GetModelProvider(Name, "gemini-pro").BaseUri);
+        Assert.Equal(beta, merged.GetModelProvider(Name, "gemini-next").BaseUri);
+        Assert.Equal(new Uri("https://example.test/v1/"), merged.GetModelProvider(Name, "default").BaseUri);
+    }
+
+    [Fact]
     public void Overlay_SameProtocolStillMergesByModelId()
     {
         var builtIn = new ProviderCatalog([Endpoint(ProviderProtocol.Responses, "a", "b")]);

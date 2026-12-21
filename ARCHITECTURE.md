@@ -3347,10 +3347,12 @@ set.
 Provider names are open. `deepseek`, `openai`, `gemini`, and `ollama` are starter entries. A user
 adds an endpoint by inserting another `providers` object with `protocol`
 `deepseek`, `openai`, `responses`, `anthropic`, `gemini`, or `ollama`, a `baseUri`, and a `models`
-table. A gateway with different wire formats uses one provider name whose value
-is an array of endpoint objects, one per protocol. Model ids must be unique
+table. A provider with multiple endpoints uses an array of endpoint objects,
+which may repeat a protocol. Model ids must be unique
 across that array; duplicates fail configuration loading. A selected model
 determines the endpoint, protocol, and credentials used by the adapter.
+Multiple configured endpoints for the same protocol stay separate; their model
+ids override matching built-in models without moving other built-in models.
 Repeated JSON provider keys are rejected; the array form preserves both
 endpoints. Repeated model keys within one endpoint are also rejected.
 Context size, output caps, and thinking capability live on each model. The

@@ -17,7 +17,7 @@ public sealed class ProviderCatalog
         foreach (var provider in providers)
         {
             ArgumentNullException.ThrowIfNull(provider);
-            Add(provider, overlay: false);
+            Add(provider, overlay: false, mergeProtocol: false);
         }
     }
 
@@ -28,9 +28,9 @@ public sealed class ProviderCatalog
     {
         ArgumentNullException.ThrowIfNull(replacements);
         var merged = new ProviderCatalog(_providers.Values.SelectMany(static variants => variants));
-        var replacementProtocols = new HashSet<(string Name, string Protocol)>();
+        var endpoints = replacements.ToArray();
         var replacementModels = new HashSet<(string Name, string Model)>();
-        foreach (var replacement in replacements)
+        foreach (var replacement in endpoints)
         {
             ArgumentNullException.ThrowIfNull(replacement);
             foreach (var model in replacement.Models.Keys)
@@ -39,18 +39,16 @@ public sealed class ProviderCatalog
                 {
                     throw new InvalidOperationException(
                         $"Model '{model}' is configured more than once for provider "
-                        + $"'{replacement.Name.Value}'. Use a unique model id for each protocol.");
+                        + $"'{replacement.Name.Value}'. Use a unique model id for each endpoint.");
                 }
             }
+        }
 
-            if (!replacementProtocols.Add((replacement.Name.Value, replacement.Protocol.Value)))
-            {
-                throw new InvalidOperationException(
-                    $"Protocol '{replacement.Protocol.Value}' is configured more than once "
-                    + $"for provider '{replacement.Name.Value}'.");
-            }
-
-            merged.Add(replacement, overlay: true);
+        var byProtocol = endpoints.ToLookup(static endpoint => (endpoint.Name, endpoint.Protocol));
+        foreach (var replacement in endpoints)
+        {
+            var mergeProtocol = byProtocol[(replacement.Name, replacement.Protocol)].Count() == 1;
+            merged.Add(replacement, overlay: true, mergeProtocol: mergeProtocol);
         }
 
         return merged;
@@ -91,7 +89,7 @@ public sealed class ProviderCatalog
     public ModelSettings GetModel(ProviderName name, string model) =>
         GetModelProvider(name, model).Models[model];
 
-    private void Add(ProviderDefinition provider, bool overlay)
+    private void Add(ProviderDefinition provider, bool overlay, bool mergeProtocol)
     {
         var name = provider.Name.Value;
         if (!_providers.TryGetValue(name, out var existing))
@@ -101,18 +99,21 @@ public sealed class ProviderCatalog
         }
 
         var variants = existing.ToList();
+        var matching = mergeProtocol
+            ? variants.Where(variant => variant.Protocol == provider.Protocol).Take(2).ToArray()
+            : [];
+        var mergeTarget = matching.Length == 1 ? matching[0] : null;
         if (overlay)
         {
             // The operator's list is usually newer than the built-in one, so a
             // model they list replaces the built-in model of the same id, even
             // under another protocol.
-            variants = DropShadowedModels(variants, provider);
+            variants = DropShadowedModels(variants, provider, mergeTarget);
         }
 
-        var sameProtocol = variants.FindIndex(variant => variant.Protocol == provider.Protocol);
-        if (sameProtocol >= 0 && overlay)
+        if (mergeTarget is not null)
         {
-            variants[sameProtocol] = Merge(variants[sameProtocol], provider);
+            variants[variants.IndexOf(mergeTarget)] = Merge(mergeTarget, provider);
         }
         else
         {
@@ -128,7 +129,7 @@ public sealed class ProviderCatalog
                 {
                     throw new InvalidOperationException(
                         $"Model '{model}' is configured more than once for provider '{name}'. "
-                        + "Use a unique model id for each protocol.");
+                        + "Use a unique model id for each endpoint.");
                 }
             }
         }
@@ -138,13 +139,14 @@ public sealed class ProviderCatalog
 
     private static List<ProviderDefinition> DropShadowedModels(
         List<ProviderDefinition> variants,
-        ProviderDefinition replacement)
+        ProviderDefinition replacement,
+        ProviderDefinition? mergeTarget)
     {
         var kept = new List<ProviderDefinition>(variants.Count);
         foreach (var variant in variants)
         {
-            // Same protocol merges by model id below, so only other protocols conflict.
-            if (variant.Protocol == replacement.Protocol
+            // The merge target replaces overlapping models in Merge instead.
+            if (ReferenceEquals(variant, mergeTarget)
                 || !variant.Models.Keys.Any(replacement.Models.ContainsKey))
             {
                 kept.Add(variant);
