@@ -212,9 +212,7 @@ internal static class Extensions
                     ? "/status full"
                     : "/status", "status", origin);
             case "_crystal/stats":
-                return await ReportAsync(bridge, JsonParams.OptionalString(parameters, "scope") is { Length: > 0 } scope
-                    ? "/stats " + PromptContent.OneLine(scope)
-                    : "/stats", "stats", origin);
+                return await StatsAsync(runner, parameters, origin);
             case "_crystal/tools":
                 return await ReportAsync(bridge, "/tools", "tools", origin);
             case "_crystal/estimators/list":
@@ -310,6 +308,27 @@ internal static class Extensions
         catch (InvalidOperationException)
         {
             throw JsonRpcException.NotFound("The session is not active.");
+        }
+    }
+
+    private static async Task<JsonRpcReply> StatsAsync(SessionRunner runner, JsonElement parameters, string origin)
+    {
+        string? Text(string name) => parameters.TryGetProperty(name, out var field) && field.ValueKind != JsonValueKind.Null
+            ? JsonParams.RequiredString(parameters, name) : null;
+        var scope = Text("scope");
+        var days = OptionalInt(parameters, "days");
+        var topTools = OptionalInt(parameters, "topTools");
+        var kind = Text("kind");
+        var offset = OptionalInt(parameters, "offset");
+        var limit = OptionalInt(parameters, "limit");
+        try
+        {
+            var page = await QueryAsync(runner, session => session.GetStats(scope, days, topTools, kind, offset, limit), origin);
+            return Result(writer => CrystalWire.StatsPage(writer, page));
+        }
+        catch (ArgumentException exception)
+        {
+            throw JsonRpcException.InvalidParams(exception.Message);
         }
     }
 

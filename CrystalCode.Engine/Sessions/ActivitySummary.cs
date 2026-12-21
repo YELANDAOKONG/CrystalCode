@@ -3,9 +3,9 @@ using CrystalCode.Storage.Sessions;
 namespace CrystalCode.Engine.Sessions;
 
 /// <summary>Provider requests and logical rounds are separate measurements, never additive.</summary>
-internal sealed record ActivitySummary(ActivitySummary.Group Key)
+public sealed record ActivitySummary(ActivitySummary.Group Key)
 {
-    internal readonly record struct Group(
+    public readonly record struct Group(
         DateOnly Day, string? Workspace, string Kind, string? Scope, string? Provider, string? Model,
         string? Purpose, string? Name, string? Outcome);
 

@@ -6058,10 +6058,9 @@ public sealed class CodingSession : ITurnObserver
     private SessionDocument CreateDocument()
     {
         var (archiveSnapshot, referencedMarkers) = _archive.SnapshotWithReferences(_transcript);
-        var cache = Volatile.Read(ref _providerUsage).CacheSnapshot();
         var (topic, topicSource) = _topicNaming.Snapshot();
         var children = _children.Snapshot().ToList();
-        return new SessionDocument
+        var document = new SessionDocument
         {
             Id = _sessionId,
             Workspace = _workspace.Root,
@@ -6082,18 +6081,7 @@ public sealed class CodingSession : ITurnObserver
                     (attachment.Kind, attachment.Number)))
             ],
             Todos = SessionMapper.WriteTodos(_todos.Snapshot()),
-            UserTurns = _ledger.UserTurns + (_turnActive ? 1 : 0),
-            ModelCalls = _turnActive && _sharedBudget is not null ? _turnModelCallsBaseline + _sharedBudget.ModelCalls : _ledger.ModelCalls,
-            ToolCalls = _turnActive && _sharedBudget is not null ? _turnToolCallsBaseline + _sharedBudget.ToolCalls : _ledger.ToolCalls,
-            Usage = SessionMapper.WriteUsage(_turnActive ? _usage.ShownUsage() : _ledger.Usage),
-            CumulativeUsage = SessionMapper.WriteUsage(_turnActive
-                ? _usage.CheckpointTotal(_ledger)
-                : _ledger.CumulativeUsage),
             Metrics = _events.Metrics,
-            Activities = cache.Activities,
-            ReasoningStats = new SessionReasoningStats(_usage.ReasoningTokens),
-            CacheUsage = cache.Usage,
-            CacheUsageSamples = cache.Samples,
             Children = children,
             Topic = topic,
             Source = _sessionSource,
@@ -6101,6 +6089,22 @@ public sealed class CodingSession : ITurnObserver
             TopicSource = topicSource,
             Pursue = PursuePersistence.Write(_pursue)
         };
+        PopulateStats(document);
+        return document;
+    }
+
+    private void PopulateStats(SessionDocument document)
+    {
+        var cache = Volatile.Read(ref _providerUsage).CacheSnapshot();
+        document.UserTurns = _ledger.UserTurns + (_turnActive ? 1 : 0);
+        document.ModelCalls = _turnActive && _sharedBudget is not null ? _turnModelCallsBaseline + _sharedBudget.ModelCalls : _ledger.ModelCalls;
+        document.ToolCalls = _turnActive && _sharedBudget is not null ? _turnToolCallsBaseline + _sharedBudget.ToolCalls : _ledger.ToolCalls;
+        document.Usage = SessionMapper.WriteUsage(_turnActive ? _usage.ShownUsage() : _ledger.Usage);
+        document.CumulativeUsage = SessionMapper.WriteUsage(_turnActive ? _usage.CheckpointTotal(_ledger) : _ledger.CumulativeUsage);
+        document.Activities = cache.Activities;
+        document.ReasoningStats = new SessionReasoningStats(_usage.ReasoningTokens);
+        document.CacheUsage = cache.Usage;
+        document.CacheUsageSamples = cache.Samples;
     }
 
     private void BeginNewSession()
@@ -6517,54 +6521,104 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var currentUsage = Volatile.Read(ref _providerUsage);
-        SessionReasoningStats reasoning;
-        lock (_usageGate)
+        Publish(new StatsReported(CompileStats(options, sessionOnly: false), options.IncludeAllWorkspaces));
+    }
+
+    /// <summary>Read statistics without submitting a command or publishing a report.</summary>
+    public SessionStatsPage GetStats(string? scope = null, int? days = null, int? topTools = null,
+        string? kind = null, int? offset = null, int? limit = null)
+    {
+        scope ??= "current";
+        if (scope is not ("session" or "current" or "all"))
         {
-            reasoning = new SessionReasoningStats(_usage.ReasoningTokens);
+            throw new ArgumentException("scope must be session, current or all.", nameof(scope));
         }
 
+        if (kind is not (null or "session" or "turn" or "request" or "round" or "retry" or "tool" or "agent" or "compaction"))
+        {
+            throw new ArgumentException("Unknown activity kind.", nameof(kind));
+        }
+
+        if (days is <= 0 or > 36500 || topTools is <= 0 or > 100 || offset is < 0 || limit is <= 0 or > 500)
+        {
+            throw new ArgumentException("days must be 1-36500, topTools 1-100, offset non-negative and limit 1-500.");
+        }
+
+        var options = new SessionStatsArguments(scope == "all", days, topTools ?? SessionStatsArguments.DefaultTopTools);
+        var report = CompileStats(options, scope == "session");
+        var rows = report.Activities.Where(row => kind is null || row.Key.Kind == kind)
+            .OrderByDescending(row => row.Key.Day)
+            .ThenBy(row => row.Key.Workspace, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Kind, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Scope, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Provider, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Model, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Purpose, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Name, StringComparer.Ordinal)
+            .ThenBy(row => row.Key.Outcome, StringComparer.Ordinal).ToList();
+        var start = offset ?? 0;
+        var size = limit ?? 100;
+        return new SessionStatsPage(scope, report with { Activities = [] },
+            rows.Skip(start).Take(size).ToList().AsReadOnly(), start, size, rows.Count);
+    }
+
+    private SessionStatsReport CompileStats(SessionStatsArguments options, bool sessionOnly)
+    {
         var workspaceRoot = options.IncludeAllWorkspaces ? null : _workspace.Root;
         var now = DateTimeOffset.UtcNow;
-        var report = SessionStatsCompiler.Compile(
+        return SessionStatsCompiler.Compile(
             ReadStatsSessions(),
             now,
             options.WindowDays,
             options.TopTools);
-        Publish(new StatsReported(report, options.IncludeAllWorkspaces));
 
         IEnumerable<SessionDocument> ReadStatsSessions()
         {
+            if (sessionOnly)
+            {
+                yield return ActiveDocument();
+                yield break;
+            }
+
             var currentListed = false;
             DateTimeOffset? cutoff = options.WindowDays is int days ? now.AddDays(-days) : null;
             foreach (var (id, document) in _sessionStore.ReadForStats(workspaceRoot, cutoff))
             {
-                if (id == currentUsage.SessionId)
+                if (id == _sessionId)
                 {
                     currentListed = true;
-                    var cache = currentUsage.CacheSnapshot();
-                    document.CacheUsage = cache.Usage;
-                    document.CacheUsageSamples = cache.Samples;
-                    document.Activities = cache.Activities;
-                    document.ReasoningStats = reasoning;
+                    yield return ActiveDocument(document.UpdatedUtc);
                 }
-
-                yield return document;
+                else
+                {
+                    yield return document;
+                }
             }
 
             // A session not yet checkpointed may already have reported usage.
-            if (!currentListed && (reasoning.ReportedTokens.HasValue || currentUsage.CacheSnapshot().Usage is not null))
+            if (!currentListed && (_usage.ReasoningTokens.HasValue || Volatile.Read(ref _providerUsage).CacheSnapshot().Usage is not null))
             {
-                SessionDocument document;
-                lock (_childGate)
-                {
-                    lock (_usageGate)
-                    {
-                        document = CreateDocument();
-                    }
-                }
+                yield return ActiveDocument();
+            }
+        }
 
-                yield return document;
+        SessionDocument ActiveDocument(DateTimeOffset? updatedUtc = null)
+        {
+            lock (_childGate)
+            {
+                lock (_usageGate)
+                {
+                    // Stats need only tool names, never message bodies or attachment payloads.
+                    var active = new SessionDocument
+                    {
+                        Id = _sessionId, Workspace = _workspace.Root, CreatedUtc = _sessionCreatedUtc, UpdatedUtc = updatedUtc,
+                        Archive = _archive.Snapshot().OfType<ToolCall>()
+                            .Select(call => new SessionItemDocument { Kind = "tool_call", Name = call.Name }).ToList(),
+                        Children = _children.Snapshot().ToList()
+                    };
+                    PopulateStats(active);
+                    return active;
+                }
             }
         }
     }

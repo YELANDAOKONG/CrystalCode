@@ -7,7 +7,7 @@ namespace CrystalCode.Bridge.Hosting;
 
 /// <summary>
 /// Holds the structured values of the next report of one kind while a
-/// <c>_crystal/status</c>, <c>_crystal/stats</c>, or <c>_crystal/tools</c>
+/// <c>_crystal/status</c> or <c>_crystal/tools</c>
 /// request runs its command, so the request can answer with them. Disposing
 /// stops capturing.
 /// </summary>
@@ -27,12 +27,6 @@ internal sealed class ReportCapture(string kind, Action<ReportCapture> release) 
                 writer.WriteStartObject();
                 writer.WriteBoolean("full", status.Full);
                 CrystalWire.Status(writer, "status", status.Status);
-                writer.WriteEndObject();
-            },
-            ("stats", StatsReported stats) => writer =>
-            {
-                writer.WriteStartObject();
-                CrystalWire.Stats(writer, "report", stats.Report, stats.AllWorkspaces);
                 writer.WriteEndObject();
             },
             ("tools", ToolsListed tools) => writer =>

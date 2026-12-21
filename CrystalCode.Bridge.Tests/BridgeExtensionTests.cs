@@ -518,6 +518,34 @@ public sealed class BridgeExtensionTests
     }
 
     [Fact]
+    public async Task Stats_ReturnsGroupedActivityAndRejectsInvalidParameters()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false, ScriptedModel.TextRound("private reply")));
+        var id = await fixture.OpenAsync(Notified);
+        await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "hi" } } });
+        var page = (await fixture.RequestAsync("_crystal/stats", new
+        {
+            sessionId = id, scope = "session", days = 7, topTools = 2, kind = "round", limit = 1
+        })).GetProperty("result");
+        Assert.Equal("session", page.GetProperty("scope").GetString());
+        Assert.Equal(1, page.GetProperty("total").GetInt32());
+        Assert.Equal(1, page.GetProperty("report").GetProperty("userTurns").GetInt32());
+        var row = Assert.Single(page.GetProperty("activities").EnumerateArray());
+        Assert.Equal("round", row.GetProperty("kind").GetString());
+        Assert.Equal("Main", row.GetProperty("scope").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("httpAttempts").ValueKind);
+        Assert.Equal(1, row.GetProperty("firstTokenReports").GetInt32());
+        Assert.DoesNotContain("private reply", page.GetRawText());
+        var end = (await fixture.RequestAsync("_crystal/stats", new { sessionId = id, scope = "all", kind = "round", offset = 1 })).GetProperty("result");
+        Assert.Empty(end.GetProperty("activities").EnumerateArray());
+        Assert.True(end.GetProperty("report").GetProperty("allWorkspaces").GetBoolean());
+        var bad = await fixture.RequestAsync("_crystal/stats", new { sessionId = id, days = -1 });
+        Assert.Equal(-32602, bad.GetProperty("error").GetProperty("code").GetInt32());
+        var wrongType = await fixture.RequestAsync("_crystal/stats", new { sessionId = id, kind = 1 });
+        Assert.Equal(-32602, wrongType.GetProperty("error").GetProperty("code").GetInt32());
+    }
+
+    [Fact]
     public async Task Reports_AnswerWithStructuredValues()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));

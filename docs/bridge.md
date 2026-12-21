@@ -485,6 +485,12 @@ prompt cache totals in its text.
 `session/update` and are sent only to a client with
 `_meta.crystal.extensions`.
 
+`_crystal/stats` queries the engine without emitting a report notification or
+agent message. Clients that previously passed command fragments in `scope`
+should send structured fields instead: `"scope":"all","days":7,"topTools":5`
+replaces `"scope":"all 7d tools 5"`. Submit `/stats` through `session/prompt`
+when the command's display and report notification are wanted.
+
 Clients opting into extensions receive `_crystal/sessionStats` with the
 complete `sessionStats` object when it changes. The extension snapshot
 includes the same [session statistics](server.md#live-session-statistics).
@@ -849,7 +855,8 @@ JSON with the server's field names. An unknown `_crystal/*` method is
 | `_crystal/pursue/check {id}` | `GetPursueCheck`: `check` with identities, time, verdict, reason, next step, integer `evidence`, resolved `evidenceContent`, wait task ids, and usage, as in `crystal server`. Unknown id is `-32002` |
 | `_crystal/export {format, system}` | `TryExport` markdown or json; returns `fileName`, `mediaType`, `text` |
 | `_crystal/compact {full}` | `/compact` or `/compact full` |
-| `_crystal/status {full}`, `_crystal/stats {scope}`, `_crystal/tools` | the command, answered with the structured report values |
+| `_crystal/status {full}`, `_crystal/tools` | the command, answered with the structured report values |
+| `_crystal/stats` | Read-only [historical statistics](server.md#historical-statistics). Alongside `sessionId`, pass optional strings `scope`, `kind` and integers `days`, `topTools`, `offset`, `limit`. The result matches HTTP `GET /stats`. Invalid arguments return `-32602`. |
 | `_crystal/estimators/list` | Structured estimator choices under `estimators` |
 | `_crystal/estimator/get` | Active, configured and resolved choices, provider, model and restart flag |
 | `_crystal/estimator/set` | Alongside `sessionId`, send `type` and any `name` and `plugin` from a listed choice. Returns the same result as get |

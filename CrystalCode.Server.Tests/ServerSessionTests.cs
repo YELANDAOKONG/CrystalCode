@@ -107,6 +107,36 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
+    public async Task Stats_ReadsFilteredActivityWithoutPublishingAReport()
+    {
+        await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false, TextRound("private reply")));
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "private input" });
+        await events.WaitForAsync("turn.finished");
+
+        var page = await fixture.GetAsync(fixture.Http, "/stats?scope=session&days=7&topTools=2&kind=round&limit=1");
+        Assert.Equal("session", page.GetProperty("scope").GetString());
+        Assert.Equal(1, page.GetProperty("total").GetInt32());
+        Assert.Equal(1, page.GetProperty("report").GetProperty("userTurns").GetInt32());
+        var row = Assert.Single(page.GetProperty("activities").EnumerateArray());
+        Assert.Equal("round", row.GetProperty("kind").GetString());
+        Assert.Equal("Main", row.GetProperty("scope").GetString());
+        Assert.Equal(1, row.GetProperty("count").GetInt32());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("httpAttempts").ValueKind);
+        Assert.Equal(1, row.GetProperty("firstTokenReports").GetInt32());
+        Assert.DoesNotContain("private reply", page.GetRawText());
+        var end = await fixture.GetAsync(fixture.Http, "/stats?scope=all&kind=round&offset=1");
+        Assert.True(end.GetProperty("report").GetProperty("allWorkspaces").GetBoolean());
+        Assert.Empty(end.GetProperty("activities").EnumerateArray());
+        Assert.DoesNotContain("report.stats", events.Types());
+        foreach (var invalid in new[] { "scope=other", "days=0", "days=bad", "topTools=101", "offset=-1", "limit=501", "kind=other" })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Http.GetAsync("/stats?" + invalid)).StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Turn_StreamsEventsAndSnapshotHoldsTheConversation()
     {
         await using var fixture = await ServerFixture.StartAsync(new ScriptedModel(false, TextRound("Hello there.")));

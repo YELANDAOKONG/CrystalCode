@@ -28,6 +28,38 @@ internal static class QueryEndpoints
 {
     public static void Map(IEndpointRouteBuilder app, ServerContext server)
     {
+        app.MapGet("/stats", async Task<IResult> (HttpContext context) =>
+        {
+            var query = context.Request.Query;
+            string? Text(string name) => query.TryGetValue(name, out var value) ? value.ToString() : null;
+            int? Number(string name)
+            {
+                if (Text(name) is not { } text)
+                {
+                    return null;
+                }
+
+                return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+                    ? number : throw new ArgumentException(name + " must be an integer.");
+            }
+
+            try
+            {
+                var scope = Text("scope");
+                var days = Number("days");
+                var topTools = Number("topTools");
+                var kind = Text("kind");
+                var offset = Number("offset");
+                var limit = Number("limit");
+                return await Query(context, server,
+                    session => session.GetStats(scope, days, topTools, kind, offset, limit), WireWriter.StatsPage);
+            }
+            catch (ArgumentException exception)
+            {
+                return Json.Problem(400, exception.Message);
+            }
+        });
+
         app.MapGet("/sessions", async Task<IResult> (HttpContext context) =>
         {
             var all = string.Equals(context.Request.Query["all"].ToString(), "true", StringComparison.OrdinalIgnoreCase);

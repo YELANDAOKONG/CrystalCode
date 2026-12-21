@@ -300,7 +300,7 @@ it speculatively, and do not reserve types or configuration for it.
   define which limits may vary, at which scope, and how a larger limit
   interacts with context compaction.
 - Presentation of the engine's per-model and call-purpose activity breakdowns
-  in operator surfaces. See [BUSINESS.md](BUSINESS.md#pending-evaluation).
+  in the terminal. See [BUSINESS.md](BUSINESS.md#pending-evaluation).
 - Deferred questions. Not decided. A way for the model to ask a low-stakes
   question without stopping, continue on a stated default, and have the
   operator answer later. It would be a separate path beside the built-in

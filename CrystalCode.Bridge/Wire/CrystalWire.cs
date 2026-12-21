@@ -762,6 +762,45 @@ internal static class CrystalWire
         writer.WriteEndObject();
     }
 
+    public static void StatsPage(Utf8JsonWriter writer, SessionStatsPage page)
+    {
+        writer.WriteString("scope", page.Scope);
+        Stats(writer, "report", page.Report, page.Scope == "all");
+        writer.WriteNumber("offset", page.Offset);
+        writer.WriteNumber("limit", page.Limit);
+        writer.WriteNumber("total", page.Total);
+        writer.WriteStartArray("activities");
+        foreach (var row in page.Activities)
+        {
+            var key = row.Key;
+            writer.WriteStartObject();
+            writer.WriteString("day", key.Day.ToString("O"));
+            writer.WriteString("workspace", key.Workspace);
+            writer.WriteString("kind", key.Kind);
+            writer.WriteString("scope", key.Scope);
+            writer.WriteString("provider", key.Provider);
+            writer.WriteString("model", key.Model);
+            writer.WriteString("purpose", key.Purpose);
+            writer.WriteString("name", key.Name);
+            writer.WriteString("outcome", key.Outcome);
+            writer.WriteNumber("count", row.Count);
+            WriteUsageCount(writer, "inputTokens", row.InputTokens);
+            WriteUsageCount(writer, "outputTokens", row.OutputTokens);
+            WriteUsageCount(writer, "reasoningTokens", row.ReasoningTokens);
+            writer.WriteNumber("inputReports", row.InputReports);
+            writer.WriteNumber("outputReports", row.OutputReports);
+            writer.WriteNumber("reasoningReports", row.ReasoningReports);
+            WriteUsageCount(writer, "httpAttempts", row.HttpAttempts);
+            WriteUsageCount(writer, "durationTicks", row.DurationTicks);
+            WriteUsageCount(writer, "firstTokenTicks", row.FirstTokenTicks);
+            writer.WriteNumber("firstTokenReports", row.FirstTokenReports);
+            WriteUsageCount(writer, "beforeTokens", row.BeforeTokens);
+            WriteUsageCount(writer, "afterTokens", row.AfterTokens);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
     public static void Stats(Utf8JsonWriter writer, string name, SessionStatsReport report, bool allWorkspaces)
     {
         writer.WriteStartObject(name);

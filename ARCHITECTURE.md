@@ -3285,7 +3285,12 @@ estimates. No event bodies, tool arguments, replies or error text are copied.
 
 `SessionStatsCompiler` groups activity by UTC day, workspace, operation kind,
 scope, provider, model, purpose, name and outcome, retaining field coverage.
-These rows are internal, not new protocol fields. A day window includes starts
+`CodingSession.GetStats` reads these groups through the session runner for
+HTTP `GET /stats` and ACP `_crystal/stats`. Engine validates scope and bounds,
+filters and orders the groups, then pages them independently of report totals.
+Both adapters write the same fields explicitly. A query publishes no events;
+command reports and live snapshots do not carry historical pages.
+A day window includes starts
 from the cutoff through now. Turn, settled tool and logical round measurements
 supply window counts, with reasoning tracked separately across attempts.
 A session without samples can contribute its entire totals only if its lifetime

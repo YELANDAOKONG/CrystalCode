@@ -715,7 +715,9 @@ separate library with no terminal code. The product can:
   each session. Group measured usage by UTC day, workspace, provider, model,
   scope and purpose without saving prompt, response, tool or error content in
   the statistics. A date window uses operation starts rather than assigning
-  a multi-day session's total to its last update;
+  a multi-day session's total to its last update. Server and Bridge clients
+  can read paged activity groups and report totals for the active session,
+  current workspace or all workspaces without submitting a command;
 - show saved cache reads, writes, optional write lifetimes, and a
   token-weighted cache read rate in `/stats`. The rate uses the requests
   that report both a valid input total and a cache read count. A date
@@ -1378,8 +1380,7 @@ question. No change is scheduled, and a later decision may revisit it. Such a
 decision must define which limits may vary, at which scope, and how a larger
 limit interacts with context compaction.
 
-Presentation of the engine's detailed activity breakdowns in operator
-surfaces is under consideration.
+Presentation of detailed activity breakdowns in the terminal is under consideration.
 
 Deferred questions are under consideration and are not decided. The idea is
 that the model can ask a low-stakes question without stopping, continue on a

@@ -72,6 +72,7 @@ public sealed class BridgeParityTests
         ["SessionId"] = "The ACP session id",
         ["MoveSession"] = "_crystal/session/set_category",
         ["ListSavedSessions"] = "session/list reads the store for any cwd",
+        ["GetStats"] = "_crystal/stats",
         ["ListEstimators"] = "_crystal/estimators/list",
         ["GetEstimator"] = "_crystal/estimator/get",
         ["SetEstimator"] = "_crystal/estimator/set",

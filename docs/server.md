@@ -346,6 +346,7 @@ form. Send exactly one of `content` and `text`.
 | `GET /health` | none | `state` and `startedUtc` (when this server process started, UTC) |
 | `GET /info` | observe | Build identity, `startedUtc`, capability lists (event types, operations, slash commands, interaction kinds, `sessionCategories` for saved sessions), session id, workspace |
 | `GET /session/stats` | observe | Current `sessionStats` and `lastSeq` without conversation history |
+| `GET /stats` | observe | [Historical statistics](#historical-statistics) and paged daily activity groups |
 | `GET /snapshot` | observe | Session state, `lastSeq`, pending interactions, server state |
 | `GET /events?after=<seq>` | observe | Event stream; honors `Last-Event-ID` |
 | `POST /input` | operate | `{"content":[...]}` for a structured prompt or follow-up. `{"text":"..."}` also handles slash commands and empty input. Returns `accepted` (false when the engine refused the input), `pending` (a setting was recorded for the next turn), `error` (the refusal text or null), `turnActive`, and `quit` |
@@ -636,6 +637,41 @@ provider's parsed HTTP error message. `text` is the readable
 multi-line rendering. It ends the live round and appends a conversation item
 with `kind: "turn_failure"`, `text`, and `failure`; snapshots and conversation
 replay preserve the same data.
+
+## Historical statistics
+
+`GET /stats?scope=current&days=7&kind=round&offset=0&limit=100` reads the
+engine directly. In web mode use `/api/stats`. It needs only `observe` and
+never runs a slash command or publishes `report.stats`. Invalid parameter
+values return HTTP 400. Bridge uses the same fields on `_crystal/stats`.
+
+| Parameter | Meaning |
+| --- | --- |
+| `scope` | `session` for the active session only, `current` (default) for the current workspace, or `all` for all workspaces |
+| `days` | Rolling window of 1–36500 days through now, inclusive. Omit for all time. |
+| `topTools` | Number of tool names in the report, 1–100, default 10 |
+| `kind` | Optional activity filter: `session`, `turn`, `request`, `round`, `retry`, `tool`, `agent`, `compaction` |
+| `offset`, `limit` | Zero-based group offset (default 0) and page size (1–500, default 100) |
+
+The response contains `scope`, `report` (the historical command totals plus
+`allWorkspaces`), `activities`, `offset`, `limit` and `total`. `total` counts
+matching groups before pagination. `kind`, `offset` and `limit` never change
+`report`. Pages are fresh reads, not a frozen cursor. Rows sort by UTC `day`
+(`YYYY-MM-DD`) descending, then by the remaining grouping fields in ordinal
+order: `workspace`, `kind`, `scope` (Main, Child or Auxiliary), `provider`,
+`model`, `purpose`, `name`, `outcome`. Non-applicable dimensions are null.
+
+Each row gives `count` and nullable sums `inputTokens`, `outputTokens`,
+`reasoningTokens`, `httpAttempts`, `durationTicks`, `firstTokenTicks`,
+`beforeTokens`, `afterTokens`. `inputReports`, `outputReports`,
+`reasoningReports` and `firstTokenReports` count measurements, including
+reported zeros. A tick is 100 ns. For mean first-token latency in ms divide
+`firstTokenTicks` by `firstTokenReports` and by 10000 when coverage is positive.
+Use `request` for provider usage and `round` for logical calls; **do not sum
+both**. Tool time includes approval and batch waits, retry time is scheduled
+backoff, and compaction token counts are estimates. Rows include only recorded
+activity, so older session totals can exist without rows. Use `/session/stats`
+for the live snapshot rather than repeatedly reading historical pages.
 
 ## Live session statistics
 
