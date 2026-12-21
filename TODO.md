@@ -299,9 +299,8 @@ it speculatively, and do not reserve types or configuration for it.
   configurable and are not part of this question. A later decision must
   define which limits may vary, at which scope, and how a larger limit
   interacts with context compaction.
-- Per-model and call-purpose usage statistics. The existing `/stats` session
-  totals and historical cache report aggregate across both. Further usage
-  breakdowns are undecided. See [BUSINESS.md](BUSINESS.md#pending-evaluation).
+- Presentation of the engine's per-model and call-purpose activity breakdowns
+  in operator surfaces. See [BUSINESS.md](BUSINESS.md#pending-evaluation).
 - Deferred questions. Not decided. A way for the model to ask a low-stakes
   question without stopping, continue on a stated default, and have the
   operator answer later. It would be a separate path beside the built-in

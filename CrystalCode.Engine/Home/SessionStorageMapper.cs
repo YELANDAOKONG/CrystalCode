@@ -69,6 +69,7 @@ internal static class SessionStorageMapper
             CacheWrites = WriteCacheWrites(document.CacheUsage?.WritesByLifetime),
             CacheSamples = samples.Select(WriteSample).ToArray(),
             Children = document.Children.Select(WriteChild).ToArray(),
+            Activities = document.Activities,
             Metrics = document.Metrics is { } metrics ? new SessionMetricsEntity
             {
                 FirstTokenTicks = metrics.FirstTokenTicks,
@@ -158,6 +159,7 @@ internal static class SessionStorageMapper
                 header.CumulativeInputTokens,
                 header.CumulativeOutputTokens,
                 header.CumulativeReasoningTokens),
+            Activities = session.Activities.ToImmutableList(),
             Metrics = session.Metrics is { } metrics ? new SessionMetrics
             {
                 FirstTokenTicks = metrics.FirstTokenTicks,

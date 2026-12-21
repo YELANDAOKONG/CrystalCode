@@ -58,6 +58,7 @@ internal static class SessionWriter
             db.ReasoningTotals.Add(reasoning);
         }
 
+        SaveActivities(db, id, session.Activities);
         SaveCache(db, id, session);
         SavePursuit(db, id, session.Pursuit);
         db.SaveChanges();
@@ -148,6 +149,15 @@ internal static class SessionWriter
             db.TranscriptItems,
             db.TranscriptItems.Where(row => row.SessionId == id && row.ChildId == childId && row.Stream == stream),
             items);
+    }
+
+    private static void SaveActivities(SessionDbContext db, string id, IReadOnlyList<ActivitySample> activities)
+    {
+        var rows = activities.Select((activity, position) => activity with
+        {
+            SessionId = id, Position = position, Hash = RowHashes.Of(activity)
+        }).ToArray();
+        SequenceSync.Apply(db.Activities, db.Activities.Where(row => row.SessionId == id), rows);
     }
 
     private static void SaveCache(SessionDbContext db, string id, StoredSession session)

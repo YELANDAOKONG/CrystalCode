@@ -22,6 +22,7 @@ internal static class SessionStatsCompiler
         var cacheTrackedSessions = 0;
         SessionCacheUsage? cacheUsage = null;
         var samples = new List<SessionCacheUsageSample>();
+        var activities = new ActivitySummary.Builder();
         var sessionsCount = 0;
         var input = 0L;
         var output = 0L;
@@ -41,13 +42,62 @@ internal static class SessionStatsCompiler
                 cacheUsage = cacheUsage is null ? cache : cacheUsage.Add(cache);
             }
 
+            var selected = session.Activities.Where(sample => cutoff is null ||
+                (sample.StartedUtc >= cutoff && sample.StartedUtc <= now)).ToArray();
+            foreach (var sample in selected)
+            {
+                activities.Include(session.Workspace, sample);
+            }
+
             var timestamp = session.UpdatedUtc ?? session.CreatedUtc;
-            if (cutoff is not null && timestamp is not null && timestamp < cutoff.Value)
+            if (cutoff is not null && selected.Length == 0 && (timestamp < cutoff || timestamp > now))
             {
                 continue;
             }
 
             sessionsCount++;
+            if (cutoff is not null && (session.Activities.Count != 0 || session.CreatedUtc is null || session.CreatedUtc < cutoff))
+            {
+                // Only the dated portion can be attributed to this window. Provider callbacks
+                // are a separate measurement of the same work, not additional logical rounds.
+                var rounds = selected.Where(sample => sample.Kind == "round").ToArray();
+                userTurns += selected.Count(sample => sample.Kind == "turn");
+                modelCalls += rounds.Length;
+                foreach (var tool in selected.Where(sample => sample.Kind == "tool"))
+                {
+                    toolCalls++;
+                    if (tool.Name is { Length: > 0 } name)
+                    {
+                        toolUsage[name] = toolUsage.GetValueOrDefault(name) + 1;
+                    }
+                }
+
+                if (rounds.Length > 0 && rounds.All(round => round.InputTokens.HasValue && round.OutputTokens.HasValue))
+                {
+                    var roundInput = rounds.Sum(round => round.InputTokens.GetValueOrDefault());
+                    var roundOutput = rounds.Sum(round => round.OutputTokens.GetValueOrDefault());
+                    input += roundInput;
+                    output += roundOutput;
+                    totals.Add(roundInput + roundOutput);
+                }
+
+                if (rounds.Any(round => round.ReasoningTokens.HasValue))
+                {
+                    reasoning += rounds.Sum(round => round.ReasoningTokens.GetValueOrDefault());
+                    reasoningTrackedSessions++;
+                }
+
+                if (selected.Length > 0)
+                {
+                    var start = selected.Min(sample => sample.StartedUtc);
+                    var end = selected.Max(sample => sample.StartedUtc);
+                    earliest = earliest is null || start < earliest ? start : earliest;
+                    latest = latest is null || end > latest ? end : latest;
+                }
+
+                continue;
+            }
+
             userTurns += Math.Max(0, session.UserTurns);
             modelCalls += Math.Max(0, session.ModelCalls);
             toolCalls += Math.Max(0, session.ToolCalls);
@@ -121,6 +171,7 @@ internal static class SessionStatsCompiler
             latest,
             top)
         {
+            Activities = activities.Build(),
             TokenTrackedSessions = totals.Count,
             ReasoningTrackedSessions = reasoningTrackedSessions,
             CacheTrackedSessions = cacheTrackedSessions,

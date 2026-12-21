@@ -710,6 +710,12 @@ separate library with no terminal code. The product can:
   session's input and output totals are unknown, and shows how many sessions
   supplied a count. A new fork contributes the counts reported by its own
   requests;
+- keep structured, dated measurements of provider requests, logical rounds,
+  scheduled retries, turns, tool results, child runs and main compactions with
+  each session. Group measured usage by UTC day, workspace, provider, model,
+  scope and purpose without saving prompt, response, tool or error content in
+  the statistics. A date window uses operation starts rather than assigning
+  a multi-day session's total to its last update;
 - show saved cache reads, writes, optional write lifetimes, and a
   token-weighted cache read rate in `/stats`. The rate uses the requests
   that report both a valid input total and a cache read count. A date
@@ -1372,9 +1378,8 @@ question. No change is scheduled, and a later decision may revisit it. Such a
 decision must define which limits may vary, at which scope, and how a larger
 limit interacts with context compaction.
 
-Further token and model usage breakdowns are under consideration. The
-historical cache summary and existing session totals aggregate across models
-and call purposes. Per-model and call-purpose statistics are undecided.
+Presentation of the engine's detailed activity breakdowns in operator
+surfaces is under consideration.
 
 Deferred questions are under consideration and are not decided. The idea is
 that the model can ask a low-stakes question without stopping, continue on a

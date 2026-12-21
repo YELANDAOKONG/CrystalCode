@@ -6,7 +6,7 @@ namespace CrystalCode.Storage.Sessions.Interfaces;
 /// </summary>
 public interface ISequenceRow : ISessionOwned
 {
-    int Position { get; set; }
+    int Position { get; }
 
-    long Hash { get; set; }
+    long Hash { get; }
 }

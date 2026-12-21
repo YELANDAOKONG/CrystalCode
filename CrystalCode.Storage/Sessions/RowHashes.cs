@@ -38,6 +38,14 @@ internal static class RowHashes
         return hash.Complete();
     }
 
+    public static long Of(ActivitySample sample) => new ContentHash()
+        .Add(sample.Kind).Add(sample.StartedUtc).Add(sample.TurnId).Add(sample.ChildId)
+        .Add(sample.Scope).Add(sample.Provider).Add(sample.Model).Add(sample.Purpose)
+        .Add(sample.Thinking).Add(sample.Tier).Add(sample.Speed).Add(sample.Name).Add(sample.Outcome)
+        .Add(sample.DurationTicks).Add(sample.FirstTokenTicks).Add(sample.InputTokens)
+        .Add(sample.OutputTokens).Add(sample.ReasoningTokens).Add(sample.HttpAttempts)
+        .Add(sample.Retries).Add(sample.BeforeTokens).Add(sample.AfterTokens).Complete();
+
     public static long Of(CacheSampleEntity sample)
     {
         var hash = new ContentHash();

@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Tools;
+using CrystalCode.Storage.Sessions;
 
 namespace CrystalCode.Engine.Home;
 
@@ -56,6 +57,8 @@ public sealed class SessionDocument
     public int ModelCalls { get; set; }
 
     public int ToolCalls { get; set; }
+
+    public ImmutableList<ActivitySample> Activities { get; set; } = [];
 
     public SessionMetrics? Metrics { get; set; }
 

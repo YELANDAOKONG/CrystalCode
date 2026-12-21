@@ -19,6 +19,8 @@ public sealed record SessionStatsReport(
     DateTimeOffset? Latest,
     IReadOnlyList<SessionToolCount> TopTools)
 {
+    internal IReadOnlyList<ActivitySummary> Activities { get; init; } = [];
+
     public int? TokenTrackedSessions { get; init; }
 
     public int? ReasoningTrackedSessions { get; init; }

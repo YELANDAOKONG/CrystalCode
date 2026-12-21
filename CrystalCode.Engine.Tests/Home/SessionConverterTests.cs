@@ -161,6 +161,7 @@ public sealed class SessionConverterTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
+    [InlineData(7)]
     public void Convert_ReadsEarlierSchemasWithoutUpgradingTheSource(int version)
     {
         using var root = new TemporaryHome();
@@ -181,7 +182,11 @@ public sealed class SessionConverterTests
         {
             ExecuteSql(database, "ALTER TABLE Sessions DROP COLUMN Source; ALTER TABLE Sessions DROP COLUMN Category;");
         }
-        ExecuteSql(database, $"DROP TABLE SessionMetrics; PRAGMA user_version = {version};");
+        if (version < 7)
+        {
+            ExecuteSql(database, "DROP TABLE SessionMetrics;");
+        }
+        ExecuteSql(database, $"DROP TABLE Activities; PRAGMA user_version = {version};");
 
         var result = SessionConverter.Convert(root.Home, SessionStorageKind.Sqlite, SessionStorageKind.Json);
 
@@ -189,7 +194,8 @@ public sealed class SessionConverterTests
         Assert.Empty(result.Errors);
         Assert.Equal((long)version, ExecuteSql(database, "PRAGMA user_version;"));
         Assert.Equal(version < 6 ? 0L : 1L, ExecuteSql(database, "SELECT COUNT(*) FROM pragma_table_info('Sessions') WHERE name = 'Source';"));
-        Assert.Equal(0L, ExecuteSql(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'SessionMetrics';"));
+        Assert.Equal(version < 7 ? 0L : 1L, ExecuteSql(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'SessionMetrics';"));
+        Assert.Equal(0L, ExecuteSql(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'Activities';"));
         var json = new SessionStore(root.Home, new SessionStorageOptions(SessionStorageKind.Json));
         Assert.True(json.TryLoad("legacy", out var copied));
         Assert.Equal("preserved", copied.Items[0].Text);

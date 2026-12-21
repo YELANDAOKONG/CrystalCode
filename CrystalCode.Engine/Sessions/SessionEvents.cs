@@ -26,19 +26,54 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
         }
     }
 
-    public void RestoreMetrics(SessionMetrics? saved)
+    public string? TurnId
     {
-        lock (_eventGate)
+        get
         {
-            _metrics = new(saved);
+            lock (_eventGate)
+            {
+                return _metrics.TurnId;
+            }
         }
     }
 
-    public void RecordCompaction()
+    public void StartTurn(string provider, string model, string mode)
     {
         lock (_eventGate)
         {
-            _metrics.Compacted(_clock.Elapsed, DateTimeOffset.UtcNow);
+            _metrics.StartTurn(_clock.Elapsed, provider, model, mode);
+        }
+    }
+
+    public void FinishTurn(string outcome)
+    {
+        lock (_eventGate)
+        {
+            _metrics.FinishTurn(outcome, _clock.Elapsed);
+        }
+    }
+
+    public void RestoreMetrics(SessionMetrics? saved, SessionActivityLedger activities)
+    {
+        lock (_eventGate)
+        {
+            _metrics = new(saved, activities);
+        }
+    }
+
+    public void RecordCompaction(long before, long after)
+    {
+        lock (_eventGate)
+        {
+            _metrics.Compacted(_clock.Elapsed, DateTimeOffset.UtcNow, before, after);
+        }
+    }
+
+    public void RecordReasoning(Guid invocation, long tokens)
+    {
+        lock (_eventGate)
+        {
+            _metrics.RecordReasoning(invocation, tokens);
         }
     }
 
@@ -94,7 +129,7 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
         // so a slow child or auxiliary call cannot publish an older snapshot.
         lock (_eventGate)
         {
-            var (usage, samples) = Volatile.Read(ref ledger).CacheSnapshot();
+            var (usage, samples, _) = Volatile.Read(ref ledger).CacheSnapshot();
             if (!ReferenceEquals(usage, _publishedCacheUsage))
             {
                 _publishedCacheUsage = usage;

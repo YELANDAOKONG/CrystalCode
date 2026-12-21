@@ -74,8 +74,9 @@ public sealed class SessionSchemaTests
         using var home = new TemporaryHome();
         var database = CreateDatabase(home);
         Assert.Empty(database.ListIds());
-        // Leave SessionMetrics in place to force the final CREATE TABLE to fail.
+        // Leave Activities in place to force the final CREATE TABLE to fail.
         Execute(database, """
+            DROP TABLE SessionMetrics;
             ALTER TABLE Sessions DROP COLUMN Source;
             ALTER TABLE Sessions DROP COLUMN Category;
             PRAGMA user_version = 5;

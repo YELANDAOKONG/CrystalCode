@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Storage.Sessions;
 
 namespace CrystalCode.Engine.Sessions;
 
@@ -8,31 +9,36 @@ internal sealed class ProviderUsageLedger
 {
     private readonly object _gate = new();
     private readonly Dictionary<(string Scope, string Provider, string Model), ProviderUsageSummary> _summaries = [];
-    private readonly SessionCacheUsageLedger _sessionCache;
+    public SessionActivityLedger Activities { get; }
 
     public ProviderUsageLedger(
-        string sessionId, SessionCacheUsage? cacheUsage = null, ImmutableList<SessionCacheUsageSample>? cacheSamples = null)
-        : this(sessionId, new SessionCacheUsageLedger(cacheUsage, cacheSamples))
+        string sessionId, SessionCacheUsage? cacheUsage = null, ImmutableList<SessionCacheUsageSample>? cacheSamples = null,
+        ImmutableList<ActivitySample>? activities = null)
+        : this(sessionId, new SessionActivityLedger(cacheUsage, cacheSamples, activities))
     {
     }
 
-    private ProviderUsageLedger(string sessionId, SessionCacheUsageLedger sessionCache)
+    private ProviderUsageLedger(string sessionId, SessionActivityLedger activities)
     {
         SessionId = sessionId;
-        _sessionCache = sessionCache;
+        Activities = activities;
     }
 
     public object TurnIdentity { get; } = new();
 
     public string SessionId { get; }
 
-    public ProviderUsageLedger NextTurn() => new(SessionId, _sessionCache);
+    public ProviderUsageLedger NextTurn() => new(SessionId, Activities);
 
-    public (SessionCacheUsage? Usage, ImmutableList<SessionCacheUsageSample>? Samples) CacheSnapshot() =>
-        _sessionCache.Snapshot();
+    public (SessionCacheUsage? Usage, ImmutableList<SessionCacheUsageSample>? Samples, ImmutableList<ActivitySample> Activities) CacheSnapshot() =>
+        Activities.Snapshot();
 
-    public void Record(string scope, string provider, string model, ProviderRequestUsage usage, DateTimeOffset? startedUtc = null)
+    public void Record(ActivitySample request, ProviderRequestUsage usage)
     {
+        var (scope, provider, model) = (request.Scope, request.Provider, request.Model);
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        ArgumentException.ThrowIfNullOrEmpty(provider);
+        ArgumentException.ThrowIfNullOrEmpty(model);
         lock (_gate)
         {
             var key = (scope, provider, model);
@@ -68,8 +74,12 @@ internal sealed class ProviderUsageLedger
                     coverage.UncachedInputTokens + Reported(usage.UncachedInputTokens)),
                 CacheWritesByLifetime = ProviderCacheWriteUsage.Add(previous.CacheWritesByLifetime, writes ?? [])
             };
-            _sessionCache.Record(new SessionCacheUsageSample(
-                startedUtc ?? DateTimeOffset.UtcNow,
+            Activities.Record(request with
+            {
+                HttpAttempts = usage.HttpAttempts,
+                InputTokens = usage.InputTokens, OutputTokens = usage.OutputTokens, ReasoningTokens = usage.ReasoningTokens
+            }, new SessionCacheUsageSample(
+                request.StartedUtc,
                 usage.InputTokens,
                 usage.CacheReadTokens,
                 usage.CacheWriteTokens,

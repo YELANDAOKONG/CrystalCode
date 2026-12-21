@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -43,6 +44,7 @@ using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Engine.Sessions.Pursue.Interfaces;
 using CrystalCode.Engine.Sessions.Transcripts;
 using CrystalCode.Engine.Skills;
+using CrystalCode.Storage.Sessions;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Web;
 using CrystalCode.Engine.Tools.External;
@@ -1066,6 +1068,7 @@ public sealed class CodingSession : ITurnObserver
         _home = home;
         _fileRequests = new MultimodalFileRequests(home.Root);
         _providerUsage = new ProviderUsageLedger(sessionLock.Id);
+        _events.RestoreMetrics(null, _providerUsage.Activities);
         _modes = ModeCatalog.Load(home, _workspace.Root);
         _skillDiscovery = SkillDiscovery.Create(home);
         _modelView = new PluginModelView(CurrentPluginModel, CurrentPluginReview);
@@ -1104,6 +1107,7 @@ public sealed class CodingSession : ITurnObserver
         }
         else
         {
+            RecordSessionActivity("created");
             BindReviewConversation();
             RebuildExecutors();
         }
@@ -2445,6 +2449,7 @@ public sealed class CodingSession : ITurnObserver
             _media.DiscardDrafts(_archive, _transcript);
             if (HasConversation())
             {
+                RecordSessionActivity("closed");
                 SaveSession();
                 return new SessionClosure(_sessionId, true, ResumeHint.ForSaved(_sessionId));
             }
@@ -5109,13 +5114,19 @@ public sealed class CodingSession : ITurnObserver
         var parent = ledger.SessionId;
         var child = _events.Child?.Document.Id;
         var scope = auxiliary ? "Auxiliary" : child is null ? "Main" : "Child";
-        var startedUtc = DateTimeOffset.UtcNow;
+        var request = new ActivitySample("request", DateTimeOffset.UtcNow)
+        {
+            Scope = scope, Provider = settings.Provider.Value, Model = settings.Model, Purpose = purpose.ToString(),
+            ChildId = child, TurnId = _events.TurnId, Tier = settings.ServiceTier, Speed = settings.Speed,
+            Thinking = ReferenceEquals(settings, _settings) ? _thinkingEffort.Value : settings.ThinkingEffort.Value
+        };
+        var start = Stopwatch.GetTimestamp();
         return new ProviderRequestContext(
             child ?? parent,
             child is null ? null : parent,
             usage =>
             {
-                ledger.Record(scope, settings.Provider.Value, settings.Model, usage, startedUtc);
+                ledger.Record(request with { DurationTicks = Stopwatch.GetElapsedTime(start).Ticks }, usage);
                 PublishCacheUsage();
             },
             IsAuxiliary: auxiliary)
@@ -5910,7 +5921,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (outcome.Kind == CompactionKind.Applied)
         {
-            _events.RecordCompaction();
+            _events.RecordCompaction(TokenEstimator.Items(transcript), TokenEstimator.Items(outcome.Transcript));
             // The retained tail can keep the anchored item, but the report
             // counted text that is now folded into the summary.
             _contextAnchor = null;
@@ -5996,6 +6007,12 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
+    private void RecordSessionActivity(string outcome) =>
+        _providerUsage.Activities.Record(new ActivitySample("session", DateTimeOffset.UtcNow)
+        {
+            Name = _entrySource, Outcome = outcome
+        });
+
     private void SaveSession()
     {
         lock (_childGate)
@@ -6073,6 +6090,7 @@ public sealed class CodingSession : ITurnObserver
                 ? _usage.CheckpointTotal(_ledger)
                 : _ledger.CumulativeUsage),
             Metrics = _events.Metrics,
+            Activities = cache.Activities,
             ReasoningStats = new SessionReasoningStats(_usage.ReasoningTokens),
             CacheUsage = cache.Usage,
             CacheUsageSamples = cache.Samples,
@@ -6110,7 +6128,8 @@ public sealed class CodingSession : ITurnObserver
         _children.Clear();
         ReleaseChildClients();
         _ledger.Clear();
-        _events.RestoreMetrics(null);
+        _events.RestoreMetrics(null, _providerUsage.Activities);
+        RecordSessionActivity("created");
         _usage.ReasoningTokens = null;
         _todos.Clear();
         _pursue = null;
@@ -6506,9 +6525,10 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var workspaceRoot = options.IncludeAllWorkspaces ? null : _workspace.Root;
+        var now = DateTimeOffset.UtcNow;
         var report = SessionStatsCompiler.Compile(
             ReadStatsSessions(),
-            DateTimeOffset.UtcNow,
+            now,
             options.WindowDays,
             options.TopTools);
         Publish(new StatsReported(report, options.IncludeAllWorkspaces));
@@ -6516,7 +6536,8 @@ public sealed class CodingSession : ITurnObserver
         IEnumerable<SessionDocument> ReadStatsSessions()
         {
             var currentListed = false;
-            foreach (var (id, document) in _sessionStore.ReadForStats(workspaceRoot, options.WindowDays))
+            DateTimeOffset? cutoff = options.WindowDays is int days ? now.AddDays(-days) : null;
+            foreach (var (id, document) in _sessionStore.ReadForStats(workspaceRoot, cutoff))
             {
                 if (id == currentUsage.SessionId)
                 {
@@ -6524,6 +6545,7 @@ public sealed class CodingSession : ITurnObserver
                     var cache = currentUsage.CacheSnapshot();
                     document.CacheUsage = cache.Usage;
                     document.CacheUsageSamples = cache.Samples;
+                    document.Activities = cache.Activities;
                     document.ReasoningStats = reasoning;
                 }
 
@@ -6577,7 +6599,7 @@ public sealed class CodingSession : ITurnObserver
         }
         else
         {
-            Volatile.Write(ref _providerUsage, new ProviderUsageLedger(_sessionId, document.CacheUsage, document.CacheUsageSamples));
+            Volatile.Write(ref _providerUsage, new ProviderUsageLedger(_sessionId, document.CacheUsage, document.CacheUsageSamples, document.Activities));
             Volatile.Write(ref _savedCacheUsage, document.CacheUsage);
         }
         _sessionCreatedUtc = document.CreatedUtc ?? DateTimeOffset.UtcNow;
@@ -6625,7 +6647,8 @@ public sealed class CodingSession : ITurnObserver
             Math.Max(0, document.ToolCalls),
             SessionMapper.ReadUsage(document.Usage),
             SessionMapper.ReadUsage(document.CumulativeUsage));
-        _events.RestoreMetrics(document.Metrics);
+        _events.RestoreMetrics(document.Metrics, _providerUsage.Activities);
+        RecordSessionActivity(forked ? "forked" : "resumed");
         _usage.ReasoningTokens = SessionMapper.ReadReasoningStats(document);
         _queue.Clear();
         BindReviewConversation();
@@ -8935,6 +8958,7 @@ public sealed class CodingSession : ITurnObserver
         {
             _recall.Open(user, content, CurrentOrigin, _transcript.Count, turnSource);
         }
+        _events.StartTurn(_settings.Provider.Value, _settings.Model, CurrentModeName());
         Publish(new TurnStarted());
         CheckpointSession();
         using (BeginOrigin(null))
@@ -9901,6 +9925,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var stop = result?.StopReason ?? TurnStopReason.Failed;
+        _events.FinishTurn(stop.Value);
         _lastStop = stop;
         if (_pursue is { Status: PursueStatus.Active } unfinished)
         {
@@ -10120,7 +10145,11 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    void ITurnObserver.OnReasoningUsed(long tokens) => _usage.RecordReasoning(tokens);
+    void ITurnObserver.OnReasoningUsed(long tokens)
+    {
+        _usage.RecordReasoning(tokens);
+        _events.RecordReasoning(Guid.Empty, tokens);
+    }
 
     void ITurnObserver.OnUsageUpdated(TokenUsage? contextUsage, TokenUsage? turnCumulativeUsage)
     {

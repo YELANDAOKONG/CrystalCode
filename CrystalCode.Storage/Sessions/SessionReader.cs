@@ -11,7 +11,7 @@ internal static class SessionReader
 
     public static StoredSession? Load(
         SessionDbContext db, string id, bool includeContentParts = true, bool includeReasoningTotals = true,
-        bool includeClassification = true, bool includeMetrics = true)
+        bool includeClassification = true, bool includeMetrics = true, bool includeActivities = true)
     {
         // Conversion opens older databases read-only and cannot add the missing columns.
         var headers = includeClassification
@@ -74,6 +74,7 @@ internal static class SessionReader
                 : null,
             CacheTotals = db.CacheTotals.AsNoTracking().SingleOrDefault(row => row.SessionId == id),
             CacheWrites = Ordered(db.CacheWrites.Where(row => row.SessionId == id), static row => row.Position),
+            Activities = includeActivities ? Ordered(db.Activities.Where(row => row.SessionId == id), static row => row.Position) : [],
             CacheSamples = LoadSamples(db, id),
             Pursuit = LoadPursuit(db, id)
         };
@@ -123,6 +124,12 @@ internal static class SessionReader
             sample.Writes = [.. sampleWrites[(sample.SessionId, sample.Position)]];
         }
 
+        var activities = (
+            from activity in db.Activities.AsNoTracking()
+            join session in listed on activity.SessionId equals session.Id
+            where samplesSince == null || activity.StartedUtc >= samplesSince
+            orderby activity.Position
+            select activity).ToLookup(static activity => activity.SessionId);
         var samplesBySession = samples.ToLookup(static sample => sample.SessionId);
         var tools = (
             from item in db.TranscriptItems.AsNoTracking()
@@ -142,6 +149,7 @@ internal static class SessionReader
                     entry.Reasoning,
                     totals.GetValueOrDefault(id),
                     [.. writes[id]],
+                    [.. activities[id]],
                     [.. samplesBySession[id]],
                     toolsBySession[id]
                         .Where(call => !string.IsNullOrWhiteSpace(call.Name))

@@ -12,5 +12,6 @@ public sealed record StoredSessionStats(
     ReasoningTotalsEntity? ReasoningTotals,
     CacheTotalsEntity? CacheTotals,
     IReadOnlyList<CacheWriteEntity> CacheWrites,
+    IReadOnlyList<ActivitySample> Activities,
     IReadOnlyList<CacheSampleEntity> CacheSamples,
     IReadOnlyDictionary<string, int> ToolCounts);

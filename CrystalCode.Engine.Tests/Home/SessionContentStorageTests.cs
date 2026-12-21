@@ -68,6 +68,7 @@ public sealed class SessionContentStorageTests
             command.CommandText = """
                 ALTER TABLE Sessions DROP COLUMN Source;
                 ALTER TABLE Sessions DROP COLUMN Category;
+                DROP TABLE "Activities";
                 DROP TABLE "SessionMetrics";
                 DROP TABLE "ReasoningTotals";
                 DROP TABLE "TranscriptContentParts";

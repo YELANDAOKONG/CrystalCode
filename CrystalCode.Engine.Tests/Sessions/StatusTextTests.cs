@@ -5,6 +5,7 @@ using Crystal;
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Storage.Sessions;
 
 using Xunit;
 
@@ -16,12 +17,13 @@ public sealed class StatusTextTests
     public void RequestUsageRows_ShowCoverageForKnownAndMissingFieldsSeparately()
     {
         var ledger = new ProviderUsageLedger("session");
-        ledger.Record("Main", "relay", "model", new ProviderRequestUsage(2, InputTokens: 100, CacheReadTokens: 0)
+        var request = new ActivitySample("request", DateTimeOffset.UtcNow) { Scope = "Main", Provider = "relay", Model = "model" };
+        ledger.Record(request, new ProviderRequestUsage(2, InputTokens: 100, CacheReadTokens: 0)
         {
             CacheWritesByLifetime = ImmutableDictionary<int, long>.Empty.Add(300, 5)
         });
-        ledger.Record("Main", "relay", "model", new ProviderRequestUsage(1, InputTokens: 50));
-        ledger.Record("Main", "relay", "model", new ProviderRequestUsage(1));
+        ledger.Record(request, new ProviderRequestUsage(1, InputTokens: 50));
+        ledger.Record(request, new ProviderRequestUsage(1));
 
         var usage = Assert.Single(ledger.Snapshot());
         Assert.Equal(3, usage.RequestCount);

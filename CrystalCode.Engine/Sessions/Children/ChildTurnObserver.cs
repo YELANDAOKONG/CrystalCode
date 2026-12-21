@@ -220,5 +220,9 @@ internal sealed class ChildTurnObserver(
         Emit(new UsageChanged(_latestUsage, cumulative, ContextWindow, true));
     }
 
-    public void OnReasoningUsed(long tokens) => usage.RecordReasoning(tokens);
+    public void OnReasoningUsed(long tokens)
+    {
+        usage.RecordReasoning(tokens);
+        events.RecordReasoning(invocation, tokens);
+    }
 }

@@ -457,7 +457,7 @@ public sealed class SessionStore
 
     internal IEnumerable<(string Id, SessionDocument Document)> ReadForStats(
         string? workspaceRoot,
-        int? windowDays = null)
+        DateTimeOffset? cutoff = null)
     {
         if (_options.SearchAllBackends)
         {
@@ -466,8 +466,8 @@ public sealed class SessionStore
                 ? SessionStorageKind.Json
                 : SessionStorageKind.Sqlite;
             var other = new SessionStore(_home, new SessionStorageOptions(otherKind));
-            foreach (var entry in selected.ReadForStats(workspaceRoot, windowDays)
-                .Concat(other.ReadForStats(workspaceRoot, windowDays))
+            foreach (var entry in selected.ReadForStats(workspaceRoot, cutoff)
+                .Concat(other.ReadForStats(workspaceRoot, cutoff))
                 .GroupBy(static entry => entry.Id, StringComparer.Ordinal)
                 .Select(static group => group.OrderByDescending(entry => entry.Document.UpdatedUtc ?? DateTimeOffset.MinValue).First()))
             {
@@ -479,7 +479,6 @@ public sealed class SessionStore
 
         if (_options.Storage == SessionStorageKind.Sqlite)
         {
-            var cutoff = windowDays is { } days ? DateTimeOffset.UtcNow.AddDays(-days) : (DateTimeOffset?)null;
             foreach (var stats in Database.ReadStats(MatchingWorkspaces(workspaceRoot), cutoff))
             {
                 var header = stats.Header;
@@ -501,6 +500,7 @@ public sealed class SessionStore
                     Usage = StatsUsage(header.UsageInputTokens, header.UsageOutputTokens, header.UsageReasoningTokens),
                     CumulativeUsage = StatsUsage(header.CumulativeInputTokens, header.CumulativeOutputTokens, header.CumulativeReasoningTokens),
                     ReasoningStats = SessionStorageMapper.ReadReasoningStats(stats.ReasoningTotals),
+                    Activities = stats.Activities.ToImmutableList(),
                     CacheUsage = cache,
                     CacheUsageSamples = stats.CacheSamples.Select(sample => new SessionCacheUsageSample(
                         sample.StartedUtc,
@@ -687,6 +687,8 @@ public sealed class SessionStore
                 || string.IsNullOrWhiteSpace(parsed.Id)
                 || !IsValidId(parsed.Id.Trim())
                 || parsed.Items is null
+                || parsed.Activities is null
+                || parsed.Activities.Any(static sample => sample is null || string.IsNullOrWhiteSpace(sample.Kind))
                 || parsed.Todos is null)
             {
                 return false;
@@ -859,6 +861,7 @@ public sealed class SessionStore
         ToolCalls = source.ToolCalls,
         Usage = source.Usage,
         CumulativeUsage = source.CumulativeUsage,
+        Activities = source.Activities,
         Metrics = source.Metrics,
         ReasoningStats = source.ReasoningStats,
         CacheUsage = source.CacheUsage,

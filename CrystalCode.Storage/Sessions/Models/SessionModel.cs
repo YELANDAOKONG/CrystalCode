@@ -7,6 +7,24 @@ namespace CrystalCode.Storage.Sessions.Models;
 /// <summary>The session header and the small ordered lists saved with it.</summary>
 internal static class SessionModel
 {
+    internal const string UpgradeActivities = """
+        CREATE TABLE "Activities" (
+            "SessionId" TEXT NOT NULL, "Position" INTEGER NOT NULL,
+            "Hash" INTEGER NOT NULL, "Kind" TEXT NOT NULL, "StartedUtc" INTEGER NOT NULL,
+            "Thinking" TEXT NULL, "Tier" TEXT NULL, "Speed" TEXT NULL,
+            "TurnId" TEXT NULL, "ChildId" TEXT NULL, "Scope" TEXT NULL,
+            "Provider" TEXT NULL, "Model" TEXT NULL, "Purpose" TEXT NULL,
+            "Name" TEXT NULL, "Outcome" TEXT NULL, "DurationTicks" INTEGER NULL,
+            "FirstTokenTicks" INTEGER NULL, "InputTokens" INTEGER NULL,
+            "OutputTokens" INTEGER NULL, "ReasoningTokens" INTEGER NULL,
+            "HttpAttempts" INTEGER NULL, "Retries" INTEGER NULL,
+            "BeforeTokens" INTEGER NULL, "AfterTokens" INTEGER NULL,
+            PRIMARY KEY ("SessionId", "Position"),
+            FOREIGN KEY ("SessionId") REFERENCES "Sessions" ("Id") ON DELETE CASCADE
+        );
+        CREATE INDEX "IX_Activities_StartedUtc" ON "Activities" ("StartedUtc");
+        """;
+
     internal const string UpgradeMetrics = """
         CREATE TABLE "SessionMetrics" (
             "SessionId" TEXT NOT NULL CONSTRAINT "PK_SessionMetrics" PRIMARY KEY,
@@ -58,6 +76,14 @@ internal static class SessionModel
             entity.ToTable("AccessRules");
             entity.HasKey(rule => new { rule.SessionId, rule.Position });
             entity.OwnedBySession();
+        });
+
+        builder.Entity<ActivitySample>(entity =>
+        {
+            entity.ToTable("Activities");
+            entity.HasKey(row => new { row.SessionId, row.Position });
+            entity.OwnedBySession();
+            entity.HasIndex(row => row.StartedUtc);
         });
 
         builder.Entity<SessionMetricsEntity>(entity =>

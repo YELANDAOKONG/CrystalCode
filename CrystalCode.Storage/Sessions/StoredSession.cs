@@ -26,6 +26,8 @@ public sealed class StoredSession
 
     public IReadOnlyList<StoredChild> Children { get; init; } = [];
 
+    public IReadOnlyList<ActivitySample> Activities { get; init; } = [];
+
     public SessionMetricsEntity? Metrics { get; init; }
 
     public ReasoningTotalsEntity? ReasoningTotals { get; init; }

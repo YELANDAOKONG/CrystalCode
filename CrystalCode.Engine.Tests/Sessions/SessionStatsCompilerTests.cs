@@ -7,6 +7,7 @@ using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Plugins.Clients;
+using CrystalCode.Storage.Sessions;
 
 using Xunit;
 
@@ -198,7 +199,11 @@ public sealed class SessionStatsCompilerTests
     {
         var original = new ProviderUsageLedger("session");
         var next = original.NextTurn();
-        original.Record("Auxiliary", "provider", "model", new ProviderRequestUsage(1, CacheReadTokens: 0));
+        var request = new ActivitySample("request", DateTimeOffset.UtcNow)
+        {
+            Scope = "Auxiliary", Provider = "provider", Model = "model"
+        };
+        original.Record(request, new ProviderRequestUsage(1, CacheReadTokens: 0));
 
         Assert.Empty(next.Snapshot());
         Assert.Equal(0, Assert.Single(original.Snapshot()).CacheReadTokens);

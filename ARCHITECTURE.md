@@ -251,8 +251,8 @@ the schema on its own connection so replacing the file cannot reuse an earlier
 check. Version zero requires an empty SQLite schema. Unsupported versions and
 nonempty unversioned databases are rejected before switching to WAL. Creation
 and upgrades recheck the schema under SQLite's immediate write transaction.
-Schemas 3 through 6 upgrade transactionally to schema 7 by adding any missing
-TranscriptContentParts, ReasoningTotals and SessionMetrics tables and the
+Schemas 3 through 7 upgrade transactionally to schema 8 by adding any missing
+TranscriptContentParts, ReasoningTotals, SessionMetrics and Activities tables and the
 Source and Category columns on Sessions.
 Conversion reads earlier supported schemas without upgrading them.
 The upgrades are documented in [Session storage formats](docs/session-storage.md).
@@ -3267,6 +3267,29 @@ reports of its own and carries the source usage baseline for context and
 session status. Older sessions without a separate total use the saved
 cumulative reasoning count, or the saved last request for single-call
 sessions. Earlier forks lack enough information to remove inherited counts.
+
+`SessionActivityLedger` belongs to the originating session, not the active
+turn. Checkpoints save immutable samples in JSON `activities` or ordered SQLite
+`Activities` rows. The storage sequence interfaces require only getters; mutable
+entity types still set their own keys. Row digests allow unchanged prefixes to
+stay on disk. Resume restores samples; clear and fork start a new history.
+Session markers record entry source and creation, resume, fork or explicit close.
+Request samples include the selected thinking, service tier and speed. A provider
+report and its cache sample enter the ledger under the same lock. Request time
+runs from context capture to the usage callback. The provider report is not a
+second logical round. Event timing uses a monotonic clock and UTC start dates.
+Round timings exclude tool execution. Tool latency spans issue to batch result,
+including approval and sibling waits. Retry duration is the scheduled delay.
+Child timings include queue time. Main compaction before/after counts are
+estimates. No event bodies, tool arguments, replies or error text are copied.
+
+`SessionStatsCompiler` groups activity by UTC day, workspace, operation kind,
+scope, provider, model, purpose, name and outcome, retaining field coverage.
+These rows are internal, not new protocol fields. A day window includes starts
+from the cutoff through now. Turn, settled tool and logical round measurements
+supply window counts, with reasoning tracked separately across attempts.
+A session without samples can contribute its entire totals only if its lifetime
+fits the window. Unfiltered reports continue to use saved session totals.
 
 `/stats` reads cache totals saved with each session. Each request contributes
 once to its turn's diagnostics and to its originating session's cache totals.
