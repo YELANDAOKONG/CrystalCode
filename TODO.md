@@ -196,7 +196,6 @@ behavior stands until a specific change defines otherwise.
 
 ## Medium priority
 
-- 其他的
 - More detailed Status Line information for other front ends, with
   corresponding front-end support. The cache fields `session-cache-input`,
   `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`,
