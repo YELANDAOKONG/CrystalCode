@@ -25,7 +25,8 @@ internal static class ThemeReader
         var visited = new HashSet<string>(StringComparer.Ordinal);
         while (!ThemeCatalog.IsBuiltIn(name))
         {
-            if (!ThemeCatalog.Exists(home, name))
+            var path = ThemeCatalog.FindPath(home, name);
+            if (path is null)
             {
                 error = "Theme not found  " + name;
                 return false;
@@ -39,11 +40,11 @@ internal static class ThemeReader
 
             try
             {
-                using var document = JsonDocument.Parse(File.ReadAllText(ThemeCatalog.PathFor(home, name)), HomeJson.ProviderCatalogReadOptions);
+                using var document = HomeCatalogFile.Read(path);
                 var root = document.RootElement;
                 if (root.ValueKind != JsonValueKind.Object)
                 {
-                    error = "Theme " + name + " must be a JSON object.";
+                    error = "Theme " + name + " must be an object.";
                     return false;
                 }
 
@@ -69,7 +70,7 @@ internal static class ThemeReader
             }
             catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
             {
-                error = "Theme " + name + " cannot be read  " + exception.Message;
+                error = "Theme " + Path.GetFileName(path) + " cannot be read  " + exception.Message;
                 return false;
             }
         }

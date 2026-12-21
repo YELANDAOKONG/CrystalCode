@@ -399,6 +399,58 @@ public sealed class DiskSettingsStoreTests
     }
 
     [Theory]
+    [InlineData("providers/gemini.yaml")]
+    [InlineData("providers/work/gemini.yml")]
+    public void Load_ReadsYamlProvidersAndDoesNotMigrateLegacyProviders(string relativePath)
+    {
+        using var root = new TemporaryHome();
+        var path = Path.Combine(root.Root, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string yaml = """
+            # A provider definition with typed options and a numeric-looking model id.
+            gemini:
+              - protocol: gemini
+                baseUri: https://generativelanguage.googleapis.com/v1beta/
+                options: { filesApi: true }
+                models:
+                  123: { contextWindow: 1024 }
+            """;
+        File.WriteAllText(path, yaml);
+        File.WriteAllText(root.Home.ConfigPath, """{"providers":{"ignored":false}}""");
+        File.WriteAllText(Path.Combine(root.Root, "providers.yaml"), "invalid: [");
+        var store = new DiskSettingsStore(root.Home);
+
+        var loaded = store.Load();
+        var provider = loaded.Catalog.GetModelProvider(new ProviderName("gemini"), "123");
+        Assert.True(provider.FilesApi);
+        store.Save(loaded);
+
+        Assert.False(File.Exists(root.Home.ProvidersPath));
+        Assert.Equal(yaml, File.ReadAllText(path));
+        Assert.True(store.Load().Catalog.GetModelProvider(new ProviderName("gemini"), "123").FilesApi);
+    }
+
+    [Fact]
+    public void Load_RejectsDuplicateProvidersAcrossJsonAndYaml()
+    {
+        using var root = new TemporaryHome();
+        Directory.CreateDirectory(root.Home.ProvidersDirectory);
+        File.WriteAllText(root.Home.ProvidersPath,
+            """{"gateway":{"protocol":"openai","baseUri":"https://example.test/","models":{"one":{"contextWindow":1024}}}}""");
+        File.WriteAllText(Path.Combine(root.Home.ProvidersDirectory, "gateway.yml"),
+            """
+            gateway:
+              protocol: openai
+              baseUri: https://example.test/
+              models: { two: { contextWindow: 1024 } }
+            """);
+
+        var error = Assert.Throws<InvalidOperationException>(() => new DiskSettingsStore(root.Home).LoadExistingOrDefaults());
+        Assert.Contains("providers.json", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine("providers", "gateway.yml"), error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("providers.json")]
     [InlineData("providers/gemini.json")]
     [InlineData("providers/work/gemini.json")]

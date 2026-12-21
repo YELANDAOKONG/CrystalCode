@@ -812,12 +812,15 @@ effect after restart. `crystal run` has no body option.
 You can spread providers across several files. The host reads these, in order:
 
 1. `~/.crystal/providers.json`
-2. `~/.crystal/providers/*.json`
-3. `~/.crystal/providers/<category>/*.json`
+2. `.json`, `.yaml`, and `.yml` files in `~/.crystal/providers/`
+3. The same extensions in `~/.crystal/providers/<category>/`
 
 Every file has the same shape as `providers.json`: an object keyed by provider
-name, with an array under one name for several protocols. Comments and
-trailing commas are allowed. For example,
+name, with an array under one name for several protocols. JSON files allow
+comments and trailing commas. YAML files use the same fields, allow `#` comments,
+and must contain one document without duplicate keys, anchors, aliases, or
+explicit tags. Quote a value if it must remain text rather than a number,
+boolean, or null. The top-level `providers.json` remains JSON. For example,
 `~/.crystal/providers/work/gateway.json`:
 
 ```json
@@ -880,7 +883,7 @@ Top-level fields:
 | `workspaceTrust` | Ask before the first interactive session in a directory (default `true`; omitted when on). Does not apply to `crystal run` |
 | `externalToolApproval` | Per-source trust for tool-set author declarations: `home` and `project`, each `author` or `host` (defaults Home `author`, Project `host`) |
 | `todoBar` | Show the pinned `Todos` bar above the status bar (default `true`; omitted when on) |
-| `theme` | Color theme name: built-in `default` (same as `dark`), `dark`, `light`, or a file `~/.crystal/themes/<name>.json` (omitted when `default`). Set with `/theme`. It can also be an object, `{"name": "night", "approvalColors": false}`. `approvalColors` (default `true`) colors the approval mode in the status bar with the theme's `approval` colors; `false` paints it with `chrome` whatever the theme sets. Edit `config.json`; there is no slash command. The object is written only while `approvalColors` is `false`; otherwise `theme` stays a plain name. A missing or invalid file is reported and the built-in colors stay |
+| `theme` | Color theme name: built-in `default` (same as `dark`), `dark`, `light`, or a `.json`, `.yaml`, or `.yml` file under `~/.crystal/themes/` (omitted when `default`). Set with `/theme`. It can also be an object, `{"name": "night", "approvalColors": false}`. `approvalColors` (default `true`) colors the approval mode in the status bar with the theme's `approval` colors; `false` paints it with `chrome` whatever the theme sets. Edit `config.json`; there is no slash command. The object is written only while `approvalColors` is `false`; otherwise `theme` stays a plain name. A missing or invalid file is reported and the built-in colors stay |
 | `todoBarRows` | Items the pinned `Todos` bar shows before `+N more`, from 3 to 10 (default `4`; omitted when 4). Other values refuse startup |
 | `estimatedTokens` | Show a live estimate from the selected offline estimator on the progress row during Thinking and Writing (default `false`) |
 | `verboseResults` | Parent switch for success result panels (default `true`; omitted when on). Off hides every success result already on screen, including read, search, skill, edit, write, bash, and background bash. Does not hide Tool cards; those follow `verboseCalls`. Failures stay. `verboseTools` and `verboseCommands` do not draw results while this is off. `crystal run` does not read it |
@@ -2403,7 +2406,11 @@ Submitting returns the transcript viewport to the latest output.
 | `/trust` | | Show workspace trust, or `on` / `off` / `forget`. `on` asks immediately when this root is not trusted; No exits. `forget` drops this root and takes effect on the next entry. `forget` leaves the operator space trusted |
 | `/rules` | | Show global and project rule files, set both with `on` / `off`, or set one side with `global` or `project` and `on` / `off`. Writes `config.json`. Does not change `instructions.md` or `.crystal.md`. Refused during a turn or compaction |
 | `/theme reload` | | Reread the current terminal theme and its parents without saving settings. |
-| `/theme` | | In the terminal, open a picker: moving the selection applies that theme to the screen at once and shows a sample of every text color and a diff, Enter saves it, and Esc restores the saved theme. Other front ends list the theme and the available names. `/theme <name>` writes `theme` to `config.json` and repaints. Built-in themes are `default`, `dark` (identical to `default`), and `light`. Other themes live only in `~/.crystal/themes/<name>.json`, never in a workspace, and a file named like a built-in is ignored. A file overrides its `extends` base or the `default` palette. Each file is an object of color names to Spectre styles. The `status` object accepts `session-cache-input`, `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`, `session-cache-miss`, and `session-cache-miss-rate` to color the cache fields on a custom status line. These values are the active session's reported cache input, token-weighted hit rate, cache reads, writes, uncached input, and miss rate. A fixed `status.session-cache-hit-rate` color is its fallback; `gauges.session-cache-hit-rate` and `gauges.session-cache-miss-rate` color their percentages by inclusive ranges, with first match winning. For example, `{"status": {"session-cache-read": "teal"}, "gauges": {"session-cache-hit-rate": [{"to": 20, "color": "red"}, {"from": 80, "color": "green"}]}}`. The hit rate uses only requests with both a valid input total and cache-read count. Unset metric colors keep the usual `chrome` color. A list may hold 16 gauge rules.
+| `/theme` | | In the terminal, open a picker: moving the selection applies that theme to the screen at once and shows a sample of every text color and a diff, Enter saves it, and Esc restores the saved theme. Other front ends list the theme and the available names. `/theme <name>` writes `theme` to `config.json` and repaints. Built-in themes are `default`, `dark` (identical to `default`), and `light`. Other themes live only in `~/.crystal/themes/`, never in a workspace, and a file named like a built-in is ignored. A file overrides its `extends` base or the `default` palette. Each file is an object of color names to Spectre styles. The `status` object accepts `session-cache-input`, `session-cache-hit-rate`, `session-cache-read`, `session-cache-write`, `session-cache-miss`, and `session-cache-miss-rate` to color the cache fields on a custom status line. These values are the active session's reported cache input, token-weighted hit rate, cache reads, writes, uncached input, and miss rate. A fixed `status.session-cache-hit-rate` color is its fallback; `gauges.session-cache-hit-rate` and `gauges.session-cache-miss-rate` color their percentages by inclusive ranges, with first match winning. For example, `{"status": {"session-cache-read": "teal"}, "gauges": {"session-cache-hit-rate": [{"to": 20, "color": "red"}, {"from": 80, "color": "green"}]}}`. The hit rate uses only requests with both a valid input total and cache-read count. Unset metric colors keep the usual `chrome` color. A list may hold 16 gauge rules.
+
+Theme files also accept `.yaml` and `.yml` in the same directory. If several
+files share a name, the lookup order is `.json`, `.yaml`, then `.yml`. An `extends` chain
+can mix formats. In YAML, quote hex colors, for example `accent: "#7aa2f7"`.
 
 `gauges.context-window` also takes `from` and `to` as numbers of tokens, both ends inclusive and either one optional, as in `{"gauges": {"context-window": [{"from": 1000000, "color": "gold1"}, {"from": 200000, "to": 999999, "color": "yellow"}]}}`. A window may use `match` or `regex` rules too. A from/to rule never holds when the window is unknown.
 

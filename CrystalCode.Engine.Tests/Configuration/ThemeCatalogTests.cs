@@ -45,6 +45,50 @@ public sealed class ThemeCatalogTests : IDisposable
     }
 
     [Fact]
+    public void TryRead_ResolvesYamlWithJsonParentAndPrefersJsonForSameName()
+    {
+        var home = new CrystalHome(_root);
+        Directory.CreateDirectory(home.ThemesDirectory);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "base.json"), """{"muted":"blue"}""");
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "base.yaml"), "muted: red");
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "night.yml"), "accent: red");
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "night.yaml"),
+            """
+            extends: base
+            accent: "#7aa2f7" # RGB style
+            gauges:
+              context:
+                - { from: 80, color: red }
+            """);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "leaf.yml"), "extends: night");
+
+        Assert.Equal(["default", "dark", "light", "base", "leaf", "night"], ThemeCatalog.Names(home));
+        Assert.True(ThemeCatalog.Exists(home, "leaf"));
+        Assert.True(ThemeCatalog.TryRead(home, "leaf", true, out _, out var colors, out var gauges, out var error), error);
+        Assert.Equal("blue", colors["muted"]);
+        Assert.Equal("#7aa2f7", colors["accent"]);
+        Assert.Equal(80, Assert.Single(gauges["context"]).From);
+    }
+
+    [Theory]
+    [InlineData("accent: red\naccent: blue", "Duplicate YAML mapping key")]
+    [InlineData("accent: &name red", "anchors and explicit tags")]
+    [InlineData("accent: *name", "aliases are not supported")]
+    [InlineData("accent: !color red", "anchors and explicit tags")]
+    [InlineData("accent: [red", "Invalid YAML syntax")]
+    [InlineData("accent: red\n---\naccent: blue", "Only one YAML document")]
+    public void TryRead_RejectsUnsupportedYaml(string yaml, string message)
+    {
+        var home = new CrystalHome(_root);
+        Directory.CreateDirectory(home.ThemesDirectory);
+        File.WriteAllText(Path.Combine(home.ThemesDirectory, "bad.yaml"), yaml);
+
+        Assert.False(ThemeCatalog.TryRead(home, "bad", out _, out var error));
+        Assert.Contains("bad.yaml", error, StringComparison.Ordinal);
+        Assert.Contains(message, error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TryRead_ReturnsColorsAndAllowsComments()
     {
         var home = new CrystalHome(_root);

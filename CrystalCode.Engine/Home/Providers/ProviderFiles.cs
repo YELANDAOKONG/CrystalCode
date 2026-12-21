@@ -8,7 +8,7 @@ namespace CrystalCode.Engine.Home.Providers;
 
 /// <summary>
 /// Finds and reads the operator provider catalog files: <c>providers.json</c>,
-/// then <c>providers/*.json</c>, then <c>providers/&lt;category&gt;/*.json</c>.
+/// then JSON or YAML files in <c>providers/</c> and its first-level categories.
 /// Every file uses the <c>providers.json</c> shape. A category directory only
 /// groups files on disk: provider identity comes from the keys inside each file,
 /// and one provider name may be defined in only one file. Directories below a
@@ -16,8 +16,6 @@ namespace CrystalCode.Engine.Home.Providers;
 /// </summary>
 internal static class ProviderFiles
 {
-    private const string FilePattern = "*.json";
-
     /// <summary>
     /// Lists the provider files in load order. An empty list means the operator
     /// catalog has no file source, so the legacy <c>config.json</c> field applies.
@@ -37,7 +35,7 @@ internal static class ProviderFiles
             return paths;
         }
 
-        paths.AddRange(EnumerateJson(home.ProvidersDirectory));
+        paths.AddRange(HomeCatalogFile.Enumerate(home.ProvidersDirectory).Order(StringComparer.Ordinal));
         foreach (var category in Directory.EnumerateDirectories(home.ProvidersDirectory)
             .Order(StringComparer.Ordinal))
         {
@@ -49,7 +47,7 @@ internal static class ProviderFiles
                     + "start with a letter, then letters, digits, '.', '_', or '-'.");
             }
 
-            paths.AddRange(EnumerateJson(category));
+            paths.AddRange(HomeCatalogFile.Enumerate(category).Order(StringComparer.Ordinal));
         }
 
         return paths;
@@ -89,9 +87,7 @@ internal static class ProviderFiles
     {
         try
         {
-            using var document = JsonDocument.Parse(
-                File.ReadAllText(path),
-                HomeJson.ProviderCatalogReadOptions);
+            using var document = HomeCatalogFile.Read(path);
             return SettingsMapper.ReadProviders(document.RootElement);
         }
         catch (Exception exception)
@@ -102,7 +98,4 @@ internal static class ProviderFiles
                 exception);
         }
     }
-
-    private static IEnumerable<string> EnumerateJson(string directory) =>
-        Directory.EnumerateFiles(directory, FilePattern).Order(StringComparer.Ordinal);
 }

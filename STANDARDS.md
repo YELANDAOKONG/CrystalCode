@@ -24,6 +24,9 @@
 - Do not modify dependencies without explicit user authorization.
 - Preserve model `options` as a JSON object in Engine. Provider adapters
   and plugin client factories interpret its keys and validate their values.
+- YAML is read-only input in the Home `providers/` and `themes/` directories.
+  Use the same validation as for JSON, and report YAML syntax failures with
+  their position but without quoting source content.
 - Keep the search contract in `CrystalCode.Searching` independent of Engine,
   the plugin SDK, and first-party adapters. Engine owns web search settings and
   dispatch. Search adapters own endpoint defaults, credential variable names,

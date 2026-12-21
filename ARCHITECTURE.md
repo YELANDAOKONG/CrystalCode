@@ -2870,8 +2870,8 @@ contents of `binaries/code/`.
   binaries/code/CrystalCode (CrystalCode.exe on Windows)
   config.json
   providers.json
-  providers/*.json
-  providers/<category>/*.json
+  providers/*.{json,yaml,yml}
+  providers/<category>/*.{json,yaml,yml}
   prompt-history.jsonl
   credentials.json
   permissions.json
@@ -3004,11 +3004,12 @@ For example, an unlimited time budget with finite call limits is:
 
 The provider catalog is stored as one or more files. Each file is a root
 object keyed by provider name, with an array for multiple protocols under one
-name. `ProviderFiles` (`Home`) reads, in order, `providers.json`, the `.json`
-files directly under `providers/`, and the `.json` files directly under each
+name. `ProviderFiles` (`Home`) reads, in order, `providers.json`, the `.json`,
+`.yaml`, and `.yml` files directly under `providers/`, and those files under each
 first-level subdirectory of `providers/`, each level sorted by ordinal file or
-directory name. Directories below a category and files that are not `.json`
-are not read. A subdirectory name only groups files on disk. It must satisfy
+directory name. Directories below a category and other extensions are not read.
+The root `providers.json` has no YAML alternative. A subdirectory name only
+groups files on disk. It must satisfy
 `ExternalToolNames.IsDirectoryName` (1-64 characters, a leading letter, then
 letters, digits, `.`, `_`, or `-`), and an invalid name stops startup with an
 error that names it. The name is not a provider name, does not appear in the
@@ -3024,11 +3025,15 @@ is not read; otherwise the legacy field is read. Saving preferences copies
 legacy provider definitions to `providers.json` only when no provider file
 exists, then preserves the legacy field in `config.json` so an older running
 version can continue reading it. Preference saves never rewrite a provider
-file. Every provider file accepts `//` and `/* */` comments and trailing
+file. JSON provider files accept `//` and `/* */` comments and trailing
 commas (JSONC); the host never rewrites them, so comments survive.
-`config.json`, including its legacy `providers` field, and every other JSON
-file remain strict JSON. Duplicate model ids across protocols under one
-provider are rejected. Editing provider definitions in the TUI is deferred
+`config.json`, including its legacy `providers` field, remains strict JSON.
+`HomeCatalogFile` uses YamlDotNet to read a single YAML document as JSON data
+for both providers and themes, then applies their existing validators. Mapping
+keys are scalar text. Plain values recognize JSON-format numbers and YAML
+boolean and null spellings; quoted and block scalars remain text. Duplicate
+keys, anchors, aliases, and explicit tags are rejected. Duplicate model ids
+across protocols under one provider are rejected. Editing provider definitions in the TUI is deferred
 product work. The catalog changes by editing these files, then restarting.
 
 Project overlay (wins over home for named prompts, prompt attachments,
@@ -4330,8 +4335,10 @@ same-name check, invalidates the transcript cache on success and repaints.
 Failures report an error without replacing the palette. Reload does not
 publish new preferences or write configuration.
 
-A theme name may also select `~/.crystal/themes/<name>.json`
-(Home only; a workspace file is never read). `ThemeCatalog` in the engine lists
+A theme name may also select a `.json`, `.yaml`, or `.yml` file from
+`~/.crystal/themes/` (Home only; a workspace file is never read). For the same
+name, that extension order is the lookup priority and the name is listed once.
+Inheritance can cross formats. `ThemeCatalog` in the engine lists
 and reads names and files and touches no console. `SessionPreferences.Theme`
 carries the name; the terminal `SessionProjection` loads the file and calls
 `Theme.TryApply` in `CrystalCode.Display`, which validates every token as a

@@ -5,7 +5,7 @@ using CrystalCode.Engine.Home;
 namespace CrystalCode.Engine.Configuration;
 
 /// <summary>
-/// Theme files under <c>~/.crystal/themes/&lt;name&gt;.json</c>. Themes are Home-only,
+/// JSON or YAML theme files under <c>~/.crystal/themes/</c>. Themes are Home-only,
 /// so a repository cannot change how the interface looks. Each file is an object
 /// of color token names to Spectre style text; an object value groups tokens
 /// under a prefix, so <c>{"approval": {"full": "red"}}</c> sets <c>approval.full</c>. The engine resolves inheritance and
@@ -53,8 +53,7 @@ public static partial class ThemeCatalog
     public static bool Exists(CrystalHome home, string name)
     {
         ArgumentNullException.ThrowIfNull(home);
-        return IsBuiltIn(name)
-            || (IsValidName(name) && File.Exists(PathFor(home, name)));
+        return IsBuiltIn(name) || FindPath(home, name) is not null;
     }
 
     public static IReadOnlyList<string> Names(CrystalHome home)
@@ -63,9 +62,10 @@ public static partial class ThemeCatalog
         var names = new List<string>(BuiltInNames);
         if (Directory.Exists(home.ThemesDirectory))
         {
-            names.AddRange(Directory.EnumerateFiles(home.ThemesDirectory, "*.json")
+            names.AddRange(HomeCatalogFile.Enumerate(home.ThemesDirectory)
                 .Select(static path => Path.GetFileNameWithoutExtension(path))
                 .Where(static name => IsValidName(name) && !IsBuiltIn(name))
+                .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.OrdinalIgnoreCase));
         }
 
@@ -120,8 +120,8 @@ public static partial class ThemeCatalog
 
     internal static bool IsIdentifier(string value) => NamePattern().IsMatch(value);
 
-    internal static string PathFor(CrystalHome home, string name) =>
-        Path.Combine(home.ThemesDirectory, name + ".json");
+    internal static string? FindPath(CrystalHome home, string name) =>
+        IsValidName(name) ? HomeCatalogFile.Find(home.ThemesDirectory, name) : null;
 
     [GeneratedRegex("^[A-Za-z0-9._-]+\\z")]
     private static partial Regex NamePattern();

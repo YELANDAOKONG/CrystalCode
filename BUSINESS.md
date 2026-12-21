@@ -135,7 +135,8 @@ separate library with no terminal code. The product can:
 - ask one or more operator questions in one request, with described choices,
   single or multiple selection, optional custom answers, and confirmation;
 - select a color theme for the terminal. `config.json` `theme` is a built-in
-  (`default`, `dark`, or `light`) or the name of a file in `~/.crystal/themes/<name>.json`, which maps color names
+  (`default`, `dark`, or `light`) or the name of a `.json`, `.yaml`, or `.yml`
+  file in `~/.crystal/themes/`, which maps color names
   to Spectre styles. A file may use `extends` to inherit a built-in or another
   Home theme and `palette` to define reusable `$name` colors. The base defaults
   to `default`. The name `reload` is reserved regardless of case. In the terminal,
@@ -1457,8 +1458,8 @@ and OpenAI Responses uploads can reuse references within the same Crystal
 home and credential scope. The cache stores no API keys or upload URLs.
 Prompts may be replaced in
 `~/.crystal/prompts` and the project's `.crystal/prompts`. Provider and model
-definitions live in `~/.crystal/providers.json` and in `.json` files under
-`~/.crystal/providers/` and its first-level subdirectories; changing
+definitions live in `~/.crystal/providers.json` and in `.json`, `.yaml`, or
+`.yml` files under `~/.crystal/providers/` and its first-level subdirectories; changing
 preferences in `config.json` does not rewrite those definitions. A
 subdirectory only groups files for the operator and has no runtime meaning.
 Provider files are Home-only: a workspace `.crystal/providers` is not read,
