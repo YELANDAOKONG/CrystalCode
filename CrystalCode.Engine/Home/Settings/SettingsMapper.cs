@@ -72,6 +72,66 @@ internal static class SettingsMapper
     }
 
     /// <summary>
+    /// Reads saved thinking selections in the nested form
+    /// <c>{"provider": {"model": "effort"}}</c>. The flat
+    /// <c>{"provider/model": "effort"}</c> form is also accepted.
+    /// </summary>
+    public static IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection> ReadThinkingSelections(
+        JsonElement? document)
+    {
+        var selections = new Dictionary<ThinkingSelectionKey, ThinkingSelection>();
+        if (document is null
+            || document.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return selections;
+        }
+
+        if (document.Value.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("thinkingSelections must be an object.");
+        }
+
+        foreach (var entry in document.Value.EnumerateObject())
+        {
+            if (entry.Value.ValueKind == JsonValueKind.Object)
+            {
+                ReadNestedThinkingSelections(entry, selections);
+            }
+            else
+            {
+                ReadFlatThinkingSelection(entry, selections);
+            }
+        }
+
+        return selections;
+    }
+
+    /// <summary>
+    /// Writes saved thinking selections in the nested form, sorted by provider
+    /// and model.
+    /// </summary>
+    public static JsonElement WriteThinkingSelections(
+        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection> selections)
+    {
+        ArgumentNullException.ThrowIfNull(selections);
+        var document = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var (key, selection) in selections
+            .OrderBy(pair => pair.Key.Provider.Value, StringComparer.Ordinal)
+            .ThenBy(pair => pair.Key.Model, StringComparer.Ordinal))
+        {
+            if (!document.TryGetValue(key.Provider.Value, out var models))
+            {
+                models = new Dictionary<string, string>(StringComparer.Ordinal);
+                document[key.Provider.Value] = models;
+            }
+
+            models[key.Model] = selection.Value;
+        }
+
+        return JsonSerializer.SerializeToElement(document, HomeJson.Options);
+    }
+
+    /// <summary>
     /// Reads saved context budgets. The stored form is
     /// <c>{"provider": {"model": tokens}}</c>. The older flat
     /// <c>{"provider/model": tokens}</c> form is still accepted; both shapes
@@ -468,6 +528,86 @@ internal static class SettingsMapper
             }
 
             AddSelection(selections, new ContextSelectionKey(provider, model), window);
+        }
+    }
+
+    private static void ReadNestedThinkingSelections(
+        JsonProperty providerEntry,
+        Dictionary<ThinkingSelectionKey, ThinkingSelection> selections)
+    {
+        if (!ProviderName.TryParse(providerEntry.Name, out var provider) || provider is null)
+        {
+            throw new JsonException(
+                $"thinkingSelections provider '{providerEntry.Name}' is not a valid provider name.");
+        }
+
+        foreach (var modelEntry in providerEntry.Value.EnumerateObject())
+        {
+            AddThinkingSelection(
+                selections,
+                provider,
+                modelEntry.Name,
+                modelEntry.Value,
+                $"thinkingSelections value for '{provider.Value}/{modelEntry.Name}'");
+        }
+    }
+
+    private static void ReadFlatThinkingSelection(
+        JsonProperty entry,
+        Dictionary<ThinkingSelectionKey, ThinkingSelection> selections)
+    {
+        var separator = entry.Name.IndexOf('/');
+        if (separator <= 0
+            || separator == entry.Name.Length - 1
+            || !ProviderName.TryParse(entry.Name[..separator], out var provider)
+            || provider is null)
+        {
+            throw new JsonException(
+                $"thinkingSelections key '{entry.Name}' must be provider/model with a valid provider name.");
+        }
+
+        var model = entry.Name[(separator + 1)..];
+        AddThinkingSelection(
+            selections,
+            provider,
+            model,
+            entry.Value,
+            $"thinkingSelections value for '{entry.Name}'");
+    }
+
+    private static void AddThinkingSelection(
+        Dictionary<ThinkingSelectionKey, ThinkingSelection> selections,
+        ProviderName provider,
+        string model,
+        JsonElement value,
+        string label)
+    {
+        if (!IsExactModelId(model))
+        {
+            throw new JsonException(
+                $"thinkingSelections model '{model}' under '{provider.Value}' "
+                + "must not be blank or padded with whitespace.");
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new JsonException(label + " must be a thinking selection.");
+        }
+
+        ThinkingSelection selection;
+        try
+        {
+            selection = ThinkingSelection.Parse(value.GetString() ?? string.Empty);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new JsonException(label + " is invalid.", exception);
+        }
+
+        var key = new ThinkingSelectionKey(provider, model);
+        if (!selections.TryAdd(key, selection))
+        {
+            throw new JsonException($"thinkingSelections lists '{key}' more than once.");
         }
     }
 

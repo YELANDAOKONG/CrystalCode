@@ -3363,8 +3363,8 @@ ids override matching built-in models without moving other built-in models.
 Repeated JSON provider keys are rejected; the array form preserves both
 endpoints. Repeated model keys within one endpoint are also rejected.
 Context size, output caps, and thinking capability live on each model. The
-current thinking gear is a host setting. A model's optional `options` is a
-JSON object. Engine snapshots and passes it through to the selected built-in
+operator's thinking gear is saved per selected provider/model. A model's optional
+`options` is a JSON object. Engine snapshots and passes it through to the selected built-in
 adapter or plugin client factory, which owns key validation and wire encoding.
 Built-in adapters read no model `options` keys and reject any they find.
 The host sets no sampling parameter: `temperature`, `topP`, and `topK` are not
@@ -3543,12 +3543,15 @@ and do not guarantee a billing threshold against token estimation errors or
 large tool results.
 
 `thinkingEffort` is the operator choice: `default`, `off` (`none` is
-the same), or an effort token listed for that model. It is not stored on the model. `/thinking` (alias
-`/think`) cycles the gear or sets one by name. `/model` never
-fails because of thinking: if the model does not support thinking, requests omit reasoning
-hints; if the stored gear is not in that model's list, the request
-uses the provider default and the stored choice is unchanged.
-`crystal run` prints that fallback on its error stream and continues.
+the same), or an effort token listed for that model. The choice is saved per
+provider/model in `config.json.thinkingSelections`; `/thinking` (alias
+`/think`) changes the active model's entry. A missing entry uses `default`,
+while an older config with only the flat `thinkingEffort` value seeds the
+currently selected model during migration. `/model` never fails because of
+thinking: if the model does not support thinking, requests omit reasoning
+hints; if its saved gear is not in that model's list, the request uses the
+provider default and the saved choice is unchanged. `crystal run` prints that
+fallback on its error stream and continues.
 
 Each adapter forwards an effort token unchanged. `openai` and
 `responses` are also the Chat Completions and Responses paths for

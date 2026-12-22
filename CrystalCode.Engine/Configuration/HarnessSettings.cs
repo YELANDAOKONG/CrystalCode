@@ -133,7 +133,8 @@ public sealed record HarnessSettings
         SessionStorageOptions? sessionStorage = null,
         IEnumerable<string>? nativeToolScopes = null,
         bool showRawHookNotices = true,
-        EstimatorSelection? tokenEstimator = null)
+        EstimatorSelection? tokenEstimator = null,
+        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -203,7 +204,21 @@ public sealed record HarnessSettings
         OutputTokenCap = outputTokenCap;
         Agents = agents ?? new AgentSettings();
         Catalog = catalog;
-        ThinkingEffort = thinkingEffort ?? ThinkingSelection.Default;
+        var savedThinking = CopyThinkingSelections(thinkingSelections);
+        var activeThinkingKey = new ThinkingSelectionKey(provider, model);
+        if (savedThinking.Count == 0
+            && thinkingEffort is { } legacyThinking
+            && legacyThinking != ThinkingSelection.Default)
+        {
+            savedThinking[activeThinkingKey] = legacyThinking;
+        }
+
+        ThinkingSelections = new ReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>(savedThinking);
+        ThinkingEffort = ThinkingSelections.TryGetValue(activeThinkingKey, out var selectedThinking)
+            ? selectedThinking
+            : savedThinking.Count > 0
+                ? ThinkingSelection.Default
+                : thinkingEffort ?? ThinkingSelection.Default;
         ContextSelections = new ReadOnlyDictionary<ContextSelectionKey, int>(
             contextSelections is null
                 ? new Dictionary<ContextSelectionKey, int>()
@@ -329,6 +344,9 @@ public sealed record HarnessSettings
     public ProviderCatalog Catalog { get; }
 
     public ThinkingSelection ThinkingEffort { get; }
+
+    /// <summary>Gets the saved thinking selection for each provider/model pair.</summary>
+    public IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection> ThinkingSelections { get; }
 
     public IReadOnlyDictionary<ContextSelectionKey, int> ContextSelections { get; }
 
@@ -671,7 +689,9 @@ public sealed record HarnessSettings
     public HarnessSettings WithThinkingEffort(ThinkingSelection thinkingEffort)
     {
         ArgumentNullException.ThrowIfNull(thinkingEffort);
-        return Copy(thinkingEffort: thinkingEffort);
+        var selections = ThinkingSelections.ToDictionary(pair => pair.Key, pair => pair.Value);
+        selections[new ThinkingSelectionKey(Provider, Model)] = thinkingEffort;
+        return Copy(thinkingSelections: selections);
     }
 
     public HarnessSettings WithAgents(AgentSettings agents)
@@ -1105,7 +1125,8 @@ public sealed record HarnessSettings
         FormatterSettings? formatter = null,
         SessionStorageOptions? sessionStorage = null,
         EstimatorSelection? tokenEstimator = null,
-        ProviderCatalog? catalog = null) =>
+        ProviderCatalog? catalog = null,
+        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1174,7 +1195,8 @@ public sealed record HarnessSettings
             sessionStorage ?? SessionStorage,
             NativeToolScopes,
             ShowRawHookNotices,
-            tokenEstimator ?? TokenEstimator);
+            tokenEstimator ?? TokenEstimator,
+            thinkingSelections ?? ThinkingSelections);
 
     public override string ToString() => nameof(HarnessSettings);
 
@@ -1269,6 +1291,12 @@ public sealed record HarnessSettings
             selections is null
                 ? new Dictionary<ContextSelectionKey, string>()
                 : selections.ToDictionary(pair => pair.Key, pair => pair.Value));
+
+    private static Dictionary<ThinkingSelectionKey, ThinkingSelection> CopyThinkingSelections(
+        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? selections) =>
+        selections is null
+            ? new Dictionary<ThinkingSelectionKey, ThinkingSelection>()
+            : selections.ToDictionary(pair => pair.Key, pair => pair.Value);
 
     /// <summary>
     /// An enabled reviewer must name a catalog model, and its own tier and

@@ -82,6 +82,9 @@ separate library with no terminal code. The product can:
   selected budget in the default or custom status bar. The selected budget
   drives local compaction and context accounting; it does not change provider
   pricing or enable provider-specific long-context features;
+- declare thinking capabilities in `providers.json`, switch the active model's
+  gear through `/thinking`, remember each model's choice, and restore it when
+  `/model` returns to that model;
 - declare per-model service tiers and speeds in `providers.json`, switch them
   through `/tier` and `/speed`, remember each model's choice, and show the
   selected values in the default or custom status bar;

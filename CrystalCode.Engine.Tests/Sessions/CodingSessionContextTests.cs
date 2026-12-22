@@ -86,6 +86,56 @@ public sealed class CodingSessionContextTests
     }
 
     [Fact]
+    public async Task Thinking_RestoresTheSavedGearForEachModel()
+    {
+        var provider = new ProviderDefinition(
+            new ProviderName("scripted"),
+            ScriptedChatPlugin.Protocol,
+            new Uri("http://localhost:11434/"),
+            new Dictionary<string, ModelSettings>
+            {
+                ["first"] = new(200_000, thinking: true, thinkingEfforts: ["low", "high"]),
+                ["second"] = new(200_000, thinking: true, thinkingEfforts: ["low", "medium", "high"])
+            },
+            requiresApiKey: false);
+        var settings = new HarnessSettings(
+                provider.Name,
+                "first",
+                ApprovalMode.Default,
+                0.8,
+                HostDefaults.CreateCatalog().Overlay([provider]))
+            .WithThinkingEffort(ThinkingSelection.Parse("high"));
+        using var headless = new HeadlessSession(
+            new ScriptedStreamingClient(),
+            settings: settings,
+            prepare: (home, _) =>
+            {
+                home.EnsureCreated();
+                File.WriteAllText(
+                    home.ProvidersPath,
+                    System.Text.Json.JsonSerializer.Serialize(SettingsMapper.WriteProviders(settings.Catalog)));
+            });
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        Assert.Equal("Think High", headless.Observer.Events.OfType<SessionStarted>().Single().Chrome.Thinking);
+        await headless.Session.SubmitAsync("/model second", CancellationToken.None);
+        Assert.Equal("Think Default", headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Thinking);
+
+        await headless.Session.SubmitAsync("/thinking medium", CancellationToken.None);
+        Assert.Equal("Think Medium", headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Thinking);
+        await headless.Session.SubmitAsync("/model first", CancellationToken.None);
+        Assert.Equal("Think High", headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Thinking);
+
+        var saved = new DiskSettingsStore(headless.Home).Load();
+        Assert.Equal(
+            ThinkingSelection.Parse("high"),
+            saved.ThinkingSelections[new ThinkingSelectionKey(provider.Name, "first")]);
+        Assert.Equal(
+            ThinkingSelection.Parse("medium"),
+            saved.ThinkingSelections[new ThinkingSelectionKey(provider.Name, "second")]);
+    }
+
+    [Fact]
     public async Task Context_RebuildsTheClientWithTheFittedOutputCap()
     {
         var provider = new ProviderDefinition(

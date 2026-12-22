@@ -15,6 +15,8 @@ internal sealed class SettingsDocument
 
     public string? ThinkingEffort { get; set; }
 
+    public System.Text.Json.JsonElement? ThinkingSelections { get; set; }
+
     public System.Text.Json.JsonElement? ContextSelections { get; set; }
 
     public System.Text.Json.JsonElement? TierSelections { get; set; }

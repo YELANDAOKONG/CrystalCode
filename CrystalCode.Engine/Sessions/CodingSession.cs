@@ -3376,7 +3376,9 @@ public sealed class CodingSession : ITurnObserver
         ThinkingSelection selected;
         if (string.IsNullOrWhiteSpace(argument))
         {
-            selected = ThinkingSelection.Next(_pendingThinking ?? _thinkingEffort, model);
+            selected = ThinkingSelection.Next(
+                _pendingThinking ?? ProspectiveSettings().ThinkingEffort,
+                model);
         }
         else
         {
@@ -3411,7 +3413,8 @@ public sealed class CodingSession : ITurnObserver
 
         if (busy)
         {
-            if (selected == _thinkingEffort)
+            var current = _pendingThinking ?? ProspectiveSettings().ThinkingEffort;
+            if (selected == current)
             {
                 _pendingThinking = null;
                 KeepActive("Thinking  " + ThinkingLabel.For(selected));
@@ -3593,6 +3596,7 @@ public sealed class CodingSession : ITurnObserver
         }
         _settings = nextSettings;
         _persisted = persisted;
+        _thinkingEffort = nextSettings.ThinkingEffort;
         _clientView.ReleaseSession(_models.Work, _models.Multimodal);
         ReplaceLiveSystem();
         RebuildExecutors();

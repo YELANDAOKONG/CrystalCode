@@ -159,6 +159,7 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
         var thinkingEffort = string.IsNullOrWhiteSpace(document.ThinkingEffort)
             ? defaults.ThinkingEffort
             : ThinkingSelection.Parse(document.ThinkingEffort);
+        var thinkingSelections = SettingsMapper.ReadThinkingSelections(document.ThinkingSelections);
         var externalToolApproval = ReadExternalToolApproval(
             document.ExternalToolApproval,
             defaults.ExternalToolApproval);
@@ -251,7 +252,8 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
             webTools: ReadWebTools(document.WebTools),
             theme: theme.Name,
             approvalColors: theme.ApprovalColors,
-            httpHeaders: HeaderSettings.Read(document.HttpHeaders, "config.json httpHeaders", allowNull: false));
+            httpHeaders: HeaderSettings.Read(document.HttpHeaders, "config.json httpHeaders", allowNull: false),
+            thinkingSelections: thinkingSelections);
     }
 
     public void Save(HarnessSettings settings)
@@ -356,6 +358,9 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
             ThinkingEffort = settings.ThinkingEffort == ThinkingSelection.Default
                 ? null
                 : settings.ThinkingEffort.Value,
+            ThinkingSelections = settings.ThinkingSelections.Count == 0
+                ? null
+                : SettingsMapper.WriteThinkingSelections(settings.ThinkingSelections),
             ContextSelections = settings.ContextSelections.Count == 0
                 ? null
                 : SettingsMapper.WriteContextSelections(settings.ContextSelections),
