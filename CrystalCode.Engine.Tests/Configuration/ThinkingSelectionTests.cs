@@ -139,4 +139,30 @@ public sealed class ThinkingSelectionTests
             new ThinkingSelection("low"),
             ThinkingSelection.Next(ThinkingSelection.Default, model));
     }
+
+    [Fact]
+    public void ResolveForSideModel_MapsSessionToTheCurrentGearUnlessItIsNative()
+    {
+        var model = new ModelSettings(
+            1000,
+            thinking: true,
+            thinkingEfforts: ["low", "high"]);
+        var nativeModel = new ModelSettings(
+            1000,
+            thinking: true,
+            thinkingEfforts: ["session"]);
+
+        Assert.Equal(
+            new ThinkingSelection("high"),
+            ThinkingSelection.ResolveForSideModel(
+                ThinkingSelection.Parse("session"),
+                ThinkingSelection.Parse("high"),
+                model));
+        Assert.Equal(
+            ThinkingSelection.Parse("session"),
+            ThinkingSelection.ResolveForSideModel(
+                ThinkingSelection.Parse("session"),
+                ThinkingSelection.Parse("high"),
+                nativeModel));
+    }
 }

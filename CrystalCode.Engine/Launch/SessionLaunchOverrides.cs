@@ -300,7 +300,8 @@ public static class SessionLaunchOverrides
                     notes,
                     approval.ThinkingEffort,
                     model,
-                    "Approval thinking effort");
+                    "Approval thinking effort",
+                    settings.ThinkingEffort);
             }
             catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
             {
@@ -320,7 +321,8 @@ public static class SessionLaunchOverrides
                     notes,
                     extended.ThinkingEffort,
                     model,
-                    "Extended approval thinking effort");
+                    "Extended approval thinking effort",
+                    settings.ThinkingEffort);
             }
             catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
             {
@@ -340,7 +342,8 @@ public static class SessionLaunchOverrides
                     notes,
                     compaction.ThinkingEffort,
                     model,
-                    "Compaction thinking effort");
+                    "Compaction thinking effort",
+                    settings.ThinkingEffort);
             }
             catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
             {
@@ -363,7 +366,8 @@ public static class SessionLaunchOverrides
                     notes,
                     resource.ThinkingEffort,
                     model,
-                    ResourceKinds.Title(kind) + " thinking effort");
+                    ResourceKinds.Title(kind) + " thinking effort",
+                    settings.ThinkingEffort);
             }
             catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
             {
@@ -378,8 +382,14 @@ public static class SessionLaunchOverrides
         List<string> notes,
         ThinkingSelection effort,
         ModelSettings model,
-        string label)
+        string label,
+        ThinkingSelection? sessionSelection = null)
     {
+        if (sessionSelection is not null)
+        {
+            effort = ThinkingSelection.ResolveForSideModel(effort, sessionSelection, model);
+        }
+
         if (effort == ThinkingSelection.Default)
         {
             return;

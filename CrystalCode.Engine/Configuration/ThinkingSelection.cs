@@ -121,6 +121,19 @@ public sealed record ThinkingSelection
         return new ReasoningOptions(ReasoningMode.Enabled, new ReasoningEffort(Value));
     }
 
+    internal static ThinkingSelection ResolveForSideModel(
+        ThinkingSelection selection,
+        ThinkingSelection sessionSelection,
+        ModelSettings model)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(sessionSelection);
+        ArgumentNullException.ThrowIfNull(model);
+        return selection.Value == "session" && !model.AllowsEffort("session")
+            ? sessionSelection
+            : selection;
+    }
+
     public static IReadOnlyList<ThinkingSelection> ChoicesFor(ModelSettings model)
     {
         ArgumentNullException.ThrowIfNull(model);

@@ -8259,7 +8259,7 @@ public sealed class CodingSession : ITurnObserver
     }
 
     private ThinkingSelection SideThinking(ThinkingSelection selection, ModelSettings model) =>
-        selection.Value == "session" && !model.AllowsEffort("session") ? _thinkingEffort : selection;
+        ThinkingSelection.ResolveForSideModel(selection, _thinkingEffort, model);
 
     private ReasoningOptions? CompactionReasoning()
     {
@@ -8403,19 +8403,19 @@ public sealed class CodingSession : ITurnObserver
             _settings.Provider.Value,
             _sessionId,
             CurrentPending(),
-            ReviewerStatus.Chrome(_settings.ApprovalModel),
+            ReviewerStatus.Chrome(_settings, _settings.ApprovalModel),
             _settings.ExtendedApproval.Enabled
                 ? new ExtendedApprovalChrome(
-                    ReviewerStatus.Chrome(_settings.ExtendedApproval.Reviewer)!,
+                    ReviewerStatus.Chrome(_settings, _settings.ExtendedApproval.Reviewer)!,
                     DisplayCase.Token(_settings.ExtendedApproval.Trigger.Value),
                     _settings.ExtendedApproval.IncludePrimaryReview)
                 : null,
-            SideModelStatus.CompactionChrome(_settings.CompactionModel),
-            SideModelStatus.ResourceChrome(_settings.ResourceModels.Image),
-            SideModelStatus.ResourceChrome(_settings.ResourceModels.Audio),
-            SideModelStatus.ResourceChrome(_settings.ResourceModels.Video),
+            SideModelStatus.CompactionChrome(_settings, _settings.CompactionModel),
+            SideModelStatus.ResourceChrome(_settings, _settings.ResourceModels.Image),
+            SideModelStatus.ResourceChrome(_settings, _settings.ResourceModels.Audio),
+            SideModelStatus.ResourceChrome(_settings, _settings.ResourceModels.Video),
             _topicNaming.Snapshot().Text ?? string.Empty,
-            SideModelStatus.ResourceChrome(_settings.ResourceModels.Document))
+            SideModelStatus.ResourceChrome(_settings, _settings.ResourceModels.Document))
         {
             StartedUtc = _sessionCreatedUtc,
             Metrics = _events.Metrics,

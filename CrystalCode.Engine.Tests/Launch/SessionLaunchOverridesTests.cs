@@ -563,6 +563,35 @@ public sealed class SessionLaunchOverridesTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void UnavailableThinking_ResolvesInheritedSideThinkingBeforeCheckingTheModel()
+    {
+        var provider = new ProviderDefinition(
+            new ProviderName("thinking"),
+            ProviderProtocol.OpenAI,
+            new Uri("https://example.test/v1/"),
+            new Dictionary<string, ModelSettings>
+            {
+                ["active"] = new(200_000, thinking: true, thinkingEfforts: ["low", "high"]),
+                ["side"] = new(200_000, thinking: true, thinkingEfforts: ["low", "high"])
+            },
+            requiresApiKey: false);
+        var settings = new HarnessSettings(
+                provider.Name,
+                "active",
+                ApprovalMode.Default,
+                0.8,
+                new ProviderCatalog([provider]))
+            .WithThinkingEffort(ThinkingSelection.Parse("high"))
+            .WithCompactionModel(new CompactionModelSettings(
+                true,
+                provider.Name.Value,
+                "side",
+                ThinkingSelection.Parse("session")));
+
+        Assert.Empty(SessionLaunchOverrides.UnavailableThinkingNotes(settings));
+    }
+
     private static HarnessSettings AssertApplied(HarnessSettings current, SessionLaunchOptions request)
     {
         Assert.True(SessionLaunchOverrides.TryApply(

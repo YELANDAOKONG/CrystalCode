@@ -41,14 +41,16 @@ internal static class ReviewerStatus
         return text;
     }
 
-    public static ReviewerChrome? Chrome(ApprovalModelSettings reviewer) =>
+    public static ReviewerChrome? Chrome(HarnessSettings settings, ApprovalModelSettings reviewer) =>
         reviewer.Enabled
             ? new ReviewerChrome(
                 reviewer.Provider!,
                 reviewer.Model!,
-                reviewer.ThinkingEffort == ThinkingSelection.Default
-                    ? string.Empty
-                    : "Think " + ThinkingLabel.For(reviewer.ThinkingEffort),
+                ThinkingStatus.For(
+                    settings.Catalog.GetModel(new ProviderName(reviewer.Provider!), reviewer.Model!),
+                    reviewer.ThinkingEffort) is { Length: > 0 } thinking && thinking != "Think Default"
+                    ? thinking
+                    : string.Empty,
                 CatalogSlotStatus.For("Tier", reviewer.ServiceTier),
                 CatalogSlotStatus.For("Speed", reviewer.Speed),
                 ContextStatus.For(reviewer.ContextWindow))

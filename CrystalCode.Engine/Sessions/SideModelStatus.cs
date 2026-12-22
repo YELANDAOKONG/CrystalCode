@@ -53,9 +53,10 @@ internal static class SideModelStatus
         return text;
     }
 
-    public static SideModelChrome? CompactionChrome(CompactionModelSettings compaction) =>
+    public static SideModelChrome? CompactionChrome(HarnessSettings settings, CompactionModelSettings compaction) =>
         compaction.Enabled
             ? Chrome(
+                settings.Catalog.GetModel(new ProviderName(compaction.Provider!), compaction.Model!),
                 compaction.Provider!,
                 compaction.Model!,
                 compaction.ThinkingEffort,
@@ -64,9 +65,10 @@ internal static class SideModelStatus
                 compaction.ContextWindow)
             : null;
 
-    public static SideModelChrome? ResourceChrome(ResourceModelSettings resource) =>
+    public static SideModelChrome? ResourceChrome(HarnessSettings settings, ResourceModelSettings resource) =>
         resource.Enabled
             ? Chrome(
+                settings.Catalog.GetModel(new ProviderName(resource.Provider!), resource.Model!),
                 resource.Provider!,
                 resource.Model!,
                 resource.ThinkingEffort,
@@ -76,6 +78,7 @@ internal static class SideModelStatus
             : null;
 
     private static SideModelChrome Chrome(
+        ModelSettings modelSettings,
         string provider,
         string model,
         ThinkingSelection thinking,
@@ -85,7 +88,9 @@ internal static class SideModelStatus
         new(
             provider,
             model,
-            thinking == ThinkingSelection.Default ? string.Empty : "Think " + ThinkingLabel.For(thinking),
+            ThinkingStatus.For(modelSettings, thinking) is { Length: > 0 } status && status != "Think Default"
+                ? status
+                : string.Empty,
             CatalogSlotStatus.For("Tier", serviceTier),
             CatalogSlotStatus.For("Speed", speed),
             ContextStatus.For(contextWindow));

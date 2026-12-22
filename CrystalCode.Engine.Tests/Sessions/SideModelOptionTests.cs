@@ -4,6 +4,7 @@ using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Plugins;
+using CrystalCode.Engine.Sessions;
 
 using Xunit;
 
@@ -140,6 +141,27 @@ public sealed class SideModelOptionTests
 
         await headless.Session.SubmitAsync("/compact model off", CancellationToken.None);
         Assert.Null(LastChrome(headless).Compaction);
+    }
+
+    [Theory]
+    [InlineData("plain", "high", "")]
+    [InlineData("rich", "session", "Think Session")]
+    public void Chrome_ReflectsTheSelectedModelCapabilities(
+        string model,
+        string thinking,
+        string expectedThinking)
+    {
+        var settings = Settings();
+        var resource = new ResourceModelSettings(
+            true,
+            "scripted",
+            model,
+            ThinkingSelection.Parse(thinking));
+
+        var chrome = SideModelStatus.ResourceChrome(settings, resource);
+
+        Assert.NotNull(chrome);
+        Assert.Equal(expectedThinking, chrome.Thinking);
     }
 
     [Fact]
