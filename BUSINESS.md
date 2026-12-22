@@ -42,7 +42,12 @@ separate library with no terminal code. The product can:
   local configuration and inventories through the hidden `__complete` entry point.
   Saved session IDs come from the selected storage backend or both backends when
   cross-backend search is enabled;
-- stream a model turn with tool calls, and queue follow-ups while it runs;
+- stream a model turn with tool calls, and queue follow-ups while it runs.
+  The terminal queue shows a one-line text summary with a separate attachment
+  row in the composer's per-kind colors. Attachment-only messages use one row.
+  Extra attachments collapse to `+N`. When height is constrained, each message
+  uses one line with colored attachment counts, reserving room for those counts
+  before truncating text. Retracting restores the original text and attachments;
 - configure per-turn model-call, tool-call, and wall-clock budgets, including
   unlimited budgets;
 - inspect running foreground Bash above the terminal composer. F4 controls

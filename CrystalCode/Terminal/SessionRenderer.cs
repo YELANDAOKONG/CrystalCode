@@ -72,7 +72,7 @@ public sealed partial class SessionRenderer : IDisposable
     private readonly ComposerBuffer _composer = new();
     private readonly ShellChrome _chrome = new();
     private readonly List<string> _modalOverlay = [];
-    private readonly List<string> _queueItems = [];
+    private readonly List<ComposerDraft> _queueItems = [];
     private string[] _childRows = [];
     private IReadOnlyList<ChildSessionDocument> _childSessions = [];
 
@@ -1916,7 +1916,7 @@ public sealed partial class SessionRenderer : IDisposable
         lock (_gate)
         {
             _queueItems.Clear();
-            _queueItems.AddRange(items.Select(ComposerContent.Display));
+            _queueItems.AddRange(items.Select(ComposerContent.ToDraft));
             _chrome.Queued = _queueItems.Count;
             PaintUnlocked(force: true);
         }
@@ -3701,7 +3701,7 @@ public sealed partial class SessionRenderer : IDisposable
 
     private IReadOnlyList<PaintLine> QueueLines(int width)
     {
-        var card = QueueCard.TryCreate(_queueItems);
+        var card = QueueCard.TryCreate(_queueItems, width);
         var lines = card is null ? [] : WidgetPaint.CardLines(card, width);
         return lines.Count > ShellLayout.MaxQueueRows
             ? QueueCard.Compact(_queueItems, width, ShellLayout.MaxQueueRows)
