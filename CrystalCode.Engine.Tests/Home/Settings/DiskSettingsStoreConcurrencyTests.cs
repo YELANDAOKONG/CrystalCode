@@ -99,4 +99,70 @@ public sealed class DiskSettingsStoreConcurrencyTests
         var updated = await pending.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal("dark", updated.Theme);
     }
+
+    [Fact]
+    public void Update_MergesNestedAgentSettingsWhenBaselineOmittedTheObject()
+    {
+        using var home = new TemporaryHome();
+        var store = new DiskSettingsStore(home.Home);
+        var baseline = store.LoadOrCreate();
+        Assert.DoesNotContain("\"agents\"", File.ReadAllText(home.Home.ConfigPath), StringComparison.Ordinal);
+
+        var otherStore = new DiskSettingsStore(home.Home);
+        var latest = otherStore.Load();
+        ((ISettingsUpdater)otherStore).Update(
+            latest,
+            settings => settings.WithAgents(settings.Agents with
+            {
+                MaxConcurrent = 3,
+                Explore = new AgentModelSettings { Provider = "local", Model = "latest-model" }
+            }),
+            latest.Catalog);
+
+        var updated = ((ISettingsUpdater)store).Update(
+            baseline,
+            settings => settings.WithAgents(settings.Agents with { Enabled = true }),
+            baseline.Catalog);
+
+        Assert.True(updated.Agents.Enabled);
+        Assert.Equal(3, updated.Agents.MaxConcurrent);
+        Assert.Equal("local", updated.Agents.Explore.Provider);
+        Assert.Equal("latest-model", updated.Agents.Explore.Model);
+        var savedJson = File.ReadAllText(home.Home.ConfigPath);
+        Assert.DoesNotContain("\"topicModel\"", savedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"compactionModel\"", savedJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_UsesTheResolvedConfigTargetForItsLockAndWrite()
+    {
+        using var home = new TemporaryHome();
+        var target = Path.Combine(home.Root, "dotfiles", "config.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "{}");
+        File.CreateSymbolicLink(home.Home.ConfigPath, target);
+
+        var store = new DiskSettingsStore(home.Home);
+        var baseline = store.Load();
+        var updater = (ISettingsUpdater)store;
+        Task<HarnessSettings> pending;
+        using (ConfigurationFileLock.Acquire(target))
+        {
+            pending = updater.UpdateAsync(
+                baseline,
+                settings => settings.WithTheme("dark"),
+                CancellationToken.None,
+                baseline.Catalog);
+
+            Assert.False(pending.IsCompleted);
+            Assert.True(File.Exists(target + ".lock"));
+            Assert.False(File.Exists(home.Home.ConfigPath + ".lock"));
+        }
+
+        var updated = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("dark", updated.Theme);
+        Assert.NotNull(new FileInfo(home.Home.ConfigPath).LinkTarget);
+        Assert.Equal("dark", new DiskSettingsStore(home.Home).Load().Theme);
+    }
 }

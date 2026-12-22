@@ -103,6 +103,6 @@ internal sealed class AgentCatalog
         {
             throw new InvalidDataException("Agent file is missing, linked, or larger than 64 KiB.");
         }
-        return AtomicFile.ReadText(path);
+        return AtomicFile.ReadText(path, strictUtf8: true);
     }
 }

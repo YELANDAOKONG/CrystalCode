@@ -932,8 +932,8 @@ public sealed class CodingSession : ITurnObserver
     private string? _customMode;
     private ModeCatalog _modes = ModeCatalog.Empty;
     private string? _pendingModeNote;
-    // Settings chosen while a turn or compaction runs; ApplyPendingSettings
-    // applies them once that work is collected.
+    // Keep accepting next-turn settings while a pending model waits to save.
+    private bool _applyingPendingModel;
     private ModelSelection? _pendingModel;
     private int? _pendingContext;
     private bool _pendingTierSet;
@@ -2058,7 +2058,7 @@ public sealed class CodingSession : ITurnObserver
         return true;
     }
 
-    private bool SettingsBusy => _turnActive || _compacting;
+    private bool SettingsBusy => _turnActive || _compacting || _applyingPendingModel;
 
     private string ProspectiveModeName() => _pendingMode ?? CurrentModeName();
 
@@ -2174,24 +2174,6 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var model = _pendingModel;
-        var context = _pendingContext;
-        var tierSet = _pendingTierSet;
-        var tier = _pendingTier;
-        var speedSet = _pendingSpeedSet;
-        var speed = _pendingSpeed;
-        var thinking = _pendingThinking;
-        var mode = _pendingMode;
-        var approval = _pendingApproval;
-        var web = _pendingWeb;
-        var reviewerPending = _reviewers.TakePending();
-        _pendingModel = null;
-        _pendingWeb = null;
-        ClearPendingModelSlots();
-        _pendingThinking = null;
-        _pendingMode = null;
-        _pendingApproval = null;
-
         // The values were chosen earlier, perhaps by another client, so what
         // applying them writes goes to everyone and fails no current request.
         var capture = _inputCapture.Value;
@@ -2199,10 +2181,37 @@ public sealed class CodingSession : ITurnObserver
         using var origin = BeginOrigin(null);
         try
         {
-            if (model is not null)
+            _applyingPendingModel = true;
+            try
             {
-                await ChangeModelAsync(model.Provider.Value + " " + model.Model, cancellationToken);
+                while (_pendingModel is { } model)
+                {
+                    await ApplyModelAsync(model, cancellationToken);
+                    // Cancellation leaves the choice pending. If the input pump
+                    // recorded another model, apply it before using its slots.
+                    Interlocked.CompareExchange(ref _pendingModel, null, model);
+                }
             }
+            finally
+            {
+                _applyingPendingModel = false;
+            }
+
+            var context = _pendingContext;
+            var tierSet = _pendingTierSet;
+            var tier = _pendingTier;
+            var speedSet = _pendingSpeedSet;
+            var speed = _pendingSpeed;
+            var thinking = _pendingThinking;
+            var mode = _pendingMode;
+            var approval = _pendingApproval;
+            var web = _pendingWeb;
+            var reviewerPending = _reviewers.TakePending();
+            _pendingWeb = null;
+            ClearPendingModelSlots();
+            _pendingThinking = null;
+            _pendingMode = null;
+            _pendingApproval = null;
 
             if (context is int window)
             {
@@ -3195,7 +3204,7 @@ public sealed class CodingSession : ITurnObserver
     /// </summary>
     private void DeferModel(ModelSelection selection, bool active)
     {
-        if (active)
+        if (active && !_applyingPendingModel)
         {
             _pendingModel = null;
             ClearPendingModelSlots();
@@ -3492,7 +3501,13 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (active)
+        await ApplyModelAsync(selection, cancellationToken);
+    }
+
+    private async Task ApplyModelAsync(ModelSelection selection, CancellationToken cancellationToken)
+    {
+        if (selection.Provider == _settings.Provider
+            && string.Equals(selection.Model, _settings.Model, StringComparison.Ordinal))
         {
             Note("Model  " + selection);
             return;
@@ -10035,6 +10050,7 @@ public sealed class CodingSession : ITurnObserver
     {
         if (_turnTask is null)
         {
+            await ApplyPendingSettingsAsync(cancellationToken);
             return;
         }
 

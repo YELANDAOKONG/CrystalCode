@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 using CrystalCode.Engine.Approvals;
@@ -11,6 +12,20 @@ namespace CrystalCode.Engine.Tests.Home;
 
 public sealed class AtomicFileTests
 {
+    [Fact]
+    public void ReadText_StrictUtf8RejectsInvalidBytesAndNonUtf8Bom()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var path = Path.Combine(workspace.Path, "prompt.md");
+        File.WriteAllBytes(path, [0xc3, 0x28]);
+
+        Assert.Throws<DecoderFallbackException>(() => AtomicFile.ReadText(path, strictUtf8: true));
+
+        File.WriteAllText(path, "prompt", Encoding.Unicode);
+
+        Assert.Throws<DecoderFallbackException>(() => AtomicFile.ReadText(path, strictUtf8: true));
+    }
+
     [Fact]
     public void WriteText_ReplacesContentsAndLeavesNoTemporaryFile()
     {
@@ -102,6 +117,27 @@ public sealed class AtomicFileTests
 
         Assert.True(Directory.Exists(path));
         Assert.Equal([path], Directory.GetFileSystemEntries(workspace.Path));
+    }
+
+    [Fact]
+    public async Task UpdateTextAsync_CancellationAfterTheUpdateCallbackLeavesThePreviousFile()
+    {
+        using var workspace = new TemporaryWorkspace();
+        var path = Path.Combine(workspace.Path, "history.jsonl");
+        File.WriteAllText(path, "previous");
+        using var cancellation = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AtomicFile.UpdateTextAsync(
+            path,
+            _ =>
+            {
+                cancellation.Cancel();
+                return "updated";
+            },
+            ownerOnly: false,
+            cancellationToken: cancellation.Token));
+
+        Assert.Equal("previous", File.ReadAllText(path));
     }
 
     [Fact]

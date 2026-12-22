@@ -42,6 +42,22 @@ public sealed class AgentCatalogTests
     }
 
     [Fact]
+    public void Catalog_InvalidUtf8PromptIsSkipped()
+    {
+        using var home = new TemporaryHome();
+        using var workspace = new TemporaryWorkspace();
+        WriteAgent(home.Root, "reviewer", """{"enabled":true,"description":"Reviewer"}""", "valid prompt");
+        File.WriteAllBytes(
+            Path.Combine(home.Root, "agents", "reviewer", "prompt.md"),
+            [0xc3, 0x28]);
+
+        var catalog = AgentCatalog.Load(home.Home, workspace.Path, new AgentSettings { Enabled = true });
+
+        Assert.DoesNotContain(catalog.Definitions, agent => agent.Name == "reviewer");
+        Assert.Contains(catalog.Notes, note => note.Contains("reviewer", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AgentSettings_RoundTripAndCopiesPreserveAllAgentOptions()
     {
         using var home = new TemporaryHome();

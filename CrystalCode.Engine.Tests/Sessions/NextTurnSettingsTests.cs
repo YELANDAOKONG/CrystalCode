@@ -4,6 +4,7 @@ using Crystal.Chat;
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
+using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Modes;
 using CrystalCode.Engine.Plugins;
 using CrystalCode.Engine.Sessions;
@@ -190,7 +191,7 @@ public sealed class NextTurnSettingsTests
     public async Task Model_DuringATurnSwitchesWhenTheTurnEnds()
     {
         var client = new BlockingStreamingClient();
-        using var headless = new HeadlessSession(client, settings: TwoModels());
+        using var headless = new HeadlessSession(client, settings: TestModels());
         await StartTurnAsync(headless, client);
 
         await headless.Session.SubmitAsync("/model other", CancellationToken.None);
@@ -203,10 +204,81 @@ public sealed class NextTurnSettingsTests
     }
 
     [Fact]
+    public async Task PendingSettings_RemainAvailableWhenApplyingTheModelIsCancelled()
+    {
+        var client = new BlockingStreamingClient();
+        using var headless = new HeadlessSession(client, settings: TestModels());
+        await StartTurnAsync(headless, client);
+        await headless.Session.SubmitAsync("/model other", CancellationToken.None);
+        await headless.Session.SubmitAsync("/approval full", CancellationToken.None);
+
+        using var cancellation = new CancellationTokenSource();
+        headless.Session.TryInterrupt();
+        await headless.Session.TurnTask!.WaitAsync(Wait);
+        using (ConfigurationFileLock.Acquire(headless.Home.ConfigPath))
+        {
+            var completing = headless.Session.CompleteTurnAsync(cancellation.Token);
+            Assert.False(completing.IsCompleted);
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => completing);
+        }
+
+        Assert.Equal("other", headless.Session.PendingSettings.Model);
+        Assert.Equal("full", headless.Session.PendingSettings.Approval);
+        Assert.Equal("model", headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Model);
+        Assert.Equal(ApprovalMode.Default, headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Approval);
+
+        await headless.Session.CompleteTurnAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.True(headless.Session.PendingSettings.IsEmpty);
+        Assert.Equal("other", headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Model);
+        Assert.Equal(ApprovalMode.Full, headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Approval);
+        Assert.True(SavedContains(headless, "\"other\""));
+        Assert.True(SavedContains(headless, "\"full\""));
+    }
+
+    [Fact]
+    public async Task PendingModel_PreservesTheLastChoiceWhileWaitingForTheConfigLock()
+    {
+        const string finalModel = "third";
+        var client = new BlockingStreamingClient();
+        using var headless = new HeadlessSession(client, settings: TestModels());
+        await headless.Session.StartAsync(CancellationToken.None);
+        var runner = new SessionRunner(headless.Session);
+        using var stop = new CancellationTokenSource(Wait);
+        var running = runner.RunAsync(stop.Token);
+        try
+        {
+            await runner.SubmitAsync("long task").WaitAsync(stop.Token);
+            await client.Started.WaitAsync(stop.Token);
+            Assert.True((await runner.SubmitAsync("/model other").WaitAsync(stop.Token)).Pending);
+
+            using (ConfigurationFileLock.Acquire(headless.Home.ConfigPath))
+            {
+                Assert.True(await runner.InvokeAsync(session => session.TryInterrupt()).WaitAsync(stop.Token));
+                await runner.SubmitAsync("/model " + finalModel).WaitAsync(stop.Token);
+                Assert.Equal(finalModel, await runner.InvokeAsync(
+                    session => session.PendingSettings.Model).WaitAsync(stop.Token));
+            }
+
+            runner.Complete();
+            await running.WaitAsync(stop.Token);
+
+            Assert.True(headless.Session.PendingSettings.IsEmpty);
+            Assert.Equal(finalModel, headless.Observer.Events.OfType<ChromeChanged>().Last().Chrome.Model);
+        }
+        finally
+        {
+            runner.Complete();
+            await running.WaitAsync(Wait);
+        }
+    }
+
+    [Fact]
     public async Task Model_ChoiceDropsThePendingSlotsOfThePreviousChoice()
     {
         var client = new BlockingStreamingClient();
-        using var headless = new HeadlessSession(client, settings: TwoModels());
+        using var headless = new HeadlessSession(client, settings: TestModels());
         await StartTurnAsync(headless, client);
 
         await headless.Session.SubmitAsync("/tier flex", CancellationToken.None);
@@ -301,7 +373,7 @@ public sealed class NextTurnSettingsTests
         File.Exists(headless.Home.ConfigPath)
         && File.ReadAllText(headless.Home.ConfigPath).Contains(text, StringComparison.Ordinal);
 
-    private static HarnessSettings TwoModels()
+    private static HarnessSettings TestModels()
     {
         var provider = new ProviderDefinition(
             new ProviderName("scripted"),
@@ -310,7 +382,8 @@ public sealed class NextTurnSettingsTests
             new Dictionary<string, ModelSettings>(StringComparer.Ordinal)
             {
                 ["model"] = new(200_000, serviceTiers: ["flex"]),
-                ["other"] = new(200_000)
+                ["other"] = new(200_000),
+                ["third"] = new(200_000)
             },
             requiresApiKey: false);
         return new HarnessSettings(provider.Name, "model", ApprovalMode.Default, 0.8,

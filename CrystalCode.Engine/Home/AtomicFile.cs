@@ -13,6 +13,7 @@ internal static class AtomicFile
 {
     private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <param name="path">File to replace.</param>
     /// <param name="text">UTF-8 contents without a byte order mark.</param>
@@ -29,17 +30,21 @@ internal static class AtomicFile
         return Write(path, Utf8.GetBytes(text), ownerOnly, followLink, overwrite);
     }
 
-    public static string ReadText(string path, bool followLink = false)
+    public static string ReadText(string path, bool followLink = false, bool strictUtf8 = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var target = followLink ? FinalTarget(Path.GetFullPath(path)) : Path.GetFullPath(path);
+        var target = ResolveTarget(path, followLink);
         using var stream = new FileStream(
             target,
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: true);
-        return reader.ReadToEnd();
+        using var reader = new StreamReader(
+            stream,
+            strictUtf8 ? StrictUtf8 : Utf8,
+            detectEncodingFromByteOrderMarks: !strictUtf8);
+        var text = reader.ReadToEnd();
+        return strictUtf8 && text.StartsWith('\uFEFF') ? text[1..] : text;
     }
 
     public static void UpdateText(
@@ -50,8 +55,7 @@ internal static class AtomicFile
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(update);
-        var fullPath = Path.GetFullPath(path);
-        var target = followLink ? FinalTarget(fullPath) : fullPath;
+        var target = ResolveTarget(path, followLink);
         using var held = ConfigurationFileLock.Acquire(target, cancellationToken);
         var current = File.Exists(target) ? ReadText(target) : null;
         var next = update(current);
@@ -83,6 +87,7 @@ internal static class AtomicFile
         var current = File.Exists(target) ? ReadText(target) : null;
         cancellationToken.ThrowIfCancellationRequested();
         var next = update(current);
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.Equals(next, current, StringComparison.Ordinal))
         {
             return;
@@ -100,8 +105,7 @@ internal static class AtomicFile
     public static bool Write(string path, ReadOnlySpan<byte> data, bool ownerOnly, bool followLink = false, bool overwrite = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var fullPath = Path.GetFullPath(path);
-        var target = followLink ? FinalTarget(fullPath) : fullPath;
+        var target = ResolveTarget(path, followLink);
         var directory = Path.GetDirectoryName(target)
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
         var temporaryPath = Path.Combine(
@@ -179,6 +183,13 @@ internal static class AtomicFile
         }
 
         return info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? path;
+    }
+
+    internal static string ResolveTarget(string path, bool followLink = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var fullPath = Path.GetFullPath(path);
+        return followLink ? FinalTarget(fullPath) : fullPath;
     }
 
     private static bool IsRegularFile(string path)

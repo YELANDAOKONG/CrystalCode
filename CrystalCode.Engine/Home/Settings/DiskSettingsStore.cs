@@ -32,13 +32,14 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
     public HarnessSettings LoadOrCreate()
     {
         _home.EnsureCreated();
-        using var held = ConfigurationFileLock.Acquire(_home.ConfigPath);
-        if (!File.Exists(_home.ConfigPath))
+        var configPath = AtomicFile.ResolveTarget(_home.ConfigPath, followLink: true);
+        using var held = ConfigurationFileLock.Acquire(configPath);
+        if (!File.Exists(configPath))
         {
-            SaveLocked(HarnessSettings.CreateDefault());
+            SaveLocked(HarnessSettings.CreateDefault(), configPath);
         }
 
-        return Remember(AtomicFile.ReadText(_home.ConfigPath));
+        return Remember(AtomicFile.ReadText(configPath));
     }
 
     public HarnessSettings Load()
@@ -66,10 +67,11 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(update);
         _home.EnsureCreated();
-        using var held = ConfigurationFileLock.Acquire(_home.ConfigPath);
-        var updated = UpdateLocked(baseline.WithCatalog(additionalCatalog), update);
+        var configPath = AtomicFile.ResolveTarget(_home.ConfigPath, followLink: true);
+        using var held = ConfigurationFileLock.Acquire(configPath);
+        var updated = UpdateLocked(configPath, baseline.WithCatalog(additionalCatalog), update);
         _lastSnapshot = updated;
-        _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        _lastJson = File.Exists(configPath) ? AtomicFile.ReadText(configPath) : null;
         return updated;
     }
 
@@ -82,19 +84,21 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(update);
         _home.EnsureCreated();
-        using var held = await ConfigurationFileLock.AcquireAsync(_home.ConfigPath, cancellationToken);
-        var updated = UpdateLocked(baseline.WithCatalog(additionalCatalog), update, cancellationToken);
+        var configPath = AtomicFile.ResolveTarget(_home.ConfigPath, followLink: true);
+        using var held = await ConfigurationFileLock.AcquireAsync(configPath, cancellationToken);
+        var updated = UpdateLocked(configPath, baseline.WithCatalog(additionalCatalog), update, cancellationToken);
         _lastSnapshot = updated;
-        _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        _lastJson = File.Exists(configPath) ? AtomicFile.ReadText(configPath) : null;
         return updated;
     }
 
     private HarnessSettings UpdateLocked(
+        string configPath,
         HarnessSettings baseline,
         Func<HarnessSettings, HarnessSettings> update,
         CancellationToken cancellationToken = default)
     {
-        var latestJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        var latestJson = File.Exists(configPath) ? AtomicFile.ReadText(configPath) : null;
         var latest = latestJson is null ? baseline : Load(latestJson, baseline.Catalog);
         cancellationToken.ThrowIfCancellationRequested();
         var desired = update(baseline)
@@ -110,13 +114,24 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
         MigrateProviders(latestDocument);
         var baselineNode = JsonSerializer.SerializeToNode(CreateDocument(baseline, latestDocument), HomeJson.Options);
         var desiredNode = JsonSerializer.SerializeToNode(CreateDocument(desired, latestDocument), HomeJson.Options);
+        if (baselineNode is JsonObject baselineObject
+            && desiredNode is JsonObject desiredObject
+            && !baselineObject.ContainsKey("agents")
+            && desiredObject.ContainsKey("agents"))
+        {
+            // Agents are omitted as a whole at their default. Keep the default
+            // child values in the merge baseline so enabling Agents does not
+            // overwrite fields another writer added after this snapshot.
+            baselineObject["agents"] = JsonSerializer.SerializeToNode(baseline.Agents, HomeJson.Options);
+        }
+
         var latestNode = latestJson is null ? baselineNode?.DeepClone() : JsonNode.Parse(latestJson);
         var merged = MergeChangedJson(baselineNode, desiredNode, latestNode)
             ?? throw new InvalidOperationException("The settings update produced no document.");
         var mergedJson = merged.ToJsonString(HomeJson.Options);
         cancellationToken.ThrowIfCancellationRequested();
         var updated = Load(mergedJson, baseline.Catalog);
-        AtomicFile.WriteText(_home.ConfigPath, mergedJson, ownerOnly: false, followLink: true);
+        AtomicFile.WriteText(configPath, mergedJson, ownerOnly: false);
         return updated;
     }
 
@@ -243,34 +258,34 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
     {
         ArgumentNullException.ThrowIfNull(settings);
         _home.EnsureCreated();
-        using var held = ConfigurationFileLock.Acquire(_home.ConfigPath);
-        var currentJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        var configPath = AtomicFile.ResolveTarget(_home.ConfigPath, followLink: true);
+        using var held = ConfigurationFileLock.Acquire(configPath);
+        var currentJson = File.Exists(configPath) ? AtomicFile.ReadText(configPath) : null;
         if (_lastSnapshot is not null
             && !string.Equals(currentJson, _lastJson, StringComparison.Ordinal))
         {
-            _lastSnapshot = UpdateLocked(_lastSnapshot, _ => settings);
-            _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+            _lastSnapshot = UpdateLocked(configPath, _lastSnapshot, _ => settings);
+            _lastJson = File.Exists(configPath) ? AtomicFile.ReadText(configPath) : null;
             return;
         }
 
-        SaveLocked(settings);
+        SaveLocked(settings, configPath);
         _lastSnapshot = settings;
-        _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        _lastJson = File.Exists(configPath) ? AtomicFile.ReadText(configPath) : null;
     }
 
-    private void SaveLocked(HarnessSettings settings)
+    private void SaveLocked(HarnessSettings settings, string configPath)
     {
-        var previous = File.Exists(_home.ConfigPath)
+        var previous = File.Exists(configPath)
             ? JsonSerializer.Deserialize<SettingsDocument>(
-                AtomicFile.ReadText(_home.ConfigPath), HomeJson.Options)
+                AtomicFile.ReadText(configPath), HomeJson.Options)
             : null;
         MigrateProviders(previous);
         var document = CreateDocument(settings, previous);
         AtomicFile.WriteText(
-            _home.ConfigPath,
+            configPath,
             JsonSerializer.Serialize(document, HomeJson.Options),
-            ownerOnly: false,
-            followLink: true);
+            ownerOnly: false);
     }
 
     private void MigrateProviders(SettingsDocument? previous)
@@ -314,11 +329,14 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
                 continue;
             }
 
-            if (baselineValue is JsonObject baselineChild
+            if ((!hadBaseline || baselineValue is JsonObject)
                 && desiredValue is JsonObject desiredChild
                 && result[name] is JsonObject latestChild)
             {
-                result[name] = MergeChangedJson(baselineChild, desiredChild, latestChild);
+                result[name] = MergeChangedJson(
+                    baselineValue as JsonObject ?? new JsonObject(),
+                    desiredChild,
+                    latestChild);
             }
             else
             {
