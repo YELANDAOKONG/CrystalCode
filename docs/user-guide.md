@@ -22,8 +22,10 @@ From a workspace you want the agent to inspect or change, CrystalCode:
 - retries a failed model round on rate limits, server errors, timeouts,
   network faults, and incomplete streams, waiting with backoff;
 - switches the configured provider and model with `/model`;
-- switches Plan (built-in reads; no edit, multi_edit, write, apply_patch, or bash) and Work
-  (edit, multi_edit, write, multi-file patches, shell);
+- switches Plan (built-in reads and wait; no edit, multi_edit, write, apply_patch, or bash) and Work
+  (edit, multi_edit, write, multi-file patches, shell, and wait); `wait` takes a
+  non-negative integer duration and a boolean millisecond flag, with a 600-second
+  maximum per call;
 - approves side effects manually, by a reviewing model, or by full
   pass-through according to risk and authority;
 - compacts conversation context when usage approaches the selected
@@ -1980,8 +1982,8 @@ otherwise the same conversation.
 
 | Mode | Tools | Side effects |
 | :--- | :--- | :--- |
-| **Plan** | Built-in read, multi_read, list, tree, glob, grep, search, todowrite, todoread, question, and skill when enabled, plus any external tools listed for Plan | No built-in edit, multi_edit, write, apply_patch, or bash. External Plan tools keep a Write + Workspace floor and still go through approval. |
-| **Work** | Built-in read, multi_read, list, tree, glob, grep, search, todowrite, todoread, question, and skill when enabled, plus edit, multi_edit, write, apply_patch, bash, `bash_start`, `bash_status`, `bash_logs`, and `bash_stop`, plus any external tools listed for Work | After approval |
+| **Plan** | Built-in read, multi_read, list, tree, glob, grep, search, todowrite, todoread, question, wait, and skill when enabled, plus any external tools listed for Plan | No built-in edit, multi_edit, write, apply_patch, or bash. External Plan tools keep a Write + Workspace floor and still go through approval. |
+| **Work** | Built-in read, multi_read, list, tree, glob, grep, search, todowrite, todoread, question, wait, and skill when enabled, plus edit, multi_edit, write, apply_patch, bash, `bash_start`, `bash_status`, `bash_logs`, and `bash_stop`, plus any external tools listed for Work | After approval |
 
 New sessions start in Work by default. Tab cycles from Work to Plan, then
 through enabled custom modes in name order and back to Work. Shift+Tab
@@ -2606,6 +2608,7 @@ is the workspace root.
 | `todowrite` | Plan, Work | Replace or merge the session todo list |
 | `todoread` | Plan, Work | Read the current session todo list |
 | `question` | Plan, Work | Ask one or more questions with single/multiple choices and custom answers |
+| `wait` | Plan, Work | Wait for a non-negative integer `duration`; required boolean `isMilliseconds` selects milliseconds (`true`) or seconds (`false`). Capped at 600 seconds per call. The wait is cancellable and does not confirm background task completion |
 | `websearch` | Plan, Work | Search the web through the selected provider (`query`, optional `numResults` 1 to 20, `effort` `auto`, `fast`, or `deep`, and `maxCharacters`). Omitted while `/web off` |
 | `webfetch` | Plan, Work | Fetch one http or https page (`url`, optional `format` `markdown`, `text`, or `html`, `timeout` 1 to 120 seconds, and `maxCharacters`). Omitted while `/web off` |
 | `skill` | Plan, Work | Load an available skill by `name` (omitted when `skills` is `false`) |

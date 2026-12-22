@@ -293,12 +293,12 @@ it speculatively, and do not reserve types or configuration for it.
 - Whether Plan may include bash. Not decided. Built-in Plan has no edit,
   write, or bash.
 - Whether built-in tool limits become operator configuration. Not decided.
-  Result size caps, read, grep, glob, search, list, and tree limits,
-  background task counts and log bounds, the image size limit, and the todo
-  caps are host-owned constants. Timeouts and turn budgets are already
-  configurable and are not part of this question. A later decision must
-  define which limits may vary, at which scope, and how a larger limit
-  interacts with context compaction.
+  Result size caps, read, grep, glob, search, list, and tree limits, the
+  600-second maximum for each `wait` call, background task counts and log
+  bounds, the image size limit, and todo caps are host-owned constants. Shell
+  timeouts and turn budgets are configurable and are not part of this question.
+  A later decision must define which limits may vary, at which scope, and how
+  a larger limit interacts with context compaction.
 - Presentation of the engine's per-model and call-purpose activity breakdowns
   in the terminal. See [BUSINESS.md](BUSINESS.md#pending-evaluation).
 - Deferred questions. Not decided. A way for the model to ask a low-stakes

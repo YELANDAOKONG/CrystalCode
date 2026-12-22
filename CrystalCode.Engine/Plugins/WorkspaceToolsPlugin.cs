@@ -58,6 +58,10 @@ public sealed class WorkspaceToolsPlugin : IPlugin
                     HostToolCatalogs.PlanAndWork,
                     (_, _, prompt) => new QuestionTool(prompt)),
                 new FactoryToolContribution(
+                    WaitTool.ToolName,
+                    HostToolCatalogs.PlanAndWork,
+                    (_, _, _) => new WaitTool()),
+                new FactoryToolContribution(
                     EditTool.ToolName,
                     HostToolCatalogs.Work,
                     (workspace, _, _) => new EditTool(workspace)),

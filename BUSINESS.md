@@ -85,10 +85,12 @@ separate library with no terminal code. The product can:
 - declare per-model service tiers and speeds in `providers.json`, switch them
   through `/tier` and `/speed`, remember each model's choice, and show the
   selected values in the default or custom status bar;
-- switch Plan (built-in reads; no edit, multi_edit, write, apply_patch, or bash) and Work
-  (edit, multi_edit, write, multi-file patches, shell, and session-local background shell
-  tasks); operator tool sets
-  may add extra catalog entries to either;
+- switch Plan (built-in reads and wait; no edit, multi_edit, write, apply_patch, or bash) and Work
+  (edit, multi_edit, write, multi-file patches, shell, session-local background shell
+  tasks, and wait); operator tool sets may add extra catalog entries to either;
+  `wait` accepts a non-negative duration and a boolean millisecond flag, allows
+  at most 600 seconds per call, and responds to cancellation. It does not confirm
+  that a background task has completed;
 - let a `multi_edit` call opt into continuing after individual file errors
   with `continue_on_error`. The option defaults to false. The model receives
   the failed paths, their error messages, and the completed edits;
@@ -1373,13 +1375,13 @@ The current behavior stands: built-in Plan has no edit, multi_edit, write, apply
 change is scheduled, and a later decision may revisit it.
 
 Whether built-in tool limits become operator configuration is under
-consideration and is not decided. The current behavior stands: result size
-caps, read, grep, glob, search, list, and tree limits, background task counts and
-log bounds, the image size limit, and the todo caps are host-owned constants.
-Timeouts and turn budgets are already configurable and are not part of this
-question. No change is scheduled, and a later decision may revisit it. Such a
-decision must define which limits may vary, at which scope, and how a larger
-limit interacts with context compaction.
+consideration and is not decided. Result size caps, read, grep, glob, search,
+list, and tree limits, the 600-second maximum for each `wait` call, background
+task counts and log bounds, the image size limit, and todo caps are host-owned
+constants. Shell timeouts and turn budgets are configurable and are not part
+of this question. No change is scheduled, and a later decision may revisit it.
+Such a decision must define which limits may vary, at which scope, and how a
+larger limit interacts with context compaction.
 
 Presentation of detailed activity breakdowns in the terminal is under consideration.
 

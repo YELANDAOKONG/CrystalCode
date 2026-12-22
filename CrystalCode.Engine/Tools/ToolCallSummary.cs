@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using CrystalCode.Engine.Configuration;
 
 namespace CrystalCode.Engine.Tools;
@@ -24,6 +26,12 @@ public static class ToolCallSummary
     private static string Core(string name, string arguments)
     {
         var title = DisplayCase.Token(name);
+        if (name == WaitTool.ToolName
+            && WaitTool.TryReadDuration(arguments, out var duration, out var isMilliseconds))
+        {
+            var unit = isMilliseconds ? "ms" : "s";
+            return $"{title}  {duration.ToString(CultureInfo.InvariantCulture)} {unit}";
+        }
 
         if (ToolArguments.TryReadRequiredString(arguments, "command", out var command))
         {

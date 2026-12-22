@@ -1654,13 +1654,20 @@ Operator-defined custom modes sit beside them (see Custom modes below).
 Prompt overlays, prompt sets, prompt attachments, and external tool catalogs
 do not add a mode.
 
-- Plan registers read, multi_read, list, tree, glob, grep, search, todowrite, todoread, and
-  question. When Skills is enabled, it also registers skill. External tools
-  whose `catalogs` include `plan` are appended after the built-ins.
+- Plan registers read, multi_read, list, tree, glob, grep, search, todowrite, todoread,
+  question, and wait. When Skills is enabled, it also registers skill. External tools
+  whose `catalogs` include `plan` are appended after the built-ins;
 - Work registers read, multi_read, list, tree, glob, grep, search, todowrite, todoread,
-  question, and skill when enabled, then edit, multi_edit, write, apply_patch, bash, and
+  question, wait, and skill when enabled, then edit, multi_edit, write, apply_patch, bash, and
   the session-local `bash_start`, `bash_status`, `bash_logs`, and `bash_stop`
   tools, then external tools whose `catalogs` include `work`.
+
+`wait` requires a non-negative integer `duration` and boolean `isMilliseconds`.
+When the flag is true, duration is in milliseconds; otherwise it is in seconds.
+Each call is capped at 600 seconds and a larger request fails before waiting.
+The delay is asynchronous and observes cancellation and the turn duration budget.
+Completing `wait` does not establish that a background task or external condition
+has completed.
 
 CrystalCode currently maps only JSON tool input. Built-in and external dotnet
 tools publish `ToolDefinition.Json`; a dotnet tool set that publishes

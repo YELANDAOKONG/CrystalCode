@@ -26,6 +26,7 @@ public static class BuiltInToolSelection
         TodoWriteTool.ToolName,
         TodoReadTool.ToolName,
         QuestionTool.ToolName,
+        WaitTool.ToolName,
         EditTool.ToolName,
         MultiEditTool.ToolName,
         WriteTool.ToolName,

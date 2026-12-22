@@ -99,6 +99,7 @@ public sealed class ToolClassifier
             GlobTool.ToolName => ClassifyRead(call.Arguments, "Glob", pathRequired: false),
             GrepTool.ToolName => ClassifyRead(call.Arguments, "Grep", pathRequired: false),
             SearchTool.ToolName => ClassifyRead(call.Arguments, "Search", pathRequired: false),
+            WaitTool.ToolName => new ToolClassification(Risk.Read, Authority.Workspace, "Wait"),
             TaskTool.ToolName => new ToolClassification(Risk.Read, Authority.Workspace, "Delegate child task"),
             WebSearchTool.ToolName => new ToolClassification(Risk.Read, Authority.Network, "Search the web"),
             WebFetchTool.ToolName => new ToolClassification(Risk.Read, Authority.Network, "Fetch a web page"),
