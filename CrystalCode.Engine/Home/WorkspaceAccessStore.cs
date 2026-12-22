@@ -91,31 +91,60 @@ public sealed class WorkspaceAccessStore
             return false;
         }
 
-        if (!TryRead(workspaceRoot, out var document, out var key, out error))
+        if (!TryRead(workspaceRoot, out _, out var key, out error))
         {
             return false;
         }
 
-        var matches = Matching(document, key);
-        if (matches.Count > 1)
+        var updateError = string.Empty;
+        var succeeded = true;
+        try
         {
-            error = ConflictError;
+            _home.EnsureCreated();
+            AtomicFile.UpdateText(
+                _home.AccessPath,
+                current =>
+                {
+                    if (!TryReadDocument(current, out var document))
+                    {
+                        succeeded = false;
+                        updateError = ReadError;
+                        return current;
+                    }
+
+                    var matches = Matching(document, key);
+                    if (matches.Count > 1)
+                    {
+                        succeeded = false;
+                        updateError = ConflictError;
+                        return current;
+                    }
+
+                    var entry = matches.Count == 0
+                        ? new WorkspaceAccessEntry { Path = key }
+                        : matches[0];
+                    entry.Path = key;
+                    entry.Directories ??= [];
+                    entry.Directories.RemoveAll(existing => existing is not null && Same(existing.Path, stored.Path));
+                    entry.Directories.Add(stored);
+                    if (matches.Count == 0)
+                    {
+                        document.Workspaces.Add(entry);
+                    }
+
+                    return JsonSerializer.Serialize(document, HomeJson.Options);
+                },
+                ownerOnly: true,
+                followLink: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            error = SaveError;
             return false;
         }
 
-        var entry = matches.Count == 0
-            ? new WorkspaceAccessEntry { Path = key }
-            : matches[0];
-        entry.Path = key;
-        entry.Directories ??= [];
-        entry.Directories.RemoveAll(existing => existing is not null && Same(existing.Path, stored.Path));
-        entry.Directories.Add(stored);
-        if (matches.Count == 0)
-        {
-            document.Workspaces.Add(entry);
-        }
-
-        return TryWrite(document, out error);
+        error = updateError;
+        return succeeded;
     }
 
     public bool TryRemove(
@@ -126,39 +155,71 @@ public sealed class WorkspaceAccessStore
         out string error)
     {
         removed = false;
-        if (!TryRead(workspaceRoot, out var document, out var key, out error))
+        if (!TryRead(workspaceRoot, out _, out var key, out error))
         {
             return false;
         }
 
-        var matches = Matching(document, key);
-        if (matches.Count > 1)
+        var updateError = string.Empty;
+        var succeeded = true;
+        var removedValue = false;
+        try
         {
-            error = ConflictError;
+            AtomicFile.UpdateText(
+                _home.AccessPath,
+                current =>
+                {
+                    if (!TryReadDocument(current, out var document))
+                    {
+                        succeeded = false;
+                        updateError = ReadError;
+                        return current;
+                    }
+
+                    var matches = Matching(document, key);
+                    if (matches.Count > 1)
+                    {
+                        succeeded = false;
+                        updateError = ConflictError;
+                        return current;
+                    }
+
+                    if (matches.Count == 0)
+                    {
+                        return current;
+                    }
+
+                    var entry = matches[0];
+                    entry.Directories ??= [];
+                    var before = entry.Directories.Count;
+                    entry.Directories.RemoveAll(rule => rule is not null && MatchesRemoval(rule, entryPath, canonicalPath));
+                    removedValue = entry.Directories.Count != before;
+                    if (!removedValue)
+                    {
+                        return current;
+                    }
+
+                    if (entry.Directories.Count == 0)
+                    {
+                        document.Workspaces.Remove(entry);
+                    }
+
+                    return document.Workspaces.Count == 0
+                        ? null
+                        : JsonSerializer.Serialize(document, HomeJson.Options);
+                },
+                ownerOnly: true,
+                followLink: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            error = SaveError;
             return false;
         }
 
-        if (matches.Count == 0)
-        {
-            return true;
-        }
-
-        var entry = matches[0];
-        entry.Directories ??= [];
-        var before = entry.Directories.Count;
-        entry.Directories.RemoveAll(rule => rule is not null && MatchesRemoval(rule, entryPath, canonicalPath));
-        removed = entry.Directories.Count != before;
-        if (!removed)
-        {
-            return true;
-        }
-
-        if (entry.Directories.Count == 0)
-        {
-            document.Workspaces.Remove(entry);
-        }
-
-        return TryWrite(document, out error);
+        error = updateError;
+        removed = removedValue;
+        return succeeded;
     }
 
     private bool TryPrepare(DirectoryAccess rule, out DirectoryAccess stored, out string error)
@@ -295,53 +356,42 @@ public sealed class WorkspaceAccessStore
             return false;
         }
 
-        if (!File.Exists(_home.AccessPath))
-        {
-            return true;
-        }
-
         try
         {
-            document = JsonSerializer.Deserialize<WorkspaceAccessDocument>(
-                    File.ReadAllText(_home.AccessPath),
-                    HomeJson.Options)
-                ?? new WorkspaceAccessDocument();
-            document.Workspaces ??= [];
+            if (!TryReadDocument(
+                    File.Exists(_home.AccessPath) ? AtomicFile.ReadText(_home.AccessPath) : null,
+                    out document))
+            {
+                error = ReadError;
+                return false;
+            }
+
             return true;
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             error = ReadError;
             return false;
         }
     }
 
-    private bool TryWrite(WorkspaceAccessDocument document, out string error)
+    private static bool TryReadDocument(string? json, out WorkspaceAccessDocument document)
     {
-        error = string.Empty;
-        try
+        document = new WorkspaceAccessDocument();
+        if (json is null)
         {
-            if (document.Workspaces.Count == 0)
-            {
-                if (File.Exists(_home.AccessPath))
-                {
-                    File.Delete(_home.AccessPath);
-                }
-
-                return true;
-            }
-
-            _home.EnsureCreated();
-            AtomicFile.WriteText(
-                _home.AccessPath,
-                JsonSerializer.Serialize(document, HomeJson.Options),
-                ownerOnly: true,
-                followLink: true);
             return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+
+        try
         {
-            error = SaveError;
+            document = JsonSerializer.Deserialize<WorkspaceAccessDocument>(json, HomeJson.Options)
+                ?? new WorkspaceAccessDocument();
+            document.Workspaces ??= [];
+            return true;
+        }
+        catch (JsonException)
+        {
             return false;
         }
     }

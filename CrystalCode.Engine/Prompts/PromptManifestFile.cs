@@ -35,7 +35,7 @@ internal static class PromptManifestFile
         string json;
         try
         {
-            json = File.ReadAllText(path);
+            json = AtomicFile.ReadText(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -48,13 +48,7 @@ internal static class PromptManifestFile
 
     public static bool TrySetEnabled(string directory, bool enabled, out string error)
     {
-        if (!TryLoadObject(directory, out var document, out error) || document is null)
-        {
-            return false;
-        }
-
-        document["enabled"] = JsonValue.Create(enabled);
-        return TryWrite(PathFor(directory), document, out error);
+        return TryUpdate(PathFor(directory), document => document["enabled"] = JsonValue.Create(enabled), out error);
     }
 
     public static bool TrySetOrder(string directory, int order, out string error)
@@ -65,13 +59,7 @@ internal static class PromptManifestFile
             return false;
         }
 
-        if (!TryLoadObject(directory, out var document, out error) || document is null)
-        {
-            return false;
-        }
-
-        document["order"] = JsonValue.Create(order);
-        return TryWrite(PathFor(directory), document, out error);
+        return TryUpdate(PathFor(directory), document => document["order"] = JsonValue.Create(order), out error);
     }
 
     public static bool TryParse(string json, out PromptManifest? manifest, out string error)
@@ -119,65 +107,48 @@ internal static class PromptManifestFile
         return true;
     }
 
-    private static bool TryLoadObject(string directory, out JsonObject? document, out string error)
-    {
-        document = null;
-        error = string.Empty;
-        var path = PathFor(directory);
-        if (!File.Exists(path))
-        {
-            error = "prompt.json is missing.";
-            return false;
-        }
-
-        string json;
-        try
-        {
-            json = File.ReadAllText(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            error = "prompt.json could not be read.";
-            return false;
-        }
-
-        if (!TryParse(json, out _, out error))
-        {
-            return false;
-        }
-
-        try
-        {
-            document = JsonNode.Parse(json) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            error = "prompt.json is not valid JSON.";
-            return false;
-        }
-
-        if (document is null)
-        {
-            error = "prompt.json must be an object.";
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool TryWrite(string path, JsonObject document, out string error)
+    private static bool TryUpdate(string path, Action<JsonObject> update, out string error)
     {
         error = string.Empty;
+        var succeeded = false;
+        var updateError = string.Empty;
         try
         {
-            AtomicFile.WriteText(path, document.ToJsonString(Indented) + Environment.NewLine, ownerOnly: false);
-            return true;
+            AtomicFile.UpdateText(
+                path,
+                json =>
+                {
+                    if (json is null)
+                    {
+                        updateError = "prompt.json is missing.";
+                        return null;
+                    }
+
+                    if (!TryParse(json, out _, out updateError))
+                    {
+                        return json;
+                    }
+
+                    if (JsonNode.Parse(json) is not JsonObject document)
+                    {
+                        updateError = "prompt.json must be an object.";
+                        return json;
+                    }
+
+                    update(document);
+                    succeeded = true;
+                    return document.ToJsonString(Indented) + Environment.NewLine;
+                },
+                ownerOnly: false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             error = "prompt.json could not be written.";
             return false;
         }
+
+        error = updateError;
+        return succeeded;
     }
 
     private static bool TryText(

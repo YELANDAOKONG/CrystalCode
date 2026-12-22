@@ -203,27 +203,36 @@ public static class McpInventory
         error = string.Empty;
         try
         {
-            var text = File.ReadAllText(entry.Path);
-            if (JsonNode.Parse(text) is not JsonObject root)
-            {
-                error = "The MCP file must be a JSON object.";
-                return false;
-            }
+            var updateError = string.Empty;
+            var updated = false;
+            AtomicFile.UpdateText(
+                entry.Path,
+                text =>
+                {
+                    if (text is null || JsonNode.Parse(text) is not JsonObject root)
+                    {
+                        updateError = "The MCP file must be a JSON object.";
+                        return text;
+                    }
 
-            // A server.json is one definition. mcp.json nests it under mcpServers.
-            var target = System.IO.Path.GetFileName(entry.Path).Equals(McpFiles.ServerFileName, StringComparison.Ordinal)
-                ? root
-                : (root["mcpServers"] as JsonObject)?[entry.Name] as JsonObject;
-            if (target is null)
-            {
-                error = $"MCP server '{entry.Name}' was not found in '{entry.Path}'.";
-                return false;
-            }
+                    // A server.json is one definition. mcp.json nests it under mcpServers.
+                    var target = System.IO.Path.GetFileName(entry.Path).Equals(McpFiles.ServerFileName, StringComparison.Ordinal)
+                        ? root
+                        : (root["mcpServers"] as JsonObject)?[entry.Name] as JsonObject;
+                    if (target is null)
+                    {
+                        updateError = $"MCP server '{entry.Name}' was not found in '{entry.Path}'.";
+                        return text;
+                    }
 
-            target["enabled"] = JsonValue.Create(enabled);
-            // mcp.json may carry headers or environment values; keep its mode.
-            AtomicFile.WriteText(entry.Path, root.ToJsonString(Indented) + Environment.NewLine, ownerOnly: false);
-            return true;
+                    target["enabled"] = JsonValue.Create(enabled);
+                    updated = true;
+                    // mcp.json may carry headers or environment values; keep its mode.
+                    return root.ToJsonString(Indented) + Environment.NewLine;
+                },
+                ownerOnly: false);
+            error = updateError;
+            return updated;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {

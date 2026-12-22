@@ -54,14 +54,22 @@ public sealed class WorkspaceTrustStore
             return;
         }
 
-        var document = Read();
-        if (document.Directories.Any(path => Same(path, trustRoot)))
-        {
-            return;
-        }
+        _home.EnsureCreated();
+        AtomicFile.UpdateText(
+            _home.TrustedPath,
+            current =>
+            {
+                var document = Read(current);
+                if (document.Directories.Any(path => Same(path, trustRoot)))
+                {
+                    return current ?? JsonSerializer.Serialize(document, HomeJson.Options);
+                }
 
-        document.Directories.Add(trustRoot);
-        Write(document);
+                document.Directories.Add(trustRoot);
+                return JsonSerializer.Serialize(document, HomeJson.Options);
+            },
+            ownerOnly: true,
+            followLink: true);
     }
 
     public void Forget(string workspaceRoot)
@@ -72,19 +80,26 @@ public sealed class WorkspaceTrustStore
             return;
         }
 
-        var document = Read();
-        var removed = document.Directories.RemoveAll(path => Same(path, trustRoot));
-        if (removed == 0)
-        {
-            return;
-        }
+        _home.EnsureCreated();
+        AtomicFile.UpdateText(
+            _home.TrustedPath,
+            current =>
+            {
+                var document = Read(current);
+                if (document.Directories.RemoveAll(path => Same(path, trustRoot)) == 0)
+                {
+                    return current ?? JsonSerializer.Serialize(document, HomeJson.Options);
+                }
 
-        Write(document);
+                return JsonSerializer.Serialize(document, HomeJson.Options);
+            },
+            ownerOnly: true,
+            followLink: true);
     }
 
-    private TrustedDirectoryDocument Read()
+    private TrustedDirectoryDocument Read(string? json = null)
     {
-        if (!File.Exists(_home.TrustedPath))
+        if (json is null && !File.Exists(_home.TrustedPath))
         {
             return new TrustedDirectoryDocument();
         }
@@ -92,7 +107,7 @@ public sealed class WorkspaceTrustStore
         try
         {
             var document = JsonSerializer.Deserialize<TrustedDirectoryDocument>(
-                    File.ReadAllText(_home.TrustedPath),
+                    json ?? AtomicFile.ReadText(_home.TrustedPath),
                     HomeJson.Options)
                 ?? new TrustedDirectoryDocument();
             document.Directories ??= [];
@@ -104,16 +119,6 @@ public sealed class WorkspaceTrustStore
                 "trusted.json could not be read.",
                 exception);
         }
-    }
-
-    private void Write(TrustedDirectoryDocument document)
-    {
-        _home.EnsureCreated();
-        AtomicFile.WriteText(
-            _home.TrustedPath,
-            JsonSerializer.Serialize(document, HomeJson.Options),
-            ownerOnly: true,
-            followLink: true);
     }
 
     private static bool Same(string left, string right) =>

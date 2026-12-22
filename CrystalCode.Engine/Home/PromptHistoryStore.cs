@@ -41,39 +41,60 @@ internal sealed class PromptHistoryStore
             return;
         }
 
-        var entries = (await ReadAsync(cancellationToken)).ToList();
-        if (entries.Count > 0
-            && string.Equals(Canonical(entries[^1].Workspace), _workspace, StringComparison.Ordinal)
-            && string.Equals(entries[^1].Text, text, StringComparison.Ordinal))
-        {
-            return;
-        }
+        await AtomicFile.UpdateTextAsync(
+            _home.PromptHistoryPath,
+            current =>
+            {
+                var entries = ParseEntries(current, cancellationToken).ToList();
+                if (entries.Count > 0
+                    && string.Equals(Canonical(entries[^1].Workspace), _workspace, StringComparison.Ordinal)
+                    && string.Equals(entries[^1].Text, text, StringComparison.Ordinal))
+                {
+                    return current;
+                }
 
-        entries.Add(new PromptHistoryDocument(_workspace, text));
-        TrimEachWorkspace(entries, MaximumEntries);
+                entries.Add(new PromptHistoryDocument(_workspace, text));
+                TrimEachWorkspace(entries, MaximumEntries);
 
-        _home.EnsureCreated();
-        var lines = new StringBuilder();
-        foreach (var entry in entries)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            lines.Append(JsonSerializer.Serialize(entry, HistoryJson)).Append(Environment.NewLine);
-        }
+                var lines = new StringBuilder();
+                foreach (var entry in entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    lines.Append(JsonSerializer.Serialize(entry, HistoryJson)).Append(Environment.NewLine);
+                }
 
-        AtomicFile.WriteText(_home.PromptHistoryPath, lines.ToString(), ownerOnly: true);
+                return lines.ToString();
+            },
+            ownerOnly: true,
+            cancellationToken: cancellationToken);
     }
 
-    private async Task<IReadOnlyList<PromptHistoryDocument>> ReadAsync(
+    private Task<IReadOnlyList<PromptHistoryDocument>> ReadAsync(
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!File.Exists(_home.PromptHistoryPath))
+        {
+            return Task.FromResult<IReadOnlyList<PromptHistoryDocument>>([]);
+        }
+
+        return Task.FromResult(ParseEntries(AtomicFile.ReadText(_home.PromptHistoryPath), cancellationToken));
+    }
+
+    private static IReadOnlyList<PromptHistoryDocument> ParseEntries(
+        string? text,
+        CancellationToken cancellationToken)
+    {
+        if (text is null)
         {
             return [];
         }
 
         var entries = new List<PromptHistoryDocument>();
-        foreach (var line in await File.ReadAllLinesAsync(_home.PromptHistoryPath, cancellationToken))
+        using var reader = new StringReader(text);
+        while (reader.ReadLine() is { } line)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var entry = JsonSerializer.Deserialize<PromptHistoryDocument>(line, HistoryJson);

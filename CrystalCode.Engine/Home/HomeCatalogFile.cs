@@ -22,7 +22,7 @@ internal static partial class HomeCatalogFile
     {
         if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))
         {
-            return JsonDocument.Parse(File.ReadAllText(path), HomeJson.ProviderCatalogReadOptions);
+            return JsonDocument.Parse(AtomicFile.ReadText(path), HomeJson.ProviderCatalogReadOptions);
         }
 
         using var reader = File.OpenText(path);

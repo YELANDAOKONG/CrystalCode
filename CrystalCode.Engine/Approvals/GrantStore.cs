@@ -55,27 +55,29 @@ public sealed class GrantStore
     private void SavePersistent(string workspaceRoot, ToolCall call)
     {
         _home.EnsureCreated();
-        var document = ReadDocument();
-        var workspace = Path.GetFullPath(workspaceRoot);
-        var fingerprint = GrantFingerprint.Create(call);
-        if (document.Grants.Any(grant =>
-                string.Equals(grant.Workspace, workspace, StringComparison.Ordinal)
-                && string.Equals(grant.Tool, call.Name, StringComparison.Ordinal)
-                && string.Equals(grant.Fingerprint, fingerprint, StringComparison.Ordinal)))
-        {
-            return;
-        }
-
-        document.Grants.Add(
-            new PermissionGrantDocument
-            {
-                Workspace = workspace,
-                Tool = call.Name,
-                Fingerprint = fingerprint
-            });
-        AtomicFile.WriteText(
+        AtomicFile.UpdateText(
             _home.PermissionsPath,
-            JsonSerializer.Serialize(document, HomeJson.Options),
+            current =>
+            {
+                var document = ReadDocument(current);
+                var workspace = Path.GetFullPath(workspaceRoot);
+                var fingerprint = GrantFingerprint.Create(call);
+                if (document.Grants.Any(grant =>
+                        string.Equals(grant.Workspace, workspace, StringComparison.Ordinal)
+                        && string.Equals(grant.Tool, call.Name, StringComparison.Ordinal)
+                        && string.Equals(grant.Fingerprint, fingerprint, StringComparison.Ordinal)))
+                {
+                    return current!;
+                }
+
+                document.Grants.Add(new PermissionGrantDocument
+                {
+                    Workspace = workspace,
+                    Tool = call.Name,
+                    Fingerprint = fingerprint
+                });
+                return JsonSerializer.Serialize(document, HomeJson.Options);
+            },
             ownerOnly: true,
             followLink: true);
     }
@@ -98,14 +100,14 @@ public sealed class GrantStore
         return keys;
     }
 
-    private PermissionDocument ReadDocument()
+    private PermissionDocument ReadDocument(string? json = null)
     {
-        if (!File.Exists(_home.PermissionsPath))
+        if (json is null && !File.Exists(_home.PermissionsPath))
         {
             return new PermissionDocument();
         }
 
-        var json = File.ReadAllText(_home.PermissionsPath);
+        json ??= AtomicFile.ReadText(_home.PermissionsPath);
         return JsonSerializer.Deserialize<PermissionDocument>(json, HomeJson.Options)
             ?? new PermissionDocument();
     }

@@ -706,18 +706,17 @@ public sealed class CodingSession : ITurnObserver
 
         if (definition.ManifestPath is string path)
         {
-            var manifest = JsonNode.Parse(File.ReadAllText(path))?.AsObject()
-                ?? throw new InvalidDataException("Agent manifest is invalid.");
-            if (next is null)
+            UpdateAgentManifest(path, manifest =>
             {
-                manifest.Remove("compaction");
-            }
-            else
-            {
-                manifest["compaction"] = JsonSerializer.SerializeToNode(next, HomeJson.Options);
-            }
-
-            AtomicFile.WriteText(path, manifest.ToJsonString(HomeJson.Options), ownerOnly: false);
+                if (next is null)
+                {
+                    manifest.Remove("compaction");
+                }
+                else
+                {
+                    manifest["compaction"] = JsonSerializer.SerializeToNode(next, HomeJson.Options);
+                }
+            });
         }
         else
         {
@@ -828,20 +827,20 @@ public sealed class CodingSession : ITurnObserver
             }
             if (definition.ManifestPath is string path)
             {
-                var manifest = JsonNode.Parse(File.ReadAllText(path))?.AsObject()
-                    ?? throw new InvalidDataException("Agent manifest is invalid.");
-                manifest[parts[0] == "model" ? "provider" : parts[0]] = parts[0] == "model" ? model.Provider
-                    : parts[0] == "context" ? JsonValue.Create(model.Context) : JsonValue.Create(value);
-                if (parts[0] == "model")
+                UpdateAgentManifest(path, manifest =>
                 {
-                    manifest["model"] = model.Model;
-                    manifest.Remove("thinking");
-                    manifest.Remove("context");
-                    manifest.Remove("tier");
-                    manifest.Remove("speed");
-                    manifest["thinking"] = model.Thinking;
-                }
-                AtomicFile.WriteText(path, manifest.ToJsonString(HomeJson.Options), ownerOnly: false);
+                    manifest[parts[0] == "model" ? "provider" : parts[0]] = parts[0] == "model" ? model.Provider
+                        : parts[0] == "context" ? JsonValue.Create(model.Context) : JsonValue.Create(value);
+                    if (parts[0] == "model")
+                    {
+                        manifest["model"] = model.Model;
+                        manifest.Remove("thinking");
+                        manifest.Remove("context");
+                        manifest.Remove("tier");
+                        manifest.Remove("speed");
+                        manifest["thinking"] = model.Thinking;
+                    }
+                });
             }
             else
             {
@@ -2168,7 +2167,7 @@ public sealed class CodingSession : ITurnObserver
     /// ended, in a fixed order. A value that no longer applies writes an error
     /// and the rest still apply. The errors belong to no submitted input.
     /// </summary>
-    private void ApplyPendingSettings()
+    private async Task ApplyPendingSettingsAsync(CancellationToken cancellationToken)
     {
         if (SettingsBusy || CurrentPending().IsEmpty)
         {
@@ -2202,7 +2201,7 @@ public sealed class CodingSession : ITurnObserver
         {
             if (model is not null)
             {
-                ChangeModel(model.Provider.Value + " " + model.Model);
+                await ChangeModelAsync(model.Provider.Value + " " + model.Model, cancellationToken);
             }
 
             if (context is int window)
@@ -2393,12 +2392,44 @@ public sealed class CodingSession : ITurnObserver
         PublishPreferences();
     }
 
+    private static void UpdateAgentManifest(string path, Action<JsonObject> update)
+    {
+        AtomicFile.UpdateText(
+            path,
+            text =>
+            {
+                var manifest = text is null ? null : JsonNode.Parse(text) as JsonObject;
+                if (manifest is null)
+                {
+                    throw new InvalidDataException("Agent manifest is invalid.");
+                }
+
+                update(manifest);
+                return manifest.ToJsonString(HomeJson.Options);
+            },
+            ownerOnly: false);
+    }
+
+    private HarnessSettings UpdatePersistedSettings(Func<HarnessSettings, HarnessSettings> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        var persisted = _settingsStore is ISettingsUpdater updater
+            ? updater.Update(_persisted, change, _settings.Catalog)
+            : change(_persisted);
+        if (_settingsStore is not ISettingsUpdater)
+        {
+            _settingsStore.Save(persisted);
+        }
+
+        _persisted = persisted;
+        return persisted;
+    }
+
     private void SaveSettings(Func<HarnessSettings, HarnessSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
+        UpdatePersistedSettings(change);
         _settings = change(_settings);
-        _persisted = change(_persisted);
-        _settingsStore.Save(_persisted);
     }
 
     /// <summary>
@@ -2574,7 +2605,7 @@ public sealed class CodingSession : ITurnObserver
                 Note("Compaction cancelled");
             }
 
-            ApplyPendingSettings();
+            await ApplyPendingSettingsAsync(cancellationToken);
 
             if (ConsumeQuit())
             {
@@ -2645,7 +2676,7 @@ public sealed class CodingSession : ITurnObserver
                 _preferences.ChangeVerbose(command.Argument);
                 return (true, false);
             case SessionVerb.Model:
-                ChangeModel(command.Argument);
+                await ChangeModelAsync(command.Argument, cancellationToken);
                 return (true, false);
             case SessionVerb.PromptSet:
                 ChangePromptSet(command.Argument);
@@ -3390,7 +3421,41 @@ public sealed class CodingSession : ITurnObserver
         Note("Thinking  " + ThinkingLabel.For(_thinkingEffort));
     }
 
-    private void ChangeModel(string argument)
+    private void QueueModelChange(string argument)
+    {
+        if (string.IsNullOrWhiteSpace(argument))
+        {
+            var catalog = _settings.Catalog;
+            var current = new ModelSelection(_settings.Provider, _settings.Model);
+            var models = catalog.Providers.Keys
+                .Select(name => new ProviderName(name))
+                .SelectMany(provider => catalog.GetModelNames(provider)
+                    .Select(model => new ModelSelection(provider, model)));
+            Publish(new ModelsReported(
+                [.. models],
+                current,
+                ModelSelection.FormatCatalog(catalog, current.Provider, current.Model)));
+            return;
+        }
+
+        if (!ModelSelection.TryResolve(
+                _settings.Catalog,
+                _settings.Provider,
+                argument,
+                out var selection,
+                out var resolveError)
+            || selection is null)
+        {
+            Error(resolveError);
+            return;
+        }
+
+        var active = selection.Provider == _settings.Provider
+            && string.Equals(selection.Model, _settings.Model, StringComparison.Ordinal);
+        DeferModel(selection, active);
+    }
+
+    private async Task ChangeModelAsync(string argument, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(argument))
         {
@@ -3466,6 +3531,45 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
+        HarnessSettings persisted;
+        try
+        {
+            if (_settingsStore is ISettingsUpdater updater
+                && _persisted.Catalog.Providers.ContainsKey(selection.Provider.Value)
+                && _persisted.Catalog.GetModelNames(selection.Provider).Contains(selection.Model, StringComparer.Ordinal))
+            {
+                persisted = await updater.UpdateAsync(
+                    _persisted,
+                    current => current.WithSelection(nextSettings.Provider, nextSettings.Model),
+                    cancellationToken,
+                    _settings.Catalog);
+            }
+            else
+            {
+                persisted = _persisted;
+            }
+        }
+        catch (KeyNotFoundException)
+        {
+            persisted = _persisted;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _models.ReleaseUnused(nextClient);
+            _models.ReleaseUnused(nextMultimodalClient);
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or System.Text.Json.JsonException)
+        {
+            _models.ReleaseUnused(nextClient);
+            _models.ReleaseUnused(nextMultimodalClient);
+            Error("Could not save config.json. " + exception.Message);
+            return;
+        }
+
         _models.ReplaceWork(nextClient, nextMultimodalClient);
         if (!_settings.CompactionModel.Enabled)
         {
@@ -3473,8 +3577,7 @@ public sealed class CodingSession : ITurnObserver
             _compactor = CreateCompactor();
         }
         _settings = nextSettings;
-        _persisted = _persisted.WithSelection(selection.Provider, selection.Model);
-        _settingsStore.Save(_persisted);
+        _persisted = persisted;
         _clientView.ReleaseSession(_models.Work, _models.Multimodal);
         ReplaceLiveSystem();
         RebuildExecutors();
@@ -4845,17 +4948,7 @@ public sealed class CodingSession : ITurnObserver
             throw new ArgumentException("Unknown token estimator.");
         }
 
-        var next = _persisted.WithTokenEstimator(selection);
-        try
-        {
-            _settingsStore.Save(next);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException("Could not save the token estimator selection.");
-        }
-
-        _persisted = next;
+        SaveSettings(current => current.WithTokenEstimator(selection));
         PublishOptions();
         return GetEstimator();
     }
@@ -8680,7 +8773,7 @@ public sealed class CodingSession : ITurnObserver
                 ChangeContext(command.Argument);
                 break;
             case SessionVerb.Model:
-                ChangeModel(command.Argument);
+                QueueModelChange(command.Argument);
                 break;
             case SessionVerb.Web:
                 ChangeWeb(command.Argument);
@@ -9512,13 +9605,8 @@ public sealed class CodingSession : ITurnObserver
 
         public bool SettingsBusy => session.SettingsBusy;
 
-        public void SavePersisted() => session._settingsStore.Save(session._persisted);
-
-        public void Persist(HarnessSettings persisted)
-        {
-            session._settingsStore.Save(persisted);
-            session._persisted = persisted;
-        }
+        public void UpdatePersisted(Func<HarnessSettings, HarnessSettings> change) =>
+            session.UpdatePersistedSettings(change);
 
         public void SaveSettings(Func<HarnessSettings, HarnessSettings> change) => session.SaveSettings(change);
 
@@ -9951,7 +10039,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         await CollectTurnAsync(_turnTask, cancellationToken);
-        ApplyPendingSettings();
+        await ApplyPendingSettingsAsync(cancellationToken);
     }
 
     private async Task CollectTurnAsync(Task<TurnResult> turnTask, CancellationToken cancellationToken)

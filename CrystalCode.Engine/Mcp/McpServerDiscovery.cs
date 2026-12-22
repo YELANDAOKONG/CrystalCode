@@ -234,7 +234,7 @@ internal sealed class McpServerDiscovery
                 return false;
             }
 
-            json = File.ReadAllText(path);
+            json = AtomicFile.ReadText(path);
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

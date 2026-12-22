@@ -92,7 +92,7 @@ public sealed class ToolSetDiscovery
             string json;
             try
             {
-                json = File.ReadAllText(manifest);
+                json = AtomicFile.ReadText(manifest);
             }
             catch (IOException)
             {

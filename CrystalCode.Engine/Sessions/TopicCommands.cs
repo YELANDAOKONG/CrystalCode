@@ -165,7 +165,7 @@ internal sealed class TopicCommands(ITopicHost host, TopicNaming naming)
             var updated = host.Settings.WithTopicModel(next);
             if (persistedNext != saved)
             {
-                host.Persist(host.Persisted.WithTopicModel(persistedNext));
+                host.UpdatePersisted(current => current.WithTopicModel(persistedNext));
             }
 
             host.Settings = updated;

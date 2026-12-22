@@ -173,7 +173,7 @@ public sealed class AuthenticationCredentialStore
         try
         {
             return JsonSerializer.Deserialize<Dictionary<string, AuthenticationEntryDocument>>(
-                    File.ReadAllText(path),
+                    AtomicFile.ReadText(path),
                     HomeJson.Options)
                 ?? new Dictionary<string, AuthenticationEntryDocument>(StringComparer.Ordinal);
         }

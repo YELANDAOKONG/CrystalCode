@@ -283,8 +283,7 @@ internal sealed class ReviewerCommands(IReviewerHost host)
         }
 
         host.Settings = updated;
-        host.Persisted = persisted;
-        host.SavePersisted();
+        host.UpdatePersisted(current => WithReviewer(current, extended, ReviewerOf(persisted, extended)));
         host.ReplaceClient(extended, next, client);
         host.RebuildExecutors();
         host.RefreshSlashCommands();
@@ -432,8 +431,15 @@ internal sealed class ReviewerCommands(IReviewerHost host)
         if (string.Equals(saved.Provider, reviewer.Provider, StringComparison.Ordinal)
             && string.Equals(saved.Model, reviewer.Model, StringComparison.Ordinal))
         {
-            host.Persisted = WithReviewer(host.Persisted, extended, Apply(saved));
-            host.SavePersisted();
+            host.UpdatePersisted(current =>
+            {
+                var currentSaved = ReviewerOf(current, extended);
+                var sameSavedModel = string.Equals(currentSaved.Provider, reviewer.Provider, StringComparison.Ordinal)
+                    && string.Equals(currentSaved.Model, reviewer.Model, StringComparison.Ordinal);
+                return sameSavedModel
+                    ? WithReviewer(current, extended, Apply(currentSaved))
+                    : current;
+            });
         }
 
         host.RebuildExecutors();

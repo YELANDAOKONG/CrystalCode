@@ -29,6 +29,74 @@ internal static class AtomicFile
         return Write(path, Utf8.GetBytes(text), ownerOnly, followLink, overwrite);
     }
 
+    public static string ReadText(string path, bool followLink = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var target = followLink ? FinalTarget(Path.GetFullPath(path)) : Path.GetFullPath(path);
+        using var stream = new FileStream(
+            target,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    public static void UpdateText(
+        string path,
+        Func<string?, string?> update,
+        bool ownerOnly,
+        bool followLink = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        var fullPath = Path.GetFullPath(path);
+        var target = followLink ? FinalTarget(fullPath) : fullPath;
+        using var held = ConfigurationFileLock.Acquire(target, cancellationToken);
+        var current = File.Exists(target) ? ReadText(target) : null;
+        var next = update(current);
+        if (string.Equals(next, current, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (next is null)
+        {
+            File.Delete(target);
+            return;
+        }
+
+        WriteText(target, next, ownerOnly);
+    }
+
+    public static async Task UpdateTextAsync(
+        string path,
+        Func<string?, string?> update,
+        bool ownerOnly,
+        bool followLink = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        var fullPath = Path.GetFullPath(path);
+        var target = followLink ? FinalTarget(fullPath) : fullPath;
+        using var held = await ConfigurationFileLock.AcquireAsync(target, cancellationToken);
+        var current = File.Exists(target) ? ReadText(target) : null;
+        cancellationToken.ThrowIfCancellationRequested();
+        var next = update(current);
+        if (string.Equals(next, current, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (next is null)
+        {
+            File.Delete(target);
+            return;
+        }
+
+        WriteText(target, next, ownerOnly);
+    }
+
     public static bool Write(string path, ReadOnlySpan<byte> data, bool ownerOnly, bool followLink = false, bool overwrite = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -70,7 +138,7 @@ internal static class AtomicFile
 
             try
             {
-                File.Move(temporaryPath, target, overwrite);
+                MoveIntoPlace(temporaryPath, target, overwrite);
                 return true;
             }
             catch (IOException) when (!overwrite && (File.Exists(target) || new FileInfo(target).LinkTarget is not null))
@@ -81,6 +149,24 @@ internal static class AtomicFile
         finally
         {
             File.Delete(temporaryPath);
+        }
+    }
+
+    private static void MoveIntoPlace(string temporaryPath, string target, bool overwrite)
+    {
+        const int maximumAttempts = 20;
+        const int retryDelayMilliseconds = 10;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Move(temporaryPath, target, overwrite);
+                return;
+            }
+            catch (IOException) when (overwrite && attempt < maximumAttempts)
+            {
+                Thread.Sleep(retryDelayMilliseconds);
+            }
         }
     }
 

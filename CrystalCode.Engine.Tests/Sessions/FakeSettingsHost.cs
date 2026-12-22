@@ -40,11 +40,9 @@ internal sealed class FakeSettingsHost(HarnessSettings settings)
 
     public int OptionPublishes { get; private set; }
 
-    public void SavePersisted() => Saves++;
-
-    public void Persist(HarnessSettings persisted)
+    public void UpdatePersisted(Func<HarnessSettings, HarnessSettings> change)
     {
-        Persisted = persisted;
+        Persisted = change(Persisted);
         Saves++;
     }
 

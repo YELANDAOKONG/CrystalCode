@@ -164,15 +164,14 @@ public sealed class CredentialStore
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         _home.EnsureCreated();
 
-        var document = ReadDocument();
-        document[provider.Value] = new ProviderCredentialsDocument
-        {
-            ApiKey = apiKey
-        };
-
-        AtomicFile.WriteText(
+        AtomicFile.UpdateText(
             _home.CredentialsPath,
-            JsonSerializer.Serialize(document, HomeJson.Options),
+            current =>
+            {
+                var document = ReadDocument(current);
+                document[provider.Value] = new ProviderCredentialsDocument { ApiKey = apiKey };
+                return JsonSerializer.Serialize(document, HomeJson.Options);
+            },
             ownerOnly: true,
             followLink: true);
     }
@@ -232,14 +231,14 @@ public sealed class CredentialStore
         return true;
     }
 
-    private Dictionary<string, ProviderCredentialsDocument> ReadDocument()
+    private Dictionary<string, ProviderCredentialsDocument> ReadDocument(string? json = null)
     {
-        if (!File.Exists(_home.CredentialsPath))
+        if (json is null && !File.Exists(_home.CredentialsPath))
         {
             return new Dictionary<string, ProviderCredentialsDocument>(StringComparer.Ordinal);
         }
 
-        var json = File.ReadAllText(_home.CredentialsPath);
+        json ??= AtomicFile.ReadText(_home.CredentialsPath);
         return JsonSerializer.Deserialize<Dictionary<string, ProviderCredentialsDocument>>(
             json,
             HomeJson.Options)

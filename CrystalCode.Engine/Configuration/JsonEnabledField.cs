@@ -52,11 +52,34 @@ internal static class JsonEnabledField
         return true;
     }
 
-    public static void Write(string path, JsonObject document, bool enabled)
+    public static bool Write(string path, bool enabled)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        ArgumentNullException.ThrowIfNull(document);
-        document["enabled"] = JsonValue.Create(enabled);
-        AtomicFile.WriteText(path, document.ToJsonString(Indented) + Environment.NewLine, ownerOnly: false);
+        var changed = false;
+        AtomicFile.UpdateText(
+            path,
+            json =>
+            {
+                if (json is null)
+                {
+                    throw new InvalidOperationException("The JSON manifest could not be read.");
+                }
+
+                if (!TryRead(json, out var current, out var document, out var error) || document is null)
+                {
+                    throw new InvalidOperationException(error);
+                }
+
+                if (current == enabled)
+                {
+                    return json;
+                }
+
+                changed = true;
+                document["enabled"] = JsonValue.Create(enabled);
+                return document.ToJsonString(Indented) + Environment.NewLine;
+            },
+            ownerOnly: false);
+        return changed;
     }
 }

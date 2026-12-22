@@ -80,7 +80,7 @@ public static class PluginInventory
         string json;
         try
         {
-            json = File.ReadAllText(path);
+            json = AtomicFile.ReadText(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -104,15 +104,14 @@ public static class PluginInventory
         {
             try
             {
-                JsonEnabledField.Write(path, document, enabled);
+                changed = JsonEnabledField.Write(path, enabled);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 error = "plugin.json could not be written.";
                 return false;
             }
 
-            changed = true;
         }
 
         return TryFind(home, workspaceRoot, selected.DirectoryName, selected.Source, out entry, out error);
@@ -234,7 +233,7 @@ public static class PluginInventory
         string json;
         try
         {
-            json = File.ReadAllText(item.Manifest);
+            json = AtomicFile.ReadText(item.Manifest);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

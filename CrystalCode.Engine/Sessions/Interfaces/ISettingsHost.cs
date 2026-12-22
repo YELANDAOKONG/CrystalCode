@@ -18,11 +18,8 @@ internal interface ISettingsHost
     /// <summary>True while a turn or compaction runs, so a choice waits for the next turn.</summary>
     bool SettingsBusy { get; }
 
-    /// <summary>Writes <see cref="Persisted"/> to <c>config.json</c>.</summary>
-    void SavePersisted();
-
-    /// <summary>Writes <paramref name="persisted"/> to <c>config.json</c>, then keeps it as <see cref="Persisted"/>.</summary>
-    void Persist(HarnessSettings persisted);
+    /// <summary>Applies a change to the latest saved settings and persists it.</summary>
+    void UpdatePersisted(Func<HarnessSettings, HarnessSettings> change);
 
     /// <summary>Applies <paramref name="change"/> to the active and the saved settings, then saves.</summary>
     void SaveSettings(Func<HarnessSettings, HarnessSettings> change);

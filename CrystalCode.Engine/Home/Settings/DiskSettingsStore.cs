@@ -17,9 +17,11 @@ namespace CrystalCode.Engine.Home.Settings;
 /// Reads user preferences from <c>config.json</c> and provider definitions
 /// from <c>providers.json</c> and <c>providers/</c> under a Crystal home directory.
 /// </summary>
-public sealed class DiskSettingsStore : ISettingsStore
+public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
 {
     private readonly CrystalHome _home;
+    private HarnessSettings? _lastSnapshot;
+    private string? _lastJson;
 
     public DiskSettingsStore(CrystalHome home)
     {
@@ -30,29 +32,105 @@ public sealed class DiskSettingsStore : ISettingsStore
     public HarnessSettings LoadOrCreate()
     {
         _home.EnsureCreated();
+        using var held = ConfigurationFileLock.Acquire(_home.ConfigPath);
         if (!File.Exists(_home.ConfigPath))
         {
-            var created = HarnessSettings.CreateDefault();
-            Save(created);
-            return Load();
+            SaveLocked(HarnessSettings.CreateDefault());
         }
 
-        return Load();
+        return Remember(AtomicFile.ReadText(_home.ConfigPath));
     }
 
-    public HarnessSettings Load() => Load(File.ReadAllText(_home.ConfigPath));
+    public HarnessSettings Load()
+    {
+        return Remember(AtomicFile.ReadText(_home.ConfigPath));
+    }
+
+    private HarnessSettings Remember(string json)
+    {
+        var settings = Load(json);
+        _lastSnapshot = settings;
+        _lastJson = json;
+        return settings;
+    }
 
     /// <summary>Reads existing settings and provider files without initializing the home.</summary>
     public HarnessSettings LoadExistingOrDefaults() =>
         File.Exists(_home.ConfigPath) ? Load() : Load("{}");
 
-    private HarnessSettings Load(string json)
+    HarnessSettings ISettingsUpdater.Update(
+        HarnessSettings baseline,
+        Func<HarnessSettings, HarnessSettings> update,
+        ProviderCatalog additionalCatalog)
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(update);
+        _home.EnsureCreated();
+        using var held = ConfigurationFileLock.Acquire(_home.ConfigPath);
+        var updated = UpdateLocked(baseline.WithCatalog(additionalCatalog), update);
+        _lastSnapshot = updated;
+        _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        return updated;
+    }
+
+    async Task<HarnessSettings> ISettingsUpdater.UpdateAsync(
+        HarnessSettings baseline,
+        Func<HarnessSettings, HarnessSettings> update,
+        CancellationToken cancellationToken,
+        ProviderCatalog additionalCatalog)
+    {
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(update);
+        _home.EnsureCreated();
+        using var held = await ConfigurationFileLock.AcquireAsync(_home.ConfigPath, cancellationToken);
+        var updated = UpdateLocked(baseline.WithCatalog(additionalCatalog), update, cancellationToken);
+        _lastSnapshot = updated;
+        _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        return updated;
+    }
+
+    private HarnessSettings UpdateLocked(
+        HarnessSettings baseline,
+        Func<HarnessSettings, HarnessSettings> update,
+        CancellationToken cancellationToken = default)
+    {
+        var latestJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        var latest = latestJson is null ? baseline : Load(latestJson, baseline.Catalog);
+        cancellationToken.ThrowIfCancellationRequested();
+        var desired = update(baseline)
+            ?? throw new InvalidOperationException("The settings update returned no value.");
+        if (ReferenceEquals(desired, baseline))
+        {
+            return latest;
+        }
+
+        var latestDocument = latestJson is null
+            ? CreateDocument(latest, null)
+            : JsonSerializer.Deserialize<SettingsDocument>(latestJson, HomeJson.Options) ?? new SettingsDocument();
+        MigrateProviders(latestDocument);
+        var baselineNode = JsonSerializer.SerializeToNode(CreateDocument(baseline, latestDocument), HomeJson.Options);
+        var desiredNode = JsonSerializer.SerializeToNode(CreateDocument(desired, latestDocument), HomeJson.Options);
+        var latestNode = latestJson is null ? baselineNode?.DeepClone() : JsonNode.Parse(latestJson);
+        var merged = MergeChangedJson(baselineNode, desiredNode, latestNode)
+            ?? throw new InvalidOperationException("The settings update produced no document.");
+        var mergedJson = merged.ToJsonString(HomeJson.Options);
+        cancellationToken.ThrowIfCancellationRequested();
+        var updated = Load(mergedJson, baseline.Catalog);
+        AtomicFile.WriteText(_home.ConfigPath, mergedJson, ownerOnly: false, followLink: true);
+        return updated;
+    }
+
+    private HarnessSettings Load(string json, ProviderCatalog? additionalCatalog = null)
     {
         using var parsed = JsonDocument.Parse(json);
         var document = JsonSerializer.Deserialize<SettingsDocument>(parsed.RootElement, HomeJson.Options)
             ?? new SettingsDocument();
-        var catalog = HostDefaults.CreateCatalog()
-            .Overlay(ReadProviders(document));
+        var catalog = HostDefaults.CreateCatalog().Overlay(ReadProviders(document));
+        if (additionalCatalog is not null)
+        {
+            catalog = additionalCatalog.Overlay(
+                catalog.Providers.Values.SelectMany(static definitions => definitions));
+        }
         var defaults = HarnessSettings.CreateDefault();
         var provider = string.IsNullOrWhiteSpace(document.Provider)
             ? defaults.Provider
@@ -165,19 +243,94 @@ public sealed class DiskSettingsStore : ISettingsStore
     {
         ArgumentNullException.ThrowIfNull(settings);
         _home.EnsureCreated();
+        using var held = ConfigurationFileLock.Acquire(_home.ConfigPath);
+        var currentJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+        if (_lastSnapshot is not null
+            && !string.Equals(currentJson, _lastJson, StringComparison.Ordinal))
+        {
+            _lastSnapshot = UpdateLocked(_lastSnapshot, _ => settings);
+            _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+            return;
+        }
+
+        SaveLocked(settings);
+        _lastSnapshot = settings;
+        _lastJson = File.Exists(_home.ConfigPath) ? AtomicFile.ReadText(_home.ConfigPath) : null;
+    }
+
+    private void SaveLocked(HarnessSettings settings)
+    {
         var previous = File.Exists(_home.ConfigPath)
             ? JsonSerializer.Deserialize<SettingsDocument>(
-                File.ReadAllText(_home.ConfigPath), HomeJson.Options)
+                AtomicFile.ReadText(_home.ConfigPath), HomeJson.Options)
             : null;
+        MigrateProviders(previous);
+        var document = CreateDocument(settings, previous);
+        AtomicFile.WriteText(
+            _home.ConfigPath,
+            JsonSerializer.Serialize(document, HomeJson.Options),
+            ownerOnly: false,
+            followLink: true);
+    }
+
+    private void MigrateProviders(SettingsDocument? previous)
+    {
         if (ProviderFiles.Discover(_home).Count == 0
             && previous?.Providers is { ValueKind: JsonValueKind.Object } legacyProviders)
         {
             _ = SettingsMapper.ReadProviders(legacyProviders);
             CopyProviders(legacyProviders);
         }
+    }
 
-        var document = new SettingsDocument
+    private static JsonObject MergeChangedJson(
+        JsonNode? baseline,
+        JsonNode? desired,
+        JsonNode? latest)
+    {
+        if (baseline is not JsonObject baselineObject
+            || desired is not JsonObject desiredObject)
         {
+            return desired?.DeepClone()?.AsObject()
+                ?? throw new InvalidOperationException("The settings document must be a JSON object.");
+        }
+
+        var result = latest?.DeepClone()?.AsObject() ?? new JsonObject();
+        var names = baselineObject.Select(property => property.Key)
+            .Concat(desiredObject.Select(property => property.Key))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            var hadBaseline = baselineObject.TryGetPropertyValue(name, out var baselineValue);
+            var hasDesired = desiredObject.TryGetPropertyValue(name, out var desiredValue);
+            if (hadBaseline == hasDesired && JsonNode.DeepEquals(baselineValue, desiredValue))
+            {
+                continue;
+            }
+
+            if (!hasDesired)
+            {
+                result.Remove(name);
+                continue;
+            }
+
+            if (baselineValue is JsonObject baselineChild
+                && desiredValue is JsonObject desiredChild
+                && result[name] is JsonObject latestChild)
+            {
+                result[name] = MergeChangedJson(baselineChild, desiredChild, latestChild);
+            }
+            else
+            {
+                result[name] = desiredValue?.DeepClone();
+            }
+        }
+
+        return result;
+    }
+
+    private static SettingsDocument CreateDocument(HarnessSettings settings, SettingsDocument? previous) => new()
+    {
             Agents = settings.Agents == new AgentSettings() ? null : settings.Agents,
             Provider = settings.Provider.Value,
             Model = settings.Model,
@@ -276,13 +429,7 @@ public sealed class DiskSettingsStore : ISettingsStore
                         Work = [.. settings.PersistentDisabledBuiltInTools.Work]
                     },
                     HomeJson.Options)
-        };
-        AtomicFile.WriteText(
-            _home.ConfigPath,
-            JsonSerializer.Serialize(document, HomeJson.Options),
-            ownerOnly: false,
-            followLink: true);
-    }
+    };
 
     private IReadOnlyList<ProviderDefinition> ReadProviders(SettingsDocument document)
     {

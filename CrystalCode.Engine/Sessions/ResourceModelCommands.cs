@@ -133,8 +133,9 @@ internal sealed class ResourceModelCommands(IResourceModelHost host)
         host.Settings = updated;
         if (!ReferenceEquals(persisted, host.Persisted))
         {
-            host.Persisted = persisted;
-            host.SavePersisted();
+            host.UpdatePersisted(current => current.WithResourceModel(
+                request.Kind,
+                persisted.ResourceModels.For(request.Kind)));
         }
 
         // The describer and its client were built for the previous model.

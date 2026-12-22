@@ -649,6 +649,12 @@ public sealed record HarnessSettings
         return Copy(provider: nextProvider, model: nextModel);
     }
 
+    internal HarnessSettings WithCatalog(ProviderCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return Copy(catalog: catalog);
+    }
+
     public HarnessSettings WithSelection(ProviderName provider, string model)
     {
         ArgumentNullException.ThrowIfNull(provider);
@@ -1098,13 +1104,14 @@ public sealed record HarnessSettings
         PursueLimits? pursueLimits = null,
         FormatterSettings? formatter = null,
         SessionStorageOptions? sessionStorage = null,
-        EstimatorSelection? tokenEstimator = null) =>
+        EstimatorSelection? tokenEstimator = null,
+        ProviderCatalog? catalog = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
             approval ?? Approval,
             CompactionThreshold,
-            Catalog,
+            catalog ?? Catalog,
             thinkingEffort ?? ThinkingEffort,
             skills ?? Skills,
             externalTools ?? ExternalTools,

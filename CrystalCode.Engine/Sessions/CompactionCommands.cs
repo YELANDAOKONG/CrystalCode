@@ -150,11 +150,9 @@ internal sealed class CompactionCommands(ICompactionHost host)
         }
 
         HarnessSettings updated;
-        HarnessSettings persisted;
         try
         {
             updated = host.Settings.WithCompactionModel(next);
-            persisted = host.Persisted.WithCompactionModel(persistedNext);
         }
         catch (InvalidOperationException exception)
         {
@@ -164,8 +162,7 @@ internal sealed class CompactionCommands(ICompactionHost host)
         }
 
         host.Settings = updated;
-        host.Persisted = persisted;
-        host.SavePersisted();
+        host.UpdatePersisted(current => current.WithCompactionModel(persistedNext));
         host.ReplaceCompactionClient(next, client);
         host.RefreshSlashCommands();
         host.RefreshChrome();
@@ -239,8 +236,15 @@ internal sealed class CompactionCommands(ICompactionHost host)
         if (string.Equals(saved.Provider, compaction.Provider, StringComparison.Ordinal)
             && string.Equals(saved.Model, compaction.Model, StringComparison.Ordinal))
         {
-            host.Persisted = host.Persisted.WithCompactionModel(Apply(saved));
-            host.SavePersisted();
+            host.UpdatePersisted(current =>
+            {
+                var currentSaved = current.CompactionModel;
+                var sameSavedModel = string.Equals(currentSaved.Provider, compaction.Provider, StringComparison.Ordinal)
+                    && string.Equals(currentSaved.Model, compaction.Model, StringComparison.Ordinal);
+                return sameSavedModel
+                    ? current.WithCompactionModel(Apply(currentSaved))
+                    : current;
+            });
         }
 
         if (compaction.Enabled)

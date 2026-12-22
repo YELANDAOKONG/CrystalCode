@@ -95,7 +95,7 @@ internal sealed class PluginDiscovery
             string json;
             try
             {
-                json = File.ReadAllText(manifestPath);
+                json = AtomicFile.ReadText(manifestPath);
             }
             catch (IOException)
             {
