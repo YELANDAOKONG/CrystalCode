@@ -24,7 +24,10 @@ public sealed class CompactionPromptTests
     [Fact]
     public void OutputTemplateText_UsesExpectedHeadingOrder()
     {
-        var headings = CompactionPrompt.OutputTemplateText.Split('\n').Where(line => line.StartsWith('#'));
+        var headings = CompactionPrompt.OutputTemplateText
+            .ReplaceLineEndings("\n")
+            .Split('\n')
+            .Where(line => line.StartsWith('#'));
 
         Assert.Equal(
             [
