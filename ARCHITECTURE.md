@@ -2511,6 +2511,12 @@ returned by the front end. Forced-prompt restrictions apply outside Full mode.
 executing: Deny still rejects, while Allow and Ask reach the operator. The
 headless front end denies any such operator prompt.
 
+An operator denial can carry an optional reason in `ApprovalChoice`. The
+engine treats blank text as no reason and includes a nonblank reason in the
+model-visible rejection result without changing the approval decision event's
+`operator_choice` reason code. Denying still rejects the call and grants no
+permission. A denial with no reason keeps the existing rejection text.
+
 ## Compaction
 
 Crystal does not reduce context. Before each model round, and again

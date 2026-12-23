@@ -664,6 +664,36 @@ public sealed class ApprovalPolicyTests
         Assert.Equal(ApprovalPolicy.RejectedText, decision.RejectionOutput?.Text);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t\r\n ")]
+    public void DenyWithReason_BlankReasonReturnsPlainDenial(string? reason)
+    {
+        Assert.Same(ApprovalChoice.Deny, ApprovalChoice.DenyWithReason(reason));
+    }
+
+    [Fact]
+    public async Task DecideAsync_DenialWithReason_IncludesItOnlyInTheRejection()
+    {
+        using var context = new ApprovalContext(ApprovalMode.Default);
+        var choice = ApprovalChoice.DenyWithReason("  Keep App.cs unchanged.\r\nEdit the test instead.  ");
+        var reports = new List<ApprovalDecisionReported>();
+        var policy = context.CreatePolicy(new RecordingApprovalPrompt(choice), report: reports.Add);
+        var call = WriteCall();
+
+        var decision = await policy.DecideAsync(call);
+
+        Assert.Equal(ToolInvocationAction.Reject, decision.Action);
+        Assert.Equal(ToolResultStatus.Failure, decision.RejectionOutput?.Status);
+        Assert.Equal(
+            ApprovalPolicy.RejectedText + "\nReason from the user: Keep App.cs unchanged.\nEdit the test instead.",
+            decision.RejectionOutput?.Text);
+        Assert.Equal(
+            new ApprovalDecisionReported(call.CallId, "operator", "deny", "operator_choice"),
+            Assert.Single(reports));
+    }
+
     [Fact]
     public async Task DecideAsync_SessionGrant_SkipsLaterPrompt()
     {

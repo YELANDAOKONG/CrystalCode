@@ -148,8 +148,15 @@ public sealed class ApprovalPolicy
             // answered deny, or an unattended run with no review failure, is a refusal.
             var reviewFailed = choice.IsUnavailable
                 && (pendingReview?.IsFailure == true || pendingExtended?.IsFailure == true);
+            var rejection = reviewFailed ? ReviewFailedText : RejectedText;
+            if (choice.DenialReason is { } reason)
+            {
+                rejection += ToolOutputText.LineSeparator + "Reason from the user: "
+                    + reason.ReplaceLineEndings(ToolOutputText.LineSeparator.ToString());
+            }
+
             return ToolInvocationDecision.Reject(
-                new ToolOutput(reviewFailed ? ReviewFailedText : RejectedText, ToolResultStatus.Failure));
+                new ToolOutput(rejection, ToolResultStatus.Failure));
         }
 
         var scope = classification.AllowsReusableGrant ? choice.Scope : GrantScope.Once;
