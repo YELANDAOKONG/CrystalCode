@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Crystal;
 using Crystal.Chat;
+using Crystal.Tools;
 
 using CrystalCode.Engine.Approvals;
 using CrystalCode.Engine.Configuration;
@@ -55,6 +56,121 @@ public sealed class AgentCommandTests
         await session.Session.SubmitAsync("/agents concurrency 9", CancellationToken.None);
         Assert.Equal(2, new DiskSettingsStore(session.Home).Load().Agents.MaxConcurrent);
         Assert.NotEmpty(session.Observer.Events.OfType<ErrorWritten>());
+    }
+
+    [Fact]
+    public async Task AgentDefaultModel_PersistsIndependentSwitchAndTuningAndCompletesFromSavedModel()
+    {
+        var provider = new ProviderDefinition(new ProviderName("scripted"), ScriptedChatPlugin.Protocol,
+            new Uri("http://localhost:11434/"), new Dictionary<string, ModelSettings>
+            {
+                ["model"] = new(200_000),
+                ["child"] = new(200_000, thinking: true, thinkingEfforts: ["high"],
+                    contextWindows: [100_000, 200_000], serviceTiers: ["priority"], speeds: ["fast"])
+            }, requiresApiKey: false);
+        var settings = new HarnessSettings(provider.Name, "model", ApprovalMode.Default, 0.8, new ProviderCatalog([provider]));
+        using var session = new HeadlessSession(new ScriptedStreamingClient(), settings: settings, prepare: (home, _) =>
+        {
+            home.EnsureCreated();
+            File.WriteAllText(home.ProvidersPath, JsonSerializer.Serialize(SettingsMapper.WriteProviders(settings.Catalog)));
+        });
+        await session.Session.StartAsync(CancellationToken.None);
+
+        Assert.Equal(["on", "off", "model", "thinking", "context", "tier", "speed"],
+            Completions().Select(option => option.Name));
+        Assert.Empty(Completions().Single(option => option.Name == "thinking").ArgumentOptions);
+
+        await session.Session.SubmitAsync("/agents default-model on", CancellationToken.None);
+        Assert.Contains(session.Observer.Events.OfType<ErrorWritten>(), error => error.Text.Contains("before turning it on", StringComparison.Ordinal));
+
+        foreach (var command in new[] { "model scripted child", "thinking high", "context 200k", "tier priority", "speed fast" })
+        {
+            await session.Session.SubmitAsync("/agents default-model " + command, CancellationToken.None);
+        }
+
+        var store = new DiskSettingsStore(session.Home);
+        var configured = store.Load().Agents;
+        Assert.False(configured.Enabled);
+        Assert.False(configured.DefaultModelEnabled);
+        Assert.Equal(new AgentModelSettings
+        {
+            Provider = "scripted", Model = "child", Thinking = "high", Context = 200_000, Tier = "priority", Speed = "fast"
+        }, configured.DefaultModel);
+        Assert.Equal(new AgentModelSettings(), configured.Explore);
+        Assert.Contains(Completions().Single(option => option.Name == "thinking").ArgumentOptions, choice => choice.Name == "high");
+        Assert.Contains(Completions().Single(option => option.Name == "context").ArgumentOptions, choice => choice.Name == "100k");
+        Assert.Contains(Completions().Single(option => option.Name == "tier").ArgumentOptions, choice => choice.Name == "priority");
+        Assert.Contains(Completions().Single(option => option.Name == "speed").ArgumentOptions, choice => choice.Name == "fast");
+
+        await session.Session.SubmitAsync("/agents default-model tier unavailable", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model model scripted missing", CancellationToken.None);
+        Assert.Equal(3, session.Observer.Events.OfType<ErrorWritten>().Count());
+        Assert.Equal(configured, store.Load().Agents);
+
+        await session.Session.SubmitAsync("/agents default-model on", CancellationToken.None);
+        Assert.Equal(configured with { DefaultModelEnabled = true }, store.Load().Agents);
+        await session.Session.SubmitAsync("/agents", CancellationToken.None);
+        var report = session.Observer.Events.OfType<DocumentWritten>().Single().Document;
+        Assert.Contains(report.Blocks[0].Rows, row => row[0] == "Default model" && row[1].Contains("scripted/child", StringComparison.Ordinal));
+        Assert.Contains(report.Blocks[1].Rows, row => row[0] == "explore" && row[1] == "Default model");
+
+        await session.Session.SubmitAsync("/agents default-model off", CancellationToken.None);
+        Assert.Equal(configured, store.Load().Agents);
+        await session.Session.SubmitAsync("/agents default-model speed unset", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model context", CancellationToken.None);
+        Assert.Equal(configured.DefaultModel! with { Speed = null, Context = null }, store.Load().Agents.DefaultModel);
+
+        await session.Session.SubmitAsync("/agents default-model on", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model model scripted model", CancellationToken.None);
+        var replaced = store.Load().Agents;
+        Assert.True(replaced.DefaultModelEnabled);
+        Assert.Equal(new AgentModelSettings { Provider = "scripted", Model = "model" }, replaced.DefaultModel);
+        Assert.Equal(3, session.Observer.Events.OfType<ErrorWritten>().Count());
+        Assert.Empty(Completions().Single(option => option.Name == "speed").ArgumentOptions);
+
+        IReadOnlyList<SlashCompletion> Completions() => session.Observer.Events.OfType<SlashCommandsChanged>().Last().Commands
+            .Single(command => command.Name == "agents").ArgumentOptions.Single(command => command.Name == "default-model").ArgumentOptions;
+    }
+
+    [Fact]
+    public async Task AgentDefaultModel_ToggleAppliesToNewChildrenInTheSameSession()
+    {
+        var provider = new ProviderDefinition(new ProviderName("scripted"), ScriptedChatPlugin.Protocol,
+            new Uri("http://localhost:11434/"), new Dictionary<string, ModelSettings>
+            {
+                ["model"] = new(200_000),
+                ["child"] = new(100_000, speeds: ["fast"])
+            }, requiresApiKey: false);
+        var settings = new HarnessSettings(provider.Name, "model", ApprovalMode.Default, 0.8, new ProviderCatalog([provider]),
+            agents: new AgentSettings { Enabled = true });
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            Delegate("first"), Done(), Done(), Delegate("second"), Done(), Done()), settings: settings);
+        await session.Session.StartAsync(CancellationToken.None);
+
+        await session.Session.SubmitAsync("/agents default-model model scripted child", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model speed fast", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model on", CancellationToken.None);
+        await session.RunTurnAsync("delegate with the configured child model");
+
+        await session.Session.SubmitAsync("/agents default-model off", CancellationToken.None);
+        await session.RunTurnAsync("delegate with the parent model");
+
+        var children = session.ReadSaved().Children;
+        Assert.Equal(2, children.Count);
+        var first = Assert.Single(children, child => child.Label == "first");
+        var second = Assert.Single(children, child => child.Label == "second");
+        Assert.Equal("child", first.Model.Model);
+        Assert.Equal("fast", first.Model.Speed);
+        Assert.Equal("model", second.Model.Model);
+        Assert.Null(second.Model.Speed);
+        Assert.Empty(session.Observer.Events.OfType<ErrorWritten>());
+
+        static ChatStreamEvent[] Delegate(string label) =>
+        [
+            new ChatToolCallDelta(0, 0, label, "task",
+                JsonSerializer.Serialize(new { agent = "explore", label, prompt = "inspect" }), ToolInputKind.Json),
+            new ChatCandidateCompleted(0, FinishReason.ToolCalls)
+        ];
     }
 
     [Fact]
@@ -228,11 +344,14 @@ public sealed class AgentCommandTests
         await session.Session.SubmitAsync("busy", CancellationToken.None);
         await client.Started.WaitAsync(TimeSpan.FromSeconds(5));
         await session.Session.SubmitAsync("/agents", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model", CancellationToken.None);
+        await session.Session.SubmitAsync("/agents default-model model scripted model", CancellationToken.None);
         await session.Session.SubmitAsync("/agents on", CancellationToken.None);
         var listing = session.Observer.Events.OfType<DocumentWritten>().Single().Document;
         Assert.StartsWith("Agents", listing.Title, StringComparison.Ordinal);
         Assert.Contains(listing.Blocks[0].Rows, row => row[0] == "Agents" && row[1] == "Off");
-        Assert.Contains(session.Observer.Events.OfType<ErrorWritten>(), error => error.Text.Contains("cannot change", StringComparison.Ordinal));
+        Assert.Contains(session.Observer.Events.OfType<NoteWritten>(), note => note.Text.StartsWith("Default Agent model  Off", StringComparison.Ordinal));
+        Assert.Equal(2, session.Observer.Events.OfType<ErrorWritten>().Count(error => error.Text.Contains("cannot change", StringComparison.Ordinal)));
         session.Session.TryInterrupt();
         await session.Session.FinishTurnAsync();
     }

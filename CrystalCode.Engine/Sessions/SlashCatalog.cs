@@ -52,7 +52,7 @@ public static class SlashCatalog
         new(SessionVerb.Retry, "retry", [], "Retry the most recent failed model request"),
         new(SessionVerb.Resume, "resume", ["continue"], "Choose a session, workspace, or all", ["all"]),
         new(SessionVerb.Fork, "fork", [], "Branch current conversation or ID"),
-        new(SessionVerb.Agents, "agents", [], "List or configure child Agents", ["on", "off", "concurrency", "limit", "model", "thinking", "context", "tier", "speed", "compaction"]),
+        new(SessionVerb.Agents, "agents", [], "List or configure child Agents", ["on", "off", "default-model", "concurrency", "limit", "model", "thinking", "context", "tier", "speed", "compaction"]),
         new(SessionVerb.Child, "child", [], "Inspect a child session or return to parent", ["parent"]),
         new(SessionVerb.Sessions, "sessions", [], "List workspace sessions or all", ["all"]),
         new(SessionVerb.Compact, "compact", ["summarize"],

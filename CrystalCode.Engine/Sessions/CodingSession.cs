@@ -529,6 +529,8 @@ public sealed class CodingSession : ITurnObserver
         {
             new("on", "Enable child Agents", ["on"]),
             new("off", "Disable child Agents", ["off"]),
+            new("default-model", "Show or configure the default Agent model", ["default-model"],
+                AgentDefaultModelCompletions(), ArgumentsOptional: true),
             new("concurrency", "Concurrent child sessions", ["concurrency"],
                 Enumerable.Range(1, 8).Select(value => new SlashCompletion(value.ToString(), "Child concurrency", [value.ToString()])).ToArray())
         };
@@ -582,6 +584,44 @@ public sealed class CodingSession : ITurnObserver
         return commands;
     }
 
+    private IReadOnlyList<SlashCompletion> AgentDefaultModelCompletions()
+    {
+        var options = new List<SlashCompletion>
+        {
+            new("on", "Use the configured default Agent model", ["on"]),
+            new("off", "Inherit the parent model", ["off"]),
+            new("model", "Select the default Agent model", ["model"], _settings.Catalog.Providers.Keys
+                .Select(provider => new SlashCompletion(provider, "Provider", [provider],
+                    _settings.Catalog.GetModelNames(new ProviderName(provider))
+                        .Select(model => new SlashCompletion(model, "Default Agent model", [model])).ToArray())).ToArray())
+        };
+        ModelSettings? model = null;
+        if (_settings.Agents.DefaultModel is { Provider: string providerName, Model: string modelId })
+        {
+            try
+            {
+                model = _settings.Catalog.GetModel(new ProviderName(providerName), modelId);
+            }
+            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
+            {
+                // A removed selection has no value suggestions until replaced.
+            }
+        }
+
+        Add("thinking", model is null ? [] : ThinkingCompletions.For(model));
+        Add("context", model is null ? [] : ContextWindowSelection.Completions(model));
+        Add("tier", model is null ? [] : CatalogSlotCompletions.For(model.ServiceTiers));
+        Add("speed", model is null ? [] : CatalogSlotCompletions.For(model.Speeds));
+
+        return options;
+
+        void Add(string name, IReadOnlyList<SlashCompletion> choices)
+        {
+            var description = model is null ? "Select a default Agent model first" : "Set or clear " + name;
+            options.Add(new(name, description, [name], choices, ArgumentsOptional: true));
+        }
+    }
+
     private void ChangeAgents(string argument)
     {
         try
@@ -589,7 +629,7 @@ public sealed class CodingSession : ITurnObserver
             ChangeAgentsCore(argument);
             PublishOptions();
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or KeyNotFoundException
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or KeyNotFoundException or NotSupportedException
             or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             Error(exception.Message);
@@ -604,7 +644,8 @@ public sealed class CodingSession : ITurnObserver
             new("keyValues", [],
             [
                 ["Agents", _settings.Agents.Enabled ? "On" : "Off"],
-                ["Concurrency", _settings.Agents.MaxConcurrent.ToString(System.Globalization.CultureInfo.InvariantCulture)]
+                ["Concurrency", _settings.Agents.MaxConcurrent.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                ["Default model", DescribeAgentDefaultModel(_settings.Agents)]
             ], [], 0)
         };
         if (catalog.Definitions.Count > 0)
@@ -613,8 +654,8 @@ public sealed class CodingSession : ITurnObserver
                 .Select(agent => (IReadOnlyList<string>)
                 [
                     agent.Name,
-                    (agent.Model.Provider is null || agent.Model.Model is null
-                        ? "Inherit"
+                    (agent.Model.Provider is null && agent.Model.Model is null
+                        ? _settings.Agents.DefaultModelEnabled ? "Default model" : "Inherit"
                         : agent.Model.Provider + "/" + agent.Model.Model)
                     + (agent.Model.Compaction is { Provider: not null, Model: not null } own
                         ? "  ·  Compaction " + own.Provider + "/" + own.Model
@@ -631,6 +672,105 @@ public sealed class CodingSession : ITurnObserver
         }
 
         Publish(new DocumentWritten(new TranscriptDocument($"Agents  {catalog.Definitions.Count} defined", blocks)));
+    }
+
+    private static string DescribeAgentDefaultModel(AgentSettings agents)
+    {
+        var state = agents.DefaultModelEnabled ? "On" : "Off (inherits parent)";
+        if (agents.DefaultModel is not { Provider: string provider, Model: string model } configured)
+        {
+            return state + "  ·  Unset";
+        }
+
+        var context = configured.Context is int window ? ContextWindowSelection.Format(window) : "default";
+        return $"{state}  ·  {provider}/{model}  ·  Thinking {configured.Thinking ?? "default"}"
+            + $"  ·  Context {context}  ·  Tier {configured.Tier ?? "unset"}  ·  Speed {configured.Speed ?? "unset"}";
+    }
+
+    private void ChangeAgentDefaultModel(IReadOnlyList<string> parts, AgentSettings settings)
+    {
+        var current = settings.DefaultModel;
+        switch (parts[1])
+        {
+            case "on" when parts.Count == 2:
+                if (current is null || string.IsNullOrWhiteSpace(current.Provider) || string.IsNullOrWhiteSpace(current.Model))
+                {
+                    throw new InvalidOperationException("Set a default Agent provider and model before turning it on.");
+                }
+
+                _ = GetChildClients(_childModels.Resolve(current, _settings, _thinkingEffort));
+                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModelEnabled = true }));
+                break;
+            case "off" when parts.Count == 2:
+                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModelEnabled = false }));
+                break;
+            case "model" when parts.Count == 4:
+                var provider = ProviderName.Parse(parts[2]).Value;
+                var model = parts[3];
+                var selected = current is not null && current.Provider == provider && current.Model == model
+                    ? current : new AgentModelSettings { Provider = provider, Model = model };
+                _ = _settings.Catalog.GetModel(new ProviderName(provider), model);
+                if (settings.DefaultModelEnabled)
+                {
+                    _ = GetChildClients(_childModels.Resolve(selected, _settings, _thinkingEffort));
+                }
+                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModel = selected }));
+                break;
+            case "thinking" or "context" or "tier" or "speed" when parts.Count is 2 or 3:
+                if (current is not { Provider: string currentProvider, Model: string currentModel })
+                {
+                    throw new InvalidOperationException("Select a default Agent model before changing its tuning.");
+                }
+
+                var definition = _settings.Catalog.GetModel(new ProviderName(currentProvider), currentModel);
+                var slot = parts[1];
+                var token = parts.Count == 3 ? parts[2] : null;
+                var tuning = TuneAgentDefaultModel(current, definition, slot, token);
+                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModel = tuning }));
+                break;
+            default:
+                throw new ArgumentException("Use /agents default-model [on|off|model <provider> <model>|thinking|context|tier|speed [value]].", nameof(parts));
+        }
+    }
+
+    private static AgentModelSettings TuneAgentDefaultModel(AgentModelSettings current, ModelSettings model,
+        string slot, string? value)
+    {
+        switch (slot)
+        {
+            case "thinking":
+                var gear = value is null ? null : ThinkingSelection.Parse(value);
+                if (gear is null || gear == ThinkingSelection.Default || ThinkingSelection.ChoicesFor(model).Contains(gear))
+                {
+                    return current with { Thinking = gear?.Value };
+                }
+                break;
+            case "context":
+                if (value is null)
+                {
+                    return current with { Context = null };
+                }
+                if (ContextWindowSelection.TryParse(value, out var window) && model.ContextWindows.Contains(window))
+                {
+                    return current with { Context = window };
+                }
+                break;
+            case "tier" or "speed":
+                var tokens = slot == "tier" ? model.ServiceTiers : model.Speeds;
+                if (value is null || CatalogToken.IsUnset(value))
+                {
+                    return slot == "tier" ? current with { Tier = null } : current with { Speed = null };
+                }
+                if (CatalogToken.TryNormalize(value, out var token) && CatalogSlots.Contains(tokens, token))
+                {
+                    return slot == "tier" ? current with { Tier = token } : current with { Speed = token };
+                }
+                break;
+            default:
+                throw new ArgumentException("Unknown default Agent model setting.", nameof(slot));
+        }
+
+        throw new ArgumentException($"This {slot} value is not available for the default Agent model.", nameof(value));
     }
 
     private bool TryChangeAgentCompaction(IReadOnlyList<string> parts, AgentSettings settings)
@@ -734,6 +874,11 @@ public sealed class CodingSession : ITurnObserver
             ShowAgents();
             return;
         }
+        if (parts.Count == 1 && parts[0] == "default-model")
+        {
+            Note("Default Agent model  " + DescribeAgentDefaultModel(_settings.Agents));
+            return;
+        }
         if (_turnActive || _compacting)
         {
             Error("Agent settings cannot change during a turn or compaction.");
@@ -744,6 +889,10 @@ public sealed class CodingSession : ITurnObserver
         {
             settings = settings with { Enabled = parts[0] == "on" };
             SaveSettings(current => current.WithAgents(current.Agents with { Enabled = settings.Enabled }));
+        }
+        else if (parts[0] == "default-model")
+        {
+            ChangeAgentDefaultModel(parts, settings);
         }
         else if (parts.Count == 2 && parts[0] == "concurrency" && int.TryParse(parts[1], out var concurrency))
         {
@@ -849,7 +998,7 @@ public sealed class CodingSession : ITurnObserver
         }
         else
         {
-            Error("Use /agents [on|off|concurrency <1-8>|limit <model-calls|tool-calls|duration> [value]|model <name> [provider model]|thinking|context|tier|speed <name> [value]|compaction <name> model|thinking|context|tier|speed|clear [value]].");
+            Error("Use /agents [on|off|default-model|concurrency <1-8>|limit <model-calls|tool-calls|duration> [value]|model <name> [provider model]|thinking|context|tier|speed <name> [value]|compaction <name> model|thinking|context|tier|speed|clear [value]].");
             return;
         }
         RebuildExecutors();

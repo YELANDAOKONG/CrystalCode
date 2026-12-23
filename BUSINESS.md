@@ -1018,6 +1018,12 @@ own tuning. An explicit Agent model takes precedence; tuning on an Agent
 without its own model does not override the inherited selection. Turning
 the switch off retains the saved selection. Continuing a child uses its
 saved model snapshot. The default does not change the compaction model.
+`/agents default-model` shows the saved selection and switch state. While
+idle, `model <provider> <model>` selects a model without changing the switch;
+choosing a different model clears the old tuning. `on` requires a usable
+selection, and `off` restores inheritance. `thinking`, `context`, `tier`, and
+`speed` set the selected model's tuning even while the switch is off. Omitting
+the tuning value clears that choice. These commands write Home `config.json`.
 
 Custom definitions live in `~/.crystal/agents/<name>/` and
 `<workspace>/.crystal/agents/<name>/`, containing `agent.json` and `prompt.md`.

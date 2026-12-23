@@ -2065,6 +2065,17 @@ first declared budget, and omitted `tier` and `speed` are not sent. None of
 these choices come from the parent, even when the model is the same. Turning
 the switch off retains the saved default selection.
 
+Use `/agents default-model` to see the switch and saved tuning. While idle:
+
+- `/agents default-model model <provider> <model>` saves the selection without
+  changing the switch. Choosing a different model clears its previous tuning.
+- `/agents default-model on` uses the saved model for new children that have
+  no model of their own. `/agents default-model off` restores parent inheritance.
+- `/agents default-model thinking <gear>`, `context <budget>`, `tier <token>`,
+  and `speed <token>` tune the saved model even while the switch is off. Use the
+  same `/agents default-model` prefix for each. Omit the value to clear the
+  override; `tier unset` and `speed unset` also clear those slots.
+
 The selected model must exist and have credentials; an unavailable Agent
 is omitted with an English note. An Agent's own tuning is ignored if it has
 no model of its own. An invalid gear or slot is diagnosed and falls back to
