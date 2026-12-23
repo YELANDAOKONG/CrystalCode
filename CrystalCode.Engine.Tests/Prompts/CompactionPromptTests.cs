@@ -11,22 +11,38 @@ public sealed class CompactionPromptTests
     {
         var text = CompactionPrompt.OutputTemplateText;
 
-        Assert.Contains("Keep every section, even when empty.", text, StringComparison.Ordinal);
+        Assert.Contains("Keep every section and subsection, even when empty.", text, StringComparison.Ordinal);
         Assert.Contains("Preserve exact file paths", text, StringComparison.Ordinal);
-        Assert.Contains("Record what was verified and how.", text, StringComparison.Ordinal);
-        Assert.Contains(
-            "Keep the user's explicit requests and constraints exact in scope",
-            text,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "Record errors and dead ends and how they were resolved",
-            text,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "Base Next Move only on the user's most recent request",
-            text,
-            StringComparison.Ordinal);
+        Assert.Contains("Never claim that code was changed, a test passed, or an issue was resolved", text, StringComparison.Ordinal);
+        Assert.Contains("Record failed approaches and their outcomes", text, StringComparison.Ordinal);
+        Assert.Contains("Base Next Move on the user's latest request", text, StringComparison.Ordinal);
+        Assert.Contains("Do not expand the authorized scope.", text, StringComparison.Ordinal);
+        Assert.Contains("Do not include secrets", text, StringComparison.Ordinal);
         Assert.Contains("Do not mention the summary process", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OutputTemplateText_UsesExpectedHeadingOrder()
+    {
+        var headings = CompactionPrompt.OutputTemplateText.Split('\n').Where(line => line.StartsWith('#'));
+
+        Assert.Equal(
+            [
+                "## Objective",
+                "## User Requirements & Constraints",
+                "## Technical Context",
+                "## Decisions & Rationale",
+                "## Work State",
+                "### Completed",
+                "### Active",
+                "### Blocked",
+                "## Implementation Details",
+                "## Verification & Evidence",
+                "## Known Issues & Risks",
+                "## Next Move",
+                "## Relevant Files"
+            ],
+            headings);
     }
 
     [Fact]

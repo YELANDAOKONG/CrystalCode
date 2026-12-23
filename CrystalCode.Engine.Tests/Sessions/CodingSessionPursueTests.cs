@@ -403,7 +403,7 @@ public sealed class CodingSessionPursueTests
         var provider = new ProviderName("scripted");
         var definition = new ProviderDefinition(
             provider, ScriptedChatPlugin.Protocol, new Uri("http://localhost:11434/"),
-            new Dictionary<string, ModelSettings> { ["model"] = new(200_000), ["checker"] = new(10_000) });
+            new Dictionary<string, ModelSettings> { ["model"] = new(200_000), ["checker"] = new(16_000) });
         var settings = new HarnessSettings(
             provider, "model", ApprovalMode.Default, 0.8, HostDefaults.CreateCatalog().Overlay([definition]))
             .WithPursueModel(new PursueModelSettings("scripted", "checker"));
@@ -411,9 +411,11 @@ public sealed class CodingSessionPursueTests
         {
             Items = [
                 new SessionItemDocument { Kind = "message", Role = "user", Text = "Earlier work" },
-                new SessionItemDocument { Kind = "message", Role = "assistant", Text = new string('x', 15_000) },
+                new SessionItemDocument { Kind = "message", Role = "assistant", Text = new string('x', 14_000) },
+                new SessionItemDocument { Kind = "message", Role = "user", Text = "More earlier work" },
+                new SessionItemDocument { Kind = "message", Role = "assistant", Text = new string('x', 14_000) },
                 new SessionItemDocument { Kind = "message", Role = "user", Text = "More work" },
-                new SessionItemDocument { Kind = "message", Role = "assistant", Text = new string('y', 9_000) }
+                new SessionItemDocument { Kind = "message", Role = "assistant", Text = new string('y', 11_000) }
             ]
         }, settings: settings);
         await headless.Session.StartAsync(CancellationToken.None);

@@ -47,7 +47,7 @@ public sealed class ContextCompactorTests
         Assert.Contains("[User]: first", prompt, StringComparison.Ordinal);
         Assert.Contains("## Objective", prompt, StringComparison.Ordinal);
         Assert.Contains(client.LastRequest.Items.OfType<ChatMessage>(), message =>
-            message.Text.Contains("context summarization agent", StringComparison.Ordinal)
+            message.Text.Contains("context preservation agent", StringComparison.Ordinal)
             && message.Text.Contains("Crystal Code", StringComparison.Ordinal));
     }
 
@@ -336,13 +336,30 @@ public sealed class ContextCompactorTests
     }
 
     [Fact]
-    public void SummaryPromptBudget_KeepsTheSlotOnALargeWindowAndFitsASmallOne()
+    public async Task CompactAsync_WhenDefaultPromptExceedsSummaryBudget_DoesNotCallModel()
+    {
+        var client = new FixedChatClient(StructuredSummary("Earlier work."));
+        var compactor = new ContextCompactor(client);
+        var limits = new CompactionLimits(4_096, tailBudget: 0);
+
+        var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", limits);
+
+        Assert.Equal(CompactionKind.Exhausted, outcome.Kind);
+        Assert.Null(outcome.Summary);
+        Assert.Null(client.LastRequest);
+    }
+
+    [Fact]
+    public void SummaryPromptBudget_ScalesWithTheWindow()
     {
         var wide = new CompactionLimits(200_000);
+        var cappedWriter = new CompactionLimits(200_000, maxTokens: 24_000);
         var small = new CompactionLimits(8_000);
 
-        Assert.Equal(CompactionLimits.SummaryOutputTokens, wide.SummaryOutputCap());
-        Assert.Equal(200_000 - wide.SummaryOutputCap(), wide.SummaryPromptBudget());
+        Assert.Equal(40_000, wide.SummaryOutputCap());
+        Assert.Equal(160_000, wide.SummaryPromptBudget());
+        Assert.Equal(24_000, cappedWriter.SummaryOutputCap());
+        Assert.Equal(176_000, cappedWriter.SummaryPromptBudget());
         // A small window caps the summary below half the window so the result
         // still fits under the compact limit.
         Assert.Equal(1_500, small.SummaryOutputCap());
@@ -407,7 +424,7 @@ public sealed class ContextCompactorTests
             summaryMaxTokens: 128_000,
             useSummaryMaxTokens: true);
         Assert.Equal(4_096, summarizer.SummaryOutputCap());
-        Assert.Equal(CompactionLimits.SummaryOutputTokens, wideWriter.SummaryOutputCap());
+        Assert.Equal(40_000, wideWriter.SummaryOutputCap());
 
         var outcome = await compactor.CompactAsync(LongTranscript(), "No todos.", limits);
 
@@ -424,8 +441,14 @@ public sealed class ContextCompactorTests
             "## Objective",
             $"- {objective}",
             "",
-            "## Important Details",
+            "## User Requirements & Constraints",
             "- Preserve the requested constraints.",
+            "",
+            "## Technical Context",
+            "- (none)",
+            "",
+            "## Decisions & Rationale",
+            "- (none)",
             "",
             "## Work State",
             "### Completed",
@@ -437,9 +460,19 @@ public sealed class ContextCompactorTests
             "### Blocked",
             "- (none)",
             "",
+            "## Implementation Details",
+            "- (none)",
+            "",
+            "## Verification & Evidence",
+            "- (none)",
+            "",
+            "## Known Issues & Risks",
+            "- (none)",
+            "",
             "## Next Move",
             "1. Continue the task.",
             "2. (none)",
+            "3. (none)",
             "",
             "## Relevant Files",
             "- (none)"

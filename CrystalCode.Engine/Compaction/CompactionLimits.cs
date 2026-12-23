@@ -11,8 +11,6 @@ public sealed record CompactionLimits
 
     public const int MaxPreserveRecentTokens = 32_000;
 
-    public const int SummaryOutputTokens = 16_384;
-
     public CompactionLimits(
         int contextWindow,
         int? maxTokens = null,
@@ -143,10 +141,6 @@ public sealed record CompactionLimits
     {
         var window = EffectiveSummaryWindow();
         var writerCap = UseSummaryMaxTokens ? SummaryMaxTokens : MaxTokens;
-        var output = Math.Min(writerCap ?? SummaryOutputTokens, SummaryOutputTokens);
-        // A window smaller than the summary slot cannot reserve the whole slot
-        // and still send the conversation. Leave at least half the window for the prompt.
-        output = Math.Min(output, Math.Max(1, window / 2));
         // The summary must land below the compact ceiling, or the next round
         // compacts what the last round just produced.
         var ceiling = ContextAccountant.CompactLimit(
@@ -154,7 +148,8 @@ public sealed record CompactionLimits
             Threshold,
             MaxTokens,
             ReservedOutputTokens);
-        return Math.Min(output, Math.Max(1, ceiling / 4));
+        var output = Math.Max(1, Math.Min(window / 2, ceiling / 4));
+        return writerCap is int cap ? Math.Min(cap, output) : output;
     }
 
     public int SummaryPromptBudget() =>

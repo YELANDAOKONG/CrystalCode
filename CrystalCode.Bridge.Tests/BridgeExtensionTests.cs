@@ -8,7 +8,6 @@ using Crystal.Multimodal.Chat;
 using CrystalCode.Bridge.Tests.Support;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
-using CrystalCode.Engine.Prompts;
 
 using Xunit;
 
@@ -801,12 +800,9 @@ public sealed class BridgeExtensionTests
     [Fact]
     public async Task Compaction_IsAnEntityWithTheCapability()
     {
-        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false,
+        await using var fixture = await StartWithCompactionModelAsync(
             ScriptedModel.TextRound("first"),
-            ScriptedModel.TextRound("second"))
-        {
-            Summary = CompactionPrompt.OutputTemplateText + "\nSummary of earlier work."
-        });
+            ScriptedModel.TextRound("second"));
         var id = await fixture.OpenAsync(new { session = new { compaction = new { } } });
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "one" } } });
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "two" } } });
@@ -823,11 +819,7 @@ public sealed class BridgeExtensionTests
     [Fact]
     public async Task Compaction_WithoutTheCapability_SendsNoCompactionUpdate()
     {
-        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false,
-            ScriptedModel.TextRound("first"))
-        {
-            Summary = CompactionPrompt.OutputTemplateText + "\nSummary of earlier work."
-        });
+        await using var fixture = await StartWithCompactionModelAsync(ScriptedModel.TextRound("first"));
         var id = await fixture.OpenAsync();
         await fixture.RequestAsync("session/prompt", new { sessionId = id, prompt = new[] { new { type = "text", text = "one" } } });
 
@@ -835,6 +827,44 @@ public sealed class BridgeExtensionTests
 
         Assert.DoesNotContain(fixture.Updates(), static update => update.GetProperty("sessionUpdate").GetString() is "compaction_update" or "compaction_summary_chunk");
     }
+
+    private static Task<BridgeFixture> StartWithCompactionModelAsync(params IReadOnlyList<ChatStreamEvent>[] rounds) =>
+        BridgeFixture.StartAsync(
+            new ScriptedModel(false, rounds)
+            {
+                Summary = """
+                    ## Objective
+                    - Continue earlier work.
+                    ## User Requirements & Constraints
+                    - (none)
+                    ## Technical Context
+                    - (none)
+                    ## Decisions & Rationale
+                    - (none)
+                    ## Work State
+                    ### Completed
+                    - Reviewed earlier work.
+                    ### Active
+                    - (none)
+                    ### Blocked
+                    - (none)
+                    ## Implementation Details
+                    - (none)
+                    ## Verification & Evidence
+                    - (none)
+                    ## Known Issues & Risks
+                    - (none)
+                    ## Next Move
+                    1. Continue earlier work.
+                    2. (none)
+                    3. (none)
+                    ## Relevant Files
+                    - (none)
+                    """
+            },
+            options: static launch => launch with { Provider = "scripted", Model = "summary" },
+            prepare: static (home, _) => File.WriteAllText(home.ProvidersPath,
+                """{"scripted":{"protocol":"ollama","baseUri":"http://127.0.0.1:9/","models":{"summary":{"contextWindow":16000}}}}"""));
 
     [Fact]
     public async Task Fork_BranchesASavedSessionAndLeavesTheSourceAlone()

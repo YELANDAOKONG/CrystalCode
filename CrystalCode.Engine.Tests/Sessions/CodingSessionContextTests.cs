@@ -16,6 +16,10 @@ namespace CrystalCode.Engine.Tests.Sessions;
 
 public sealed class CodingSessionContextTests
 {
+    // Keep the 24,000-token trigger while leaving room for the summary prompt.
+    private const int NarrowContextWindow = 40_000;
+    private const double NarrowCompactionThreshold = 0.6;
+
     [Fact]
     public async Task StatusLineControl_PersistsAndPublishesOnlyKnownOrSavedFields()
     {
@@ -187,14 +191,15 @@ public sealed class CodingSessionContextTests
     [Fact]
     public async Task Context_LoweringBudgetCompactsBeforeTheNextRequestAndKeepsArchive()
     {
-        var head = "EARLIER-CONTENT" + new string('a', 900000);
+        var head = "EARLIER-CONTENT" + new string('a', 840_000);
+        var tail = "RECENT-CONTENT" + new string('b', 60_000);
         var resume = new SessionDocument
         {
             Items =
             [
                 new SessionItemDocument { Kind = "message", Role = "user", Text = head },
                 new SessionItemDocument { Kind = "message", Role = "assistant", Text = "old answer" },
-                new SessionItemDocument { Kind = "message", Role = "user", Text = "recent turn" }
+                new SessionItemDocument { Kind = "message", Role = "user", Text = tail }
             ]
         };
         var client = new CompactingClient();
@@ -208,8 +213,9 @@ public sealed class CodingSessionContextTests
         await headless.RunTurnAsync("continue");
 
         Assert.Equal(1, client.Summaries);
-        Assert.DoesNotContain(client.StreamRequest!.Items.OfType<ChatMessage>(),
-            item => item.Text.Contains("EARLIER-CONTENT", StringComparison.Ordinal));
+        var messages = client.StreamRequest!.Items.OfType<ChatMessage>().ToArray();
+        Assert.DoesNotContain(messages, item => item.Text.Contains("EARLIER-CONTENT", StringComparison.Ordinal));
+        Assert.Contains(messages, item => item.Text == tail);
         Assert.Contains(headless.ReadSaved().Archive!, item => item.Text == head);
         Assert.Equal(TurnStopReason.Completed, headless.Observer.Events.OfType<TurnFinished>().Single().Result.StopReason);
     }
@@ -513,7 +519,7 @@ public sealed class CodingSessionContextTests
         await headless.Session.StartAsync(CancellationToken.None);
         await headless.RunTurnAsync("continue");
         Assert.Equal(
-            new CompactionLimits(32_000).SummaryOutputCap(),
+            new CompactionLimits(NarrowContextWindow, threshold: NarrowCompactionThreshold).SummaryOutputCap(),
             Assert.Single(headless.ChatPlugin.OutputCaps, cap => cap is not null));
         Assert.Equal(
             TurnStopReason.Completed,
@@ -527,13 +533,13 @@ public sealed class CodingSessionContextTests
             new ProviderName("scripted"),
             ScriptedChatPlugin.Protocol,
             new Uri("http://localhost:11434/"),
-            new Dictionary<string, ModelSettings> { ["model"] = new(32_000) },
+            new Dictionary<string, ModelSettings> { ["model"] = new(NarrowContextWindow) },
             requiresApiKey: false);
         return new HarnessSettings(
             provider.Name,
             "model",
             ApprovalMode.Default,
-            0.8,
+            NarrowCompactionThreshold,
             HostDefaults.CreateCatalog().Overlay([provider]));
     }
 
