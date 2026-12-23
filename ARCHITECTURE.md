@@ -2049,6 +2049,19 @@ inventory exposes it as Home and an explicit Project selection is refused
 before editing. Session `/promptattach` edits the winning directory and has
 no source prefix.
 
+`/promptset --reload` (also `/prompts --reload`) and `/promptattach reload`
+share the Engine prompt resolver. At idle they reread the set and attachment
+manifests, templates, direct overrides, and instructions under the current
+rule-file settings. They keep process overrides and existing resolution
+diagnostics and fallbacks, and write neither `prompt.json` nor `config.json`.
+They replace the live system message, rebuild Review and resource describers,
+and refresh the slash menu, options, and status. Past turns are unchanged.
+Both acknowledge success and show their respective updated list. The rebuild
+invalidates any previous failed request snapshot and reports that `/retry`
+can no longer replay it. Reload is refused during a turn or compaction.
+Server keeps the `admin` scope of both commands; Bridge uses the existing
+slash command and report mappings.
+
 `crystal`, `crystal space`, and `crystal run` accept `--prompt-set <name>`.
 That flag forces the named set for the process even when
 its manifest says `enabled: false`. `default` forces the built-in text.

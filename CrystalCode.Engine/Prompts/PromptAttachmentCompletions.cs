@@ -23,7 +23,8 @@ internal static class PromptAttachmentCompletions
             new("enable", "Enable a prompt attachment", ["enable"], Names(discovered)),
             new("disable", "Disable a prompt attachment", ["disable"], Names(enabled)),
             new("up", "Move a prompt attachment earlier", ["up"], Names(enabled)),
-            new("down", "Move a prompt attachment later", ["down"], Names(enabled))
+            new("down", "Move a prompt attachment later", ["down"], Names(enabled)),
+            new("reload", "Reload prompt files without saving settings", ["reload"])
         ];
     }
 

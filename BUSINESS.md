@@ -557,6 +557,9 @@ separate library with no terminal code. The product can:
   confirmations for a selected non-default prompt set and active attachments
   are on by default; `showPromptStartupNotices: false` in Home `config.json`
   hides those confirmations without hiding prompt-resolution diagnostics;
+- reload prompt sets, attachments, and direct overrides in the current session
+  with `/promptset --reload` or `/promptattach reload`. Both commands apply
+  disk edits to subsequent requests without rewriting settings or past turns;
 - list saved sessions for the current workspace or every workspace; resume the
   current workspace, a named directory, or every workspace, entering that
   directory when the choice names one; and fork into a new independent session.

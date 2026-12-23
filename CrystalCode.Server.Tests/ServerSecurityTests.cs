@@ -329,6 +329,9 @@ public sealed class ServerSecurityTests
         Assert.Equal(ServerScope.Operate, ServerScopes.ForInput("/native"));
         Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/native off"));
         Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/approval full"));
+        Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/promptset --reload"));
+        Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/prompts --reload"));
+        Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/promptattach reload"));
         Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/cd .."));
         Assert.Equal(ServerScope.Operate, ServerScopes.ForInput("/cd"));
         Assert.Equal(ServerScope.Admin, ServerScopes.ForInput("/quit"));

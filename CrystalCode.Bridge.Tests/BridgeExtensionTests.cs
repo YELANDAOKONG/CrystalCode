@@ -508,7 +508,12 @@ public sealed class BridgeExtensionTests
             File.WriteAllText(Path.Combine(directory.FullName, "work.md"), "Example prompt text");
         });
         var id = await fixture.OpenAsync(extensions ? Notified : null);
-        foreach (var (command, expected) in new[] { ("/promptattach", "Disabled"), ("/promptattach enable rules", "Enabled 'rules'.") })
+        foreach (var (command, expected) in new[]
+        {
+            ("/promptattach", "Disabled"),
+            ("/promptattach enable rules", "Enabled 'rules'."),
+            ("/promptattach reload", "Prompts reloaded.")
+        })
         {
             var response = await fixture.RequestAsync("session/prompt", new
             {
@@ -532,6 +537,12 @@ public sealed class BridgeExtensionTests
             Assert.Equal("Prompt Attachments", document.GetProperty("title").GetString());
             Assert.Equal(["1", "rules", "Active", "Home"],
                 document.GetProperty("blocks")[2].GetProperty("rows")[0].EnumerateArray().Select(cell => cell.GetString()));
+
+            await fixture.WaitForAsync(message => Method(message) == "_crystal/report"
+                && message.GetProperty("params").GetProperty("kind").GetString() == "document"
+                && message.GetProperty("params").GetProperty("document").GetProperty("blocks")[0].GetProperty("type").GetString() == "paragraph"
+                && message.GetProperty("params").GetProperty("document").GetProperty("blocks")[0].GetProperty("lines")[0].GetString()
+                    == "Prompts reloaded.");
         }
         else
         {

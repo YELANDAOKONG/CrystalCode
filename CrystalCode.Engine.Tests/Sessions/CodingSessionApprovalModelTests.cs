@@ -369,6 +369,52 @@ public sealed class CodingSessionApprovalModelTests
     }
 
     [Theory]
+    [InlineData("/promptset --reload")]
+    [InlineData("/promptattach reload")]
+    public async Task Review_ReloadUsesTheUpdatedSystemAndUserPrompts(string command)
+    {
+        using var outside = new TemporaryWorkspace();
+        var path = Path.Combine(outside.Path, "sample.txt");
+        await File.WriteAllTextAsync(path, "outside-text");
+        var work = new CountingClient(ToolRound(path), TextRound("First."), ToolRound(path), TextRound("Second."));
+        var reviewer = new CountingClient();
+        using var home = new TemporaryHome();
+        using var workspace = new TemporaryWorkspace();
+        var prompts = Directory.CreateDirectory(home.Home.PromptsDirectory);
+        var system = Path.Combine(prompts.FullName, "review.md");
+        var user = Path.Combine(prompts.FullName, "review.user.md");
+        await File.WriteAllTextAsync(system, "Original review system.");
+        await File.WriteAllTextAsync(user, "Original review user.");
+        var session = Open(Settings(enabled: true), new Dictionary<string, IStreamingChatClient>
+        {
+            ["work"] = work,
+            ["reviewer"] = reviewer
+        }, home, workspace, new RecordingSessionObserver(), new RecordingApprovalPrompt(ApprovalChoice.Deny));
+        try
+        {
+            await session.StartAsync(CancellationToken.None);
+            await RunTurnAsync(session, "First request.");
+            var first = reviewer.LastComplete!.Items.OfType<ChatMessage>().ToArray();
+            Assert.Equal("Original review system.", first.Single(message => message.Role == ChatRole.System).Text);
+            Assert.Equal("Original review user.", first.Single(message => message.Role == ChatRole.User).Text);
+
+            await File.WriteAllTextAsync(system, "Updated review system.");
+            await File.WriteAllTextAsync(user, "Updated review user.");
+            await session.SubmitAsync(command, CancellationToken.None);
+            await RunTurnAsync(session, "Second request.");
+
+            Assert.Equal(2, reviewer.CompleteCount);
+            var updated = reviewer.LastComplete!.Items.OfType<ChatMessage>().ToArray();
+            Assert.Equal("Updated review system.", updated.Single(message => message.Role == ChatRole.System).Text);
+            Assert.Equal("Updated review user.", updated.Single(message => message.Role == ChatRole.User).Text);
+        }
+        finally
+        {
+            session.Close();
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Review_ThinkingChangeAppliesBeforeTheQueuedTurn(bool pumpInput)

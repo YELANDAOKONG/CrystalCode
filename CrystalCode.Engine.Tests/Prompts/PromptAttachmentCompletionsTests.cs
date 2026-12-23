@@ -25,7 +25,7 @@ public sealed class PromptAttachmentCompletionsTests
 
         var options = PromptAttachmentCompletions.For(resolution);
 
-        Assert.Equal(["enable", "disable", "up", "down"], options.Select(option => option.Name));
+        Assert.Equal(["enable", "disable", "up", "down", "reload"], options.Select(option => option.Name));
         Assert.Equal(["beta", "alpha"], options[0].ArgumentOptions.Select(option => option.Name));
         Assert.Equal(["beta"], options[1].ArgumentOptions.Select(option => option.Name));
         Assert.Equal(["beta"], options[2].ArgumentOptions.Select(option => option.Name));

@@ -207,6 +207,16 @@ public sealed class SlashPickerTests
         Assert.True(picker.IsExact("/prompts export "));
     }
 
+    [Fact]
+    public void Create_CompletesPromptReloadWithoutReplacingTheAlias()
+    {
+        var picker = SlashPicker.Create("/prompts --re", PromptOptions());
+
+        Assert.NotNull(picker);
+        Assert.Equal("--reload", Assert.Single(picker.Matches).Name);
+        Assert.Equal("/prompts --reload ", picker.CompletedText);
+    }
+
     private static SlashOption[] ThinkingOptions()
     {
         var thinking = new SlashOption(
@@ -305,7 +315,8 @@ public sealed class SlashPickerTests
                     "export prompts",
                     ["export"],
                     [new(".", "current workspace", ["."])],
-                    ArgumentsOptional: true)
+                    ArgumentsOptional: true),
+                new("--reload", "reload prompts", ["--reload"])
             ]);
         return [prompts, .. Options];
     }

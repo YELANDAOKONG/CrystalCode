@@ -2415,8 +2415,8 @@ Submitting returns the transcript viewport to the latest output.
 | `/tokens` | | Toggle estimated progress tokens, or set `on` / `off` |
 | `/verbose` | | Show or set tool, command, result, call, approval, review, or thinking detail: `tools`, `commands`, `results`, `calls`, `approvals`, `review`, `thinking`, then `on` or `off`. `results` is the parent of `tools` and `commands`. `calls` hides Tool cards and does not change results |
 | `/model` | | List catalog models, or set `model` / `provider model` |
-| `/promptset` | `/prompts` | List prompt sets and effective sources, enable one set, or `/prompts export [dir]` |
-| `/promptattach` | | List prompt attachments, or `enable` / `disable` / `up` / `down` one name |
+| `/promptset` | `/prompts` | List prompt sets and effective sources, enable one set, reload with `--reload`, or `export [dir]` |
+| `/promptattach` | | List prompt attachments, `enable` / `disable` / `up` / `down` one name, or `reload` |
 | `/status` | | Cumulative tokens and context progress with workspace, model, and options; `full` adds diagnostics |
 | `/stats` | | Replaces the session frame with Overview, Tokens, Prompt cache, and Tools panels, including a tool share bar. Supports `all`, `<Nd>`, and `tools <count>`. Esc or `q` restores the session |
 | `/btw` | `/side` | Asks a side question from the committed transcript. The answer stays in a panel above the composer and is not saved. An answer taller than the panel scrolls inside it with the wheel, PageUp, PageDown, or Ctrl+Up/Down, and the title and border stay visible. While the model has not started, the panel shows the same spinner as the progress row. Once reasoning starts, the caption changes to Thinking until answer text arrives. An empty `/btw` reopens it. Esc, Enter, Space, or Ctrl+C closes it. Ctrl+C also cancels a side question that is still running and leaves the main turn running. Left and Right step through earlier answers. `x` clears them |
@@ -2946,6 +2946,13 @@ are refused while a turn is running. Listing stays available. The status bar
 still shows only the selected prompt set. `crystal
 prompt-attachments list|show|enable|disable` accepts `--home`, `--workspace`,
 `--source home|project`, and `--format text`.
+
+After editing prompt files or manifests on disk, use `/promptset --reload`
+(or `/prompts --reload`) or `/promptattach reload` while the session is idle.
+Either command rereads both catalogs, direct overrides, and enabled rule files
+for subsequent requests. It shows the updated set or attachment list without
+changing the launch overrides, writing settings, or rewriting past turns.
+If `/retry` was available, reloading clears the failed request it would replay.
 
 At startup, a selected non-default prompt set and active prompt attachments
 are confirmed in the transcript. Set `"showPromptStartupNotices": false` in

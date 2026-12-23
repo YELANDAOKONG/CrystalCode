@@ -4259,6 +4259,17 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
+        if (string.Equals(tokens[0], "--reload", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryReloadPromptFiles(tokens, "/promptset --reload"))
+            {
+                Note("Prompts reloaded.");
+                Note(PromptSelectionText.Format(_promptResolution));
+            }
+
+            return;
+        }
+
         if (!PromptSetChangeArguments.TryParseName(tokens, out var requested, out var parseError))
         {
             Error(parseError);
@@ -4304,15 +4315,8 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var resolution = ResolvePrompts();
-        _promptResolution = resolution;
-        _prompts = resolution.Prompts;
-        ReplaceLiveSystem();
-        RebuildExecutors();
-        RefreshSlashCommands();
-        RefreshChrome();
-        WritePromptNotes();
-        Note("Prompt set  " + resolution.PromptSet);
+        ReloadPrompts(refreshDependents: true);
+        Note("Prompt set  " + _promptResolution.PromptSet);
     }
 
     private void ChangePromptAttachments(string argument)
@@ -4333,6 +4337,16 @@ public sealed class CodingSession : ITurnObserver
         if (tokens.Count == 0)
         {
             ShowPromptAttachments();
+            return;
+        }
+
+        if (string.Equals(tokens[0], "reload", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryReloadPromptFiles(tokens, "/promptattach reload"))
+            {
+                ShowPromptAttachments("Prompts reloaded.");
+            }
+
             return;
         }
 
@@ -4428,14 +4442,7 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var resolution = ResolvePrompts();
-        _promptResolution = resolution;
-        _prompts = resolution.Prompts;
-        ReplaceLiveSystem();
-        RebuildExecutors();
-        RefreshSlashCommands();
-        RefreshChrome();
-        WritePromptNotes();
+        ReloadPrompts(refreshDependents: true);
         ShowPromptAttachments(action switch
         {
             "enable" => $"Enabled '{name}'.",
@@ -6375,11 +6382,41 @@ public sealed class CodingSession : ITurnObserver
     private string ApplyPluginPrompt(string text, string mode) =>
         _hooks.FinishPrompt(mode, _prompts.Instructions, text);
 
-    private void ReloadPrompts()
+    private bool TryReloadPromptFiles(IReadOnlyList<string> tokens, string command)
+    {
+        if (tokens.Count != 1)
+        {
+            Error("Usage: " + command);
+            return false;
+        }
+
+        if (SettingsBusy)
+        {
+            RefuseCommand(command);
+            return false;
+        }
+
+        var hadFailedRequest = _retryFailedRequest is not null;
+        ReloadPrompts(refreshDependents: true);
+        if (hadFailedRequest)
+        {
+            Note("The previous failed model request is no longer available through /retry.");
+        }
+
+        return true;
+    }
+
+    private void ReloadPrompts(bool refreshDependents = false)
     {
         _promptResolution = ResolvePrompts();
         _prompts = _promptResolution.Prompts;
         ReplaceLiveSystem();
+        if (refreshDependents)
+        {
+            RebuildExecutors();
+            RefreshSlashCommands();
+        }
+
         WritePromptNotes();
     }
 

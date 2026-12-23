@@ -691,6 +691,25 @@ public sealed class CodingSessionHeadlessTests
         Assert.Equal(3, client.Requests.Count);
     }
 
+    [Fact]
+    public async Task Reload_ClearsTheFailedRequestAndExplainsWhyRetryIsUnavailable()
+    {
+        var client = new FailOnceStreamingClient();
+        using var headless = new HeadlessSession(client);
+        await File.WriteAllTextAsync(Path.Combine(headless.WorkspacePath, "notes.txt"), "alpha");
+        await headless.Session.StartAsync(CancellationToken.None);
+        await headless.RunTurnAsync("read the notes");
+        headless.Observer.Clear();
+
+        await headless.Session.SubmitAsync("/promptset --reload", CancellationToken.None);
+        await headless.Session.SubmitAsync("/retry", CancellationToken.None);
+
+        Assert.Contains(headless.Observer.Events.OfType<NoteWritten>(), note =>
+            note.Text == "The previous failed model request is no longer available through /retry.");
+        Assert.Equal("There is no failed model request to retry.", Assert.Single(headless.Observer.Events.OfType<ErrorWritten>()).Text);
+        Assert.Equal(2, client.Requests.Count);
+    }
+
     [Theory]
     [InlineData("/quit")]
     [InlineData("/exit")]

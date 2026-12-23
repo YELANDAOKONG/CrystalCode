@@ -12,7 +12,7 @@ public sealed class PromptSetCompletionsTests
         var resolution = new PromptResolution(
             new PromptSet("work", "plan", "review", string.Empty),
             "concise",
-            ["concise", "strict-review"],
+            ["concise", "reload", "strict-review"],
             PromptSource.PromptSet,
             PromptSource.BuiltIn,
             PromptSource.BuiltIn,
@@ -23,7 +23,7 @@ public sealed class PromptSetCompletionsTests
         var options = PromptSetCompletions.For(resolution);
 
         Assert.Equal(
-            ["default", "export", "concise", "strict-review"],
+            ["default", "export", "--reload", "concise", "reload", "strict-review"],
             options.Select(option => option.Name));
         Assert.Equal([".", "./prompts"], options[1].ArgumentOptions.Select(option => option.Name));
     }

@@ -18,7 +18,8 @@ internal static class PromptSetCompletions
                     new(".", "Export to the current workspace", ["."]),
                     new("./prompts", "Export to ./prompts", ["./prompts"])
                 ],
-                ArgumentsOptional: true)
+                ArgumentsOptional: true),
+            new("--reload", "Reload prompt files without saving settings", ["--reload"])
         };
         foreach (var name in resolution.AvailableSets)
         {

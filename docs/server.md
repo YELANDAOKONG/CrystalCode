@@ -418,8 +418,8 @@ images consumed, and a busy send queues without interrupting the turn. The
 terminal still opens its picker for bare `/quick`. The dedicated quick-prompt
 routes above are unchanged; Fill stays in the client.
 
-`/promptattach` and its successful `enable`, `disable`, `up`, and `down` forms
-send `report.document` to the requesting client instead of a `note`. Render
+`/promptattach` and its successful `enable`, `disable`, `up`, `down`, and
+`reload` forms send `report.document` to the requesting client. Render
 `data.document` using the standard document blocks. The report is titled
 `Prompt Attachments`; a successful change adds a leading acknowledgement.
 

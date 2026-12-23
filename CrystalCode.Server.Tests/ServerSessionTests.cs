@@ -937,6 +937,19 @@ public sealed class ServerSessionTests
         Assert.Equal(["1", "rules", "Active", "Workspace"],
             blocks[2].GetProperty("rows")[0].EnumerateArray().Select(cell => cell.GetString()));
 
+        var manifest = Path.Combine(fixture.Workspace, ".crystal", "prompt-attachments", "rules", "prompt.json");
+        await File.WriteAllTextAsync(manifest, """{"enabled":false}""");
+        var reload = await fixture.PostAsync(alice, "/input", new { text = "/promptattach reload" });
+        Assert.True(reload.GetProperty("accepted").GetBoolean());
+        var reloaded = await aliceEvents.WaitForAsync("report.document", entry =>
+        {
+            var first = entry.GetProperty("data").GetProperty("document").GetProperty("blocks")[0];
+            return first.GetProperty("type").GetString() == "paragraph" && first.GetProperty("lines")[0].GetString() == "Prompts reloaded.";
+        });
+        Assert.Equal("alice", reloaded.GetProperty("origin").GetString());
+        Assert.Equal(["-", "rules", "Disabled", "Workspace"], reloaded.GetProperty("data").GetProperty("document")
+            .GetProperty("blocks")[2].GetProperty("rows")[0].EnumerateArray().Select(cell => cell.GetString()));
+
         await fixture.PostAsync(bob, "/input", new { text = "/help" });
         await bobEvents.WaitForAsync("report.help");
         Assert.DoesNotContain("report.document", bobEvents.Types());
