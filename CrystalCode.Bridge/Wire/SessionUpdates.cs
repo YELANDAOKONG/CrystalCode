@@ -79,6 +79,8 @@ internal sealed class SessionUpdates
     [
         typeof(StatusFieldsChanged),
         typeof(CacheUsageChanged),
+        typeof(AttachmentUploadsChanged),
+        typeof(TurnBudgetChanged),
         typeof(PromptHistoryLoaded),
         typeof(ImageHistoryInvalidated),
         typeof(ActivityChanged),
@@ -235,6 +237,20 @@ internal sealed class SessionUpdates
                     break;
                 case CacheUsageChanged cache:
                     _crystal("_crystal/cacheUsage", writer => CrystalWire.CacheUsage(writer, "cacheUsage", cache.Usage));
+                    break;
+                case AttachmentUploadsChanged uploads:
+                    _crystal("_crystal/attachmentUploads", writer =>
+                    {
+                        writer.WriteNumber("reused", uploads.Reused);
+                        writer.WriteNumber("total", uploads.Total);
+                    });
+                    break;
+                case TurnBudgetChanged budget:
+                    _crystal("_crystal/turnBudget", writer =>
+                    {
+                        CrystalWire.TurnBudget(writer, "model", budget.Model);
+                        CrystalWire.TurnBudget(writer, "tool", budget.Tool);
+                    });
                     break;
                 case PromptHistoryLoaded history:
                     _crystal("_crystal/promptHistory", writer => CrystalWire.Strings(writer, "entries", history.Entries));

@@ -483,7 +483,12 @@ separate library with no terminal code. The product can:
   session picker, and live Bash. F4 > Status line controls the custom line, title case,
   field selection and field order. Reset has the same effect as
   `/statusline reset`. Both preserve the custom line and title case switches.
-  Bare `/statusline` stays a text report.
+  Bare `/statusline` stays a text report. The field picker groups the choices;
+  the operator still controls their display order. Optional fields include the
+  effective token estimator and its fallback, live stream estimate, room before
+  the automatic compaction limit, shared turn call budgets, active background
+  Bash count, todo completion, and the most recent main request's first output
+  latency and output rate. They do not change the default line.
   F4 > Session sidebar defaults to Classic, Default, one blank line between
   sections and folding off. Default shows the original Session fields.
   Context offers an optional usage bar, hidden by default. Compact places last-request and session token
@@ -747,8 +752,12 @@ separate library with no terminal code. The product can:
   window limits cache statistics by request start time;
 - let operators add the live session's cache hit rate, reported cache input,
   read and write tokens, uncached input, and the cache miss rate to the
-  terminal's custom status line. Missing metrics occupy no cell. The theme can set a color for each
-  field and color the hit rate by percentage range;
+  terminal's custom status line. The most recent reported main request offers
+  the same breakdown independently of session totals. A separate field shows
+  reuse of remote attachment references; it never includes inline attachments
+  or counts toward prompt cache usage. Missing metrics occupy no cell. The
+  theme can set a color for every new field and match cache percentages,
+  estimator names and compaction headroom with gauge rules;
 - sign in to a provider with an account instead of an API key. A provider
   definition with `type` `authentication` names an authentication integration
   and lists its own models. `crystal login <provider>` and `/login` run the

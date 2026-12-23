@@ -39,6 +39,9 @@ public sealed record SessionChrome(
     SideModelChrome? Document = null)
 {
     public SessionMetrics Metrics { get; init; } = new();
+    public string? TokenEstimator { get; init; }
+    public bool TokenEstimatorFallback { get; init; }
+    public int CompactionLimit { get; init; }
     public DateTimeOffset StartedUtc { get; init; }
     public long? ReportedReasoningTokens { get; init; }
     public int UserTurns { get; init; }

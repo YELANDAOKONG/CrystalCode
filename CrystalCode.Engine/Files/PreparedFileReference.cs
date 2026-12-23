@@ -11,7 +11,8 @@ internal sealed record PreparedFileReference<T>(
     RemoteFileKey? CacheKey = null,
     Guid? EntryToken = null,
     bool IsRemote = false,
-    DateTimeOffset? RemoteExpiresUtc = null) where T : class
+    DateTimeOffset? RemoteExpiresUtc = null,
+    bool Reused = false) where T : class
 {
     public override string ToString() => nameof(PreparedFileReference<>);
 }

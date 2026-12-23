@@ -140,12 +140,21 @@ internal sealed class ThemePicker
     // A few of every kind of text the shell draws, so a theme can be judged without leaving the picker.
     private static IEnumerable<IRenderable> Sample()
     {
-        yield return Line(Theme.Heading, "Heading");
+        yield return new Markup($"[{Theme.Heading}]Heading[/]  [{Theme.Chrome}]Chrome and borders[/]");
         yield return Line(Theme.User, "User text");
-        yield return Line(Theme.Chrome, "Chrome and borders");
         yield return Line(Theme.Muted, "Muted detail");
         yield return Line(Theme.Thinking, "Thinking text");
         yield return Line(Theme.Tool, "Tool call");
+        var status = new ShellChrome
+        {
+            CustomStatusLine = true,
+            StatusLineFields = ["token-estimator", "context-compaction-headroom", "request-cache-hit-rate"],
+            EstimatorName = "adaptive",
+            CompactionHeadroom = 12_000,
+            CompactionHeadroomEstimated = true,
+            RequestCacheHitRate = 84
+        };
+        yield return new Markup(status.StatusLine(Math.Max(1, ScreenSize.Width - 8)).Markup);
         yield return new Markup(
             $"[{Theme.ForStatus("session-cache-input", Theme.Chrome)}]Cache Input 120K[/]  "
             + $"[{Theme.ForValue("session-cache-hit-rate", "82.0%", Theme.ForStatus("session-cache-hit-rate", Theme.Chrome), 82)}]Cache Hit 82.0%[/]");

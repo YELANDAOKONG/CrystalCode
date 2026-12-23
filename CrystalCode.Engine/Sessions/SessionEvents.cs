@@ -12,6 +12,8 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
     private readonly AsyncLocal<string?> _requestOrigin = new();
     private readonly AsyncLocal<ChildTurnObserver?> _child = new();
     private SessionCacheUsage? _publishedCacheUsage;
+    private SharedTurnBudget? _turnBudget;
+    private TurnBudgetChanged _publishedTurnBudget = new(null, null);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private SessionMetricsTracker _metrics = new();
 
@@ -138,6 +140,42 @@ internal sealed class SessionEvents(ISessionObserver observer, SessionRecall rec
                 {
                     LastMainRequest = last is null ? null : new SessionCacheUsage().Add(last)
                 });
+            }
+        }
+    }
+
+    public void StartTurnBudget(SharedTurnBudget budget)
+    {
+        lock (_eventGate)
+        {
+            _turnBudget = budget;
+            PublishTurnBudget(budget);
+        }
+    }
+
+    public void FinishTurnBudget()
+    {
+        lock (_eventGate)
+        {
+            _turnBudget = null;
+            PublishTurnBudget(null);
+        }
+    }
+
+    public void PublishTurnBudget(SharedTurnBudget? budget)
+    {
+        lock (_eventGate)
+        {
+            // A child may report a reservation late; it must not bring back a finished budget.
+            if (!ReferenceEquals(_turnBudget, budget))
+            {
+                return;
+            }
+            var snapshot = budget?.Snapshot() ?? new TurnBudgetChanged(null, null);
+            if (_publishedTurnBudget != snapshot)
+            {
+                _publishedTurnBudget = snapshot;
+                Publish(snapshot);
             }
         }
     }

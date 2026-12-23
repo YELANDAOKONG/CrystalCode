@@ -13,6 +13,7 @@ public sealed partial class SessionRenderer
     private BashPreview[] _bash = [];
     private int _bashDirty = 1;
     private int _tasksDirty;
+    private readonly HashSet<string> _runningTasks = new(StringComparer.Ordinal);
 
     private int _bashIndex;
     private bool? _bashExpanded;
@@ -20,7 +21,23 @@ public sealed partial class SessionRenderer
     private bool BashExpanded => _bashExpanded ?? _log.Layout?.BashPreview == "expanded";
 
     internal void InvalidateBash() => Interlocked.Exchange(ref _bashDirty, 1);
-    internal void InvalidateTasks() => Interlocked.Exchange(ref _tasksDirty, 1);
+    internal void OnBackgroundTaskChanged(BackgroundTaskSnapshot task)
+    {
+        Interlocked.Exchange(ref _tasksDirty, 1);
+        lock (_gate)
+        {
+            var changed = task.Status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running
+                ? _runningTasks.Add(task.TaskId) : _runningTasks.Remove(task.TaskId);
+            if (changed)
+            {
+                _chrome.BackgroundBashRunning = _runningTasks.Count;
+                if (_chrome.CustomStatusLine)
+                {
+                    PaintUnlocked(force: false);
+                }
+            }
+        }
+    }
 
     internal bool BashFrameDue(long now)
     {

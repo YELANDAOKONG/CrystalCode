@@ -89,6 +89,25 @@ public sealed class MultimodalFileRequestsTests
     }
 
     [Fact]
+    public async Task Complete_ReportsRemoteReuseSeparatelyFromInlineAndFreshUploads()
+    {
+        using var home = new TemporaryHome();
+        using var content = await CreateContentAsync();
+        var reported = new List<(int Reused, int Total)>();
+        var requests = new MultimodalFileRequests(home.Root, (reused, total) => reported.Add((reused, total)));
+        var uploaded = 0;
+        var remote = ForUpload(content, () => $"file-{++uploaded}");
+        var inline = FileRequestAttachment<string>.Inline("inline");
+
+        await requests.CompleteAsync([inline], (_, _) => Task.FromResult(Response()));
+        await requests.CompleteAsync([inline, remote], (_, _) => Task.FromResult(Response()));
+        await requests.CompleteAsync([inline, remote], (_, _) => Task.FromResult(Response()));
+
+        Assert.Equal([(0, 1), (1, 1)], reported);
+        Assert.Equal(1, uploaded);
+    }
+
+    [Fact]
     public async Task Complete_ReplaysOnlyTheConfirmedMissingRemoteReference()
     {
         using var home = new TemporaryHome();

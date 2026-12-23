@@ -451,6 +451,60 @@ public sealed class ShellChromeTests
     }
 
     [Fact]
+    public void StatusLine_NewDiagnosticsUseGaugesThenStatusThenPalette()
+    {
+        try
+        {
+            Assert.True(Theme.TryApply(
+                new Dictionary<string, string>
+                {
+                    ["status.request-cache-hit-rate"] = "teal",
+                    ["status.todo-progress"] = "cyan"
+                },
+                new Dictionary<string, IReadOnlyList<GaugeRule>>
+                {
+                    ["request-cache-hit-rate"] = [new(80, 100, [], null, "green")],
+                    ["context-compaction-headroom"] = [new(0, 15_000, [], null, "red")],
+                    ["token-estimator"] = [new(null, null, ["adaptive"], null, "yellow")]
+                }, out var error), error);
+            var chrome = new ShellChrome
+            {
+                CustomStatusLine = true,
+                StatusLineFields = ["token-estimator", "request-cache-hit-rate", "context-compaction-headroom", "todo-progress", "bash-running"],
+                StatusLineRules = [new("context-compaction-headroom", HideBelow: 100)],
+                StatusLineDropOrder = ["todo-progress"],
+                EstimatorName = "adaptive",
+                RequestCacheHitRate = 0,
+                CompactionHeadroom = 12_000,
+                CompactionHeadroomEstimated = true,
+                TodoProgress = (0, 2)
+            };
+
+            var line = chrome.StatusLine(120);
+            Assert.Contains("[yellow]Est adaptive[/]", line.Markup);
+            Assert.Contains("[teal]Last Cache Hit 0.0%[/]", line.Markup);
+            Assert.Contains("[red]Compact in ~12K[/]", line.Markup);
+            Assert.Contains("[cyan]Todo 0/2[/]", line.Markup);
+            Assert.DoesNotContain("Bash", line.Plain);
+
+            chrome.RequestCacheHitRate = 84;
+            line = chrome.StatusLine(45);
+            Assert.Contains("[green]Last Cache Hit 84.0%[/]", line.Markup);
+            Assert.DoesNotContain("Compact", line.Plain);
+            Assert.DoesNotContain("Todo", line.Plain);
+
+            Assert.True(Theme.TryUseBuiltIn("light"));
+            Assert.Contains($"[{Theme.Chrome}]Est adaptive[/]", chrome.StatusLine(120).Markup);
+            Assert.True(Theme.TryUseBuiltIn("dark"));
+            Assert.Contains($"[{Theme.Chrome}]Est adaptive[/]", chrome.StatusLine(120).Markup);
+        }
+        finally
+        {
+            Theme.Reset();
+        }
+    }
+
+    [Fact]
     public void StatusLine_ColorsCustomContextFieldsFromUsedPercent()
     {
         var chrome = new ShellChrome

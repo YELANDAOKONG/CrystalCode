@@ -62,10 +62,53 @@ internal sealed class StatusLineMenu
 
         var available = ListFields?.Invoke() ?? StatusLineSettings.AvailableFields;
         _availableFields = available.Count;
-        _statusChoices = [.. available.Union(Settings.Fields)];
+        var groups = available.GroupBy(FieldGroup).ToList();
+        var missing = Settings.Fields.Except(available).ToArray();
+        var choices = new List<string>(available.Count + missing.Length);
+        var headings = new List<(int Start, string Title)>();
+        foreach (var group in groups)
+        {
+            headings.Add((choices.Count, group.Key));
+            choices.AddRange(group);
+        }
+        if (missing.Length > 0)
+        {
+            headings.Add((choices.Count, "Unavailable"));
+            choices.AddRange(missing);
+        }
+        _statusChoices = [.. choices];
         Page = new SettingsPage("Status line fields",
-            "Up/Down or wheel select    Space or click toggle    Esc back", _statusChoices.Length + 1)
-            { PinnedRows = 1 };
+            "Up/Down or wheel select    Space or click toggle    Esc back", _statusChoices.Length + 1, [.. headings])
+            { PinnedRows = 1, ShowActiveGroup = true };
+    }
+
+    private static string FieldGroup(string field)
+    {
+        if (!StatusLineSettings.AvailableFields.Contains(field))
+        {
+            return "Plugins";
+        }
+        if (field.StartsWith("approval-", StringComparison.Ordinal) || field.StartsWith("extended-", StringComparison.Ordinal))
+        {
+            return "Review";
+        }
+        if (field.StartsWith("request-cache-", StringComparison.Ordinal) || field.StartsWith("session-cache-", StringComparison.Ordinal)
+            || field == "attachment-upload-reuse")
+        {
+            return "Cache";
+        }
+        return field switch
+        {
+            "context-window" or "context-used" or "context-left" or "context-tokens" or "context-compaction-headroom"
+                or "token-estimator" or "streaming-token-estimate"
+                or "request-input" or "request-output" or "request-total"
+                or "session-input" or "session-output" or "session-total" => "Context and tokens",
+            "request-first-token" or "request-output-rate" or "elapsed" => "Performance",
+            "activity" or "tools" or "queued" or "agents" or "agents-running" or "bash-running" or "todo-progress"
+                or "turn-model-budget" or "turn-tool-budget" or "pursue-status" or "pursue-checks"
+                or "pursue-continuations" => "Activity",
+            _ => "Session"
+        };
     }
 
     internal IReadOnlyList<PaintLine> Paint(int selected, int width, int height)

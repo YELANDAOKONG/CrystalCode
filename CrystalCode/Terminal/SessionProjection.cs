@@ -47,6 +47,7 @@ internal sealed class SessionProjection : ISessionObserver
         switch (sessionEvent)
         {
             case SessionStarted started:
+                _renderer.SetContextDiagnostics(started.Chrome);
                 _renderer.WriteHeader(
                     started.Chrome.Model,
                     started.Chrome.WorkspaceRoot,
@@ -64,6 +65,7 @@ internal sealed class SessionProjection : ISessionObserver
                 _renderer.ChildSessionsEnabled = started.Chrome.AgentsEnabled;
                 break;
             case ChromeChanged changed:
+                _renderer.SetContextDiagnostics(changed.Chrome);
                 _renderer.SetChrome(
                     changed.Chrome.PlanMode,
                     changed.Chrome.Approval,
@@ -207,9 +209,6 @@ internal sealed class SessionProjection : ISessionObserver
             case BashPreviewChanged:
                 _renderer.InvalidateBash();
                 break;
-            case BackgroundTaskChanged:
-                _renderer.InvalidateTasks();
-                break;
             case TodosChanged todos:
                 _renderer.SetTodos(
                     [
@@ -347,6 +346,18 @@ internal sealed class SessionProjection : ISessionObserver
                 case CacheUsageChanged cache:
                     _renderer.SetCacheUsage(cache.Usage, cache.LastMainRequest);
                     return;
+                case BackgroundTaskChanged task:
+                    _renderer.OnBackgroundTaskChanged(task.Task);
+                    return;
+                case TurnBudgetChanged budget:
+                    _renderer.SetTurnBudget(budget);
+                    return;
+                case AttachmentUploadsChanged uploads:
+                    _renderer.SetAttachmentUploads(uploads);
+                    return;
+                case ModelRoundStarted:
+                    _renderer.SetAttachmentUploads(null);
+                    break;
                 case ActivityChanged activity:
                     _renderer.SetPursueProgress(Caption(activity.Activity));
                     break;
@@ -382,6 +393,7 @@ internal sealed class SessionProjection : ISessionObserver
                 case HistoryReplayed:
                     _renderer.ResetPursue();
                     _renderer.SetCacheUsage(null, null);
+                    _renderer.SetAttachmentUploads(null);
                     break;
                 default:
                     break;
@@ -599,7 +611,8 @@ internal sealed class SessionProjection : ISessionObserver
         Project(new ChromeChanged(_parentChrome with
         {
             Model = model.Model ?? "Unknown", Thinking = model.Thinking ?? "default", ContextWindow = model.Context ?? 0,
-            ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty
+            ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty,
+            TokenEstimator = null, TokenEstimatorFallback = false, CompactionLimit = 0
         }));
         _renderer.ReplayTime = _childChanges[id].Since;
         if (child.Status == "running")

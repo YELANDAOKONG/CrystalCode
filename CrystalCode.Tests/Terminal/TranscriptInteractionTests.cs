@@ -250,7 +250,8 @@ public sealed class TranscriptInteractionTests
         await Press(renderer, ConsoleKey.UpArrow);
         await Press(renderer, ConsoleKey.UpArrow);
         var fields = renderer.PaintStatusLineMenu(80, 24);
-        Assert.Contains("pursue-continuations", fields[18].Plain);
+        Assert.Contains("Status line fields: Performance", fields[0].Plain);
+        Assert.Contains("request-output-rate", fields[18].Plain);
         Assert.Contains("Back", fields[19].Plain);
         await Press(renderer, ConsoleKey.Escape);
         await Press(renderer, ConsoleKey.DownArrow);

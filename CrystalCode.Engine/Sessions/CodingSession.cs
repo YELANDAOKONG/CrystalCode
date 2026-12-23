@@ -1059,6 +1059,7 @@ public sealed class CodingSession : ITurnObserver
     private ContextCompactor _compactor;
     private readonly PluginRegistry _plugins;
     private readonly EstimatorSelection _startupEstimator;
+    private (HarnessSettings? Settings, EstimatorSelection? Resolved) _chromeEstimator;
     private readonly IReadOnlyList<IWebSearchBackend> _builtInSearchBackends;
     private readonly SessionFrontEnd _frontEnd;
 
@@ -1249,7 +1250,8 @@ public sealed class CodingSession : ITurnObserver
         _grants = new GrantStore(home);
         _trust = new WorkspaceTrustStore(home);
         _home = home;
-        _fileRequests = new MultimodalFileRequests(home.Root);
+        _fileRequests = new MultimodalFileRequests(home.Root,
+            (reused, total) => PublishToolEvent(new AttachmentUploadsChanged(reused, total)));
         _providerUsage = new ProviderUsageLedger(sessionLock.Id);
         _events.RestoreMetrics(null, _providerUsage.Activities);
         _modes = ModeCatalog.Load(home, _workspace.Root);
@@ -8043,6 +8045,7 @@ public sealed class CodingSession : ITurnObserver
         _syntaxReady = false;
         _statusBoard.Retire();
         _loadedPlugins = loaded;
+        _chromeEstimator = default;
         var registeredSearchNames = _builtInSearchBackends.Concat(_plugins.SearchBackends)
             .Select(static backend => backend.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var backend in loaded.SearchBackends.Where(backend => registeredSearchNames.Contains(backend.Name)))
@@ -8959,8 +8962,14 @@ public sealed class CodingSession : ITurnObserver
         ? _workExecutor.Definitions.Count
         : _workMultimodalExecutor.Definitions.Count;
 
-    private SessionChrome CurrentChrome() =>
-        new(
+    private SessionChrome CurrentChrome()
+    {
+        if (!ReferenceEquals(_chromeEstimator.Settings, _settings))
+        {
+            _chromeEstimator = (_settings, GetEstimator().Resolved);
+        }
+
+        return new(
             _settings.Model,
             _workspace.Root,
             _planMode,
@@ -8991,6 +9000,11 @@ public sealed class CodingSession : ITurnObserver
         {
             StartedUtc = _sessionCreatedUtc,
             Metrics = _events.Metrics,
+            TokenEstimator = _chromeEstimator.Resolved?.ToString(),
+            TokenEstimatorFallback = _chromeEstimator.Resolved == EstimatorSelection.Classic
+                && _startupEstimator.ResolveDefault() != EstimatorSelection.Classic,
+            CompactionLimit = ContextAccountant.CompactLimit(_settings.ContextWindow, _settings.CompactionThreshold,
+                _settings.ActiveModel.MaxTokens, _settings.ReservedOutputTokens),
             ReportedReasoningTokens = _usage.ReasoningTokens,
             UserTurns = _ledger.UserTurns,
             ModelCalls = _ledger.ModelCalls,
@@ -9008,6 +9022,7 @@ public sealed class CodingSession : ITurnObserver
             McpServers = _mcp.Servers.Count(server => server.Status == McpConnectionStatus.Connected),
             McpTools = _mcp.Tools.Count
         };
+    }
 
     private void PublishChangedChrome()
     {
@@ -9672,7 +9687,8 @@ public sealed class CodingSession : ITurnObserver
         _childSlots.Dispose();
         _childSlots = new SemaphoreSlim(_settings.Agents.MaxConcurrent, _settings.Agents.MaxConcurrent);
         _sharedBudget = new SharedTurnBudget(
-            _pursue is { Status: PursueStatus.Active } ? _settings.PursueLimits.ToTurnLimits() : _settings.ExecutionBudget);
+            _pursue is { Status: PursueStatus.Active } ? _settings.PursueLimits.ToTurnLimits() : _settings.ExecutionBudget,
+            _events.PublishTurnBudget);
         try
         {
             await _hooks.OnTurnStartedAsync(
@@ -9694,6 +9710,7 @@ public sealed class CodingSession : ITurnObserver
         }
         _events.StartTurn(_settings.Provider.Value, _settings.Model, CurrentModeName());
         Publish(new TurnStarted());
+        _events.StartTurnBudget(_sharedBudget);
         CheckpointSession();
         using (BeginOrigin(null))
         {
@@ -10452,6 +10469,8 @@ public sealed class CodingSession : ITurnObserver
     private async Task<TurnResult> ExecuteTurnAsync(CancellationToken cancellationToken)
     {
         using var estimation = BeginEstimation(_settings);
+        _chromeEstimator = (_settings, estimation.Resolved);
+        PublishChangedChrome();
         return await ExecuteEstimatedTurnAsync(cancellationToken);
     }
 
@@ -10648,6 +10667,7 @@ public sealed class CodingSession : ITurnObserver
         {
             _recall.EndTurn();
             _turnActive = false;
+            _events.FinishTurnBudget();
             _turnTask = null;
             var source = _turnSource;
             _turnSource = null;
@@ -10801,6 +10821,7 @@ public sealed class CodingSession : ITurnObserver
         {
             EstimatedTokens = EstimationScope.Current?.Progress(streamEvent)
         });
+        UpdateTurnEstimator();
     }
 
     void ITurnObserver.OnRetry(SessionRetryAttempt attempt)
@@ -10814,6 +10835,7 @@ public sealed class CodingSession : ITurnObserver
     {
         EstimationScope.Current?.ResetStream();
         Publish(new ModelRoundStarted());
+        UpdateTurnEstimator();
     }
 
     void ITurnObserver.OnModelRoundFinished(string reason, TokenUsage? usage)
@@ -10847,6 +10869,15 @@ public sealed class CodingSession : ITurnObserver
     {
         _parentContextEstimated = true;
         Publish(new ContextEstimated(tokens));
+    }
+
+    private void UpdateTurnEstimator()
+    {
+        if (EstimationScope.Current is { } scope && _chromeEstimator.Resolved != scope.Resolved)
+        {
+            _chromeEstimator = (_settings, scope.Resolved);
+            PublishChangedChrome();
+        }
     }
 
     void ITurnObserver.OnContextAnchored(ContextAnchor anchor) => _contextAnchor = anchor;

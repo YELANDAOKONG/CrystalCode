@@ -456,6 +456,8 @@ Crystal-aware client can tell sources apart. Child events also carry
 | `PreferencesChanged` | also `_crystal/preferences` |
 | `StatusFieldsChanged` | `_crystal/statusFields` |
 | `CacheUsageChanged` | `_crystal/cacheUsage` with the active session cache totals |
+| `TurnBudgetChanged` | `_crystal/turnBudget` with any finite `model` and `tool` budgets (`used`, `limit`); no counts when idle. |
+| `AttachmentUploadsChanged` | `_crystal/attachmentUploads` with `reused` and `total` remote attachment slots, excluding inline slots. |
 | `ActivityChanged` | `_crystal/activity` (loading tools, loading plugins, compacting, naming topic, waiting for model, checking objective, waiting for task) |
 | `LoadingProgressed` | `_crystal/loading` with `kind` (`tool_set`, `plugin`, or `mcp_server`) and `name` |
 | `QueueChanged` | `_crystal/queue` |
@@ -639,7 +641,9 @@ and `config_option_update` lists the waiting values under
 `_meta.crystal.pending` (the same keys as `pending` in `_crystal/chrome`;
 `webTools` holds `enabled`, `provider` when one is chosen, `fallback`, and
 `fallbackOrder`).
-That update is sent again when only the pending list changes. The
+That update is sent again when only the pending list changes.
+When known, chrome carries `tokenEstimator`, `tokenEstimatorFallback`, and
+`compactionLimit` in tokens. The
 `_crystal/chrome` object also carries `reviewer` and `extendedApproval`, which
 are `null` while that reviewer is off; otherwise each holds `provider`,
 `model`, and the display labels `thinking`, `serviceTier`, `speed`, and

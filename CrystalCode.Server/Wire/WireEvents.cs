@@ -29,6 +29,7 @@ public static class WireEvents
         [typeof(UserMessageSent)] = "message.sent",
         [typeof(UserMessageRecalled)] = "message.recalled",
         [typeof(TurnStarted)] = "turn.started",
+        [typeof(TurnBudgetChanged)] = "turn.budget",
         [typeof(TurnFinished)] = "turn.finished",
         [typeof(ModelRoundStarted)] = "round.started",
         [typeof(ModelRoundFinished)] = "round.finished",
@@ -41,6 +42,7 @@ public static class WireEvents
         [typeof(RetryScheduled)] = "retry.scheduled",
         [typeof(UsageChanged)] = "usage.changed",
         [typeof(CacheUsageChanged)] = "cache-usage.changed",
+        [typeof(AttachmentUploadsChanged)] = "attachments.uploads",
         [typeof(ContextEstimated)] = "context.estimated",
         [typeof(QueueChanged)] = "queue.changed",
         [typeof(BashPreviewChanged)] = "bash.preview",
@@ -233,6 +235,14 @@ public static class WireEvents
                 break;
             case CacheUsageChanged cache:
                 WireWriter.CacheUsage(writer, "cacheUsage", cache.Usage);
+                break;
+            case AttachmentUploadsChanged uploads:
+                writer.WriteNumber("reused", uploads.Reused);
+                writer.WriteNumber("total", uploads.Total);
+                break;
+            case TurnBudgetChanged budget:
+                WireWriter.TurnBudget(writer, "model", budget.Model);
+                WireWriter.TurnBudget(writer, "tool", budget.Tool);
                 break;
             case QueueChanged queue:
                 WireWriter.Queue(writer, "items", queue.Content);

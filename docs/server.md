@@ -541,6 +541,8 @@ unwrapped, so a child's text arrives as `stream.text` with a `source`. Every
 | `StreamReceived` | `stream.text`, `stream.reasoning`, `stream.reasoning-state`, `stream.tool-call`, `stream.usage`, `stream.completed` |
 | `ToolCallsIssued`, `ToolResultsReceived` | `tools.called`, `tools.results` |
 | `RetryScheduled`, `UsageChanged`, `CacheUsageChanged`, `ContextEstimated` | `retry.scheduled`, `usage.changed`, `cache-usage.changed` (`cacheUsage`), `context.estimated` |
+| `TurnBudgetChanged` | `turn.budget` includes `model` and/or `tool`, each with `used` and `limit`. An unlimited dimension is absent; after the turn both are absent. |
+| `AttachmentUploadsChanged` | `attachments.uploads` reports `reused` and `total` remote attachment slots prepared for an outbound attempt, excluding inline slots. |
 | `BashPreviewChanged` | `bash.preview` replaces a foreground tail by call `id` with `text` (up to 8192 UTF-16 units). Remove it when `finished` is true. Short calls may only emit removal. |
 | `BackgroundTaskChanged` | `bash.task` carries `task` in the GET /tasks item shape plus `text`, the newest suffix of newly appended output (up to 8192 UTF-16 units, possibly empty). It starts at `task.logEndOffset - text.length` in UTF-16. Skip overlap and recover missing ranges from GET /tasks/{id}/logs starting no earlier than `task.logStartOffset`. |
 | `QueueChanged`, `TodosChanged` | `queue.changed`, `todos.changed` |
@@ -614,6 +616,8 @@ object lists settings chosen during a turn that apply on the next turn:
 `extendedApprovalPrimary`, and `webTools` (`enabled`, `provider` when one is
 chosen, `fallback`, and `fallbackOrder`). A key appears only while that setting waits.
 `report.status` carries the same `pending`.
+Chrome also carries the resolved `tokenEstimator`, `tokenEstimatorFallback`,
+and `compactionLimit` in tokens when known.
 `reviewer` and `extendedApproval` are `null` while that reviewer is off.
 Otherwise each holds the reviewer's `provider`, `model`, and display labels
 `thinking`, `serviceTier`, `speed`, and `context` (blank when unset); `extendedApproval`

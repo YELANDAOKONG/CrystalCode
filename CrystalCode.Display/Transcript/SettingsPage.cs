@@ -8,6 +8,7 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
     internal int Count => count;
     internal int PinnedRows { get; init; }
     internal bool NumberItems { get; init; }
+    internal bool ShowActiveGroup { get; init; }
 
     private bool ShowHeadings(int height) => height == 0 || height >= count + groups.Length + 5;
 
@@ -104,11 +105,14 @@ internal sealed class SettingsPage(string heading, string controls, int count, p
             ? $"[{Theme.Muted}]Changes are saved automatically.[/]"
             : $"[{Theme.Fail}]{MarkupText.Escape(TextWidth.Truncate(error, available))}[/]";
         lines[^1] = controls;
+        var group = ShowActiveGroup && selected < count - PinnedRows
+            ? groups.LastOrDefault(group => group.Start <= selected).Title : null;
+        var titleText = group is null ? heading : $"{heading}: {group}";
         var panel = new Panel(new Markup(string.Join("\n", lines)))
         {
             Header = new PanelHeader(count > height - 5
-                ? $" {heading}  {_firstVisible + 1}-{_firstVisible + visible} of {count - PinnedRows} "
-                : $" {heading} "),
+                ? $" {titleText}  {_firstVisible + 1}-{_firstVisible + visible} of {count - PinnedRows} "
+                : $" {titleText} "),
             Border = BoxBorder.Rounded,
             BorderStyle = Style.Parse(Theme.Accent),
             Expand = true

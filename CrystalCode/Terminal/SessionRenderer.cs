@@ -129,6 +129,8 @@ public sealed partial class SessionRenderer : IDisposable
     private int _todoBarRows = TodoBar.MaximumVisible;
     private int _streamedTokens;
     private TokenUsage? _lastUsage;
+    private int _compactionLimit;
+    private (long Tokens, bool Estimated)? _statusContext;
     private TokenUsage? _cumulativeUsage;
     private DateTimeOffset? _retryUntil;
     private int _retryAttempt;
@@ -774,8 +776,7 @@ public sealed partial class SessionRenderer : IDisposable
     }
 
     /// <summary>
-    /// Sets the text of the approval and extended approval custom fields. A
-    /// reviewer that is off contributes none.
+    /// Projects main-session metrics and capabilities, even while a child has focus.
     /// </summary>
     internal void SetSessionDetails(SessionChrome chrome)
     {
@@ -818,9 +819,54 @@ public sealed partial class SessionRenderer : IDisposable
                 GlobalRules = chrome.GlobalRulesEnabled,
                 ProjectRules = chrome.ProjectRulesEnabled
             };
+            if (_chrome.CustomStatusLine)
+            {
+                PaintUnlocked(force: false);
+            }
         }
     }
 
+    internal void SetContextDiagnostics(SessionChrome chrome)
+    {
+        lock (_gate)
+        {
+            _chrome.EstimatorName = chrome.TokenEstimator ?? "";
+            _chrome.EstimatorFallback = chrome.TokenEstimatorFallback;
+            _compactionLimit = chrome.CompactionLimit;
+            UpdateCompactionHeadroomUnlocked();
+            if (_chrome.CustomStatusLine)
+            {
+                PaintUnlocked(force: false);
+            }
+        }
+    }
+
+    internal void SetAttachmentUploads(AttachmentUploadsChanged? change)
+    {
+        lock (_gate)
+        {
+            _chrome.AttachmentUploadReuse = change is { Total: > 0 } ? (change.Reused, change.Total) : null;
+            if (_chrome.CustomStatusLine)
+            {
+                PaintUnlocked(force: false);
+            }
+        }
+    }
+
+    internal void SetTurnBudget(TurnBudgetChanged change)
+    {
+        lock (_gate)
+        {
+            _chrome.ModelBudget = change.Model;
+            _chrome.ToolBudget = change.Tool;
+            if (_chrome.CustomStatusLine)
+            {
+                PaintUnlocked(force: false);
+            }
+        }
+    }
+
+    /// <summary>Sets the custom fields for enabled approval reviewers.</summary>
     internal void SetReviewers(ReviewerChrome? reviewer, ExtendedApprovalChrome? extended)
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1315,6 +1361,7 @@ public sealed partial class SessionRenderer : IDisposable
             _chrome.RequestStarted = null;
             _chrome.ActiveTools = "";
             _chrome.TokenEstimate = "";
+            _chrome.StatusTokenEstimate = "";
             var suppressInterrupted = _suppressInterruptedNote
                 && result.StopReason == TurnStopReason.Interrupted;
             _suppressInterruptedNote = false;
@@ -1378,11 +1425,13 @@ public sealed partial class SessionRenderer : IDisposable
             _chrome.ActiveTools = "";
             _sidebarPage = 0;
             _todoItems.Clear();
+            _chrome.TodoProgress = null;
             _streamedTokens = 0;
             _chrome.Activity = string.Empty;
             _chrome.Progress = string.Empty;
             _chrome.Elapsed = string.Empty;
             _chrome.TokenEstimate = string.Empty;
+            _chrome.StatusTokenEstimate = string.Empty;
             _chrome.ToolCount = 0;
             ApplyUsageUnlocked(null, null, ContextWindow);
         }
@@ -1523,6 +1572,8 @@ public sealed partial class SessionRenderer : IDisposable
     {
         lock (_gate)
         {
+            _streamedTokens = 0;
+            RefreshTokenEstimateUnlocked();
             _chrome.RequestStarted = null;
             CommitLiveUnlocked();
             PaintUnlocked(force: true);
@@ -1638,6 +1689,8 @@ public sealed partial class SessionRenderer : IDisposable
             _chrome.ContextLeft = FormattableString.Invariant($"CTX ~{100 - percent:0.0}% Left");
             _chrome.ContextTokens = $"~{tokens} / {ContextWindow} CTX";
             _chrome.Usage = _chrome.ContextUsed + totals;
+            _statusContext = (tokens, true);
+            UpdateCompactionHeadroomUnlocked();
             PaintUnlocked(force: false);
         }
     }
@@ -1929,6 +1982,7 @@ public sealed partial class SessionRenderer : IDisposable
         {
             _todoItems.Clear();
             _todoItems.AddRange(items);
+            _chrome.TodoProgress = items.Count > 0 ? (items.Count(item => item.Mark == "x"), items.Count) : null;
             PaintUnlocked(force: true);
         }
     }
@@ -3357,6 +3411,15 @@ public sealed partial class SessionRenderer : IDisposable
         _chrome.SessionInput = UsageText.FormatScoped(cumulativeUsage?.InputTokenCount, "Session In");
         _chrome.SessionOutput = UsageText.FormatScoped(cumulativeUsage?.OutputTokenCount, "Session Out");
         _chrome.SessionTotal = UsageText.FormatScoped(cumulativeUsage?.TotalTokenCount, "Session");
+        _statusContext = usage is null ? null : (usage.TotalTokenCount, false);
+        UpdateCompactionHeadroomUnlocked();
+    }
+
+    private void UpdateCompactionHeadroomUnlocked()
+    {
+        _chrome.CompactionHeadroom = _compactionLimit > 0 && _statusContext is { } context
+            ? Math.Max(0, _compactionLimit - context.Tokens) : null;
+        _chrome.CompactionHeadroomEstimated = _statusContext is { Estimated: true };
     }
 
     private static bool BelowUsableSize(out int width, out int height)
@@ -3815,15 +3878,9 @@ public sealed partial class SessionRenderer : IDisposable
 
     private void RefreshTokenEstimateUnlocked()
     {
-        if (!_showEstimatedTokens || _streamedTokens == 0
-            || (_chrome.Progress != ProgressText.Thinking
-                && _chrome.Progress != ProgressText.Writing))
-        {
-            _chrome.TokenEstimate = string.Empty;
-            return;
-        }
-
-        _chrome.TokenEstimate = UsageText.FormatEstimate(_streamedTokens);
+        _chrome.StatusTokenEstimate = _streamedTokens > 0 && (_chrome.Progress == ProgressText.Thinking
+            || _chrome.Progress == ProgressText.Writing) ? UsageText.FormatEstimate(_streamedTokens) : "";
+        _chrome.TokenEstimate = _showEstimatedTokens ? _chrome.StatusTokenEstimate : "";
     }
 
     private bool FallbackStreamVisible(string streamKind) =>

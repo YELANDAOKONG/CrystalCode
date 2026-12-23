@@ -245,6 +245,15 @@ public static class WireWriter
         SideModel(writer, "video", chrome.Video);
         SideModel(writer, "document", chrome.Document);
         writer.WriteString("topic", chrome.Topic);
+        if (chrome.TokenEstimator is { } estimator)
+        {
+            writer.WriteString("tokenEstimator", estimator);
+            writer.WriteBoolean("tokenEstimatorFallback", chrome.TokenEstimatorFallback);
+        }
+        if (chrome.CompactionLimit > 0)
+        {
+            writer.WriteNumber("compactionLimit", chrome.CompactionLimit);
+        }
         writer.WriteStartObject("metrics");
         var metrics = chrome.Metrics;
         if (metrics.FirstTokenTicks is { } firstTokenTicks)
@@ -352,6 +361,17 @@ public static class WireWriter
         writer.WriteString("trigger", extended.Trigger);
         writer.WriteBoolean("includePrimaryReview", extended.IncludePrimaryReview);
         writer.WriteEndObject();
+    }
+
+    internal static void TurnBudget(Utf8JsonWriter writer, string name, (int Used, int Limit)? budget)
+    {
+        if (budget is { } value)
+        {
+            writer.WriteStartObject(name);
+            writer.WriteNumber("used", value.Used);
+            writer.WriteNumber("limit", value.Limit);
+            writer.WriteEndObject();
+        }
     }
 
     /// <summary>

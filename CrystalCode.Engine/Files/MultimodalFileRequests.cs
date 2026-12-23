@@ -15,10 +15,10 @@ public sealed class MultimodalFileRequests
     private readonly SemaphoreSlim _storeGate = new(1);
     private RemoteFileReferenceStore? _store;
 
-    internal MultimodalFileRequests(string homeDirectory)
+    internal MultimodalFileRequests(string homeDirectory, Action<int, int>? reportUploads = null)
     {
         _homeDirectory = homeDirectory;
-        _preparation = new FileReferencePreparation(OpenStoreAsync);
+        _preparation = new FileReferencePreparation(OpenStoreAsync, reportUploads: reportUploads);
     }
 
     public Task<MultimodalChatResponse> CompleteAsync<T>(

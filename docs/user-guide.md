@@ -2524,6 +2524,28 @@ provider-reported uncached input, falling back to comparable input not read.
 Miss rate is the complement of the comparable hit rate.
 `agents` shows `Agents On` or `Agents Off`. `agents-running` shows `Agents 2 Running, 1 Queued` for child Agent runs and is blank while Agents are off or idle.
 
+Optional diagnostic fields are available in **F4 > Status line > Fields** or
+by name in `/statusline`. Selecting them does not change the defaults:
+
+| Field | Value |
+| :--- | :--- |
+| `token-estimator` | The effective offline estimator for the main model. `fallback` means Classic is in use instead of the launch selection. A saved change for the next launch does not replace it. |
+| `streaming-token-estimate` | Estimated tokens while thinking or writing, independent of the progress row's estimate switch. |
+| `context-compaction-headroom` | Tokens remaining before the automatic compaction limit, including the output reservation. `~` marks a context estimate. |
+| `request-cache-input`, `request-cache-hit-rate`, `request-cache-read`, `request-cache-write`, `request-cache-miss`, `request-cache-miss-rate` | The latest reported main request's cache breakdown, not the whole turn or session. A reported zero is shown; a missing metric is blank. |
+| `attachment-upload-reuse` | Reused remote file references out of the remote slots prepared for the latest attempt. Inline attachments are excluded. The count clears when a new main model round starts. This is not prompt cache usage. |
+| `turn-model-budget`, `turn-tool-budget` | Used/limit for the shared live turn budget, including child work. Idle and unlimited limits are blank. |
+| `bash-running`, `todo-progress` | Active background Bash tasks and completed/total todos. No tasks or todos means no field. |
+| `request-first-token`, `request-output-rate` | First output latency and output tokens per second for the last measured main request. |
+
+Themes accept every field above under `status`, using the field name as the key.
+Without an override they use the theme's `chrome` color. `gauges` also accepts
+`request-cache-hit-rate` and `request-cache-miss-rate` (0–100),
+`context-compaction-headroom` (ranges in tokens, or match the compact number
+without `~`), and `token-estimator` (match or regex on the resolved name, such
+as `adaptive`). A matching gauge takes precedence over the fixed color; its
+first matching rule wins.
+
 Add `pursue-status`, `pursue-checks`, or `pursue-continuations` to show live
 Pursue information. For example, `/statusline model pursue-status pursue-checks pursue-continuations`
 shows the model followed by fields such as `Pursue Checking`, `Pursue Checks 2`,

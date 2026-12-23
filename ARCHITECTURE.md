@@ -3368,6 +3368,17 @@ model name served by several providers. Provider alone is never a grouping.
 Samples saved before these fields were recorded stay in the totals but not in
 the splits.
 
+The terminal's configurable line projects the last main cache report and the
+last main request timings separately from session totals. Engine chrome carries
+the resolved estimator and the effective compaction limit; Display uses the
+same reported or estimated context count as the terminal context meter to show
+remaining headroom. The shared turn budget emits snapshots as slots are reserved
+by the main run or its children; an ended budget cannot republish. Remote file
+preparation emits reused and total remote slot counts after validation, before
+the send, including on a replay. Neither event is persisted or changes the
+request, cache or budget decisions. The terminal uses round boundaries to clear
+the previous upload count, and existing todo and Bash events for their counts.
+
 The Overview, Tokens, and Tools sections retain the existing session date
 filter. The token section uses known session totals, including a saved
 single-request count for a legacy single-call session. The total is input

@@ -93,6 +93,17 @@ public sealed class ShellChrome
 
     internal double? ContextFraction { get; set; }
 
+    internal string EstimatorName { get; set; } = "";
+    internal bool EstimatorFallback { get; set; }
+    internal string StatusTokenEstimate { get; set; } = "";
+    internal long? CompactionHeadroom { get; set; }
+    internal bool CompactionHeadroomEstimated { get; set; }
+    internal (int Used, int Limit)? ModelBudget { get; set; }
+    internal (int Used, int Limit)? ToolBudget { get; set; }
+    internal int BackgroundBashRunning { get; set; }
+    internal (int Completed, int Total)? TodoProgress { get; set; }
+    internal (int Reused, int Total)? AttachmentUploadReuse { get; set; }
+
     public string ContextUsed { get; set; } = "CTX --";
 
     public string ContextLeft { get; set; } = "CTX -- Left";
@@ -336,9 +347,20 @@ public sealed class ShellChrome
                 "context-used" => ContextUsed,
                 "context-left" => ContextLeft,
                 "context-tokens" => ContextTokens,
+                "token-estimator" => EstimatorName.Length == 0 ? ""
+                    : $"Est {EstimatorName}{(EstimatorFallback ? " (fallback)" : "")}",
+                "streaming-token-estimate" => StatusTokenEstimate,
+                "context-compaction-headroom" => CompactionHeadroom is long room
+                    ? $"Compact in {(CompactionHeadroomEstimated ? "~" : "")}{CompactTokens(room)}" : "",
                 "request-input" => RequestInput,
                 "request-output" => RequestOutput,
                 "request-total" => RequestTotal,
+                "request-cache-input" => LastCacheLabel(LastCache.Input, "Last Cache"),
+                "request-cache-hit-rate" => CacheRate("Last Cache Hit", RequestCacheHitRate),
+                "request-cache-read" => LastCacheLabel(RequestCacheRead),
+                "request-cache-write" => LastCacheLabel(RequestCacheWrite),
+                "request-cache-miss" => LastCacheLabel(RequestCacheMiss),
+                "request-cache-miss-rate" => CacheRate("Last Cache Miss Rate", LastCache.MissRate),
                 "session-input" => SessionInput,
                 "session-output" => SessionOutput,
                 "session-total" => SessionTotal,
@@ -352,9 +374,19 @@ public sealed class ShellChrome
                 "session-cache-read" => SessionCacheRead,
                 "session-cache-write" => SessionCacheWrite,
                 "session-cache-miss" => SessionCacheMiss,
+                "attachment-upload-reuse" => AttachmentUploadReuse is { } uploads
+                    ? $"Uploads Reused {uploads.Reused}/{uploads.Total}" : "",
                 "tools" => ToolCount switch { 0 => string.Empty, 1 => "1 Tool", _ => $"{ToolCount} Tools" },
+                "turn-model-budget" => BudgetLabel("Calls", ModelBudget),
+                "turn-tool-budget" => BudgetLabel("Tools", ToolBudget),
                 "elapsed" => Elapsed,
+                "request-first-token" => Details.FirstToken is { } first
+                    ? FormattableString.Invariant($"First Token {first.TotalSeconds:0.##}s") : "",
+                "request-output-rate" => Details.OutputRate is { } ratePerSecond
+                    ? FormattableString.Invariant($"{ratePerSecond:0.#} tok/s") : "",
                 "queued" => Queued > 0 ? $"Queued {Queued}" : string.Empty,
+                "bash-running" => BackgroundBashRunning > 0 ? $"Bash {BackgroundBashRunning} Running" : "",
+                "todo-progress" => TodoProgress is { } todos ? $"Todo {todos.Completed}/{todos.Total}" : "",
                 "agents" => AgentsEnabled ? "Agents On" : "Agents Off",
                 "agents-running" => AgentsRunningText(),
                 "pursue-status" => PursueStatus,
@@ -389,17 +421,37 @@ public sealed class ShellChrome
                     "session-cache-miss-rate" => Theme.ForValue(field, value, Theme.ForStatus(field, Theme.Chrome), (double?)SessionCacheMissRate),
                     "session-cache-input" => Theme.ForStatus(field, Theme.Chrome),
                     "session-cache-read" or "session-cache-write" or "session-cache-miss" => Theme.ForStatus(field, Theme.Chrome),
+                    "token-estimator" => Theme.ForValue(field, EstimatorName, Theme.ForStatus(field, Theme.Chrome)),
+                    "context-compaction-headroom" => Theme.ForValue(field, CompactTokens(CompactionHeadroom!.Value),
+                        Theme.ForStatus(field, Theme.Chrome), CompactionHeadroom),
+                    "request-cache-hit-rate" => Theme.ForValue(field, value, Theme.ForStatus(field, Theme.Chrome), (double?)RequestCacheHitRate),
+                    "request-cache-miss-rate" => Theme.ForValue(field, value, Theme.ForStatus(field, Theme.Chrome), (double?)LastCache.MissRate),
                     "workspace" => Theme.ForStatus("path", Theme.Chrome),
                     "tools" => Theme.ForStatus("tools", Theme.Chrome),
                     "elapsed" => Theme.ForStatus("elapsed", Theme.Chrome),
                     "agents" => ValueColor("agents", value),
                     "agents-running" => Theme.ForStatus("agents-running", Theme.Accent),
-                    _ => ReviewerColor(field, value)
+                    _ => Theme.ForStatus(field, ReviewerColor(field, value))
                 };
                 items.Add((value, $"[{color}]{MarkupText.Escape(value)}[/]", field));
             }
         }
     }
+
+    private static string LastCacheLabel(string value, string prefix = "Last") => value.Length == 0 ? "" : $"{prefix} {value}";
+
+    private static string CacheRate(string label, decimal? rate) => rate is { } percent
+        ? FormattableString.Invariant($"{label} {percent:0.0}%") : "";
+
+    private static string BudgetLabel(string label, (int Used, int Limit)? budget) => budget is { } value
+        ? $"{label} {value.Used}/{value.Limit}" : "";
+
+    private static string CompactTokens(long tokens) => tokens switch
+    {
+        >= 1_000_000 => FormattableString.Invariant($"{tokens / 1_000_000d:0.#}M"),
+        >= 1_000 => FormattableString.Invariant($"{tokens / 1_000d:0.#}K"),
+        _ => FormattableString.Invariant($"{tokens}")
+    };
 
     // Blank while Agents are off or idle, so the field occupies no cell.
     private string AgentsRunningText()

@@ -9,7 +9,8 @@ namespace CrystalCode.Engine.Files;
 /// <summary>Resolves a ready provider reference before sending a model request.</summary>
 internal sealed class FileReferencePreparation(
     Func<CancellationToken, Task<RemoteFileReferenceStore>> openStore,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    Action<int, int>? reportUploads = null)
 {
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LeaseRenewalInterval = TimeSpan.FromSeconds(20);
@@ -60,7 +61,8 @@ internal sealed class FileReferencePreparation(
                 if (reference is not null && cached.ReuseUntilUtc > _clock.GetUtcNow())
                 {
                     return new PreparedFileReference<T>(
-                        reference, key, cached.EntryToken, IsRemote: true, RemoteExpiresUtc: cached.RemoteExpiresUtc);
+                        reference, key, cached.EntryToken, IsRemote: true, RemoteExpiresUtc: cached.RemoteExpiresUtc,
+                        Reused: true);
                 }
 
                 await store.InvalidateAsync(key, cached.EntryToken, cancellationToken);
@@ -94,6 +96,7 @@ internal sealed class FileReferencePreparation(
         while (true)
         {
             var attachments = await PrepareAllAsync(prepare, cancellationToken);
+            ReportUploads(attachments);
             try
             {
                 return await SendPreparedAsync(attachments, send, cancellationToken);
@@ -125,6 +128,7 @@ internal sealed class FileReferencePreparation(
         {
             var attachments = await PrepareAllAsync(prepare, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            ReportUploads(attachments);
             IAsyncEnumerator<TEvent>? enumerator = null;
             (bool HasEvent, TEvent Event) next;
             try
@@ -193,6 +197,20 @@ internal sealed class FileReferencePreparation(
             }
 
             yield break;
+        }
+    }
+
+    private void ReportUploads<T>(ImmutableArray<PreparedFileReference<T>> attachments) where T : class
+    {
+        if (reportUploads is null)
+        {
+            return;
+        }
+
+        var total = attachments.Count(static attachment => attachment.IsRemote);
+        if (total > 0)
+        {
+            reportUploads(attachments.Count(static attachment => attachment.Reused), total);
         }
     }
 

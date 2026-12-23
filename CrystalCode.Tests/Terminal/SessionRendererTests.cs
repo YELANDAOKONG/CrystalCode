@@ -15,6 +15,7 @@ using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
+using CrystalCode.Engine.Tools.Shell;
 
 using Xunit;
 using CrystalCode.Terminal;
@@ -131,6 +132,64 @@ public sealed class SessionRendererTests
         Assert.Contains("20 Cache Write", line, StringComparison.Ordinal);
         Assert.Contains("30 Cache Miss Tokens", line, StringComparison.Ordinal);
         Assert.Contains("Cache Miss Rate 20.0%", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StatusLine_ProjectsLiveDiagnosticsAndClearsTransientValues()
+    {
+        using var renderer = new SessionRenderer();
+        var projection = new SessionProjection(renderer);
+        renderer.SetStatusLine(true, ["token-estimator", "streaming-token-estimate", "context-compaction-headroom",
+            "request-cache-hit-rate", "turn-model-budget", "turn-tool-budget", "todo-progress", "bash-running",
+            "attachment-upload-reuse", "request-first-token", "request-output-rate"], [], [], titleCase: false);
+        var chrome = Assert.IsType<ShellChrome>(typeof(SessionRenderer)
+            .GetField("_chrome", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer));
+        projection.OnEvent(new SessionStarted(new("model", "/workspace", false, ApprovalMode.Default, "", "", 200_000)
+        {
+            TokenEstimator = "classic",
+            TokenEstimatorFallback = true,
+            CompactionLimit = 150_000,
+            Metrics = new() { FirstTokenTicks = TimeSpan.FromSeconds(1.25).Ticks, RequestTicks = TimeSpan.FromSeconds(2).Ticks, OutputTokens = 84 }
+        }));
+        projection.OnEvent(new ContextEstimated(138_000));
+        projection.OnEvent(new CacheUsageChanged(new())
+        {
+            LastMainRequest = new() { ComparableInputTokens = 138_000, ComparableReadTokens = 0 }
+        });
+        projection.OnEvent(new TurnStarted());
+        projection.OnEvent(new TurnBudgetChanged((2, 12), (3, 30)));
+        projection.OnEvent(new StreamReceived(new ChatTextDelta(0, 0, ChatRole.Assistant, "test")) { EstimatedTokens = 4 });
+        renderer.SetTodos([new("x", "First"), new(" ", "Second")]);
+        projection.OnEvent(new AttachmentUploadsChanged(0, 2));
+        var task = new BackgroundTaskSnapshot("task_1", "test", "/workspace", BackgroundTaskStatus.Running,
+            null, DateTimeOffset.UtcNow, null, 0, 0);
+        projection.OnEvent(new BackgroundTaskChanged(task, ""));
+        projection.OnEvent(new BackgroundTaskChanged(task, "more output"));
+
+        var line = chrome.StatusLine(300).Plain;
+        Assert.Contains("Est classic (fallback)", line);
+        Assert.Contains("~4", line);
+        Assert.Contains("Compact in ~12K", line);
+        Assert.Contains("Last Cache Hit 0.0%", line);
+        Assert.Contains("Calls 2/12", line);
+        Assert.Contains("Tools 3/30", line);
+        Assert.Contains("Todo 1/2", line);
+        Assert.Contains("Bash 1 Running", line);
+        Assert.Contains("Uploads Reused 0/2", line);
+        Assert.Contains("First Token 1.25s", line);
+        Assert.Contains("42 tok/s", line);
+
+        projection.OnEvent(new TurnBudgetChanged(null, null));
+        projection.OnEvent(new ModelRoundClosed());
+        projection.OnEvent(new ModelRoundStarted());
+        projection.OnEvent(new BackgroundTaskChanged(task with { Status = BackgroundTaskStatus.Exited }, ""));
+        projection.OnEvent(new UsageChanged(new TokenUsage(150_000, 1), null, 200_000, false));
+        line = chrome.StatusLine(300).Plain;
+        Assert.Contains("Compact in 0", line);
+        Assert.DoesNotContain("Calls", line);
+        Assert.DoesNotContain("Uploads", line);
+        Assert.DoesNotContain("Bash", line);
+        Assert.DoesNotContain("~4 Tokens", line);
     }
 
     [Fact]

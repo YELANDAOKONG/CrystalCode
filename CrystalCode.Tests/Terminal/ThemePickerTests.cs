@@ -37,6 +37,9 @@ public sealed class ThemePickerTests
 
         Assert.Contains("Cache Hit 82.0%", text, StringComparison.Ordinal);
         Assert.Contains("Cache Write 22K", text, StringComparison.Ordinal);
+        Assert.Contains("Est adaptive", text, StringComparison.Ordinal);
+        Assert.Contains("Compact in ~12K", text, StringComparison.Ordinal);
+        Assert.Contains("Last Cache Hit 84.0%", text, StringComparison.Ordinal);
     }
 
     [Fact]
