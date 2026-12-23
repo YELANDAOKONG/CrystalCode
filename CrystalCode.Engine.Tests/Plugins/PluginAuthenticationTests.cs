@@ -122,7 +122,7 @@ public sealed class PluginAuthenticationTests : IClassFixture<PluginAuthenticati
     }
 
     [Fact]
-    public void TheIntegrationCheck_RefusesAnAddressItDoesNotServe()
+    public async Task TheIntegrationCheck_RefusesAnAddressItDoesNotServe()
     {
         using var home = new TemporaryHome();
         using var workspace = new TemporaryWorkspace();
@@ -136,7 +136,7 @@ public sealed class PluginAuthenticationTests : IClassFixture<PluginAuthenticati
             new Dictionary<string, ModelSettings> { ["m"] = new(1000) },
             type: ProviderType.Authentication,
             integration: "plug-account");
-        credentials.Authentication.Open(elsewhere).WriteAsync("{}", CancellationToken.None).GetAwaiter().GetResult();
+        await credentials.Authentication.Open(elsewhere).WriteAsync("{}", CancellationToken.None);
 
         var opened = credentials.TryOpen(elsewhere, catalog.FindIntegration, out _, out var error);
 

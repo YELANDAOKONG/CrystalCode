@@ -67,4 +67,24 @@ public sealed class PromptEnvironmentTests
         Assert.Contains("Is git repo: no", text, StringComparison.Ordinal);
         Assert.Contains("Git root: " + Path.GetFullPath(workspace.Path), text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void FormattedBlocks_UseLfSeparators()
+    {
+        using var workspace = new TemporaryWorkspace();
+
+        var outputs = new[]
+        {
+            PromptEnvironment.Render(workspace.Path, "openai", "gpt-4.1"),
+            PromptEnvironment.FormatModel("openai", "gpt-4.1"),
+            PromptEnvironment.FormatSession("session-id", "work"),
+            PromptEnvironment.FormatApproval("work")
+        };
+
+        Assert.All(outputs, output =>
+        {
+            Assert.Contains('\n', output);
+            Assert.DoesNotContain('\r', output);
+        });
+    }
 }

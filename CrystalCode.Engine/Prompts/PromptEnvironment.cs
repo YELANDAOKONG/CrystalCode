@@ -74,7 +74,7 @@ public static class PromptEnvironment
         lines.Add($"  OS: {snapshot.Os}");
         lines.Add($"  Architecture: {snapshot.Architecture}");
         lines.Add("</env>");
-        return string.Join(Environment.NewLine, lines);
+        return string.Join(ToolOutputText.LineSeparator, lines);
     }
 
     public static string FormatClock(string date)
@@ -93,7 +93,7 @@ public static class PromptEnvironment
         }
 
         return string.Join(
-            Environment.NewLine,
+            ToolOutputText.LineSeparator,
             "<model>",
             $"  Provider: {provider}",
             $"  Model: {model}",
@@ -117,7 +117,7 @@ public static class PromptEnvironment
 
         return lines.Count == 0
             ? string.Empty
-            : string.Join(Environment.NewLine, ["<session>", .. lines, "</session>"]);
+            : string.Join(ToolOutputText.LineSeparator, ["<session>", .. lines, "</session>"]);
     }
 
     public static string FormatApproval(string approval)
@@ -125,7 +125,7 @@ public static class PromptEnvironment
         ArgumentNullException.ThrowIfNull(approval);
         return approval.Length == 0
             ? string.Empty
-            : string.Join(Environment.NewLine, "<approval>", $"  Mode: {approval}", "</approval>");
+            : string.Join(ToolOutputText.LineSeparator, "<approval>", $"  Mode: {approval}", "</approval>");
     }
 
     public static string FormatBlock(PromptContext context)

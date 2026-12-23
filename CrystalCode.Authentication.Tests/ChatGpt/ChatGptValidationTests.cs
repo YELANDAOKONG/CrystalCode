@@ -114,11 +114,11 @@ public sealed class ChatGptValidationTests
     }
 
     [Fact]
-    public void Engine_ReportsAMissingIntegration()
+    public async Task Engine_ReportsAMissingIntegration()
     {
         using var fixture = new ChatGptFixture();
         var provider = ChatGptFixture.CreateProvider("chatgpt-test");
-        fixture.Store.Open(provider).WriteAsync("{}", CancellationToken.None).GetAwaiter().GetResult();
+        await fixture.Store.Open(provider).WriteAsync("{}", CancellationToken.None);
 
         var opened = new CredentialStore(fixture.Home).TryOpen(provider, new PluginRegistry(), out _, out var error);
 

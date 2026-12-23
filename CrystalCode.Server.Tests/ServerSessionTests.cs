@@ -1458,7 +1458,7 @@ public sealed class ServerSessionTests
         Assert.Contains(lines, line => line == "Token      supplied at launch");
         Assert.Contains("Ctrl+C stops the server.", lines);
         Assert.DoesNotContain(ServerFixture.Token, fixture.Error, StringComparison.Ordinal);
-        Assert.Equal(1, fixture.Output.Trim().Split('\n').Length);
+        Assert.Single(fixture.Output.Trim().Split('\n'));
     }
 
     [Fact]
