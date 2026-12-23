@@ -36,7 +36,7 @@ public sealed class BridgeParityTests
         ["RecallPending"] = "Phase 4: _crystal/recall",
         ["TogglePlan"] = "Phase 4: _crystal/mode/togglePlan; /plan works as text",
         ["CycleMode"] = "Phase 4: _crystal/mode/cycle",
-        ["TrySetMode"] = "Launch mode on session/new; Phase 2: session/set_mode",
+        ["TrySetMode"] = "Launch mode on session/new; used by the setting operation for session/set_mode",
         ["TrySetTitle"] = "session/set_title for the active session",
         ["ListStatusLineFields"] = "/statusline lists built-in and loaded plugin fields",
         ["SetStatusLine"] = "/statusline on, off, reset or ordered fields. Title case is a terminal display preference.",

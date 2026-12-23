@@ -15,6 +15,24 @@ public sealed class BridgeConfigOptionsTests
     private static readonly string[] BuiltIn = ["mode", "model", "thinking", "approval", "agents"];
 
     [Fact]
+    public async Task SetOptions_UpdatesSettingsWithoutWritingSlashHistory()
+    {
+        await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false));
+        var sessionId = await fixture.OpenAsync();
+
+        var mode = await fixture.RequestAsync("session/set_mode", new { sessionId, modeId = "plan" });
+        Assert.True(mode.TryGetProperty("result", out _), mode.GetRawText());
+        var approval = await fixture.RequestAsync("session/set_config_option",
+            new { sessionId, configId = "approval", value = "edit" });
+        var options = approval.GetProperty("result").GetProperty("configOptions").EnumerateArray();
+        Assert.Contains(options, option => option.GetProperty("id").GetString() == "mode"
+            && option.GetProperty("currentValue").GetString() == "plan");
+        Assert.Contains(options, option => option.GetProperty("id").GetString() == "approval"
+            && option.GetProperty("currentValue").GetString() == "edit");
+        Assert.False(File.Exists(new CrystalHome(fixture.Home).PromptHistoryPath));
+    }
+
+    [Fact]
     public async Task Estimator_ExtensionsAndConfigOptionShareTheSavedChoice()
     {
         await using var fixture = await BridgeFixture.StartAsync(new ScriptedModel(false),

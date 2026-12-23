@@ -38,6 +38,14 @@ internal sealed class ResourceModelCommands(IResourceModelHost host)
             return;
         }
 
+        ChangeModel(request, current);
+    }
+
+    public void ChangeModel(ResourceModelArguments.Request request, ModelSelection? picked = null) =>
+        ChangeModel(request, host.Settings.ResourceModels.For(request.Kind), picked);
+
+    private void ChangeModel(ResourceModelArguments.Request request, ResourceModelSettings current, ModelSelection? picked = null)
+    {
         var noun = ResourceKinds.Word(request.Kind) + " model";
         if (host.TurnActive || host.CompactionRunning)
         {
@@ -59,9 +67,16 @@ internal sealed class ResourceModelCommands(IResourceModelHost host)
                 next = request.Enabled ? current.EnabledCopy() : current.DisabledCopy();
                 break;
             case ResourceModelArguments.Action.Model:
-                var selection = request.Value!;
-                selectionOnly = SideModelSelectionFlag.Take(ref selection);
-                if (!TrySelectModel(request.Kind, current, selection, !selectionOnly || current.Enabled, out next))
+                var selection = request.Value ?? string.Empty;
+                selectionOnly = picked is not null || SideModelSelectionFlag.Take(ref selection);
+                if (picked is null && !SideModelPicker.TryResolve(host.Settings, current.Provider, selection,
+                        "/describe " + ResourceKinds.Word(request.Kind) + " model", out picked, out var error))
+                {
+                    host.Error(error);
+                    return;
+                }
+
+                if (!TrySelectModel(request.Kind, current, picked, !selectionOnly || current.Enabled, out next))
                 {
                     return;
                 }
@@ -150,23 +165,11 @@ internal sealed class ResourceModelCommands(IResourceModelHost host)
     private bool TrySelectModel(
         ResourceKind kind,
         ResourceModelSettings current,
-        string selectionText,
+        ModelSelection selection,
         bool enabled,
         out ResourceModelSettings next)
     {
         next = current;
-        if (!SideModelPicker.TryResolve(
-                host.Settings,
-                current.Provider,
-                selectionText,
-                "/describe " + ResourceKinds.Word(kind) + " model",
-                out var selection,
-                out var error))
-        {
-            host.Error(error);
-            return false;
-        }
-
         var model = host.Settings.Catalog.GetModel(selection.Provider, selection.Model);
         if (!ResourceKinds.Accepts(model, kind))
         {

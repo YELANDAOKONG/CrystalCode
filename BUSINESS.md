@@ -312,7 +312,7 @@ separate library with no terminal code. The product can:
   reach it. Mode, model, thinking,
   context, tier, speed, approval, the approval models, prompt set, Agents,
   the default Agent model, microcompaction, and estimated tokens are editor
-  config options that run the same slash commands as the terminal. The
+  config options that use the same settings behavior as the terminal. The
   editor's MCP servers join the session and are never saved, its additional directories become the
   session's outside write roots, and the `question` tool, MCP elicitation,
   workspace trust, and `/resume` and `/child` choices are editor forms when

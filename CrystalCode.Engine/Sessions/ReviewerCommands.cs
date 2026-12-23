@@ -219,7 +219,13 @@ internal sealed class ReviewerCommands(IReviewerHost host)
             : next.WithThinkingEffort(saved.ThinkingEffort);
     }
 
-    private void ChangeModel(bool extended, bool show, bool? enabled, string? selection)
+    public void SetModelEnabled(bool extended, bool enabled) =>
+        ChangeModel(extended, show: false, enabled, selection: null);
+
+    public void SelectModel(bool extended, ModelSelection selection) =>
+        ChangeModel(extended, show: false, enabled: null, selection: null, picked: selection);
+
+    private void ChangeModel(bool extended, bool show, bool? enabled, string? selection, ModelSelection? picked = null)
     {
         if (show)
         {
@@ -236,7 +242,7 @@ internal sealed class ReviewerCommands(IReviewerHost host)
         var current = Reviewer(extended);
         var saved = ReviewerOf(host.Persisted, extended);
         var selectionText = selection ?? string.Empty;
-        var selectionOnly = SideModelSelectionFlag.Take(ref selectionText);
+        var selectionOnly = picked is not null || SideModelSelectionFlag.Take(ref selectionText);
         ApprovalModelSettings next;
         if (enabled is bool on)
         {
@@ -248,10 +254,19 @@ internal sealed class ReviewerCommands(IReviewerHost host)
 
             next = on ? current.EnabledCopy() : current.DisabledCopy();
         }
-        else if (!TrySelectReviewerModel(extended, selectionText, !selectionOnly || current.Enabled, out next, out var selectError))
+        else
         {
-            host.Error(selectError);
-            return;
+            if (picked is null && !SideModelPicker.TryResolve(host.Settings, current.Provider, selectionText,
+                    extended ? "/approval extended" : "/approval model", out picked, out var error))
+            {
+                host.Error(error);
+                return;
+            }
+
+            var sameModel = current.Provider == picked.Provider.Value && current.Model == picked.Model;
+            next = new ApprovalModelSettings(!selectionOnly || current.Enabled, picked.Provider.Value, picked.Model,
+                current.ThinkingEffort, sameModel ? current.ServiceTier : null, sameModel ? current.Speed : null,
+                sameModel ? current.ContextWindow : null);
         }
 
         if (!host.TryPrepareClient(next, extended, out var client, out var prepareError))
@@ -309,7 +324,7 @@ internal sealed class ReviewerCommands(IReviewerHost host)
         }
     }
 
-    private void ChangeThinking(bool extended, string? effort)
+    public void ChangeThinking(bool extended, string? effort)
     {
         var reviewer = Reviewer(extended);
         var noun = ReviewerNoun(extended);
@@ -386,7 +401,7 @@ internal sealed class ReviewerCommands(IReviewerHost host)
         host.Note(note);
     }
 
-    private void ChangeSlot(bool extended, ApprovalSlotArguments.Request request)
+    public void ChangeSlot(bool extended, ApprovalSlotArguments.Request request)
     {
         var reviewer = Reviewer(extended);
         var noun = ReviewerNoun(extended);
@@ -446,39 +461,5 @@ internal sealed class ReviewerCommands(IReviewerHost host)
         host.RefreshSlashCommands();
         host.RefreshChrome();
         host.Note(ReviewerTitle(extended) + " " + SlotSelection.Note(request.Slot, selected));
-    }
-
-    private bool TrySelectReviewerModel(
-        bool extended,
-        string selectionText,
-        bool enabled,
-        out ApprovalModelSettings settings,
-        out string error)
-    {
-        settings = ApprovalModelSettings.Off;
-        var current = Reviewer(extended);
-        if (!SideModelPicker.TryResolve(
-                host.Settings,
-                current.Provider,
-                selectionText,
-                extended ? "/approval extended" : "/approval model",
-                out var selection,
-                out error))
-        {
-            return false;
-        }
-
-        var sameModel = string.Equals(current.Provider, selection.Provider.Value, StringComparison.Ordinal)
-            && string.Equals(current.Model, selection.Model, StringComparison.Ordinal);
-        settings = new ApprovalModelSettings(
-            enabled,
-            selection.Provider.Value,
-            selection.Model,
-            current.ThinkingEffort,
-            sameModel ? current.ServiceTier : null,
-            sameModel ? current.Speed : null,
-            sameModel ? current.ContextWindow : null);
-        error = string.Empty;
-        return true;
     }
 }

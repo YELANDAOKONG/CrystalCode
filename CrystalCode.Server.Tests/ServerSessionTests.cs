@@ -516,7 +516,7 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
-    public async Task PutOption_RunsTheOptionCommandAndAppliesNextTurnWhileBusy()
+    public async Task PutOption_AppliesNextTurnWhileBusyWithoutWritingSlashHistory()
     {
         var model = new ScriptedModel(true);
         await using var fixture = await ServerFixture.StartAsync(model);
@@ -539,10 +539,15 @@ public sealed class ServerSessionTests
         Assert.Equal("work", Option(busy, "mode").GetProperty("current").GetString());
         Assert.Equal("plan", busy.GetProperty("pendingSettings").GetProperty("mode").GetString());
         await fixture.PostAsync(fixture.Http, "/interrupt", new { });
+        var history = await File.ReadAllTextAsync(new CrystalHome(fixture.Home).PromptHistoryPath);
+        Assert.Contains("long task", history, StringComparison.Ordinal);
+        Assert.DoesNotContain("/approval edit", history, StringComparison.Ordinal);
+        Assert.DoesNotContain("/tokens on", history, StringComparison.Ordinal);
+        Assert.DoesNotContain("/mode plan", history, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task PutOption_KeepsTheCommandScopeAndReportsARefusal()
+    public async Task PutOption_EnforcesSettingScopeAndReportsARefusal()
     {
         var model = new ScriptedModel(true);
         await using var fixture = await ServerFixture.StartAsync(model);

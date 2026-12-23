@@ -50,6 +50,10 @@ public static class ServerScopes
             : ServerScope.Operate;
     }
 
+    // Mode is an operator action. New settings require admin by default.
+    internal static ServerScope ForOption(string id) =>
+        id == "mode" ? ServerScope.Operate : ServerScope.Admin;
+
     public static ServerScope ForVerb(SessionVerb verb, string argument = "")
     {
         ArgumentNullException.ThrowIfNull(argument);

@@ -79,7 +79,7 @@ internal sealed class TopicCommands(ITopicHost host, TopicNaming naming)
         host.SaveTopicChange();
     }
 
-    private void ChangeModel(TopicArguments.Request request)
+    public void ChangeModel(TopicArguments.Request request, ModelSelection? picked = null)
     {
         var current = host.Settings.TopicModel;
         TopicModelSettings next;
@@ -92,20 +92,20 @@ internal sealed class TopicCommands(ITopicHost host, TopicNaming naming)
                 next = current.WithNameOnResume(request.Enabled);
                 break;
             case TopicArguments.Action.Model:
-                if (request.Value is null)
+                if (picked is null && request.Value is null)
                 {
                     next = current.WithModel(null, null);
                     break;
                 }
 
-                if (!SideModelPicker.TryResolve(
-                        host.Settings, current.Provider, request.Value, "/topic model", out var selection, out var error))
+                if (picked is null && !SideModelPicker.TryResolve(
+                        host.Settings, current.Provider, request.Value!, "/topic model", out picked, out var error))
                 {
                     host.Error(error);
                     return;
                 }
 
-                next = current.WithModel(selection.Provider.Value, selection.Model);
+                next = current.WithModel(picked.Provider.Value, picked.Model);
                 break;
             case TopicArguments.Action.Thinking:
                 if (!host.TrySelectThinking(SideModelCatalog.Topic(host.Settings), current.ThinkingEffort, request.Value, "topic model", out var gear))

@@ -32,6 +32,10 @@ internal static class PursueArguments
         ApprovalSlotArguments.Request Slot = default,
         int? Number = null);
 
+    internal const int CompactionModel = 0;
+    internal const int CompactionThinking = 1;
+    internal const int CompactionSlot = 2;
+
     public static bool TryParse(string? argument, out Request request, out string error)
     {
         request = new Request(Action.Show);
@@ -103,17 +107,17 @@ internal static class PursueArguments
                 request = new Request(
                     Action.Compaction,
                     Value: rest.Length == 0 || rest.Equals("session", StringComparison.OrdinalIgnoreCase) ? null : rest,
-                    Number: 0);
+                    Number: CompactionModel);
                 error = string.Empty;
                 return true;
             case "thinking":
-                request = new Request(Action.Compaction, Value: rest.Length == 0 ? null : rest, Number: 1);
+                request = new Request(Action.Compaction, Value: rest.Length == 0 ? null : rest, Number: CompactionThinking);
                 error = string.Empty;
                 return true;
             default:
                 if (tail.Length > 0 && ApprovalSlotArguments.TryParse(tail, out var slot))
                 {
-                    request = new Request(Action.Compaction, Slot: slot, Number: 2);
+                    request = new Request(Action.Compaction, Slot: slot, Number: CompactionSlot);
                     error = string.Empty;
                     return true;
                 }

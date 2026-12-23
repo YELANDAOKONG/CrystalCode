@@ -88,6 +88,9 @@ public sealed class SideModelOptionTests
         var settings = Settings();
         using var headless = new HeadlessSession(new ScriptedStreamingClient(), settings: settings);
         await headless.Session.StartAsync(CancellationToken.None);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var runner = new SessionRunner(headless.Session);
+        var running = runner.RunAsync(stop.Token);
 
         Assert.True(Option(switchId).IsSwitch);
         Assert.Equal("off", Option(switchId).Current);
@@ -97,6 +100,14 @@ public sealed class SideModelOptionTests
         await SetAsync(modelId, "scripted/rich");
         Assert.Equal("scripted/rich", Option(modelId).Current);
         Assert.Equal("off", Option(switchId).Current);
+
+        var prefix = modelId[..^"_model".Length];
+        foreach (var (field, value) in new[] { ("thinking", "high"), ("tier", "flex"), ("speed", "fast"), ("context", "200000") })
+        {
+            var id = prefix + "_" + field;
+            await SetAsync(id, value);
+            Assert.Equal(value, Option(id).Current);
+        }
 
         using var config = JsonDocument.Parse(File.ReadAllText(headless.Home.ConfigPath));
         var saved = config.RootElement.GetProperty(configKey);
@@ -112,9 +123,16 @@ public sealed class SideModelOptionTests
         await SetAsync(switchId, "on");
         Assert.Equal("on", Option(switchId).Current);
         Assert.Empty(headless.Observer.Events.OfType<ErrorWritten>());
+        runner.Complete();
+        Assert.False(await running.WaitAsync(stop.Token));
 
         SessionOption Option(string id) => headless.Session.ListOptions().Single(option => option.Id == id);
-        Task SetAsync(string id, string value) => headless.RunTurnAsync(Option(id).Values.Single(entry => entry.Value == value).Command);
+        async Task SetAsync(string id, string value)
+        {
+            var result = await runner.SetOptionAsync(id, value).WaitAsync(stop.Token);
+            Assert.Null(result.Error);
+            Assert.False(result.Pending);
+        }
     }
 
     [Fact]

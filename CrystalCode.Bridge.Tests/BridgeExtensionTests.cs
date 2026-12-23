@@ -89,6 +89,7 @@ public sealed class BridgeExtensionTests
 
         using var stored = JsonDocument.Parse(File.ReadAllText(Path.Combine(fixture.Home, "config.json")));
         Assert.Equal(7, stored.RootElement.GetProperty("pursueLimits").GetProperty("maximumContinuations").GetInt32());
+        Assert.False(File.Exists(new CrystalHome(fixture.Home).PromptHistoryPath));
     }
 
     [Fact]

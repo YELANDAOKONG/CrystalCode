@@ -125,9 +125,11 @@
   event; `SessionEventDataTests` enforces this.
 - Front ends prepare sessions through `CrystalCode.Engine.Launch` and do not
   copy override, trust, or resume logic.
-- Structured option values use the shared slash command path. A model picker
-  represents a configured selection independently of any enable switch.
-- Direct and queued input share the busy rules for built-in settings.
+- Structured setting requests call Engine setting operations; they do not submit
+  or parse slash commands. Slash handlers share the setting operations. A model
+  picker represents a configured selection independently of any enable switch.
+- Structured requests and direct or queued text input follow the same busy rules
+  for built-in settings.
   A next-turn setting is validated when submitted and changes active state
   and disk only when the Engine applies the pending value.
 - Built-in session prompts use date-granularity clock text. The live

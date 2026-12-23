@@ -66,7 +66,7 @@ namespace CrystalCode.Engine.Sessions;
 /// <see cref="ISessionObserver"/> that receives <see cref="SessionEvent"/>
 /// values, answers prompts, and drives the session through its public methods.
 /// </summary>
-public sealed class CodingSession : ITurnObserver
+public sealed partial class CodingSession : ITurnObserver
 {
     private ToolInvocationPolicy _childPolicy = null!;
     private readonly ChildModels _childModels;
@@ -622,11 +622,13 @@ public sealed class CodingSession : ITurnObserver
         }
     }
 
-    private void ChangeAgents(string argument)
+    private void ChangeAgents(string argument) => RunAgentChange(() => ChangeAgentsCore(argument));
+
+    private void RunAgentChange(Action change)
     {
         try
         {
-            ChangeAgentsCore(argument);
+            change();
             PublishOptions();
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or KeyNotFoundException or NotSupportedException
@@ -692,46 +694,65 @@ public sealed class CodingSession : ITurnObserver
         var current = settings.DefaultModel;
         switch (parts[1])
         {
-            case "on" when parts.Count == 2:
-                if (current is null || string.IsNullOrWhiteSpace(current.Provider) || string.IsNullOrWhiteSpace(current.Model))
-                {
-                    throw new InvalidOperationException("Set a default Agent provider and model before turning it on.");
-                }
-
-                _ = GetChildClients(_childModels.Resolve(current, _settings, _thinkingEffort));
-                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModelEnabled = true }));
-                break;
-            case "off" when parts.Count == 2:
-                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModelEnabled = false }));
+            case "on" or "off" when parts.Count == 2:
+                SetAgentDefaultEnabled(parts[1] == "on", current);
                 break;
             case "model" when parts.Count == 4:
-                var provider = ProviderName.Parse(parts[2]).Value;
-                var model = parts[3];
-                var selected = current is not null && current.Provider == provider && current.Model == model
-                    ? current : new AgentModelSettings { Provider = provider, Model = model };
-                _ = _settings.Catalog.GetModel(new ProviderName(provider), model);
-                if (settings.DefaultModelEnabled)
-                {
-                    _ = GetChildClients(_childModels.Resolve(selected, _settings, _thinkingEffort));
-                }
-                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModel = selected }));
+                SetAgentDefaultModel(new(ProviderName.Parse(parts[2]), parts[3]), settings);
                 break;
             case "thinking" or "context" or "tier" or "speed" when parts.Count is 2 or 3:
-                if (current is not { Provider: string currentProvider, Model: string currentModel })
-                {
-                    throw new InvalidOperationException("Select a default Agent model before changing its tuning.");
-                }
-
-                var definition = _settings.Catalog.GetModel(new ProviderName(currentProvider), currentModel);
-                var slot = parts[1];
-                var token = parts.Count == 3 ? parts[2] : null;
-                var tuning = TuneAgentDefaultModel(current, definition, slot, token);
-                SaveSettings(value => value.WithAgents(value.Agents with { DefaultModel = tuning }));
+                SetAgentDefaultTuning(current, parts[1], parts.Count == 3 ? parts[2] : null);
                 break;
             default:
                 throw new ArgumentException("Use /agents default-model [on|off|model <provider> <model>|thinking|context|tier|speed [value]].", nameof(parts));
         }
     }
+
+    private void SetAgentDefaultEnabled(bool enabled, AgentModelSettings? current)
+    {
+        if (enabled)
+        {
+            if (current is null || string.IsNullOrWhiteSpace(current.Provider) || string.IsNullOrWhiteSpace(current.Model))
+            {
+                throw new InvalidOperationException("Set a default Agent provider and model before turning it on.");
+            }
+
+            _ = GetChildClients(_childModels.Resolve(current, _settings, _thinkingEffort));
+        }
+
+        SaveSettings(value => value.WithAgents(value.Agents with { DefaultModelEnabled = enabled }));
+    }
+
+    private void SetAgentDefaultModel(ModelSelection selection, AgentSettings settings)
+    {
+        var current = settings.DefaultModel;
+        var provider = selection.Provider.Value;
+        var model = selection.Model;
+        var selected = current is not null && current.Provider == provider && current.Model == model
+            ? current : new AgentModelSettings { Provider = provider, Model = model };
+        _ = _settings.Catalog.GetModel(selection.Provider, model);
+        if (settings.DefaultModelEnabled)
+        {
+            _ = GetChildClients(_childModels.Resolve(selected, _settings, _thinkingEffort));
+        }
+
+        SaveSettings(value => value.WithAgents(value.Agents with { DefaultModel = selected }));
+    }
+
+    private void SetAgentDefaultTuning(AgentModelSettings? current, string slot, string? token)
+    {
+        if (current is not { Provider: string provider, Model: string model })
+        {
+            throw new InvalidOperationException("Select a default Agent model before changing its tuning.");
+        }
+
+        var definition = _settings.Catalog.GetModel(new ProviderName(provider), model);
+        var tuning = TuneAgentDefaultModel(current, definition, slot, token);
+        SaveSettings(value => value.WithAgents(value.Agents with { DefaultModel = tuning }));
+    }
+
+    private void SetAgentsEnabled(bool enabled) =>
+        SaveSettings(current => current.WithAgents(current.Agents with { Enabled = enabled }));
 
     private static AgentModelSettings TuneAgentDefaultModel(AgentModelSettings current, ModelSettings model,
         string slot, string? value)
@@ -879,16 +900,14 @@ public sealed class CodingSession : ITurnObserver
             Note("Default Agent model  " + DescribeAgentDefaultModel(_settings.Agents));
             return;
         }
-        if (_turnActive || _compacting)
+        if (RefuseBusyAgentChange(_turnActive || _compacting))
         {
-            Error("Agent settings cannot change during a turn or compaction.");
             return;
         }
         var settings = _settings.Agents;
         if (parts.Count == 1 && parts[0] is "on" or "off")
         {
-            settings = settings with { Enabled = parts[0] == "on" };
-            SaveSettings(current => current.WithAgents(current.Agents with { Enabled = settings.Enabled }));
+            SetAgentsEnabled(parts[0] == "on");
         }
         else if (parts[0] == "default-model")
         {
@@ -1001,10 +1020,26 @@ public sealed class CodingSession : ITurnObserver
             Error("Use /agents [on|off|default-model|concurrency <1-8>|limit <model-calls|tool-calls|duration> [value]|model <name> [provider model]|thinking|context|tier|speed <name> [value]|compaction <name> model|thinking|context|tier|speed|clear [value]].");
             return;
         }
+        RefreshAgentSettings();
+    }
+
+    private void RefreshAgentSettings()
+    {
         RebuildExecutors();
         RefreshChrome();
         RefreshSlashCommands();
         Note("Agent settings updated.");
+    }
+
+    private bool RefuseBusyAgentChange(bool busy)
+    {
+        if (!busy)
+        {
+            return false;
+        }
+
+        Error("Agent settings cannot change during a turn or compaction.");
+        return true;
     }
 
     private readonly SessionModelClients _models;
@@ -1429,8 +1464,8 @@ public sealed class CodingSession : ITurnObserver
     }
 
     /// <summary>
-    /// The option catalog front ends draw as settings: each value names the
-    /// command that selects it. The same list <see cref="SessionOptionsChanged"/> carries.
+    /// The option catalog front ends draw as settings. The same list
+    /// <see cref="SessionOptionsChanged"/> carries.
     /// </summary>
     public IReadOnlyList<SessionOption> ListOptions() =>
         SessionOptionCatalog.Build(
@@ -2365,7 +2400,7 @@ public sealed class CodingSession : ITurnObserver
 
             if (context is int window)
             {
-                ChangeContext(window.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                SelectContext(window);
             }
 
             if (tierSet)
@@ -2385,19 +2420,12 @@ public sealed class CodingSession : ITurnObserver
 
             if (mode is not null)
             {
-                if (TrySetMode(mode, out var modeError))
-                {
-                    Note("Mode  " + ModeLabel.For(_planMode, _customMode));
-                }
-                else
-                {
-                    Error(modeError);
-                }
+                SelectMode(mode, announce: true);
             }
 
             if (approval is not null)
             {
-                ChangeApproval(approval.Value);
+                SelectApproval(approval);
             }
 
             if (web is not null)
@@ -2448,11 +2476,7 @@ public sealed class CodingSession : ITurnObserver
     {
         // Reloading rebuilds the executors, so a running turn keeps the
         // catalog it started with and the choice applies on the next turn.
-        var busy = SettingsBusy;
-        if (!busy)
-        {
-            ReloadModes(announce: true);
-        }
+        var busy = ReloadModesIfIdle();
 
         var requested = argument.Trim();
         if (requested.Length == 0)
@@ -2468,11 +2492,27 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (!TrySetMode(requested, out var error))
+        SelectMode(requested, announce: !busy);
+    }
+
+    private bool ReloadModesIfIdle()
+    {
+        if (SettingsBusy)
+        {
+            return true;
+        }
+
+        ReloadModes(announce: true);
+        return false;
+    }
+
+    private void SelectMode(string name, bool announce)
+    {
+        if (!TrySetMode(name, out var error))
         {
             Error(error);
         }
-        else if (!busy)
+        else if (announce)
         {
             Note("Mode  " + ModeLabel.For(_planMode, _customMode));
         }
@@ -3165,6 +3205,11 @@ public sealed class CodingSession : ITurnObserver
             }
         }
 
+        SelectApproval(selected);
+    }
+
+    private void SelectApproval(ApprovalMode selected)
+    {
         if (SettingsBusy)
         {
             if (selected == _approval)
@@ -3255,10 +3300,26 @@ public sealed class CodingSession : ITurnObserver
             var index = Array.IndexOf(windows.ToArray(), prospective.ContextWindow);
             selected = windows[(index + 1) % windows.Count];
         }
-        else if (!ContextWindowSelection.TryParse(argument, out selected) || !windows.Contains(selected))
+        else if (!ContextWindowSelection.TryParse(argument, out selected))
         {
-            Error("Context window is not available for this model. Available: "
-                + string.Join(", ", windows.Select(ContextWindowSelection.Format)));
+            ContextUnavailable(windows);
+            return;
+        }
+
+        SelectContext(selected);
+    }
+
+    private void ContextUnavailable(IReadOnlyList<int> windows) =>
+        Error("Context window is not available for this model. Available: "
+            + string.Join(", ", windows.Select(ContextWindowSelection.Format)));
+
+    private void SelectContext(int selected)
+    {
+        var busy = SettingsBusy || _compactSource is not null;
+        var windows = (busy ? ProspectiveSettings() : _settings).ActiveModel.ContextWindows;
+        if (!windows.Contains(selected))
+        {
+            ContextUnavailable(windows);
             return;
         }
 
@@ -3326,15 +3387,32 @@ public sealed class CodingSession : ITurnObserver
         {
             selected = null;
         }
-        else if (!CatalogToken.TryNormalize(argument, out var token) || !CatalogSlots.Contains(tokens, token))
+        else if (!CatalogToken.TryNormalize(argument, out selected))
         {
             Error(
                 label + " is not available for this model. Available: unset, " + string.Join(", ", tokens));
             return;
         }
-        else
+
+        SelectCatalogSlot(serviceTier, selected);
+    }
+
+    private void SelectCatalogSlot(bool serviceTier, string? selected)
+    {
+        var busy = SettingsBusy || _compactSource is not null;
+        var model = (busy ? ProspectiveSettings() : _settings).ActiveModel;
+        var tokens = serviceTier ? model.ServiceTiers : model.Speeds;
+        var label = serviceTier ? "Service tier" : "Speed";
+        if (tokens.Count == 0)
         {
-            selected = token;
+            Error(label + " is not available for this model.");
+            return;
+        }
+
+        if (selected is not null && !CatalogSlots.Contains(tokens, selected))
+        {
+            Error(label + " is not available for this model. Available: unset, " + string.Join(", ", tokens));
+            return;
         }
 
         if (busy)
@@ -3352,8 +3430,10 @@ public sealed class CodingSession : ITurnObserver
     /// The pending context, tier, and speed belonged to the previous choice
     /// and are dropped.
     /// </summary>
-    private void DeferModel(ModelSelection selection, bool active)
+    private void DeferModel(ModelSelection selection)
     {
+        var active = selection.Provider == _settings.Provider
+            && string.Equals(selection.Model, _settings.Model, StringComparison.Ordinal);
         if (active && !_applyingPendingModel)
         {
             _pendingModel = null;
@@ -3612,9 +3692,7 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var active = selection.Provider == _settings.Provider
-            && string.Equals(selection.Model, _settings.Model, StringComparison.Ordinal);
-        DeferModel(selection, active);
+        DeferModel(selection);
     }
 
     private async Task ChangeModelAsync(string argument, CancellationToken cancellationToken)
@@ -3646,11 +3724,14 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var active = selection.Provider == _settings.Provider
-            && string.Equals(selection.Model, _settings.Model, StringComparison.Ordinal);
-        if (SettingsBusy)
+        await SelectModelAsync(selection, SettingsBusy, cancellationToken);
+    }
+
+    private async Task SelectModelAsync(ModelSelection selection, bool defer, CancellationToken cancellationToken)
+    {
+        if (defer)
         {
-            DeferModel(selection, active);
+            DeferModel(selection);
             return;
         }
 
@@ -3910,6 +3991,17 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
+        if (!PromptSetChangeArguments.TryParseName(tokens, out var requested, out var parseError))
+        {
+            Error(parseError);
+            return;
+        }
+
+        SelectPromptSet(requested);
+    }
+
+    private void SelectPromptSet(string requested)
+    {
         if (_turnActive)
         {
             Error("Finish the current turn before switching prompt sets.");
@@ -3925,11 +4017,6 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        if (!PromptSetChangeArguments.TryParseName(tokens, out var requested, out var parseError))
-        {
-            Error(parseError);
-            return;
-        }
         if (string.Equals(requested, PromptSetNames.Default, StringComparison.Ordinal))
         {
             if (!PromptSetInventory.TryDisableAll(_home, out var disableError))
@@ -5106,7 +5193,7 @@ public sealed class CodingSession : ITurnObserver
             "/estimator " + item)).ToList();
         if (!choices.Contains(saved))
         {
-            values.Add(new(saved.ToString(), saved + " (unavailable)", ""));
+            values.Add(new(saved.ToString(), saved + " (unavailable)", "") { IsSelectable = false });
         }
 
         return new SessionOption("token_estimator", "Token estimator (next launch)", "model_config",
@@ -5211,6 +5298,11 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
+        SelectEstimator(selection);
+    }
+
+    private void SelectEstimator(EstimatorSelection selection)
+    {
         try
         {
             SetEstimator(selection);
@@ -5338,22 +5430,33 @@ public sealed class CodingSession : ITurnObserver
 
     private void ChangeNativeTools(string argument)
     {
-        var provider = _settings.Provider;
         switch (argument.Trim().ToLowerInvariant())
         {
             case "on":
-                ImmutableInterlocked.Update(ref _disabledNativeTools, set => set.Remove(provider));
-                break;
+                SelectNativeToolsEnabled(true);
+                return;
             case "off":
-                ImmutableInterlocked.Update(ref _disabledNativeTools, set => set.Add(provider));
-                break;
+                SelectNativeToolsEnabled(false);
+                return;
             case "":
-                break;
+                ReportNativeTools();
+                return;
             default:
                 Error("Usage: /native [on|off]");
                 return;
         }
+    }
 
+    private void SelectNativeToolsEnabled(bool enabled)
+    {
+        var provider = _settings.Provider;
+        ImmutableInterlocked.Update(ref _disabledNativeTools, set => enabled ? set.Remove(provider) : set.Add(provider));
+        ReportNativeTools();
+    }
+
+    private void ReportNativeTools()
+    {
+        var provider = _settings.Provider;
         PublishOptions();
         var enabled = !Volatile.Read(ref _disabledNativeTools).Contains(provider);
         var count = _settings.EffectiveNativeTools?.GetArrayLength() ?? 0;
@@ -9415,7 +9518,7 @@ public sealed class CodingSession : ITurnObserver
                 await ResumePursueAsync(cancellationToken);
                 return;
             case PursueArguments.Action.Limit:
-                _pursueSettings.ChangeLimit(request);
+                _pursueSettings.ChangeLimit(request.Value!, request.Number);
                 return;
             case PursueArguments.Action.Compaction:
                 _pursueSettings.ChangeCompaction(request);

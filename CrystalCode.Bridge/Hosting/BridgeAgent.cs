@@ -554,23 +554,16 @@ internal sealed class BridgeAgent : IJsonRpcHandler
     {
         var bridge = await ActiveAsync(parameters, cancellationToken);
         var mode = JsonParams.RequiredString(parameters, "modeId");
-        var options = bridge.Updates.OfferedOptions;
-        var command = options.FirstOrDefault(static option => option.Id == "mode") is { } modeOption
-            ? ConfigWire.Command(modeOption, JsonDocument.Parse(JsonSerializer.Serialize(mode)).RootElement)
-            : null;
-        if (command is null)
+        var option = bridge.Updates.OfferedOptions.FirstOrDefault(static option => option.Id == "mode");
+        if (option?.FindSelectableValue(mode) is null)
         {
             throw JsonRpcException.InvalidParams("modeId is not one of the available modes.");
         }
 
-        await RunCommandAsync(bridge, command);
+        await ApplyOptionAsync(bridge, option.Id, mode);
         return JsonRpcReply.Empty;
     }
 
-    /// <summary>
-    /// Runs the option's slash command, so validation, refusal while busy,
-    /// and <c>config.json</c> writes match the terminal. Returns every option.
-    /// </summary>
     private async Task<JsonRpcReply> SetOptionAsync(JsonElement parameters, CancellationToken cancellationToken)
     {
         var bridge = await ActiveAsync(parameters, cancellationToken);
@@ -582,9 +575,11 @@ internal sealed class BridgeAgent : IJsonRpcHandler
 
         var option = bridge.Updates.OfferedOptions.FirstOrDefault(option => option.Id == id)
             ?? throw JsonRpcException.InvalidParams("configId is not a config option of this session.");
-        var command = ConfigWire.Command(option, value)
+        var selected = option.FindSelectableValue(
+            value.ValueKind == JsonValueKind.String ? value.GetString() : null,
+            value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null)
             ?? throw JsonRpcException.InvalidParams("value is not offered for " + option.Name + ".");
-        await RunCommandAsync(bridge, command);
+        await ApplyOptionAsync(bridge, option.Id, selected.Value);
         return new JsonRpcReply(writer =>
         {
             writer.WriteStartObject();
@@ -593,21 +588,23 @@ internal sealed class BridgeAgent : IJsonRpcHandler
         });
     }
 
-    private async Task RunCommandAsync(BridgeSession bridge, string command)
+    private static async Task ApplyOptionAsync(BridgeSession bridge, string id, string value)
     {
-        var origin = NextOrigin();
+        SessionSettingResult result;
         try
         {
-            await bridge.Runner!.SubmitAsync(command, origin);
+            result = await bridge.Runner!.SetOptionAsync(id, value);
         }
         catch (InvalidOperationException)
         {
             throw JsonRpcException.NotFound("The session is not active.");
         }
 
-        if (bridge.TakeError(origin) is { } refused)
+        if (result.Error is { } refused)
         {
-            throw JsonRpcException.Refused("command_refused", refused);
+            throw result.InvalidValue
+                ? JsonRpcException.InvalidParams(refused)
+                : JsonRpcException.Refused("command_refused", refused);
         }
     }
 

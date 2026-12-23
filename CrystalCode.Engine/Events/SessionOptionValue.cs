@@ -1,10 +1,8 @@
 namespace CrystalCode.Engine.Events;
 
 /// <summary>
-/// One selectable value of a <see cref="SessionOption"/>. <see cref="Command"/>
-/// is the exact slash command that selects it, so a front end changes the
-/// value through the same validation, refusal, and save path as the terminal.
-/// An empty command means the value can be shown but not chosen directly.
+/// One value of a <see cref="SessionOption"/>. <see cref="Command"/> is
+/// the optional slash spelling for clients that display or accept text commands.
 /// <see cref="Group"/> is an optional grouping label, such as a provider.
 /// </summary>
 public sealed record SessionOptionValue(
@@ -12,4 +10,8 @@ public sealed record SessionOptionValue(
     string Name,
     string Command,
     string? Description = null,
-    string? Group = null);
+    string? Group = null)
+{
+    /// <summary>False for display-only values such as an unavailable saved model.</summary>
+    public bool IsSelectable { get; internal init; } = true;
+}

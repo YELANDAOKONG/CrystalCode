@@ -62,6 +62,23 @@ public sealed class SessionRunner
         return Post(work, work.Completion.Task);
     }
 
+    /// <summary>Changes an offered setting in input order without submitting chat text.</summary>
+    public Task<SessionSettingResult> SetOptionAsync(string id, string value, string? origin = null)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(value);
+        var work = new SettingWork((session, busy, token) => session.SetOptionAsync(id, value, busy, token), origin);
+        return Post(work, work.Completion.Task);
+    }
+
+    /// <summary>Changes a pursue limit in input order without submitting chat text.</summary>
+    public Task<SessionSettingResult> SetPursueLimitAsync(string name, int? value, string? origin = null)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var work = new SettingWork((session, busy, _) => Task.FromResult(session.SetPursueLimit(name, value, busy)), origin);
+        return Post(work, work.Completion.Task);
+    }
+
     /// <summary>
     /// Runs a synchronous session operation in order with the queued input,
     /// under <paramref name="origin"/>.
@@ -343,6 +360,25 @@ public sealed class SessionRunner
 
         public override void Cancel(CancellationToken cancellationToken) =>
             Completion.TrySetCanceled(cancellationToken);
+
+        public override void Fail(Exception exception) => Completion.TrySetException(exception);
+    }
+
+    private sealed class SettingWork(
+        Func<CodingSession, bool, CancellationToken, Task<SessionSettingResult>> operation, string? origin) : Work(origin)
+    {
+        public TaskCompletionSource<SessionSettingResult> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async Task<bool> RunAsync(SessionRunner runner, bool idle, CancellationToken cancellationToken)
+        {
+            // Settings never ask the front end for input. Keep model saves ordered
+            // with other requests so their settings snapshot cannot replace a later edit.
+            Completion.TrySetResult(await operation(runner.Session, !idle, cancellationToken));
+            return false;
+        }
+
+        public override void Cancel(CancellationToken cancellationToken) => Completion.TrySetCanceled(cancellationToken);
 
         public override void Fail(Exception exception) => Completion.TrySetException(exception);
     }

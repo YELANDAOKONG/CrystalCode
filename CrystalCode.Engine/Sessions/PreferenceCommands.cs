@@ -26,6 +26,11 @@ internal sealed class PreferenceCommands(IPreferencesHost host)
             return;
         }
 
+        SetEstimatedTokens(enabled);
+    }
+
+    public void SetEstimatedTokens(bool enabled)
+    {
         host.SaveSettings(current => current.WithEstimatedTokens(enabled));
         host.PublishPreferences();
         host.Note("Estimated tokens  " + (host.Settings.EstimatedTokens ? "On" : "Off"));

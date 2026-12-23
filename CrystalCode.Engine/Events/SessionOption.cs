@@ -13,4 +13,16 @@ public sealed record SessionOption(
     string Current,
     IReadOnlyList<SessionOptionValue> Values,
     bool IsSwitch = false,
-    string? Description = null);
+    string? Description = null)
+{
+    /// <summary>Resolves an offered string value or a boolean for a switch.</summary>
+    public SessionOptionValue? FindSelectableValue(string? value, bool? enabled = null)
+    {
+        if (enabled is bool toggle)
+        {
+            value = IsSwitch ? (toggle ? "on" : "off") : null;
+        }
+
+        return Values.FirstOrDefault(item => item.IsSelectable && item.Value == value);
+    }
+}

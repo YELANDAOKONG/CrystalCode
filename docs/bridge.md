@@ -234,7 +234,7 @@ Client capabilities Bridge reads:
 | `session/list {cwd, cursor, _meta}` | `SessionStore.List(workspaceRoot)`, newest first. `title` is the session topic, or the first user message without one, `updatedAt` the update time, `additionalDirectories` the saved outside-workspace roots, `_meta.crystal` carries `mode`, `planMode`, `source` (creation entry or `unknown`), `category` (effective `interactive`, `automation`, or `archived`), `defaultCategory`, `current`, `open`, `userTurns`, and `createdAt`. A row with `open` and no `current` is locked elsewhere. Set `_meta.crystal.category` to filter before pagination. Omit it to use the configured default. Send `all` or null for all categories. Use the same filter and cwd for subsequent pages. Pages of 50 with an opaque cursor; an invalid cursor is `-32602`. Omitting `cwd` lists every workspace. |
 | `session/close {sessionId}` | Interrupt, collect, `CloseAsync`. The process stays up for another `session/new`. |
 | `session/set_title {sessionId, title}` | Saves the title of an idle active session with a conversation through the shared topic setter and sends `session_info_update`. A new session without a conversation is refused. For an inactive session, locks the saved record and updates its operator title in the backend it was read from. Returns the normalized title. The saved title appears in `session/list`. Titles that normalize to empty return `-32602`. |
-| `session/set_mode` | The `mode` option's `/mode <id>` command. A mode not offered is `-32602`. |
+| `session/set_mode` | Selects an offered `mode` value. A mode not offered is `-32602`. |
 | `session/set_config_option` | See Configuration. |
 | `session/cancel` | `TryInterrupt`; pending permission and elicitation requests for that turn are cancelled and treated as deny. |
 
@@ -610,8 +610,8 @@ The extension requests work independently of the config option filter.
 ## Configuration
 
 `configOptions` come from the engine's option catalog (`SessionOptionsChanged`),
-in this order. Each value names the slash command that selects it, and
-`session/set_config_option` and `session/set_mode` run that command.
+in this order. `session/set_config_option` and `session/set_mode` apply the
+selected setting without sending a prompt or running a slash command.
 The `token_estimator` select shows the saved choice
 for the next launch. Enable it in the Bridge option list or select all options.
 Validation and `config.json` writes match the terminal. While a

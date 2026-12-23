@@ -3870,7 +3870,7 @@ null, is the complete set of write roots outside the workspace: the new
 session drops saved and default outside rules and keeps read rules on or
 inside the workspace (a new session seeds those from `access.json`). Neither
 is written to `access.json`. `SessionOptionsChanged` carries the selectable
-session settings, each value naming the slash command that selects it; the
+session settings and their optional slash spellings for display; the
 session publishes it at start and whenever a value or its choices change, and
 not when nothing changed. `CodingSession.TryAttachImageFile` attaches an
 image file with the shared workspace and draft checks.
@@ -3896,11 +3896,15 @@ disabled, replaced, or invalid server stays listed with that `Status`, then
 front-end session servers),
 `ListPlugins` (`PluginCatalogReport`), `ListBackgroundTasks`, and
 `TryReadBackgroundTaskLog`. A front end calls them through
-`SessionRunner.InvokeAsync`. They change nothing. A front end changes an
-option by submitting the command its value names (`SessionOptionValue.Command`)
-through `SessionRunner.SubmitAsync` and reads `SessionInputResult`; the
-server's `PUT /options/{id}` does exactly that and checks the command's scope
-with `ServerScopes.ForInput`.
+`SessionRunner.InvokeAsync`. They change nothing. Server and Bridge use
+`SessionRunner.SetOptionAsync` and `SetPursueLimitAsync` for structured setting
+changes. These operations run in the same order as input but do not enter
+prompt history, invoke slash plugins, or dispatch through the text parser.
+They share the Engine's validation, persistence, and next-turn behavior with
+the slash handlers and return `SessionSettingResult`. Server checks option
+scope by id: mode uses `operate`, other settings use `admin`. Bridge only
+accepts options offered to that client. `SessionOptionValue.Command` remains
+display metadata for HTTP clients that also submit text commands.
 
 `crystal run` is the headless front end in this executable.
 It reads one task from an argument or from stdin, applies

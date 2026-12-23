@@ -6,7 +6,6 @@ using CrystalCode.Bridge.Wire;
 using CrystalCode.Engine.Configuration;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
-using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Engine.Tools;
 
 namespace CrystalCode.Bridge.Hosting;
@@ -278,12 +277,14 @@ internal static class Extensions
                 }
 
                 var limitValue = OptionalInt(parameters, "value");
-                if (!PursueLimitCommand.TryCreate(limitName, limitValue, out var limitCommand, out var limitError))
+                var limit = await runner.SetPursueLimitAsync(limitName, limitValue);
+                if (limit.Error is { } limitError)
                 {
-                    throw JsonRpcException.InvalidParams(limitError);
+                    throw limit.InvalidValue
+                        ? JsonRpcException.InvalidParams(limitError)
+                        : JsonRpcException.Refused("command_refused", limitError);
                 }
 
-                await SubmitAsync(bridge, limitCommand, origin);
                 var changedConfiguration = await QueryAsync(runner, static value => value.GetPursueConfiguration(), origin);
                 return Result(writer => CrystalWire.PursueConfiguration(writer, changedConfiguration));
             case "_crystal/pursue/check":

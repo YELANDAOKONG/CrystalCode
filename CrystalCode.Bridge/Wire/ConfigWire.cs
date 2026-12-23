@@ -9,7 +9,7 @@ namespace CrystalCode.Bridge.Wire;
 /// ACP <c>configOptions</c> and the legacy <c>modes</c> field from the
 /// engine's option catalog. A switch is a boolean option only for a client
 /// that advertised <c>session.configOptions.boolean</c>, and a two-value
-/// select otherwise. A value without a command is listed only when it is the
+/// select otherwise. A display-only value is listed only when it is the
 /// current one, so a client never offers a choice that cannot be made.
 /// </summary>
 internal static class ConfigWire
@@ -52,24 +52,6 @@ internal static class ConfigWire
         writer.WriteEndObject();
     }
 
-    /// <summary>
-    /// The slash command that sets <paramref name="value"/>, or null when the
-    /// option does not offer it.
-    /// </summary>
-    public static string? Command(SessionOption option, JsonElement value)
-    {
-        ArgumentNullException.ThrowIfNull(option);
-        var text = value.ValueKind switch
-        {
-            JsonValueKind.True when option.IsSwitch => "on",
-            JsonValueKind.False when option.IsSwitch => "off",
-            JsonValueKind.String => value.GetString(),
-            _ => null
-        };
-        var match = option.Values.FirstOrDefault(entry => string.Equals(entry.Value, text, StringComparison.Ordinal));
-        return match is null || match.Command.Length == 0 ? null : match.Command;
-    }
-
     private static void Option(Utf8JsonWriter writer, SessionOption option, bool booleans)
     {
         writer.WriteStartObject();
@@ -88,7 +70,7 @@ internal static class ConfigWire
         writer.WriteString("type", "select");
         writer.WriteString("currentValue", option.Current);
         var values = option.Values
-            .Where(value => value.Command.Length > 0 || value.Value == option.Current)
+            .Where(value => value.IsSelectable || value.Value == option.Current)
             .ToArray();
         writer.WriteStartArray("options");
         if (values.Any(static value => value.Group is not null))

@@ -5,10 +5,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
-using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Sessions;
-using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Engine.Tools;
 using CrystalCode.Engine.Tools.Shell;
 using CrystalCode.Server.Hosting;
@@ -20,8 +18,7 @@ namespace CrystalCode.Server.Endpoints;
 /// <summary>
 /// Structured views of what the session lists as text through slash
 /// commands: saved sessions, models, options, Agents, skills, MCP servers,
-/// plugins, and background tasks, plus <c>PUT /options/{id}</c>, which runs
-/// the option's own slash command. Each goes through
+/// plugins, and background tasks, plus structured preference changes. Each goes through
 /// <see cref="SessionRunner"/>, so it sees a consistent session.
 /// </summary>
 internal static class QueryEndpoints
@@ -216,22 +213,24 @@ internal static class QueryEndpoints
                     return RequestOutcome.Error(404, "No such option  " + id);
                 }
 
-                var command = OptionCommand(option, value);
-                if (command is null)
+                var selected = option.FindSelectableValue(
+                    value.ValueKind == JsonValueKind.String ? value.GetString() : null,
+                    value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null);
+                if (selected is null)
                 {
                     return RequestOutcome.Error(400, "value is not offered for " + option.Name + ".");
                 }
 
-                var needed = ServerScopes.ForInput(command);
+                var needed = ServerScopes.ForOption(id);
                 if (needed > AccessGuard.Scope(context))
                 {
                     return RequestOutcome.Error(403, $"This option needs the {ServerScopes.Name(needed)} scope.");
                 }
 
-                var result = await runner.SubmitAsync(command, client);
-                if (!result.Accepted)
+                var result = await runner.SetOptionAsync(id, selected.Value, client);
+                if (result.Error is { } error)
                 {
-                    return RequestOutcome.Error(409, result.Error!);
+                    return RequestOutcome.Error(result.InvalidValue ? 400 : 409, error);
                 }
 
                 var (options, pending) = await runner.InvokeAsync(
@@ -406,16 +405,11 @@ internal static class QueryEndpoints
                     return RequestOutcome.Error(400, "value must be an integer or null for unlimited.");
                 }
 
-                if (!PursueLimitCommand.TryCreate(name, value.ValueKind == JsonValueKind.Null ? null : value.GetInt32(),
-                        out var command, out var error))
+                var result = await runner.SetPursueLimitAsync(name,
+                    value.ValueKind == JsonValueKind.Null ? null : value.GetInt32(), client);
+                if (result.Error is { } error)
                 {
-                    return RequestOutcome.Error(400, error);
-                }
-
-                var result = await runner.SubmitAsync(command, client);
-                if (!result.Accepted)
-                {
-                    return RequestOutcome.Error(409, result.Error!);
+                    return RequestOutcome.Error(result.InvalidValue ? 400 : 409, error);
                 }
 
                 var configuration = await runner.InvokeAsync(static session => session.GetPursueConfiguration(), client);
@@ -485,24 +479,6 @@ internal static class QueryEndpoints
                 writer.WriteBoolean("hasMore", log.HasMore);
             });
         });
-    }
-
-    /// <summary>
-    /// The slash command an option offers for <paramref name="value"/>: a
-    /// listed value as a string, or true and false for a switch. Null when
-    /// the option does not offer it, including a value with no command.
-    /// </summary>
-    private static string? OptionCommand(SessionOption option, JsonElement value)
-    {
-        var text = value.ValueKind switch
-        {
-            JsonValueKind.True when option.IsSwitch => "on",
-            JsonValueKind.False when option.IsSwitch => "off",
-            JsonValueKind.String => value.GetString(),
-            _ => null
-        };
-        var match = option.Values.FirstOrDefault(entry => string.Equals(entry.Value, text, StringComparison.Ordinal));
-        return match is null || match.Command.Length == 0 ? null : match.Command;
     }
 
     private static async Task<IResult> Query<T>(

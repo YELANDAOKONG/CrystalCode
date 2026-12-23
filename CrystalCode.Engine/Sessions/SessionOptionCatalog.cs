@@ -9,8 +9,8 @@ namespace CrystalCode.Engine.Sessions;
 
 /// <summary>
 /// Builds the <see cref="SessionOptionsChanged"/> catalog from plain session
-/// state. Every value names the slash command that selects it, so a front
-/// end never parses help text and never bypasses the command path.
+/// state. Slash spellings are display metadata, not the implementation of
+/// setting an option.
 /// </summary>
 internal static class SessionOptionCatalog
 {
@@ -271,7 +271,7 @@ internal static class SessionOptionCatalog
             && !string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(model)
                 ? provider + "/" + model : Unset;
         options.Add(Picker("agent_default_model", label + " model", category, command + " model", settings,
-            selection, new SessionOptionValue(Unset, "Unset", string.Empty), escapeModelArgument: true));
+            selection, new SessionOptionValue(Unset, "Unset", string.Empty) { IsSelectable = false }, escapeModelArgument: true));
         if (selection != Unset && agentModel is { Provider: { } selectedProvider, Model: { } selectedModel })
         {
             var thinking = string.IsNullOrWhiteSpace(agentModel.Thinking)
@@ -420,7 +420,7 @@ internal static class SessionOptionCatalog
     {
         var current = provider is not null && model is not null ? provider + "/" + model : Unset;
         return Picker(id, name, category, command + " " + SideModelSelectionFlag, settings, current,
-            new SessionOptionValue(Unset, "Unset", string.Empty), kind);
+            new SessionOptionValue(Unset, "Unset", string.Empty) { IsSelectable = false }, kind);
     }
 
     private static SessionOption Picker(
@@ -456,7 +456,7 @@ internal static class SessionOptionCatalog
         // A disabled model can still be stored after its catalog entry is removed.
         if (!values.Any(value => value.Value == current))
         {
-            values.Add(new SessionOptionValue(current, current, string.Empty));
+            values.Add(new SessionOptionValue(current, current, string.Empty) { IsSelectable = false });
         }
 
         return new SessionOption(id, name, category, current, values);

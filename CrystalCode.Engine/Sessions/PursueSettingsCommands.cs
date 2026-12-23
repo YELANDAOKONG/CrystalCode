@@ -13,46 +13,63 @@ namespace CrystalCode.Engine.Sessions;
 /// </summary>
 internal sealed class PursueSettingsCommands(IPursueSettingsHost host)
 {
-    public void ChangeLimit(PursueArguments.Request request)
+    public void ChangeLimit(string name, int? value)
     {
-        PursueLimits next;
+        if (TrySelectLimit(name, value, out var next, out var error))
+        {
+            ApplyLimits(next);
+        }
+        else
+        {
+            host.Error(error);
+        }
+    }
+
+    public bool TrySelectLimit(string name, int? value, out PursueLimits next, out string error)
+    {
         try
         {
-            next = host.Settings.PursueLimits.With(request.Value!, request.Number);
+            next = host.Settings.PursueLimits.With(name, value);
+            error = string.Empty;
+            return true;
         }
         catch (ArgumentException exception)
         {
-            host.Error(exception.Message);
-            return;
+            next = host.Settings.PursueLimits;
+            error = exception.Message;
+            return false;
         }
+    }
 
+    public void ApplyLimits(PursueLimits next)
+    {
         host.SaveSettings(settings => settings.WithPursueLimits(next));
         host.ShowStatus();
     }
 
-    public void ChangeCompaction(PursueArguments.Request request)
+    public void ChangeCompaction(PursueArguments.Request request, ModelSelection? picked = null)
     {
         var current = host.Settings.PursueModel.Compaction;
         CompactionModelSettings next;
         switch (request.Number)
         {
-            case 0:
-                if (request.Value is null)
+            case PursueArguments.CompactionModel:
+                if (picked is null && request.Value is null)
                 {
                     next = CompactionModelSettings.Off;
                     break;
                 }
 
-                if (!SideModelPicker.TryResolve(
-                        host.Settings, current.Provider, request.Value, "/pursue compaction model", out var selection, out var error))
+                if (picked is null && !SideModelPicker.TryResolve(
+                        host.Settings, current.Provider, request.Value!, "/pursue compaction model", out picked, out var error))
                 {
                     host.Error(error);
                     return;
                 }
 
-                next = new CompactionModelSettings(true, selection.Provider.Value, selection.Model, current.ThinkingEffort);
+                next = new CompactionModelSettings(true, picked.Provider.Value, picked.Model, current.ThinkingEffort);
                 break;
-            case 1:
+            case PursueArguments.CompactionThinking:
                 if (!current.HasSelection)
                 {
                     host.Error(SelectCompactionFirst);
@@ -99,27 +116,27 @@ internal sealed class PursueSettingsCommands(IPursueSettingsHost host)
         Save(updated);
     }
 
-    public void ChangeModel(PursueArguments.Request request)
+    public void ChangeModel(PursueArguments.Request request, ModelSelection? picked = null)
     {
         var current = host.Settings.PursueModel;
         PursueModelSettings next;
         switch (request.Action)
         {
             case PursueArguments.Action.Model:
-                if (request.Value is null)
+                if (picked is null && request.Value is null)
                 {
                     next = current.WithModel(null, null);
                     break;
                 }
 
-                if (!SideModelPicker.TryResolve(
-                        host.Settings, current.Provider, request.Value, "/pursue model", out var selection, out var error))
+                if (picked is null && !SideModelPicker.TryResolve(
+                        host.Settings, current.Provider, request.Value!, "/pursue model", out picked, out var error))
                 {
                     host.Error(error);
                     return;
                 }
 
-                next = current.WithModel(selection.Provider.Value, selection.Model);
+                next = current.WithModel(picked.Provider.Value, picked.Model);
                 break;
             case PursueArguments.Action.Thinking:
                 if (!host.TrySelectThinking(SideModelCatalog.Pursue(host.Settings), current.ThinkingEffort, request.Value, "pursue model", out var gear))

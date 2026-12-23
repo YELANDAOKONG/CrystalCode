@@ -81,7 +81,7 @@ internal sealed class CompactionCommands(ICompactionHost host)
             : "Compaction summary  " + (enabled ? "On" : "Off"));
     }
 
-    private void ChangeMicro(bool? enabled)
+    public void ChangeMicro(bool? enabled)
     {
         if (host.TurnActive || host.CompactionRunning)
         {
@@ -95,7 +95,12 @@ internal sealed class CompactionCommands(ICompactionHost host)
         host.Note("Microcompaction  " + (next ? "On" : "Off"));
     }
 
-    private void ChangeModel(CompactionModelArguments.Request request)
+    public void SetModelEnabled(bool enabled) => ChangeModel(new(Show: false, Enabled: enabled, Selection: null));
+
+    public void SelectModel(ModelSelection selection) =>
+        ChangeModel(new(Show: false, Enabled: null, Selection: null), selection);
+
+    private void ChangeModel(CompactionModelArguments.Request request, ModelSelection? picked = null)
     {
         if (request.Show)
         {
@@ -111,7 +116,7 @@ internal sealed class CompactionCommands(ICompactionHost host)
 
         var current = host.Settings.CompactionModel;
         var selection = request.Selection ?? string.Empty;
-        var selectionOnly = SideModelSelectionFlag.Take(ref selection);
+        var selectionOnly = picked is not null || SideModelSelectionFlag.Take(ref selection);
         CompactionModelSettings next;
         if (request.Enabled is bool enabled)
         {
@@ -123,10 +128,19 @@ internal sealed class CompactionCommands(ICompactionHost host)
 
             next = enabled ? current.EnabledCopy() : current.DisabledCopy();
         }
-        else if (!TrySelectModel(selection, !selectionOnly || current.Enabled, out next, out var selectError))
+        else
         {
-            host.Error(selectError);
-            return;
+            if (picked is null && !SideModelPicker.TryResolve(host.Settings, current.Provider, selection,
+                    "/compact model", out picked, out var error))
+            {
+                host.Error(error);
+                return;
+            }
+
+            var sameModel = current.Provider == picked.Provider.Value && current.Model == picked.Model;
+            next = new CompactionModelSettings(!selectionOnly || current.Enabled, picked.Provider.Value, picked.Model,
+                current.ThinkingEffort, sameModel ? current.ServiceTier : null, sameModel ? current.Speed : null,
+                sameModel ? current.ContextWindow : null);
         }
 
         if (!host.TryPrepareCompactionClient(next, out var client, out var prepareError))
@@ -139,9 +153,9 @@ internal sealed class CompactionCommands(ICompactionHost host)
         // switch or the selection, so the saved gear stays whatever
         // config.json held, and so do the saved slots while the model is the same.
         var saved = host.Persisted.CompactionModel;
-        var sameModel = string.Equals(next.Provider, saved.Provider, StringComparison.Ordinal)
+        var sameSavedModel = string.Equals(next.Provider, saved.Provider, StringComparison.Ordinal)
             && string.Equals(next.Model, saved.Model, StringComparison.Ordinal);
-        var persistedNext = sameModel
+        var persistedNext = sameSavedModel
             ? next.WithTuningFrom(saved)
             : next.WithThinkingEffort(saved.ThinkingEffort);
         if (selectionOnly)
@@ -169,7 +183,7 @@ internal sealed class CompactionCommands(ICompactionHost host)
         host.Note(next.Describe());
     }
 
-    private void ChangeThinking(CompactionThinkingArguments.Request request)
+    public void ChangeThinking(CompactionThinkingArguments.Request request)
     {
         if (host.TurnActive || host.CompactionRunning)
         {
@@ -198,7 +212,7 @@ internal sealed class CompactionCommands(ICompactionHost host)
         host.Note("Compaction thinking  " + ThinkingLabel.For(selection));
     }
 
-    private void ChangeSlot(ApprovalSlotArguments.Request request)
+    public void ChangeSlot(ApprovalSlotArguments.Request request)
     {
         var label = SlotSelection.Label(request.Slot);
         if (host.TurnActive || host.CompactionRunning)
@@ -272,33 +286,5 @@ internal sealed class CompactionCommands(ICompactionHost host)
             host.Error(exception.Message);
             return false;
         }
-    }
-
-    private bool TrySelectModel(
-        string selectionText,
-        bool enabled,
-        out CompactionModelSettings settings,
-        out string error)
-    {
-        settings = CompactionModelSettings.Off;
-        var current = host.Settings.CompactionModel;
-        if (!SideModelPicker.TryResolve(
-                host.Settings, current.Provider, selectionText, "/compact model", out var selection, out error))
-        {
-            return false;
-        }
-
-        var sameModel = string.Equals(current.Provider, selection.Provider.Value, StringComparison.Ordinal)
-            && string.Equals(current.Model, selection.Model, StringComparison.Ordinal);
-        settings = new CompactionModelSettings(
-            enabled,
-            selection.Provider.Value,
-            selection.Model,
-            current.ThinkingEffort,
-            sameModel ? current.ServiceTier : null,
-            sameModel ? current.Speed : null,
-            sameModel ? current.ContextWindow : null);
-        error = string.Empty;
-        return true;
     }
 }
