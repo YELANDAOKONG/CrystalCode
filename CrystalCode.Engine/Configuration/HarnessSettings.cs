@@ -25,6 +25,8 @@ public sealed record HarnessSettings
 
     public const bool DefaultShowAutomaticCompactionSummary = false;
 
+    public const bool DefaultShowPromptStartupNotices = true;
+
     public const bool DefaultSkills = true;
 
     public const bool DefaultExternalTools = true;
@@ -134,7 +136,8 @@ public sealed record HarnessSettings
         IEnumerable<string>? nativeToolScopes = null,
         bool showRawHookNotices = true,
         EstimatorSelection? tokenEstimator = null,
-        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null)
+        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null,
+        bool showPromptStartupNotices = DefaultShowPromptStartupNotices)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -278,6 +281,7 @@ public sealed record HarnessSettings
         PursueLimits = pursueLimits ?? PursueLimits.Default;
         Plugins = plugins;
         ShowRawHookNotices = showRawHookNotices;
+        ShowPromptStartupNotices = showPromptStartupNotices;
         WorkspaceTrust = workspaceTrust;
         ShowCompactionSummary = showCompactionSummary;
         ShowAutomaticCompactionSummary = showAutomaticCompactionSummary;
@@ -457,6 +461,8 @@ public sealed record HarnessSettings
     public bool Plugins { get; }
 
     public bool ShowRawHookNotices { get; }
+
+    public bool ShowPromptStartupNotices { get; }
 
     public bool WorkspaceTrust { get; }
 
@@ -725,6 +731,9 @@ public sealed record HarnessSettings
 
     public HarnessSettings WithShowCompactionSummary(bool showCompactionSummary) =>
         Copy(showCompactionSummary: showCompactionSummary);
+
+    public HarnessSettings WithShowPromptStartupNotices(bool showPromptStartupNotices) =>
+        Copy(showPromptStartupNotices: showPromptStartupNotices);
 
     /// <summary>
     /// Sets the tokens held back for the reply, or clears them so the window
@@ -1126,7 +1135,8 @@ public sealed record HarnessSettings
         SessionStorageOptions? sessionStorage = null,
         EstimatorSelection? tokenEstimator = null,
         ProviderCatalog? catalog = null,
-        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null) =>
+        IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null,
+        bool? showPromptStartupNotices = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1196,7 +1206,8 @@ public sealed record HarnessSettings
             NativeToolScopes,
             ShowRawHookNotices,
             tokenEstimator ?? TokenEstimator,
-            thinkingSelections ?? ThinkingSelections);
+            thinkingSelections ?? ThinkingSelections,
+            showPromptStartupNotices ?? ShowPromptStartupNotices);
 
     public override string ToString() => nameof(HarnessSettings);
 

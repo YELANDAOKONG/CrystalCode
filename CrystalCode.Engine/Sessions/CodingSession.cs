@@ -1477,13 +1477,14 @@ public sealed class CodingSession : ITurnObserver
         }
 
         FlushModeNote();
-        if (!string.IsNullOrWhiteSpace(CurrentPromptStatus()))
+        if (_settings.ShowPromptStartupNotices
+            && !string.IsNullOrWhiteSpace(CurrentPromptStatus()))
         {
             Note("Prompt set  " + _promptResolution.PromptSet);
         }
 
         var attachmentStatus = PromptAttachmentReport.ActiveSummary(_promptResolution);
-        if (attachmentStatus.Length > 0)
+        if (_settings.ShowPromptStartupNotices && attachmentStatus.Length > 0)
         {
             Note("Prompt attachments  " + attachmentStatus);
         }

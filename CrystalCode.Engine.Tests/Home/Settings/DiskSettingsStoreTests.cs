@@ -1517,6 +1517,31 @@ public sealed class DiskSettingsStoreTests
     }
 
     [Fact]
+    public void PromptStartupNoticesDefaultOnAndStayDisabledAcrossSettingsChanges()
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        Assert.True(store.LoadOrCreate().ShowPromptStartupNotices);
+        Assert.DoesNotContain("showPromptStartupNotices", File.ReadAllText(root.Home.ConfigPath));
+        File.WriteAllText(root.Home.ConfigPath, """
+            {
+              "provider": "deepseek",
+              "model": "deepseek-v4-flash",
+              "showPromptStartupNotices": false
+            }
+            """);
+
+        var settings = store.Load();
+        Assert.False(settings.ShowPromptStartupNotices);
+        store.Save(settings.WithPlugins(false).WithPlugins(true).WithTheme("dark"));
+        Assert.False(store.Load().ShowPromptStartupNotices);
+        Assert.Contains(
+            "\"showPromptStartupNotices\": false",
+            File.ReadAllText(root.Home.ConfigPath),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Load_ReadsPluginsDisabled()
     {
         using var root = new TemporaryHome();

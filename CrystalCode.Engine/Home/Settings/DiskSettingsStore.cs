@@ -240,6 +240,7 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
             agents: document.Agents,
             nativeToolScopes: document.NativeToolScopes,
             showRawHookNotices: document.ShowRawHookNotices ?? defaults.ShowRawHookNotices,
+            showPromptStartupNotices: document.ShowPromptStartupNotices ?? defaults.ShowPromptStartupNotices,
             persistentDisabledBuiltInTools: ReadDisabledBuiltInTools(document.DisabledBuiltInTools),
             mcp: document.Mcp ?? defaults.Mcp,
             mcpToolApproval: mcpToolApproval,
@@ -375,6 +376,7 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
             Mcp = settings.Mcp ? null : false,
             Plugins = settings.Plugins ? null : false,
             ShowRawHookNotices = settings.ShowRawHookNotices ? null : false,
+            ShowPromptStartupNotices = settings.ShowPromptStartupNotices ? null : false,
             WorkspaceTrust = settings.WorkspaceTrust ? null : false,
             SessionCategories = settings.SessionStorage.Categories.IsEmpty
                 ? null

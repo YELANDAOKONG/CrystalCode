@@ -2035,6 +2035,10 @@ report shared by the terminal card, Server's origin-scoped `report.document`,
 and Bridge's text update and opt-in `_crystal/report`. The same report follows
 successful changes, with an acknowledgement before the updated list. Changes
 are refused while a turn is running. Listing stays available.
+Startup confirmations for a selected non-default prompt set and active
+attachments are controlled by Home `config.json` `showPromptStartupNotices`
+(default `true`). Disabling it suppresses only those confirmations;
+prompt-resolution diagnostics and later command responses remain visible.
 The status bar continues to show only the selected prompt set directory name.
 `crystal prompt-attachments list|show|enable|disable` edits the same
 manifests. It accepts `--home`, `--workspace`, `--source home|project`, and

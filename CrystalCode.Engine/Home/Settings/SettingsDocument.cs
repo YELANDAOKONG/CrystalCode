@@ -33,6 +33,8 @@ internal sealed class SettingsDocument
 
     public bool? ShowRawHookNotices { get; set; }
 
+    public bool? ShowPromptStartupNotices { get; set; }
+
     public bool? WorkspaceTrust { get; set; }
 
     public Dictionary<string, string?>? SessionCategories { get; set; }

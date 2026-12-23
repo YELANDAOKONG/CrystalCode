@@ -2928,6 +2928,11 @@ still shows only the selected prompt set. `crystal
 prompt-attachments list|show|enable|disable` accepts `--home`, `--workspace`,
 `--source home|project`, and `--format text`.
 
+At startup, a selected non-default prompt set and active prompt attachments
+are confirmed in the transcript. Set `"showPromptStartupNotices": false` in
+`~/.crystal/config.json` to hide these confirmations. The default is `true`;
+prompt-resolution diagnostics and later prompt commands remain visible.
+
 `crystal`, `crystal space`, and `crystal run` follow the enabled manifests.
 `--prompt-set <name>` forces one
 set for that process, including a set whose file says `enabled: false`.

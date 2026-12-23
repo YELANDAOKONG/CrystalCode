@@ -51,6 +51,31 @@ public sealed class LaunchPromptOverrideTests
         Assert.Equal(["-", "alpha", "Disabled", "Home"], Assert.Single(report.Blocks[1].Rows));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PromptStartupNotices_FollowSettingWithoutHidingResolutionNotes(bool showNotices)
+    {
+        using var headless = new HeadlessSession(
+            new ScriptedStreamingClient(),
+            settings: HeadlessSession.ScriptedSettings()
+                .WithPromptSetOverride("concise")
+                .WithPromptAttachments(["alpha"])
+                .WithShowPromptStartupNotices(showNotices),
+            prepare: (home, workspace) =>
+            {
+                PrepareSets(home, workspace);
+                PrepareAttachment(home, workspace);
+            });
+
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        var notes = headless.Observer.Events.OfType<NoteWritten>().Select(note => note.Text).ToArray();
+        Assert.Equal(showNotices, notes.Contains("Prompt set  concise", StringComparer.Ordinal));
+        Assert.Equal(showNotices, notes.Contains("Prompt attachments  alpha", StringComparer.Ordinal));
+        Assert.Contains("Prompt attachment 'alpha' is forced for this process.", notes);
+    }
+
     [Fact]
     public async Task PromptAttachmentChange_StillAppliesUnderAForcedPromptSet()
     {
