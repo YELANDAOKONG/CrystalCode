@@ -1010,6 +1010,15 @@ are saved to `config.json`; custom settings go to the corresponding manifest.
 process. `limit <model-calls|tool-calls|duration> [value]` is the idle
 `/agents` form of `agents.limits`; omitting the value clears that field.
 
+`agents.defaultModelEnabled` in Home `config.json` defaults to false. When
+off, a new child without its own model inherits the full active parent
+selection. When on, it uses `agents.defaultModel` (`provider`, `model`,
+`thinking`, `context`, `tier`, and `speed`) as a complete selection with its
+own tuning. An explicit Agent model takes precedence; tuning on an Agent
+without its own model does not override the inherited selection. Turning
+the switch off retains the saved selection. Continuing a child uses its
+saved model snapshot. The default does not change the compaction model.
+
 Custom definitions live in `~/.crystal/agents/<name>/` and
 `<workspace>/.crystal/agents/<name>/`, containing `agent.json` and `prompt.md`.
 `description` is required; `enabled` defaults false. A workspace entry replaces
@@ -1127,12 +1136,9 @@ implemented in the current build.
   findings are tracked are not defined. Findings stay inside the boundaries
   in this file and `ARCHITECTURE.md`. It is not the Review or Audit approval
   mode, and it does not change those modes.
-- Child Agent configuration. Current `/agents` settings, the `agents` object
-  in `config.json`, process `--agents` and `--agents-concurrency`, and custom
-  `agent.json` manifests stand. Which settings change, and at which scope,
-  are not defined. Do not reserve a new configuration field or command. This
-  is not a new Agent, not a mode, and not separate working copies or a direct
-  operator conversation with a child.
+- Further Child Agent configuration beyond the defined settings. Other
+  settings and scopes are not defined. This is not a new Agent, a mode,
+  separate working copies, or a direct operator conversation with a child.
 - Custom-format tools beyond the one built-in case. A model that declares
   `textTools` is offered `apply_patch` as a free-form custom tool, so it
   writes the patch directly instead of wrapping it in JSON (see Data). That
@@ -1287,10 +1293,8 @@ TODO: fetch model-list information from a provider only after the request,
 failure, and catalog-write behavior are defined. `/model` still selects only
 configured models.
 
-TODO: change child Agent configuration only after the settings and their
-scope are defined. Current `/agents` settings, the `agents` object, process
-overrides, and custom `agent.json` manifests stand. Do not reserve a new
-configuration field or command.
+TODO: change further Child Agent settings only after their behavior and
+scope are defined.
 
 TODO: add further free-form text tools only after the participating protocols
 and tools and their approval, path classification, and error behavior are

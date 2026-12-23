@@ -214,14 +214,9 @@ behavior stands until a specific change defines otherwise.
   findings are tracked are not defined. Findings stay inside the boundaries
   in `BUSINESS.md` and `ARCHITECTURE.md`. It is not the Review or Audit
   approval mode, and it does not change those modes.
-- Child Agent configuration. Current `/agents` settings, the `agents` object
-  in `config.json`, process `--agents`, `--agents-concurrency`, and
-  `--agents-model-calls`, `--agents-tool-calls`, `--agents-duration`, and custom
-  `agent.json` manifests stand, as does `agents.limits` (per-run child
-  model-call, tool-call, and duration bounds). Which other settings change,
-  and at which scope, are not defined. Do not reserve a new configuration field or command. This
-  is not a new Agent, not a mode, and not separate working copies or a direct
-  operator conversation with a child.
+- Further Child Agent configuration beyond the defined settings. Other
+  settings and scopes are not defined. This is not a new Agent, a mode,
+  separate working copies, or a direct operator conversation with a child.
 - Custom-format tools beyond the one built-in case. A model that declares
   `textTools` is offered `apply_patch` as a free-form custom tool, so it
   writes the patch directly instead of wrapping it in JSON (see Data). That

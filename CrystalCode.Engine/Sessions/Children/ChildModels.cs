@@ -40,7 +40,7 @@ internal sealed class ChildModels(CredentialStore credentials, SessionEvents eve
             HarnessSettings selected;
             try
             {
-                selected = Resolve(definition.Model, settings, thinking);
+                selected = ResolveForNewChild(definition.Model, settings, thinking);
             }
             catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or InvalidOperationException)
             {
@@ -54,6 +54,22 @@ internal sealed class ChildModels(CredentialStore credentials, SessionEvents eve
             }
             yield return definition;
         }
+    }
+
+    public HarnessSettings ResolveForNewChild(AgentModelSettings model, HarnessSettings settings, ThinkingSelection parentThinking)
+    {
+        if (model.Provider is null && model.Model is null && settings.Agents.DefaultModelEnabled)
+        {
+            var defaultModel = settings.Agents.DefaultModel;
+            if (defaultModel is null || string.IsNullOrWhiteSpace(defaultModel.Provider) || string.IsNullOrWhiteSpace(defaultModel.Model))
+            {
+                throw new InvalidOperationException("Set a default Agent provider and model before turning it on.");
+            }
+
+            return Resolve(defaultModel, settings, parentThinking);
+        }
+
+        return Resolve(model, settings, parentThinking);
     }
 
     public HarnessSettings Resolve(AgentModelSettings model, HarnessSettings settings, ThinkingSelection parentThinking)

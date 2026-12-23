@@ -63,11 +63,16 @@ public sealed class AgentCatalogTests
         using var home = new TemporaryHome();
         var agents = new AgentSettings { Enabled = true, MaxConcurrent = 3,
             Limits = new AgentLimits(500, 4000, 36000),
+            DefaultModelEnabled = true,
+            DefaultModel = new AgentModelSettings { Provider = "local", Model = "default-child", Thinking = "low", Context = 50_000, Tier = "flex", Speed = "slow" },
             Explore = new AgentModelSettings { Provider = "local", Model = "text", Thinking = "high", Context = 100_000, Tier = "standard", Speed = "fast" } };
         var settings = HarnessSettings.CreateDefault().WithAgents(agents);
         var store = new DiskSettingsStore(home.Home);
         store.Save(settings);
         Assert.Equal(agents, store.Load().Agents);
+        store.Save(settings.WithAgents(agents with { DefaultModelEnabled = false }));
+        Assert.False(store.Load().Agents.DefaultModelEnabled);
+        Assert.Equal(agents.DefaultModel, store.Load().Agents.DefaultModel);
         Assert.Equal(agents, settings.WithThinkingEffort(ThinkingSelection.Off).Agents);
         Assert.Throws<ArgumentOutOfRangeException>(() => new AgentSettings { MaxConcurrent = 0 });
         Assert.Throws<ArgumentOutOfRangeException>(() => new AgentSettings { MaxConcurrent = 9 });

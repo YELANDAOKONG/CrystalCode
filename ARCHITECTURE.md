@@ -909,6 +909,11 @@ tool catalogs, approval, compaction, persistence, and terminal projection.
 
 `ChildModels` resolves model settings, filters definitions against the Plan
 tool set and credentials, and reports each configuration problem once.
+Availability and new child creation use the same selection order: Agent
+model, enabled Home default Agent model, then the live parent selection.
+An enabled but unavailable default does not silently substitute the parent
+model. A continuation resolves its saved snapshot; child compaction still
+resolves its own selection separately.
 `AgentPrompt` composes the child system text. `ChildAgent` and
 `MultimodalChildAgent` run the prepared streaming turns through Harness.
 Each invocation has its own `ChildTurnObserver` for its conversation,
@@ -932,10 +937,7 @@ are depth zero inside Harness, whose `MaximumDepth` is zero. Child catalogs
 also remove `task`, `question`, and background Bash tools.
 
 `CodingSession` binds child execution, configuration, and commands through its
-Sessions components. Improving that configuration is medium-priority product
-work and is not in this build. Current manifests, `/agents`, and process
-overrides stand. Which settings change is not defined, and no new
-configuration field or command is reserved. `AgentCatalog` loads bounded
+Sessions components. `AgentCatalog` loads bounded
 manifests and prompts from Home and workspace; an invalid or disabled
 workspace directory shadows the Home definition. `AgentToolsPlugin`
 contributes the session-bound task tool through the existing plugin

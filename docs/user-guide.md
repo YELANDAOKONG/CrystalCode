@@ -882,7 +882,7 @@ Top-level fields:
 | `mcp` | Connect configured MCP servers (default `true`; omitted when on) |
 | `mcpToolApproval` | Per-source trust for an MCP server's read-only declarations: `home` and `project`, each `author` or `host` (both default `host`) |
 | `nativeToolScopes` | Global request scopes for [provider-native tools](#provider-native-tools). Omit for all turns without auxiliary calls. |
-| `agents` | Child Agents. Omitted means off, concurrency 4, and the built-in Agents inherit the parent model. `enabled`, `maxConcurrent` (1–8), `limits` (`maximumModelCalls`, `maximumToolCalls`, `maximumDurationSeconds`; each child run, unlimited when omitted), and `general`, `explore`, and `work` model choices (`provider`, `model`, `thinking`, `context`, `tier`, `speed`). An Agent with its own `provider` and `model` is configured on its own: an unset `tier` or `speed` is not sent and an unset `context` is that model's first declared budget, whatever the session chose for the same model. `/agents` writes built-in choices here. Custom Agents are stored in their own `agent.json`, not in this object |
+| `agents` | Child Agents. Omitted means off, concurrency 4, and the built-in Agents inherit the parent model. `enabled`, `maxConcurrent` (1–8), `limits` (`maximumModelCalls`, `maximumToolCalls`, `maximumDurationSeconds`; each child run, unlimited when omitted), `defaultModelEnabled` (off by default), and `defaultModel`, `general`, `explore`, and `work` model choices (`provider`, `model`, `thinking`, `context`, `tier`, `speed`). See [Child Agents](#child-agents) for selection order. Custom Agents keep their own `agent.json` |
 | `workspaceTrust` | Ask before the first interactive session in a directory (default `true`; omitted when on). Does not apply to `crystal run` |
 | `externalToolApproval` | Per-source trust for tool-set author declarations: `home` and `project`, each `author` or `host` (defaults Home `author`, Project `host`) |
 | `todoBar` | Show the pinned `Todos` bar above the status bar (default `true`; omitted when on) |
@@ -2056,11 +2056,19 @@ A child starts from its role prompt, applicable workspace
 instructions, and the delegated task. It does not receive parent
 history or pasted images. Its model, thinking, context window, service
 tier, and speed are resolved when it is created and kept when it is
-continued. Without a configured model it inherits the parent's current
-choices. An explicit model must exist and have credentials; an
-unavailable Agent is omitted with an English note. Model-specific
-options without an explicit model are ignored. An invalid gear or slot
-is diagnosed and falls back; the Agent stays available.
+continued. An Agent's own model takes precedence. Without one, it inherits
+the parent's current choices unless `agents.defaultModelEnabled` is true in
+Home `config.json`, in which case it uses the complete `agents.defaultModel`
+selection. Each dedicated selection requires both `provider` and `model`.
+An omitted `thinking` uses the model default, an omitted `context` uses the
+first declared budget, and omitted `tier` and `speed` are not sent. None of
+these choices come from the parent, even when the model is the same. Turning
+the switch off retains the saved default selection.
+
+The selected model must exist and have credentials; an unavailable Agent
+is omitted with an English note. An Agent's own tuning is ignored if it has
+no model of its own. An invalid gear or slot is diagnosed and falls back to
+that model's defaults; the Agent stays available.
 
 The child's system prompt keeps its initial date and local time across
 continuations, including after the parent session is resumed. A child saved

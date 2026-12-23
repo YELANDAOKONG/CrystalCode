@@ -208,6 +208,8 @@ public sealed class ChildSessionTests
             .WithAgents(new AgentSettings
             {
                 Enabled = true,
+                DefaultModelEnabled = true,
+                DefaultModel = new AgentModelSettings { Provider = "scripted", Model = "model" },
                 Explore = new AgentModelSettings
                 {
                     Provider = "scripted", Model = "child", Tier = tier, Speed = speed, Context = context
@@ -226,6 +228,59 @@ public sealed class ChildSessionTests
         Assert.Equal(expectedContext, child.Model.Context);
         Assert.Equal(expectedTier, child.Model.Tier);
         Assert.Equal(expectedSpeed, child.Model.Speed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NewChild_DefaultModelSwitchUsesIndependentTuningOnlyWhenOn(bool enabled)
+    {
+        var parent = new ProviderDefinition(new ProviderName("scripted"), ScriptedChatPlugin.Protocol,
+            new Uri("http://localhost:11434/"), new Dictionary<string, ModelSettings>
+            {
+                ["model"] = new(200_000, thinking: true, thinkingEfforts: ["high"],
+                    contextWindows: [100_000, 200_000], serviceTiers: ["flex"], speeds: ["slow"])
+            }, requiresApiKey: false);
+        var childProvider = new ProviderDefinition(new ProviderName("other"), ScriptedChatPlugin.Protocol,
+            new Uri("http://localhost:11434/"), new Dictionary<string, ModelSettings>
+            {
+                ["child"] = new(120_000, thinking: true, thinkingEfforts: ["low", "high"],
+                    contextWindows: [60_000, 120_000], serviceTiers: ["flex", "priority"], speeds: ["slow", "fast"])
+            }, requiresApiKey: false);
+        var settings = new HarnessSettings(parent.Name, "model", CrystalCode.Engine.Approvals.ApprovalMode.Default, 0.8,
+                HostDefaults.CreateCatalog().Overlay([parent, childProvider]))
+            .WithThinkingEffort(ThinkingSelection.Parse("high"))
+            .WithContextWindow(parent.Name, "model", 200_000)
+            .WithTier(parent.Name, "model", "flex")
+            .WithSpeed(parent.Name, "model", "slow")
+            .WithContextWindow(childProvider.Name, "child", 120_000)
+            .WithTier(childProvider.Name, "child", "flex")
+            .WithSpeed(childProvider.Name, "child", "slow");
+        var dedicated = new AgentModelSettings
+        {
+            Provider = "other", Model = "child", Thinking = "low", Context = 60_000, Tier = "priority", Speed = "fast"
+        };
+        var inherited = new AgentModelSettings
+        {
+            Provider = "scripted", Model = "model", Thinking = "high", Context = 200_000, Tier = "flex", Speed = "slow"
+        };
+
+        using var session = new HeadlessSession(new ScriptedStreamingClient(
+            Tool("task", """{"agent":"reviewer","label":"look","prompt":"inspect"}"""), Text("child"), Text("parent")),
+            settings: settings.WithAgents(new AgentSettings { Enabled = true, DefaultModelEnabled = enabled, DefaultModel = dedicated }),
+            prepare: (home, _) =>
+            {
+                var directory = Path.Combine(home.Root, "agents", "reviewer");
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(Path.Combine(directory, "agent.json"), """{"enabled":true,"description":"Reviewer"}""");
+                File.WriteAllText(Path.Combine(directory, "prompt.md"), "Check the result.");
+            });
+        await session.Session.StartAsync(CancellationToken.None);
+        await session.RunTurnAsync("delegate");
+
+        var expected = enabled ? dedicated : inherited;
+        Assert.Equal(expected, Assert.Single(session.ReadSaved().Children).Model);
+        Assert.Contains(session.ChatPlugin.Slots, slot => slot == (expected.Model, expected.Tier, expected.Speed));
     }
 
     [Fact]
@@ -296,14 +351,25 @@ public sealed class ChildSessionTests
         original.Children[0] = originalChild with { PromptClock = promptClock };
         var arguments = JsonSerializer.Serialize(new { agent = "explore", label = "continue", prompt = "Second question", sessionId = childId });
         var contexts = new ConcurrentQueue<ProviderRequestContext>();
+        var settings = Settings();
+        var other = new ProviderDefinition(new ProviderName("other"), ScriptedChatPlugin.Protocol,
+            new Uri("http://localhost:11434/"), new Dictionary<string, ModelSettings> { ["child"] = new(120_000) },
+            requiresApiKey: false);
+        settings = settings.WithCatalog(settings.Catalog.Overlay([other])).WithAgents(settings.Agents with
+        {
+            DefaultModelEnabled = true,
+            DefaultModel = new AgentModelSettings { Provider = "other", Model = "child" }
+        });
         using var resumed = new HeadlessSession(new ScriptedStreamingClient(Tool("task", arguments),
                 Tool("read", """{"path":"missing.txt"}"""), Text("second answer"), Text("parent")),
-            resume: original, settings: Settings(), observeRequest: contexts.Enqueue);
+            resume: original, settings: settings, observeRequest: contexts.Enqueue);
         await resumed.Session.StartAsync(CancellationToken.None);
         await resumed.RunTurnAsync("continue delegation");
         var saved = resumed.ReadSaved();
         var child = Assert.Single(saved.Children);
         Assert.Equal(childId, child.Id);
+        Assert.Equal(originalChild.Model, child.Model);
+        Assert.DoesNotContain(resumed.ChatPlugin.Slots, slot => slot.Model == "child");
         Assert.Equal(2, contexts.Count(context => context.SessionId == childId && context.ParentSessionId == original.Id));
         Assert.Equal(2, contexts.Count(context => context.SessionId == original.Id && context.ParentSessionId is null));
         Assert.Equal(promptClock, child.PromptClock);

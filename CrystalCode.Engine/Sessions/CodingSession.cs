@@ -214,7 +214,7 @@ public sealed class CodingSession : ITurnObserver
             }
             else
             {
-                var selected = _childModels.Resolve(definition.Model, _settings, _thinkingEffort);
+                var selected = _childModels.ResolveForNewChild(definition.Model, _settings, _thinkingEffort);
                 var client = ResourceKinds.All.Any(kind => ResourceKinds.Accepts(selected.ActiveModel, kind))
                     ? GetChildClients(selected).Multimodal
                     : null;

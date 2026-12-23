@@ -22,6 +22,9 @@ public sealed record AgentSettings
 
     public AgentLimits Limits { get; init; } = new();
 
+    public bool DefaultModelEnabled { get; init; }
+    public AgentModelSettings? DefaultModel { get; init; }
+
     public AgentModelSettings General { get; init; } = new();
     public AgentModelSettings Explore { get; init; } = new();
     public AgentModelSettings Work { get; init; } = new();
