@@ -48,13 +48,29 @@ public sealed class ApprovalPrompt : IApprovalPrompt
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(classification);
         _renderer.PauseComposer();
-        _renderer.SetOverlay(ApprovalCard.AskWidget(call, classification, review, extendedReview));
         try
         {
+            var card = ApprovalCard.AskWidget(call, classification, review, extendedReview);
+            _renderer.SetOverlay(card);
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var key = await _renderer.ReadKeyAsync(cancellationToken);
+                if (key is { Key: ConsoleKey.R, Modifiers: 0 or ConsoleModifiers.Shift })
+                {
+                    var reason = await _renderer.ReadOverlayInputAsync(
+                        string.Empty,
+                        (text, cursor) => ApprovalCard.DenialReasonWidget(call, text, cursor),
+                        cancellationToken);
+                    if (reason is not null)
+                    {
+                        return ApprovalChoice.DenyWithReason(reason);
+                    }
+
+                    _renderer.SetOverlay(card);
+                    continue;
+                }
+
                 if (ApprovalKeys.TryMap(key.Key, out var choice, classification.AllowsReusableGrant))
                 {
                     return choice;

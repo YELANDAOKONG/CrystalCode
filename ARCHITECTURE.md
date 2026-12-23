@@ -2516,6 +2516,8 @@ engine treats blank text as no reason and includes a nonblank reason in the
 model-visible rejection result without changing the approval decision event's
 `operator_choice` reason code. Denying still rejects the call and grants no
 permission. A denial with no reason keeps the existing rejection text.
+The terminal uses the same reason editor for all operator approval prompts,
+including those reached after primary or extended review.
 
 ## Compaction
 

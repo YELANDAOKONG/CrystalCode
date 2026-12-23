@@ -2247,20 +2247,28 @@ When you are asked, the overlay uses a two-column field grid
 (Status, Reason, Risk, Authority, and for review also Outcome plus
 rationale):
 
-| Key | Grant |
+| Key | Decision |
 | :--- | :--- |
 | Y, Enter, or 1 | Once |
 | S or 2 | Session |
 | A or 3 | Always (persistent) |
 | N, Escape, or 4 | Deny |
+| R | Deny with an optional reason |
+
+Press Enter in the reason editor to deny, even if the reason is blank.
+Escape returns to the approval card without answering it. The reason is sent
+to the model in the tool result, so do not include secrets. This works whether
+the terminal asks you directly or the primary or extended reviewer sends the
+call to you.
 
 Persistent grants are stored in `~/.crystal/permissions.json`. Session and
 Persistent are offered only for ordinary Workspace Read/Write calls without a
 forced prompt. OutsideWorkspace, Network, Privileged, Forbidden, and forced
-prompts offer Once/Deny only; Session/Always keys are ignored. Existing grants
-are checked against the current classification on every call and cannot
-bypass an upgrade. A forced prompt still asks you after a reviewer Allow;
-reviewer Deny rejects. `crystal run` denies any call that reaches this prompt.
+prompts offer only Once and the two Deny options; Session/Always keys are
+ignored. Existing grants are checked against the current classification on
+every call and cannot bypass an upgrade. A forced prompt still asks you after
+a reviewer Allow; reviewer Deny rejects. `crystal run` denies any call that
+reaches this prompt.
 
 When a call auto-passes (policy, remembered grant, or review allow),
 the shell prints a panel with Status, Reason, Risk, and Authority,

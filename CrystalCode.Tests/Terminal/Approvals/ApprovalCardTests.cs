@@ -137,6 +137,7 @@ public sealed class ApprovalCardTests
         Assert.Contains("-a", text, StringComparison.Ordinal);
         Assert.Contains("+b", text, StringComparison.Ordinal);
         Assert.Contains("Y Once", text, StringComparison.Ordinal);
+        Assert.Contains("R Deny + reason", text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -152,8 +153,45 @@ public sealed class ApprovalCardTests
 
         Assert.Contains("Y Once", text, StringComparison.Ordinal);
         Assert.Contains("N Deny", text, StringComparison.Ordinal);
+        Assert.Contains("R Deny + reason", text, StringComparison.Ordinal);
         Assert.DoesNotContain("S Session", text, StringComparison.Ordinal);
         Assert.DoesNotContain("A Always", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AskWidget_ReviewerEscalation_OffersDenialReason(bool extended, bool failed)
+    {
+        const string rationale = "Needs your input.";
+        var call = JsonToolCall("1", BashTool.ToolName, """{"command":"dotnet test"}""");
+        var classification = new ToolClassification(Risk.Write, Authority.Workspace, "Run a command");
+        var review = failed
+            ? ApprovalReviewVerdict.Failure(rationale)
+            : new ApprovalReviewVerdict("ask", ReviewRiskLevel.Low, ReviewAuthorization.Low, rationale);
+        var text = string.Join('\n', WidgetPaint.Plain(ApprovalCard.AskWidget(
+            call, classification, extended ? ApprovalReviewVerdict.Allow("Looks safe.") : review,
+            extended ? review : null), 100));
+
+        Assert.Contains(rationale, text, StringComparison.Ordinal);
+        Assert.Contains("R Deny + reason", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DenialReasonWidget_ShowsActionsAndTreatsReasonAsLiteralText()
+    {
+        var call = JsonToolCall("1", WriteTool.ToolName, """{"path":"src/App.cs","contents":"x"}""");
+        var lines = WidgetPaint.Lines(ApprovalCard.DenialReasonWidget(call, "[a]\u001b", 3), 48);
+        var text = string.Join('\n', lines.Select(static line => line.Plain));
+
+        Assert.Contains("Denial reason", text, StringComparison.Ordinal);
+        Assert.Contains("Write  src/App.cs", text, StringComparison.Ordinal);
+        Assert.Contains("Shared with the model", text, StringComparison.Ordinal);
+        Assert.Contains("[a]|\\x1b", text, StringComparison.Ordinal);
+        Assert.Contains("Enter Deny  ·  Esc Back", text, StringComparison.Ordinal);
+        Assert.All(lines, line => Assert.False(TerminalText.HasControls(line.Markup)));
     }
 
     [Fact]

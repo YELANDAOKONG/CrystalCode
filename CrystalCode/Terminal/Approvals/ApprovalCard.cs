@@ -14,7 +14,9 @@ namespace CrystalCode.Terminal.Approvals;
 /// </summary>
 public static class ApprovalCard
 {
-    public const string KeysHint = "Y Once  ·  S Session  ·  A Always  ·  N Deny";
+    private const string DenyHint = "N Deny  ·  R Deny + reason";
+
+    public const string KeysHint = "Y Once  ·  S Session  ·  A Always  ·  " + DenyHint;
 
     private const string ExtendedLabel = "Extended review";
 
@@ -93,8 +95,26 @@ public static class ApprovalCard
             review,
             extendedReview,
             ApprovalDiff.Lines(call),
-            classification.AllowsReusableGrant ? KeysHint : "Y Once  ·  N Deny",
+            classification.AllowsReusableGrant ? KeysHint : "Y Once  ·  " + DenyHint,
             expand: true);
+    }
+
+    internal static IRenderable DenialReasonWidget(ToolCall call, string text, int cursor)
+    {
+        var before = MarkupText.Escape(TerminalText.Reveal(text[..cursor]));
+        var after = MarkupText.Escape(TerminalText.Reveal(text[cursor..]));
+        var panel = new Panel(new Rows(
+            Prose(ActionLine(call), Theme.Chrome),
+            new Markup($"[{Theme.Muted}]Optional. Shared with the model. Do not include secrets.[/]"),
+            new Markup($"[{Theme.User} bold]> [/]{before}[{Theme.Accent} bold]|[/]{after}"),
+            new Markup($"[{Theme.Muted}]Enter Deny  ·  Esc Back[/]")))
+        {
+            Header = new PanelHeader("Denial reason"),
+            Border = BoxBorder.Rounded,
+            Padding = new Padding(1, 0, 1, 0),
+            Expand = true
+        };
+        return new ApprovalWidget(panel);
     }
 
     public static IReadOnlyList<string> SplitRationale(string? rationale)
