@@ -713,6 +713,9 @@ configured declarations and does not add tools to a model.
 | `extended_context` | `_crystal_approval` | the extended reviewer's declared budgets | `/approval extended context` |
 | `prompt_set` | `_crystal_prompt` | default plus sets | `/promptset` |
 | `agents` | `_crystal_agents` | switch | `/agents on\|off` |
+| `agent_default_model_enabled` | `_crystal_agents` | switch | `/agents default-model on\|off` |
+| `agent_default_model` | `_crystal_agents` | catalog; value `provider/model` | `/agents default-model model <provider> <model>` |
+| `agent_default_thinking`, `agent_default_tier`, `agent_default_speed`, `agent_default_context` | `_crystal_agents` | the selected default model's gears, tiers plus unset, speeds plus unset, and context budgets | `/agents default-model thinking\|tier\|speed\|context` |
 | `compaction_model_enabled` | `_crystal_compaction` | switch | `/compact model on\|off` |
 | `compaction_model` | `_crystal_compaction` | catalog | `/compact model --select <provider> <model>` |
 | `compaction_thinking` | `_crystal_compaction` | the compaction model's gears plus default and off when allowed | `/compact thinking` |
@@ -739,6 +742,12 @@ model and its tuning available for editing. A custom option list that used
 `extended_approval` as a picker can add `extended_model` for the picker.
 For the other dedicated models, add the corresponding `*_model_enabled` id
 to expose the switch alongside the picker.
+
+To expose the default Agent model in an editor, include its option ids in the
+custom list or use `--all-config-options`. The switch is independent of
+`agents`. Tuning is available for the selected model even while the switch is
+off. Set these options through `session/set_config_option` while idle; Bridge
+publishes the new values and available choices through `config_option_update`.
 
 Options a process flag locks (for example `--prompt-set`) are still listed
 with their value while they are offered; setting them returns the engine

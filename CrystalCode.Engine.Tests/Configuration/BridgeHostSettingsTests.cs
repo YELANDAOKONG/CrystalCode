@@ -39,7 +39,6 @@ public sealed class BridgeHostSettingsTests
         var settings = new BridgeHostSettings(true, ["all"]);
 
         Assert.Equal(BridgeHostSettings.AvailableOptions, settings.Effective);
-        Assert.Equal(71, settings.Effective.Count);
     }
 
     [Fact]
@@ -49,6 +48,8 @@ public sealed class BridgeHostSettingsTests
             ["mode", "model", "native_tools", "thinking", "context", "tier", "speed", "approval", "approval_model_enabled", "approval_model",
                 "approval_thinking", "approval_tier", "approval_speed", "approval_context", "extended_approval", "extended_model",
                 "extended_thinking", "extended_tier", "extended_speed", "extended_context", "prompt_set", "agents",
+                "agent_default_model_enabled", "agent_default_model", "agent_default_thinking", "agent_default_tier",
+                "agent_default_speed", "agent_default_context",
                 "compaction_model_enabled", "compaction_model", "compaction_thinking", "compaction_tier", "compaction_speed", "compaction_context",
                 "topic", "topic_model", "topic_thinking", "topic_tier", "topic_speed", "topic_context",
                 "pursue_model", "pursue_thinking", "pursue_tier", "pursue_speed", "pursue_context",
