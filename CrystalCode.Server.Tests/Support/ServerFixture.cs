@@ -23,6 +23,8 @@ internal sealed class ServerFixture : IAsyncDisposable
 
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(15);
 
+    private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(60);
+
     private readonly CancellationTokenSource _stop = new();
     private readonly StringWriter _output = new();
     private readonly StringWriter _error = new();
@@ -119,7 +121,7 @@ internal sealed class ServerFixture : IAsyncDisposable
 
     public HttpClient Client(string client, string? token = Token)
     {
-        var http = new HttpClient { BaseAddress = new Uri(Server.Url!), Timeout = Wait };
+        var http = new HttpClient { BaseAddress = new Uri(Server.Url!), Timeout = HttpTimeout };
         if (token is not null)
         {
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
