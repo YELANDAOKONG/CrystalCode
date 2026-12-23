@@ -197,22 +197,24 @@ public sealed class BackgroundBashToolTests
         BackgroundTaskRegistry registry,
         string taskId)
     {
-        var startedAt = DateTimeOffset.UtcNow;
-        while (DateTimeOffset.UtcNow - startedAt < TimeSpan.FromSeconds(5))
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Assert.True(registry.TryGetSnapshot(taskId, out var snapshot));
+        if (snapshot.Status is BackgroundTaskStatus.Starting or BackgroundTaskStatus.Running)
         {
-            Assert.True(registry.TryGetSnapshot(taskId, out var snapshot));
-            if (snapshot.Status is BackgroundTaskStatus.Exited
-                or BackgroundTaskStatus.Failed
-                or BackgroundTaskStatus.TimedOut
-                or BackgroundTaskStatus.Stopped)
-            {
-                return snapshot;
-            }
-
-            await Task.Delay(50);
+            await registry.WaitAnyAsync([taskId], timeout.Token);
+            Assert.True(registry.TryGetSnapshot(taskId, out snapshot));
         }
 
-        throw new Xunit.Sdk.XunitException("The background task did not reach a terminal status.");
+        Assert.Contains(
+            snapshot.Status,
+            new[]
+            {
+                BackgroundTaskStatus.Exited,
+                BackgroundTaskStatus.Failed,
+                BackgroundTaskStatus.TimedOut,
+                BackgroundTaskStatus.Stopped
+            });
+        return snapshot;
     }
 
     private static string ReadValue(string text, string name)
