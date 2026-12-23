@@ -2029,8 +2029,12 @@ values as the body.
 Composition order is the resolved body, bound placeholders, enabled
 attachments for that mode in `order`, then an ordinary plugin `OnPrompt`
 append. A raw `RewritePrompt` can still replace the result. `/promptattach`
-lists discovered attachments with title, description, and Home or workspace
-source. Changes are refused while a turn is running. Listing stays available.
+reports the process switch, active count, and winning copies, with one-based
+positions for active rows. `PromptAttachmentReport` builds a `DocumentWritten`
+report shared by the terminal card, Server's origin-scoped `report.document`,
+and Bridge's text update and opt-in `_crystal/report`. The same report follows
+successful changes, with an acknowledgement before the updated list. Changes
+are refused while a turn is running. Listing stays available.
 The status bar continues to show only the selected prompt set directory name.
 `crystal prompt-attachments list|show|enable|disable` edits the same
 manifests. It accepts `--home`, `--workspace`, `--source home|project`, and
@@ -2054,9 +2058,9 @@ once, in first-seen order. Combining it with `--prompt-attachments off` is
 rejected. A name that is not discovered in Home or the launch workspace fails
 startup. `/promptattach enable`, `disable`, `up`, and `down` are refused for a
 forced name and do not write `prompt.json`. Other names can still be changed.
-Listing stays available and marks a forced disabled row. A later workspace
-change that no longer contains a forced name skips that name and prints a
-note. These flags do not write
+Listing stays available and marks every forced row, even if its manifest is
+already enabled. A later workspace change that no longer contains a forced
+name skips that name and prints a note. These flags do not write
 `prompt.json` or `config.json`. Older `promptSet` and `promptAttachments`
 keys in `config.json` are ignored and omitted the next time preferences are
 saved. There is no migration tool.

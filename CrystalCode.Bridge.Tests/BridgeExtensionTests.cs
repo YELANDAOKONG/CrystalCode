@@ -495,6 +495,59 @@ public sealed class BridgeExtensionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PromptAttachmentCommands_AlwaysSendTextAndOnlySendStructuredDataWithExtensions(bool extensions)
+    {
+        var model = new ScriptedModel(false);
+        await using var fixture = await BridgeFixture.StartAsync(model, prepare: (home, _) =>
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(home.PromptAttachmentsDirectory, "rules"));
+            File.WriteAllText(Path.Combine(directory.FullName, "prompt.json"), """{"enabled":false}""");
+            File.WriteAllText(Path.Combine(directory.FullName, "work.md"), "Example prompt text");
+        });
+        var id = await fixture.OpenAsync(extensions ? Notified : null);
+        foreach (var (command, expected) in new[] { ("/promptattach", "Disabled"), ("/promptattach enable rules", "Enabled 'rules'.") })
+        {
+            var response = await fixture.RequestAsync("session/prompt", new
+            {
+                sessionId = id,
+                prompt = new[] { new { type = "text", text = command } }
+            });
+            Assert.Equal("end_turn", response.GetProperty("result").GetProperty("stopReason").GetString());
+            var chunk = await fixture.WaitForUpdateAsync("agent_message_chunk", update =>
+                update.GetProperty("content").GetProperty("text").GetString()!.Contains(expected, StringComparison.Ordinal));
+            var text = chunk.GetProperty("params").GetProperty("update").GetProperty("content").GetProperty("text").GetString();
+            Assert.StartsWith("Prompt Attachments\n", text, StringComparison.Ordinal);
+            Assert.Contains("rules", text, StringComparison.Ordinal);
+        }
+
+        if (extensions)
+        {
+            var report = await fixture.WaitForAsync(message => Method(message) == "_crystal/report"
+                && message.GetProperty("params").GetProperty("kind").GetString() == "document"
+                && message.GetProperty("params").GetProperty("document").GetProperty("blocks").GetArrayLength() == 3);
+            var document = report.GetProperty("params").GetProperty("document");
+            Assert.Equal("Prompt Attachments", document.GetProperty("title").GetString());
+            Assert.Equal(["1", "rules", "Active", "Home"],
+                document.GetProperty("blocks")[2].GetProperty("rows")[0].EnumerateArray().Select(cell => cell.GetString()));
+        }
+        else
+        {
+            lock (fixture.Lines)
+            {
+                Assert.DoesNotContain(fixture.Lines, line =>
+                {
+                    using var message = JsonDocument.Parse(line);
+                    return Method(message.RootElement) == "_crystal/report";
+                });
+            }
+        }
+
+        Assert.Empty(model.Requests);
+    }
+
+    [Theory]
     [InlineData("/access", "session")]
     [InlineData("/access default", "default")]
     public async Task AccessReports_IncludeDirectoryRules(string command, string scope)

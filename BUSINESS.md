@@ -550,7 +550,10 @@ separate library with no terminal code. The product can:
   current workspace, and the workspace copy wins when both exist. A repeated
   `--prompt-attachment <name>` flag appends those names for the process after
   the enabled set, even when a manifest says `enabled` false, and does not
-  write `prompt.json`;
+  write `prompt.json`. `/promptattach` shows the effective order, source, and
+  state of the winning copies. Successful edits show the updated list with an
+  acknowledgement. The terminal displays a card, Server sends a structured
+  report, and Bridge provides text and an opt-in structured report;
 - list saved sessions for the current workspace or every workspace; resume the
   current workspace, a named directory, or every workspace, entering that
   directory when the choice names one; and fork into a new independent session.

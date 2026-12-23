@@ -1482,7 +1482,7 @@ public sealed class CodingSession : ITurnObserver
             Note("Prompt set  " + _promptResolution.PromptSet);
         }
 
-        var attachmentStatus = PromptAttachmentText.Status(_promptResolution);
+        var attachmentStatus = PromptAttachmentReport.ActiveSummary(_promptResolution);
         if (attachmentStatus.Length > 0)
         {
             Note("Prompt attachments  " + attachmentStatus);
@@ -3827,7 +3827,7 @@ public sealed class CodingSession : ITurnObserver
 
         if (tokens.Count == 0)
         {
-            Note(PromptAttachmentText.Format(_promptResolution));
+            ShowPromptAttachments();
             return;
         }
 
@@ -3931,9 +3931,19 @@ public sealed class CodingSession : ITurnObserver
         RefreshSlashCommands();
         RefreshChrome();
         WritePromptNotes();
-        var status = PromptAttachmentText.Status(resolution);
-        Note(status.Length == 0 ? "Prompt attachments  none" : "Prompt attachments  " + status);
+        ShowPromptAttachments(action switch
+        {
+            "enable" => $"Enabled '{name}'.",
+            "disable" => $"Disabled '{name}'.",
+            "up" => $"Moved '{name}' earlier.",
+            "down" => $"Moved '{name}' later.",
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        });
     }
+
+    private void ShowPromptAttachments(string? change = null) =>
+        Publish(new DocumentWritten(PromptAttachmentReport.Create(
+            _promptResolution, _settings.UsePromptAttachments, _settings.PromptAttachments, change)));
 
     private bool AttachmentAvailable(string name)
     {

@@ -891,6 +891,53 @@ public sealed class ServerSessionTests
     }
 
     [Fact]
+    public async Task PromptAttachmentCommands_SendStructuredReportsOnlyToTheOrigin()
+    {
+        var model = new ScriptedModel(false);
+        await using var fixture = await ServerFixture.StartAsync(model, prepare: (home, workspace) =>
+        {
+            var homeCopy = Directory.CreateDirectory(Path.Combine(home.PromptAttachmentsDirectory, "rules"));
+            File.WriteAllText(Path.Combine(homeCopy.FullName, "prompt.json"), """{"enabled":true}""");
+            File.WriteAllText(Path.Combine(homeCopy.FullName, "work.md"), "Home text");
+            var workspaceCopy = Directory.CreateDirectory(Path.Combine(workspace, ".crystal", "prompt-attachments", "rules"));
+            File.WriteAllText(Path.Combine(workspaceCopy.FullName, "prompt.json"), """{"enabled":false,"description":"Workspace rules"}""");
+            File.WriteAllText(Path.Combine(workspaceCopy.FullName, "work.md"), "Workspace text");
+        });
+        await fixture.WaitReadyAsync();
+        using var alice = fixture.Client("alice");
+        using var aliceEvents = await fixture.OpenEventsAsync(alice);
+        using var bob = fixture.Client("bob");
+        using var bobEvents = await fixture.OpenEventsAsync(bob);
+
+        await fixture.PostAsync(alice, "/input", new { text = "/promptattach" });
+        var listed = await aliceEvents.WaitForAsync("report.document");
+        Assert.Equal("alice", listed.GetProperty("origin").GetString());
+        var document = listed.GetProperty("data").GetProperty("document");
+        Assert.Equal("Prompt Attachments", document.GetProperty("title").GetString());
+        var table = document.GetProperty("blocks")[1];
+        Assert.Equal("table", table.GetProperty("type").GetString());
+        Assert.Equal(["#", "Name", "State", "Source"],
+            table.GetProperty("columns").EnumerateArray().Select(cell => cell.GetString()));
+        Assert.Equal(["-", "rules", "Disabled", "Workspace"],
+            Assert.Single(table.GetProperty("rows").EnumerateArray()).EnumerateArray().Select(cell => cell.GetString()));
+        Assert.Equal(["rules", "Workspace rules"], document.GetProperty("blocks")[2].GetProperty("rows")[0]
+            .EnumerateArray().Select(cell => cell.GetString()));
+
+        await fixture.PostAsync(alice, "/input", new { text = "/promptattach enable rules" });
+        var changed = await aliceEvents.WaitForAsync("report.document", entry =>
+            entry.GetProperty("data").GetProperty("document").GetProperty("blocks")[0].GetProperty("type").GetString() == "paragraph");
+        Assert.Equal("alice", changed.GetProperty("origin").GetString());
+        var blocks = changed.GetProperty("data").GetProperty("document").GetProperty("blocks");
+        Assert.Equal("Enabled 'rules'.", blocks[0].GetProperty("lines")[0].GetString());
+        Assert.Equal(["1", "rules", "Active", "Workspace"],
+            blocks[2].GetProperty("rows")[0].EnumerateArray().Select(cell => cell.GetString()));
+
+        await fixture.PostAsync(bob, "/input", new { text = "/help" });
+        await bobEvents.WaitForAsync("report.help");
+        Assert.DoesNotContain("report.document", bobEvents.Types());
+    }
+
+    [Fact]
     public async Task QuickInput_ListsReportsErrorsAndSendsNamesWithSpaces()
     {
         const string body = "  Review the diff\r\ncarefully\n";

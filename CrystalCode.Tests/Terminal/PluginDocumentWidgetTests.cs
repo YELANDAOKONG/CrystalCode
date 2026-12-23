@@ -45,6 +45,30 @@ public sealed class PluginDocumentWidgetTests
     [Theory]
     [InlineData(40)]
     [InlineData(80)]
+    public void Create_PromptAttachmentReportFitsNarrowAndWideTerminals(int width)
+    {
+        var document = new TranscriptDocument("Prompt Attachments",
+        [
+            new("paragraph", [], [], ["Enabled 'rules'."], 0),
+            new("keyValues", [], [["Process", "On"], ["Active", "1 of 2"]], [], 0),
+            new("table", ["#", "Name", "State", "Source"],
+                [["1", "rules", "Active", "Workspace"], ["-", "review", "Disabled", "Home"]], [], 0),
+            new("keyValues", [], [["rules", "Details [red]"]], [], 0)
+        ]);
+
+        var lines = WidgetPaint.Lines(PluginDocumentWidget.Create(document), width);
+        Assert.Contains(lines, line => line.Plain.Contains("Prompt Attachments", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("Enabled 'rules'.", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("1 of 2", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("rules", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("review", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Plain.Contains("Details [red]", StringComparison.Ordinal));
+        Assert.All(lines, line => Assert.True(TextWidth.Measure(line.Plain) <= width));
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(80)]
     public void Create_PursueRowsRemainReadableAtTerminalWidths(int width)
     {
         var document = new TranscriptDocument("Pursue",

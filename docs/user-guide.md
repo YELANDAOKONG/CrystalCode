@@ -2915,12 +2915,16 @@ rewrites the enabled orders as `0`, `1`, `2`, and so on. Disabling sets
 `enabled` to false and does not renumber. Placeholders inside an attachment
 expand with the same values as the body.
 
-`/promptattach` lists every discovered attachment. Effective rows are numbered
-and show the display name, description, and Home or Workspace source.
+`/promptattach` shows the process switch, active count, and the winning copy
+of each discovered attachment. The report shows the command name, Home or
+Workspace source, and any display title or description. `Active` and `Forced`
+rows are numbered in append order. `Disabled` means the manifest is off;
+`Inactive` means the manifest is on but attachments are off for this process.
 `/promptattach enable <name>` and `disable <name>` edit the winning directory.
 `/promptattach up <name>` and `down <name>` move a name in the enabled order.
-Changes are refused while a turn is running. Listing stays available. The
-status bar still shows only the selected prompt set. `crystal
+Successful changes show an acknowledgement and the updated report. Changes
+are refused while a turn is running. Listing stays available. The status bar
+still shows only the selected prompt set. `crystal
 prompt-attachments list|show|enable|disable` accepts `--home`, `--workspace`,
 `--source home|project`, and `--format text`.
 

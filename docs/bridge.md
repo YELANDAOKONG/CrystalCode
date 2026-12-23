@@ -769,6 +769,12 @@ without interrupting an active turn. The full remainder after `send` is the
 name, including spaces; `/shortcuts` aliases all forms. Bare `/quick` still
 opens the picker in the terminal.
 
+`/promptattach` and its successful `enable`, `disable`, `up`, and `down` forms
+send a `Prompt Attachments` document report instead of a note. All clients
+receive an `agent_message_chunk`, even without notices. Clients subscribed to
+Crystal notifications also receive `_crystal/report` with `kind: "document"`
+and the same `document` as Server's `report.document` event.
+
 `available_commands_update` lists completable verbs from
 `SlashCommandsChanged`, including plugin and MCP prompt commands. It omits
 `edit` and `editor`, and without extensions also omits `btw`, `side`, and
