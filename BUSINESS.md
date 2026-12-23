@@ -262,7 +262,7 @@ separate library with no terminal code. The product can:
   servers, plugins, and background tasks) is also readable as structured
   data, with no secret in it. Structured settings offer separate switches and
   model pickers for the dedicated approval and compaction models, extended
-  approval, and each resource description model. A stored model and its
+  approval, the default Agent model, and each resource description model. A stored model and its
   supported tuning remain configurable while its switch is off, including
   for topic naming. Mode,
   approval level, work and reviewer thinking, tier, speed, context, model,

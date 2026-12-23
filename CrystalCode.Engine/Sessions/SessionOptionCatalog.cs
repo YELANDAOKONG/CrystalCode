@@ -117,6 +117,7 @@ internal static class SessionOptionCatalog
             promptSet,
             [.. promptSets.Select(name => new SessionOptionValue(name, DisplayCase.Token(name), "/promptset " + name))]));
         options.Add(Switch("agents", "Agents", "_crystal_agents", settings.Agents.Enabled, "/agents"));
+        AddAgentDefaultModel(options, settings);
         var compactionModel = settings.CompactionModel;
         options.Add(Switch("compaction_model_enabled", "Use a separate compaction model", "_crystal_compaction",
             compactionModel.Enabled, "/compact model"));
@@ -257,6 +258,30 @@ internal static class SessionOptionCatalog
         return new SessionOption("model", "Model", "model", settings.Provider.Value + "/" + settings.Model, values);
     }
 
+    private static void AddAgentDefaultModel(List<SessionOption> options, HarnessSettings settings)
+    {
+        const string category = "_crystal_agents";
+        const string command = "/agents default-model";
+        const string label = "Default Agent";
+        var agentModel = settings.Agents.DefaultModel;
+        options.Add(Switch("agent_default_model_enabled", "Use a default Agent model", category,
+            settings.Agents.DefaultModelEnabled, command));
+
+        var selection = agentModel is { Provider: { } provider, Model: { } model }
+            && !string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(model)
+                ? provider + "/" + model : Unset;
+        options.Add(Picker("agent_default_model", label + " model", category, command + " model", settings,
+            selection, new SessionOptionValue(Unset, "Unset", string.Empty), escapeModelArgument: true));
+        if (selection != Unset && agentModel is { Provider: { } selectedProvider, Model: { } selectedModel })
+        {
+            var thinking = string.IsNullOrWhiteSpace(agentModel.Thinking)
+                ? ThinkingSelection.Default : new ThinkingSelection(agentModel.Thinking);
+            AddTuning(options, settings, "agent_default", label, category, command,
+                (selectedProvider, selectedModel, thinking, agentModel.Tier, agentModel.Speed, agentModel.Context),
+                allowSessionThinking: false);
+        }
+    }
+
     /// <summary>
     /// Thinking, tier, speed, and context of a selected side model, each
     /// offered only when that model has a choice. Ids are
@@ -271,7 +296,8 @@ internal static class SessionOptionCatalog
         string label,
         string category,
         string command,
-        (string Provider, string Model, ThinkingSelection Thinking, string? ServiceTier, string? Speed, int? Context)? side)
+        (string Provider, string Model, ThinkingSelection Thinking, string? ServiceTier, string? Speed, int? Context)? side,
+        bool allowSessionThinking = true)
     {
         if (side is not { } selected)
         {
@@ -288,7 +314,8 @@ internal static class SessionOptionCatalog
             return;
         }
 
-        if (Thinking(model, selected.Thinking, prefix + "_thinking", label + " thinking", category, command + " thinking") is { } thinking)
+        if (Thinking(model, selected.Thinking, prefix + "_thinking", label + " thinking", category,
+            command + " thinking", allowSessionThinking) is { } thinking)
         {
             options.Add(thinking);
         }
@@ -324,7 +351,8 @@ internal static class SessionOptionCatalog
         string id,
         string name,
         string category,
-        string command)
+        string command,
+        bool allowSessionThinking = true)
     {
         if (!model.Thinking)
         {
@@ -343,7 +371,7 @@ internal static class SessionOptionCatalog
             values.Add(new SessionOptionValue(effort, ThinkingLabel.For(new ThinkingSelection(effort)), command + " " + effort));
         }
 
-        if (id != "thinking" && !model.AllowsEffort("session"))
+        if (allowSessionThinking && id != "thinking" && !model.AllowsEffort("session"))
         {
             values.Add(new SessionOptionValue("session", "Follow session thinking", command + " session"));
             if (selection.Value == "session")
@@ -403,7 +431,8 @@ internal static class SessionOptionCatalog
         HarnessSettings settings,
         string current,
         SessionOptionValue initialValue,
-        ResourceKind? kind = null)
+        ResourceKind? kind = null,
+        bool escapeModelArgument = false)
     {
         var values = new List<SessionOptionValue> { initialValue };
         foreach (var provider in settings.Catalog.Providers.Keys)
@@ -419,7 +448,7 @@ internal static class SessionOptionCatalog
                 values.Add(new SessionOptionValue(
                     provider + "/" + model,
                     model,
-                    command + " " + provider + " " + model,
+                    command + " " + provider + " " + (escapeModelArgument ? EscapeModelArgument(model) : model),
                     Group: provider));
             }
         }
@@ -432,6 +461,9 @@ internal static class SessionOptionCatalog
 
         return new SessionOption(id, name, category, current, values);
     }
+
+    private static string EscapeModelArgument(string model) => string.Concat(model.Select(static character =>
+        char.IsWhiteSpace(character) || character is '\'' or '"' ? "\\" + character : character.ToString()));
 
     private static SessionOption Switch(string id, string name, string category, bool enabled, string command) =>
         new(

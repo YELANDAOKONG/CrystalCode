@@ -429,6 +429,7 @@ send `report.document` to the requesting client instead of a `note`. Render
 | :--- | :--- |
 | `approval_model_enabled` | `approval_model` |
 | `extended_approval` | `extended_model` |
+| `agent_default_model_enabled` | `agent_default_model` |
 | `compaction_model_enabled` | `compaction_model` |
 | `image_model_enabled` | `image_model` |
 | `audio_model_enabled` | `audio_model` |
@@ -445,6 +446,12 @@ the switch state. Enabling requires a configured model. These writes require
 admin scope. Clients that previously sent `off` to a model picker now use its
 switch, and clients that picked a model through `extended_approval` now use
 `extended_model`.
+
+The default Agent model uses `agent_default_thinking`, `agent_default_context`,
+`agent_default_tier`, and `agent_default_speed` when the selected model offers
+those choices. Tuning remains available with the switch off. The switch is
+independent of `agents`; it only affects new children without their own model.
+These settings publish `options.changed` and return 409 while the session is busy.
 
 ## Offline token estimation
 
