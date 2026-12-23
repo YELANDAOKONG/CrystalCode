@@ -16,6 +16,7 @@ namespace CrystalCode.Bridge.Hosting;
 /// <c>_meta.crystal.extensions</c> (not ACP): Bridge sends <c>_crystal/*</c>
 /// notifications. <c>_crystal/*</c> requests are answered either way.
 /// </param>
+/// <param name="PermissionDenialReason"><c>_meta.crystal.permissionDenialReason</c>: a denial may carry a reason.</param>
 internal sealed record ClientFeatures(
     bool Notices,
     bool Forms = false,
@@ -23,7 +24,8 @@ internal sealed record ClientFeatures(
     bool Compaction = false,
     bool Subagents = false,
     bool Extensions = false,
-    bool Plan = false)
+    bool Plan = false,
+    bool PermissionDenialReason = false)
 {
     public static ClientFeatures None { get; } = new(false);
 
@@ -47,7 +49,8 @@ internal sealed record ClientFeatures(
             session is { } compaction && Child(compaction, "compaction") is not null,
             Child(capabilities, "subagents") is not null,
             crystal is { } extended && Child(extended, "extensions") is not null,
-            Child(capabilities, "plan") is not null);
+            Child(capabilities, "plan") is not null,
+            crystal is { } permission && Child(permission, "permissionDenialReason") is not null);
     }
 
     /// <summary>An object child; ACP advertises a capability with <c>{}</c>.</summary>

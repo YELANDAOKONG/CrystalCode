@@ -37,6 +37,7 @@ public sealed class BridgeProtocolTests
         Assert.False(session.TryGetProperty("fork", out _));
         var crystal = capabilities.GetProperty("_meta").GetProperty("crystal");
         Assert.True(crystal.GetProperty("loadAcrossCwd").GetBoolean());
+        Assert.True(crystal.GetProperty("permissionDenialReason").GetBoolean());
         // Nothing outside the schema at the root of a spec type.
         Assert.Equal(
             ["_meta", "auth", "loadSession", "mcpCapabilities", "promptCapabilities", "sessionCapabilities"],

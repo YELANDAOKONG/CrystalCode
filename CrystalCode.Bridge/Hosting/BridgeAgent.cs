@@ -194,6 +194,7 @@ internal sealed class BridgeAgent : IJsonRpcHandler
             writer.WriteEndArray();
             writer.WriteBoolean("loadAcrossCwd", true);
             writer.WriteBoolean("mutableWorkspace", true);
+            writer.WriteBoolean("permissionDenialReason", true);
             writer.WriteString("fork", "rfd");
             writer.WriteStartArray("eventKinds");
             foreach (var kind in Extensions.Notifications)

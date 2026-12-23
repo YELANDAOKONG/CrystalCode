@@ -21,6 +21,18 @@ public sealed class BridgeDebugLogTests
     }
 
     [Fact]
+    public void PermissionReply_RedactsTheReasonField()
+    {
+        var log = ProtocolLog.Sanitize("""
+            {"result":{"outcome":{"outcome":"selected","optionId":"deny"},"_meta":{"crystal":{"denialReason":"private note"}}}}
+            """);
+
+        Assert.DoesNotContain("private note", log);
+        Assert.Contains("\"denialReason\":\"" + ProtocolLog.Redacted + "\"", log);
+        Assert.Contains("\"optionId\":\"deny\"", log);
+    }
+
+    [Fact]
     public async Task Debug_LogsBothDirections()
     {
         var debug = new StringWriter();

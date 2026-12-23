@@ -503,7 +503,7 @@ internal sealed class BridgeSession : ISessionObserver, IApprovalPrompt, IUserPr
             return ApprovalChoice.Deny;
         }
 
-        return PermissionWire.Choice(response, reusable);
+        return PermissionWire.Choice(response, reusable, _features.PermissionDenialReason);
     }
 
     public void NotifyPassed(

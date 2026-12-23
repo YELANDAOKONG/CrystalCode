@@ -2519,7 +2519,9 @@ permission. A denial with no reason keeps the existing rejection text.
 The terminal uses the same reason editor for all operator approval prompts,
 including those reached after primary or extended review. The server accepts
 an optional `reason` on `deny` answers for those same prompts. The reason is
-tool result text, not interaction resolution metadata.
+tool result text, not interaction resolution metadata. Bridge accepts it in
+ACP permission response metadata only when the client opted in and selected
+`deny`; clients without the capability keep the standard permission behavior.
 
 ## Compaction
 

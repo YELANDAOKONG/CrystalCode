@@ -51,6 +51,7 @@ never opts in sees plain ACP.
 | `/cd <path>`, `/space`, and `/access` inside a session | `cwd` is immutable and additional roots have no mid-session mutation | The slash commands still work. The change is reported in `session_info_update._meta.crystal` (`workspace`, `additionalDirectories`). A client that relies on a fixed `cwd` can avoid them; `session/list` reports the current values. | `crystal.mutableWorkspace: true` |
 | Session fork | Not in the stable schema: no `session/fork` method and no `sessionCapabilities.fork`; only the session fork RFD | `_crystal/session/fork` is the extension method. `session/fork` is also answered with the RFD's request and result shape for clients that implement the RFD. `sessionCapabilities.fork` is not sent. | `crystal.fork: "rfd"` |
 | `_crystal/*` notifications | ACP allows extension notifications; a client may ignore them | Sent only after `clientCapabilities._meta.crystal.extensions: {}`. `_crystal/*` requests are answered without it, because only a client that knows them sends them. | `crystal.eventKinds` |
+| Permission denial reason | No standard field for a reason | An opted-in client may attach a reason to a selected `deny` result in `_meta.crystal`. See Permission. | `crystal.permissionDenialReason: true` |
 
 ## Projects and ownership
 
@@ -175,6 +176,7 @@ crystal bridge [session launch options] [-w|--workspace <PATH>] [--space]
     "_meta": {"crystal": {
       "extensions": ["_crystal/..."], "eventKinds": ["..."],
       "loadAcrossCwd": true, "mutableWorkspace": true,
+      "permissionDenialReason": true,
       "fork": "rfd"
     }}
   }
@@ -221,6 +223,7 @@ Client capabilities Bridge reads:
 | `plan` | Todos become an item-based `plan_update` with a stable id. Clearing the checklist sends `plan_removed`. Without this capability Bridge sends the original `plan` update. |
 | `subagents` | Child Agents are exposed as restricted ACP sessions. Without it, progress and approval use the parent `task` tool call. |
 | `_meta.crystal.extensions` (not ACP) | `_crystal/*` notifications are sent. Without it none are. See Deviations. |
+| `_meta.crystal.permissionDenialReason` (not ACP) | An object marker (`{}`) opts in to an optional reason on a `deny` permission answer. |
 | `fs`, `terminal`, `auth.terminal` | Read and ignored. |
 
 ## Sessions
@@ -566,6 +569,20 @@ tool call (title, kind, locations, diff content, `rawInput`) and options:
 - `_meta.crystal` carries risk, authority, the host summary, `requirePrompt`,
   the primary and extended review verdicts, and for a child call without
   subagent sessions `child` (see Children).
+- An opted-in client can collect an optional reason and include it in the
+  `session/request_permission` result, for example:
+
+  ```json
+  {"outcome":{"outcome":"selected","optionId":"deny"},"_meta":{"crystal":{"denialReason":"Keep the file unchanged."}}}
+  ```
+
+  Missing, blank, or invalid reason text is an ordinary denial. Bridge ignores
+  the reason without opt-in or when the client did not select `deny`. The
+  same rule applies to ordinary and child calls and to prompts after primary
+  or extended review. A nonblank reason becomes part of the tool result and
+  is sent to the model. The debug log redacts the incoming `denialReason`
+  field; tool result text follows the usual logging rules. Do not include
+  secrets in the reason.
 - `cancelled`, an unknown option, or a closed connection is Deny.
 - Classification, forced prompts, Full, review, and extended review are
   unchanged. Bridge never answers a permission itself.

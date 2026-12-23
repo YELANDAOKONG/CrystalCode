@@ -1,8 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Crystal.Tools;
 
 using CrystalCode.Bridge.Tests.Support;
+using CrystalCode.Bridge.Wire;
+using CrystalCode.Engine.Approvals;
 
 using Xunit;
 
@@ -61,6 +64,90 @@ public sealed class BridgeToolTests
         var final = fixture.Updates().Last(static update => ToolCallId(update) == "call-1");
         Assert.Equal("failed", final.GetProperty("status").GetString());
         Assert.DoesNotContain("never\n", final.GetProperty("content")[0].GetProperty("content").GetProperty("text").GetString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("direct", false)]
+    [InlineData("direct", true)]
+    [InlineData("primary", true)]
+    [InlineData("extended", true)]
+    [InlineData("failed", true)]
+    public async Task Permission_SelectedDeny_PassesReasonToTheModelOnlyWithOptIn(string prompt, bool optedIn)
+    {
+        const string allow = """{"outcome":"allow","risk_level":"low","user_authorization":"high","rationale":"Requested."}""";
+        const string ask = """{"outcome":"ask","risk_level":"medium","user_authorization":"low","rationale":"Needs input."}""";
+        const string reason = "Keep App.cs unchanged.";
+        var model = new ScriptedModel(false,
+            ScriptedModel.ToolRound("call-1", "write", """{"path":"App.cs","contents":"unexpected"}"""),
+            ScriptedModel.TextRound("done"))
+        {
+            CompletionTexts = prompt switch
+            {
+                "primary" => [ask],
+                "extended" => [allow, ask],
+                "failed" => ["Unusable reviewer response."],
+                _ => []
+            }
+        };
+        await using var fixture = await BridgeFixture.StartAsync(model, options: options => options with
+        {
+            Approval = prompt == "direct" ? "default" : "audit",
+            Topic = "off",
+            ExtendedApprovalProvider = prompt == "extended" ? options.Provider : null,
+            ExtendedApprovalModelId = prompt == "extended" ? options.Model : null
+        });
+        fixture.OnRequest = static (method, _) => method == "session/request_permission"
+            ? new JsonObject
+            {
+                ["outcome"] = new JsonObject { ["outcome"] = "selected", ["optionId"] = "deny" },
+                ["_meta"] = new JsonObject { ["crystal"] = new JsonObject { ["denialReason"] = "  " + reason + "  " } }
+            }
+            : null;
+        var id = await fixture.OpenAsync(
+            optedIn ? new { _meta = new { crystal = new { permissionDenialReason = new { } } } } : null);
+
+        var response = await fixture.RequestAsync("session/prompt", new
+        {
+            sessionId = id,
+            prompt = new[] { new { type = "text", text = "Propose a change to App.cs." } }
+        });
+
+        Assert.Equal("end_turn", response.GetProperty("result").GetProperty("stopReason").GetString());
+        var request = await fixture.WaitForAsync(static message => Method(message) == "session/request_permission");
+        if (prompt != "direct")
+        {
+            var crystal = request.GetProperty("params").GetProperty("_meta").GetProperty("crystal");
+            var verdict = crystal.GetProperty(prompt == "extended" ? "extendedReview" : "review");
+            Assert.Equal("ask", verdict.GetProperty("outcome").GetString());
+            if (prompt == "failed")
+            {
+                Assert.Contains("did not return a usable assessment", verdict.GetProperty("rationale").GetString(), StringComparison.Ordinal);
+            }
+        }
+
+        var result = Assert.Single(model.Requests[^1].Items.OfType<ToolResult>());
+        const string rejection = "The user declined this action. Do not retry the same call. Change the approach or ask the user.";
+        Assert.Equal(ToolResultStatus.Failure, result.Status);
+        Assert.Equal(optedIn ? rejection + "\nReason from the user: " + reason : rejection, result.Text);
+        Assert.False(File.Exists(Path.Combine(fixture.Workspace, "App.cs")));
+    }
+
+    [Theory]
+    [InlineData("""{"outcome":"selected","optionId":"deny"}""", "null", false)]
+    [InlineData("""{"outcome":"selected","optionId":"deny"}""", "42", false)]
+    [InlineData("""{"outcome":"selected","optionId":"deny"}""", "\" \\t \"", false)]
+    [InlineData("""{"outcome":"selected","optionId":"deny"}""", "\"\\uD800\"", false)]
+    [InlineData("""{"outcome":"selected","optionId":"maybe"}""", "\"A reason\"", false)]
+    [InlineData("""{"outcome":"cancelled"}""", "\"A reason\"", false)]
+    [InlineData("""{"outcome":"selected","optionId":"once"}""", "\"A reason\"", true)]
+    public void PermissionChoice_IgnoresInapplicableReasons(string outcome, string reason, bool allows)
+    {
+        using var result = JsonDocument.Parse(
+            $$"""{"outcome":{{outcome}},"_meta":{"crystal":{"denialReason":{{reason}} } } }""");
+
+        var choice = PermissionWire.Choice(result.RootElement, reusable: false, acceptsDenialReason: true);
+
+        Assert.Same(allows ? ApprovalChoice.AllowOnce : ApprovalChoice.Deny, choice);
     }
 
     [Fact]

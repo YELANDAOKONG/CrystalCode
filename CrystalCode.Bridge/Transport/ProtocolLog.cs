@@ -28,7 +28,8 @@ internal sealed class ProtocolLog
         "password",
         "secret",
         "credentials",
-        "loginAddress"
+        "loginAddress",
+        "denialReason"
     };
 
     private readonly TextWriter _writer;

@@ -116,7 +116,7 @@ internal static class PermissionWire
         writer.WriteEndObject();
     }
 
-    public static ApprovalChoice Choice(JsonElement result, bool reusable)
+    public static ApprovalChoice Choice(JsonElement result, bool reusable, bool acceptsDenialReason)
     {
         if (result.ValueKind != JsonValueKind.Object
             || !result.TryGetProperty("outcome", out var outcome)
@@ -135,8 +135,31 @@ internal static class PermissionWire
             Once => ApprovalChoice.AllowOnce,
             ForSession when reusable => ApprovalChoice.AllowSession,
             Always when reusable => ApprovalChoice.AllowPersistent,
+            Deny when acceptsDenialReason => ReadDenial(result),
             _ => ApprovalChoice.Deny
         };
+    }
+
+    private static ApprovalChoice ReadDenial(JsonElement result)
+    {
+        if (!result.TryGetProperty("_meta", out var meta)
+            || meta.ValueKind != JsonValueKind.Object
+            || !meta.TryGetProperty("crystal", out var crystal)
+            || crystal.ValueKind != JsonValueKind.Object
+            || !crystal.TryGetProperty("denialReason", out var reason)
+            || reason.ValueKind != JsonValueKind.String)
+        {
+            return ApprovalChoice.Deny;
+        }
+
+        try
+        {
+            return ApprovalChoice.DenyWithReason(reason.GetString());
+        }
+        catch (InvalidOperationException)
+        {
+            return ApprovalChoice.Deny;
+        }
     }
 
     private static void Option(Utf8JsonWriter writer, string id, string name, string kind)

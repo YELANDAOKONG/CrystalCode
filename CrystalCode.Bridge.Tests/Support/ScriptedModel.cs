@@ -19,6 +19,7 @@ namespace CrystalCode.Bridge.Tests.Support;
 internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClientFactory
 {
     private readonly Queue<IReadOnlyList<ChatStreamEvent>> _rounds;
+    private readonly Queue<string> _completions = new();
     private readonly bool _holdWhenEmpty;
 
     public ScriptedModel(bool holdWhenEmpty, params IReadOnlyList<ChatStreamEvent>[] rounds)
@@ -82,10 +83,24 @@ internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClient
             : EnumerateAsync([new ChatTextDelta(0, 0, ChatRole.Assistant, "ok"), new ChatCandidateCompleted(0, Crystal.FinishReason.Stop)], cancellationToken);
     }
 
-    /// <summary>Compaction and side questions complete without streaming; they answer with <see cref="Summary"/>.</summary>
-    public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken cancellationToken = default) =>
-        Task.FromResult(new ChatResponse(
-            [new ChatCandidate([new ChatMessage(ChatRole.Assistant, Summary)], Crystal.FinishReason.Stop)]));
+    /// <summary>Non-streamed calls use scripted completions, then fall back to <see cref="Summary"/>.</summary>
+    public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string text;
+        lock (_completions)
+        {
+            text = _completions.TryDequeue(out var scripted) ? scripted : Summary;
+        }
+
+        return Task.FromResult(new ChatResponse(
+            [new ChatCandidate([new ChatMessage(ChatRole.Assistant, text)], Crystal.FinishReason.Stop)]));
+    }
+
+    public IReadOnlyList<string> CompletionTexts
+    {
+        init => _completions = new Queue<string>(value);
+    }
 
     public string Summary { get; init; } = "Summary of earlier work.";
 

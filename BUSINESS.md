@@ -129,9 +129,9 @@ separate library with no terminal code. The product can:
   mode exposes its merged disabled list (Home, process, and session) through
   `{{disabled_tools}}`, and the name stays reserved;
 - approve side effects manually, by a reviewing model, or by Full pass-through.
-  In the terminal and over HTTP, an operator can reject with an optional
-  reason, including when a reviewing model turns the decision over to the
-  operator.
+  In the terminal, over HTTP, and through an opted-in ACP client, an operator
+  can reject with an optional reason, including when a reviewing model turns
+  the decision over to the operator.
   The reviewing model can have its own provider, model, thinking gear,
   service tier, and speed. In Review and Audit, an optional extended approval
   model gives a call the primary reviewer allowed a final safety check. It
