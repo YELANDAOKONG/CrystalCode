@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 
 using Crystal;
@@ -699,6 +700,84 @@ public sealed class ServerSessionTests
         Assert.Equal("success", result.GetProperty("status").GetString());
         Assert.Contains("served", result.GetProperty("text").GetString(), StringComparison.Ordinal);
         Assert.Contains("interaction.resolved", events.Types());
+    }
+
+    [Theory]
+    [InlineData("direct", """{"choice":"deny"}""", null)]
+    [InlineData("direct", """{"choice":"deny","reason":null}""", null)]
+    [InlineData("direct", """{"choice":"deny","reason":" \t "}""", null)]
+    [InlineData("direct", """{"choice":"deny","reason":"  Keep App.cs unchanged.  "}""", "Keep App.cs unchanged.")]
+    [InlineData("primary", """{"choice":"deny","reason":"Keep App.cs unchanged."}""", "Keep App.cs unchanged.")]
+    [InlineData("extended", """{"choice":"deny","reason":"Keep App.cs unchanged."}""", "Keep App.cs unchanged.")]
+    [InlineData("failed", """{"choice":"deny","reason":"Keep App.cs unchanged."}""", "Keep App.cs unchanged.")]
+    public async Task Approval_DenialAcceptsAnOptionalReason(string prompt, string answerJson, string? reason)
+    {
+        const string allow = """{"outcome":"allow","risk_level":"low","user_authorization":"high","rationale":"Requested."}""";
+        const string ask = """{"outcome":"ask","risk_level":"medium","user_authorization":"low","rationale":"Needs input."}""";
+        var model = new ScriptedModel(false,
+            ToolRound("call-1", "write", """{"path":"App.cs","contents":"unexpected"}"""), TextRound("done"))
+        {
+            CompletionTexts = prompt switch
+            {
+                "primary" => [ask],
+                "extended" => [allow, ask],
+                "failed" => ["Unusable reviewer response."],
+                _ => []
+            }
+        };
+        await using var fixture = await ServerFixture.StartAsync(model, options: options => options with
+        {
+            Approval = prompt == "direct" ? "default" : "audit",
+            Topic = "off",
+            ExtendedApprovalProvider = prompt == "extended" ? options.Provider : null,
+            ExtendedApprovalModelId = prompt == "extended" ? options.Model : null
+        });
+        await fixture.WaitReadyAsync();
+        using var events = await fixture.OpenEventsAsync(fixture.Http);
+
+        await fixture.PostAsync(fixture.Http, "/input", new { text = "Propose a change to App.cs." });
+        var opened = await events.WaitForAsync("interaction.opened");
+        var interaction = opened.GetProperty("data").GetProperty("interaction");
+        Assert.Equal("approval", interaction.GetProperty("kind").GetString());
+        var payload = interaction.GetProperty("payload");
+        if (prompt != "direct")
+        {
+            var verdict = payload.GetProperty(prompt == "extended" ? "extendedReview" : "review");
+            Assert.Equal("ask", verdict.GetProperty("outcome").GetString());
+        }
+
+        if (prompt == "failed")
+        {
+            var failure = await events.WaitForAsync("approval.decision",
+                item => item.GetProperty("data").GetProperty("stage").GetString() == "primary");
+            Assert.Equal("review_failed", failure.GetProperty("data").GetProperty("reason").GetString());
+        }
+
+        var route = "/interactions/" + interaction.GetProperty("id").GetString();
+        using var wrongType = await fixture.Http.PostAsync(route, ServerFixture.Body(new { choice = "deny", reason = 42 }));
+        Assert.Equal(HttpStatusCode.BadRequest, wrongType.StatusCode);
+        using var malformed = new StringContent(
+            """{"choice":"deny","reason":"\uD800"}""", Encoding.UTF8, "application/json");
+        using var invalidText = await fixture.Http.PostAsync(route, malformed);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidText.StatusCode);
+        using var answer = JsonDocument.Parse(answerJson);
+        var response = await fixture.PostAsync(fixture.Http, route, answer.RootElement);
+        Assert.True(response.GetProperty("resolved").GetBoolean());
+
+        var resolved = await events.WaitForAsync("interaction.resolved");
+        Assert.False(resolved.GetProperty("data").TryGetProperty("reason", out _));
+        var decision = await events.WaitForAsync("approval.decision",
+            item => item.GetProperty("data").GetProperty("stage").GetString() == "operator");
+        Assert.Equal("operator_choice", decision.GetProperty("data").GetProperty("reason").GetString());
+        var results = await events.WaitForAsync("tools.results");
+        await events.WaitForAsync("turn.finished");
+
+        var result = results.GetProperty("data").GetProperty("results")[0];
+        var text = "The user declined this action. Do not retry the same call. Change the approach or ask the user.";
+        Assert.Equal(ToolResultStatus.Failure.Value, result.GetProperty("status").GetString());
+        Assert.Equal(reason is null ? text : text + "\nReason from the user: " + reason,
+            result.GetProperty("text").GetString());
+        Assert.False(File.Exists(Path.Combine(fixture.Workspace, "App.cs")));
     }
 
     [Fact]

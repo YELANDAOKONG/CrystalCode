@@ -18,6 +18,7 @@ namespace CrystalCode.Server.Tests.Support;
 internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClientFactory
 {
     private readonly Queue<IReadOnlyList<ChatStreamEvent>> _rounds;
+    private readonly Queue<string> _completions = new();
     private readonly bool _holdWhenEmpty;
 
     public ScriptedModel(bool holdWhenEmpty, params IReadOnlyList<ChatStreamEvent>[] rounds)
@@ -30,6 +31,11 @@ internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClient
 
     /// <summary>Hold without streaming any text first, so the turn shows no output.</summary>
     public bool Silent { get; init; }
+
+    public IReadOnlyList<string> CompletionTexts
+    {
+        init => _completions = new Queue<string>(value);
+    }
 
     public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -73,8 +79,22 @@ internal sealed class ScriptedModel : IStreamingChatClient, IPlugin, IChatClient
             : EnumerateAsync([new ChatTextDelta(0, 0, ChatRole.Assistant, "ok"), new ChatCandidateCompleted(0, Crystal.FinishReason.Stop)], cancellationToken);
     }
 
-    public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("The session streams.");
+    public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string? text;
+        lock (_completions)
+        {
+            if (!_completions.TryDequeue(out text))
+            {
+                throw new NotSupportedException("No completion is scripted.");
+            }
+        }
+
+        return Task.FromResult(new ChatResponse([
+            new ChatCandidate([new ChatMessage(ChatRole.Assistant, text)], Crystal.FinishReason.Stop)
+        ]));
+    }
 
     private async IAsyncEnumerable<ChatStreamEvent> HoldAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {

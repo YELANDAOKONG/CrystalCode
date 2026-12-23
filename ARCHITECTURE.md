@@ -2517,7 +2517,9 @@ model-visible rejection result without changing the approval decision event's
 `operator_choice` reason code. Denying still rejects the call and grants no
 permission. A denial with no reason keeps the existing rejection text.
 The terminal uses the same reason editor for all operator approval prompts,
-including those reached after primary or extended review.
+including those reached after primary or extended review. The server accepts
+an optional `reason` on `deny` answers for those same prompts. The reason is
+tool result text, not interaction resolution metadata.
 
 ## Compaction
 

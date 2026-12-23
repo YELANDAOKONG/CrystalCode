@@ -782,7 +782,16 @@ Anything that asks the operator becomes an interaction with an `id`, a
 - An approval payload carries the call, the classification (a child's call
   has a summary prefixed with the child), the primary review verdict and the
   extended review verdict when they ran, and the allowed `choices`. The
-  answer is `{"choice":"once|session|always|deny"}`.
+  answer is `{"choice":"once|session|always|deny"}`. A `deny` answer may
+  include a `reason`, for example
+  `{"choice":"deny","reason":"Keep the file unchanged."}`. A missing, null,
+  or blank reason is an ordinary denial. If present and not null, the
+  reason must be a string with valid Unicode text; otherwise the server
+  returns 400 and the prompt stays open. Other choices ignore the field.
+  This applies to ordinary prompts and those reached after primary or
+  extended review. A nonblank reason is sent to the model in the tool result,
+  not in `interaction.resolved` or `approval.decision`. Do not include
+  secrets in the reason.
 - A `login` payload carries `provider`, `steps` (text the flow showed),
   `linkLabel` and `link` (the sign-in address, when the flow shows one), and
   `prompt`. `/login <provider>` (`POST /input`, admin) opens it. The server

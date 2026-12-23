@@ -150,7 +150,7 @@ public sealed class InteractionBroker : IApprovalPrompt, IUserPrompt, ISessionCh
                     "once" => (true, ApprovalChoice.AllowOnce, string.Empty),
                     "session" when reusable => (true, ApprovalChoice.AllowSession, string.Empty),
                     "always" when reusable => (true, ApprovalChoice.AllowPersistent, string.Empty),
-                    "deny" => (true, ApprovalChoice.Deny, string.Empty),
+                    "deny" => ParseApprovalDenial(answer),
                     _ => (false, ApprovalChoice.Deny, "choice must be one of " + string.Join(", ", choices) + ".")
                 };
             },
@@ -385,6 +385,28 @@ public sealed class InteractionBroker : IApprovalPrompt, IUserPrompt, ISessionCh
             writer.WritePropertyName("interaction");
             interaction.Write(writer);
         });
+
+    private static (bool, ApprovalChoice, string) ParseApprovalDenial(JsonElement answer)
+    {
+        if (!answer.TryGetProperty("reason", out var reason) || reason.ValueKind == JsonValueKind.Null)
+        {
+            return (true, ApprovalChoice.Deny, string.Empty);
+        }
+
+        if (reason.ValueKind != JsonValueKind.String)
+        {
+            return (false, ApprovalChoice.Deny, "reason must be a string or null.");
+        }
+
+        try
+        {
+            return (true, ApprovalChoice.DenyWithReason(reason.GetString()), string.Empty);
+        }
+        catch (InvalidOperationException)
+        {
+            return (false, ApprovalChoice.Deny, "reason must contain valid Unicode text.");
+        }
+    }
 
     private static (bool, QuestionResponse, string) ParseQuestionAnswer(
         IReadOnlyList<UserQuestion> questions,
