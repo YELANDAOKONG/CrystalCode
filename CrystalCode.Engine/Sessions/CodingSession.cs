@@ -5491,7 +5491,8 @@ public sealed class CodingSession : ITurnObserver
             throw new ArgumentException("Unknown token estimator.");
         }
 
-        SaveSettings(current => current.WithTokenEstimator(selection));
+        UpdatePersistedSettings(current => current.WithTokenEstimator(selection));
+        PublishChangedChrome();
         PublishOptions();
         return GetEstimator();
     }
@@ -8969,6 +8970,8 @@ public sealed class CodingSession : ITurnObserver
             _chromeEstimator = (_settings, GetEstimator().Resolved);
         }
 
+        var estimatorFallback = _chromeEstimator.Resolved == EstimatorSelection.Classic
+            && _startupEstimator.ResolveDefault() != EstimatorSelection.Classic;
         return new(
             _settings.Model,
             _workspace.Root,
@@ -9001,8 +9004,9 @@ public sealed class CodingSession : ITurnObserver
             StartedUtc = _sessionCreatedUtc,
             Metrics = _events.Metrics,
             TokenEstimator = _chromeEstimator.Resolved?.ToString(),
-            TokenEstimatorFallback = _chromeEstimator.Resolved == EstimatorSelection.Classic
-                && _startupEstimator.ResolveDefault() != EstimatorSelection.Classic,
+            TokenEstimatorFallback = estimatorFallback,
+            TokenEstimatorFallbackFrom = estimatorFallback ? _startupEstimator.ToString() : null,
+            TokenEstimatorNextLaunch = _startupEstimator != _persisted.TokenEstimator ? _persisted.TokenEstimator.ToString() : null,
             CompactionLimit = ContextAccountant.CompactLimit(_settings.ContextWindow, _settings.CompactionThreshold,
                 _settings.ActiveModel.MaxTokens, _settings.ReservedOutputTokens),
             ReportedReasoningTokens = _usage.ReasoningTokens,

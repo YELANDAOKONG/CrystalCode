@@ -3372,8 +3372,12 @@ The terminal's configurable line projects the last main cache report and the
 last main request timings separately from session totals. Engine chrome carries
 the resolved estimator and the effective compaction limit; Display uses the
 same reported or estimated context count as the terminal context meter to show
-remaining headroom. The shared turn budget emits snapshots as slots are reserved
-by the main run or its children; an ended budget cannot republish. Remote file
+remaining headroom. The terminal's Session sidebar uses the same values and
+theme rules for the effective estimator and headroom, and shows the launch
+selection on fallback and a different saved next-launch selection. These are
+main-model diagnostics, not inherited by a focused child view. The shared turn
+budget emits snapshots as slots are reserved by the main run or its children;
+an ended budget cannot republish. Remote file
 preparation emits reused and total remote slot counts after validation, before
 the send, including on a replay. Neither event is persisted or changes the
 request, cache or budget decisions. The terminal uses round boundaries to clear

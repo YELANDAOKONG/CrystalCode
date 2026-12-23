@@ -643,8 +643,10 @@ and `config_option_update` lists the waiting values under
 `fallbackOrder`).
 That update is sent again when only the pending list changes.
 When known, chrome carries `tokenEstimator`, `tokenEstimatorFallback`, and
-`compactionLimit` in tokens. The
-`_crystal/chrome` object also carries `reviewer` and `extendedApproval`, which
+`compactionLimit` in tokens. `tokenEstimatorFallbackFrom` names the launch
+selection on fallback and `tokenEstimatorNextLaunch` names a different saved
+selection. The `_crystal/chrome` object also carries `reviewer` and
+`extendedApproval`, which
 are `null` while that reviewer is off; otherwise each holds `provider`,
 `model`, and the display labels `thinking`, `serviceTier`, `speed`, and
 `context`, and `extendedApproval` adds `trigger` and `includePrimaryReview`. `compaction` is `null` while the compaction model is off, and `image`,

@@ -612,7 +612,8 @@ internal sealed class SessionProjection : ISessionObserver
         {
             Model = model.Model ?? "Unknown", Thinking = model.Thinking ?? "default", ContextWindow = model.Context ?? 0,
             ServiceTier = model.Tier ?? string.Empty, Speed = model.Speed ?? string.Empty,
-            TokenEstimator = null, TokenEstimatorFallback = false, CompactionLimit = 0
+            TokenEstimator = null, TokenEstimatorFallback = false, TokenEstimatorFallbackFrom = null,
+            TokenEstimatorNextLaunch = null, CompactionLimit = 0
         }));
         _renderer.ReplayTime = _childChanges[id].Since;
         if (child.Status == "running")

@@ -180,10 +180,16 @@ internal static class SessionSidebar
                 var text = TerminalText.SanitizeLine(value);
                 var budget = content - prefix.Length;
                 var lines = TextWidth.Wrap(text, budget);
-                rows.Add(Join(PaintLine.Colored(Theme.Muted, prefix), PaintLine.Colored(Theme.Chrome, lines[0])));
+                var color = (active, title, label) switch
+                {
+                    ("Session", "Context", "Estimator") => chrome.EstimatorColor(),
+                    ("Session", "Context", "Headroom") => chrome.CompactionHeadroomColor(),
+                    _ => Theme.Chrome
+                };
+                rows.Add(Join(PaintLine.Colored(Theme.Muted, prefix), PaintLine.Colored(color, lines[0])));
                 foreach (var line in lines.Skip(1))
                 {
-                    rows.Add(PaintLine.Colored(Theme.Chrome, line).Indent(prefix.Length));
+                    rows.Add(PaintLine.Colored(color, line).Indent(prefix.Length));
                 }
             }
         }

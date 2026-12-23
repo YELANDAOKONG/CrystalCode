@@ -95,9 +95,15 @@ public sealed class ShellChrome
 
     internal string EstimatorName { get; set; } = "";
     internal bool EstimatorFallback { get; set; }
+    internal string EstimatorFallbackFrom { get; set; } = "";
+    internal string EstimatorNextLaunch { get; set; } = "";
     internal string StatusTokenEstimate { get; set; } = "";
+    internal int CompactionLimit { get; set; }
+    internal string CompactionLimitText => CompactionLimit > 0 ? CompactTokens(CompactionLimit) : "";
     internal long? CompactionHeadroom { get; set; }
     internal bool CompactionHeadroomEstimated { get; set; }
+    internal string CompactionHeadroomText => CompactionHeadroom is long room
+        ? (CompactionHeadroomEstimated ? "~" : "") + CompactTokens(room) : "";
     internal (int Used, int Limit)? ModelBudget { get; set; }
     internal (int Used, int Limit)? ToolBudget { get; set; }
     internal int BackgroundBashRunning { get; set; }
@@ -350,8 +356,7 @@ public sealed class ShellChrome
                 "token-estimator" => EstimatorName.Length == 0 ? ""
                     : $"Est {EstimatorName}{(EstimatorFallback ? " (fallback)" : "")}",
                 "streaming-token-estimate" => StatusTokenEstimate,
-                "context-compaction-headroom" => CompactionHeadroom is long room
-                    ? $"Compact in {(CompactionHeadroomEstimated ? "~" : "")}{CompactTokens(room)}" : "",
+                "context-compaction-headroom" => CompactionHeadroom.HasValue ? $"Compact in {CompactionHeadroomText}" : "",
                 "request-input" => RequestInput,
                 "request-output" => RequestOutput,
                 "request-total" => RequestTotal,
@@ -421,9 +426,8 @@ public sealed class ShellChrome
                     "session-cache-miss-rate" => Theme.ForValue(field, value, Theme.ForStatus(field, Theme.Chrome), (double?)SessionCacheMissRate),
                     "session-cache-input" => Theme.ForStatus(field, Theme.Chrome),
                     "session-cache-read" or "session-cache-write" or "session-cache-miss" => Theme.ForStatus(field, Theme.Chrome),
-                    "token-estimator" => Theme.ForValue(field, EstimatorName, Theme.ForStatus(field, Theme.Chrome)),
-                    "context-compaction-headroom" => Theme.ForValue(field, CompactTokens(CompactionHeadroom!.Value),
-                        Theme.ForStatus(field, Theme.Chrome), CompactionHeadroom),
+                    "token-estimator" => EstimatorColor(),
+                    "context-compaction-headroom" => CompactionHeadroomColor(),
                     "request-cache-hit-rate" => Theme.ForValue(field, value, Theme.ForStatus(field, Theme.Chrome), (double?)RequestCacheHitRate),
                     "request-cache-miss-rate" => Theme.ForValue(field, value, Theme.ForStatus(field, Theme.Chrome), (double?)LastCache.MissRate),
                     "workspace" => Theme.ForStatus("path", Theme.Chrome),
@@ -437,6 +441,13 @@ public sealed class ShellChrome
             }
         }
     }
+
+    internal string EstimatorColor() =>
+        Theme.ForValue("token-estimator", EstimatorName, Theme.ForStatus("token-estimator", Theme.Chrome));
+
+    internal string CompactionHeadroomColor() => Theme.ForValue("context-compaction-headroom",
+        CompactionHeadroom is long room ? CompactTokens(room) : "",
+        Theme.ForStatus("context-compaction-headroom", Theme.Chrome), CompactionHeadroom);
 
     private static string LastCacheLabel(string value, string prefix = "Last") => value.Length == 0 ? "" : $"{prefix} {value}";
 

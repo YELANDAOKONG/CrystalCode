@@ -250,6 +250,14 @@ public static class WireWriter
             writer.WriteString("tokenEstimator", estimator);
             writer.WriteBoolean("tokenEstimatorFallback", chrome.TokenEstimatorFallback);
         }
+        if (chrome.TokenEstimatorFallbackFrom is { } fallback)
+        {
+            writer.WriteString("tokenEstimatorFallbackFrom", fallback);
+        }
+        if (chrome.TokenEstimatorNextLaunch is { } nextLaunch)
+        {
+            writer.WriteString("tokenEstimatorNextLaunch", nextLaunch);
+        }
         if (chrome.CompactionLimit > 0)
         {
             writer.WriteNumber("compactionLimit", chrome.CompactionLimit);

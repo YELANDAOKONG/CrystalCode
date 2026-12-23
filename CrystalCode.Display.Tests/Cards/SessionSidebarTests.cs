@@ -6,8 +6,90 @@ using Xunit;
 
 namespace CrystalCode.Display.Tests.Cards;
 
+[Collection("Theme")]
 public sealed class SessionSidebarTests
 {
+    [Theory]
+    [InlineData(28, true)]
+    [InlineData(44, false)]
+    public void ContextDiagnostics_AreOptionalAndDistinguishEstimateZeroAndMissing(int width, bool compact)
+    {
+        var chrome = new ShellChrome
+        {
+            EstimatorName = "classic", EstimatorFallbackFrom = "provider", EstimatorNextLaunch = "adaptive",
+            CompactionLimit = 150_000, CompactionHeadroom = 12_000, CompactionHeadroomEstimated = true
+        };
+        var transcript = Enumerable.Repeat(PaintLine.Blank, 120).ToArray();
+        string Render(SessionSidebarOptions options)
+        {
+            var rows = SessionSidebar.Attach(transcript, [], width, chrome, true, true, options: options);
+            Assert.All(rows, row => Assert.True(TextWidth.Measure(row.Plain) <= width));
+            return string.Join("\n", rows.Select(row => row.Plain));
+        }
+
+        var full = new SessionSidebarOptions(Compact: compact, Preset: "Full");
+        Assert.Contains("Estimator: classic", Render(full));
+        Assert.Contains("Fallback from: provider", Render(full));
+        Assert.Contains("Next launch: adaptive", Render(full));
+        Assert.Contains("Compact at: 150K", Render(full));
+        Assert.Contains("Headroom: ~12K", Render(full));
+        foreach (var preset in new[] { "Default", "Standard", "Minimal" })
+        {
+            var text = Render(full with { Preset = preset });
+            Assert.DoesNotContain("Estimator:", text);
+            Assert.DoesNotContain("Compact at:", text);
+        }
+
+        var context = SessionSidebarOptions.Groups.Single(group => group.Title == "Context");
+        var custom = SessionSidebarOptions.Default.ToggleFields(context, "Headroom");
+        Assert.Contains("Headroom: ~12K", Render(custom));
+        Assert.DoesNotContain("Compact at:", Render(custom));
+        chrome.EstimatorFallbackFrom = "";
+        chrome.EstimatorNextLaunch = "";
+        chrome.CompactionHeadroom = 0;
+        chrome.CompactionHeadroomEstimated = false;
+        var reported = Render(full);
+        Assert.Contains("Headroom: 0", reported);
+        Assert.DoesNotContain("Fallback from:", reported);
+        Assert.DoesNotContain("Next launch:", reported);
+        chrome.CompactionHeadroom = null;
+        Assert.DoesNotContain("Headroom:", Render(full));
+        Assert.Contains("Compact at: 150K", Render(full));
+    }
+
+    [Fact]
+    public void ContextDiagnostics_UseTheSameThemeRulesAsStatusLine()
+    {
+        try
+        {
+            Assert.True(Theme.TryApply(new Dictionary<string, string> { ["status.token-estimator"] = "teal" },
+                new Dictionary<string, IReadOnlyList<GaugeRule>>
+                {
+                    ["token-estimator"] = [new(null, null, ["adaptive"], null, "yellow")],
+                    ["context-compaction-headroom"] = [new(0, 15_000, [], null, "red")]
+                }, out var error), error);
+            var chrome = new ShellChrome
+            {
+                EstimatorName = "adaptive", CompactionLimit = 150_000, CompactionHeadroom = 12_000,
+                CompactionHeadroomEstimated = true, CustomStatusLine = true,
+                StatusLineFields = ["token-estimator", "context-compaction-headroom"]
+            };
+            string Sidebar() => string.Join("\n", SessionSidebar.Attach(Enumerable.Repeat(PaintLine.Blank, 60).ToArray(),
+                [], 28, chrome, true, true, options: new(Preset: "Full")).Select(row => row.Markup));
+
+            Assert.Contains("[yellow]adaptive[/]", Sidebar());
+            Assert.Contains("[yellow]Est adaptive[/]", chrome.StatusLine(100).Markup);
+            Assert.Contains("[red]~12K[/]", Sidebar());
+            Assert.Contains("[red]Compact in ~12K[/]", chrome.StatusLine(100).Markup);
+            chrome.EstimatorName = "classic";
+            Assert.Contains("[teal]classic[/]", Sidebar());
+        }
+        finally
+        {
+            Theme.Reset();
+        }
+    }
+
     [Fact]
     public void PerformanceAndToolOutcomes_RespectPresetsAndFieldSelection()
     {

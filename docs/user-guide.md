@@ -2546,6 +2546,15 @@ without `~`), and `token-estimator` (match or regex on the resolved name, such
 as `adaptive`). A matching gauge takes precedence over the fixed color; its
 first matching rule wins.
 
+In the terminal's **F4 > Session sidebar** settings, choose **Full** or select
+individual fields from **Context**. `Estimator` shows the effective choice;
+`Fallback from` appears when the launch choice falls back to Classic, and
+`Next launch` appears when a different selection is saved. `Compact at` is
+the automatic compaction threshold, not the full context window. `Headroom`
+shows the tokens left before that threshold, with `~` for an estimate and `0`
+at or beyond the threshold. The sidebar uses the status line's theme rules for
+`Estimator` and `Headroom`. The default sidebar is unchanged.
+
 Add `pursue-status`, `pursue-checks`, or `pursue-continuations` to show live
 Pursue information. For example, `/statusline model pursue-status pursue-checks pursue-continuations`
 shows the model followed by fields such as `Pursue Checking`, `Pursue Checks 2`,

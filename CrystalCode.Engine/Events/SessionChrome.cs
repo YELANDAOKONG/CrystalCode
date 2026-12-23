@@ -7,8 +7,9 @@ namespace CrystalCode.Engine.Events;
 /// Persistent session chrome: provider, model, workspace, mode, approval, thinking,
 /// prompt set, selected local context budget in tokens, and the session id.
 /// Thinking and prompt set are display labels; an empty prompt set means the default.
-/// Every field is the active value. <see cref="Pending"/> lists values chosen
-/// during a turn that apply on the next turn. <see cref="Reviewer"/> and
+/// <see cref="Pending"/> lists values chosen during a turn that apply on the next
+/// turn. <see cref="TokenEstimatorNextLaunch"/> is a saved choice that differs
+/// from the launch selection. <see cref="Reviewer"/> and
 /// <see cref="ExtendedApproval"/> are null while that reviewer is off.
 /// <see cref="Compaction"/> is null while the compaction model is off, and
 /// <see cref="Image"/>, <see cref="Audio"/>, <see cref="Video"/>, and <see cref="Document"/> while
@@ -41,6 +42,8 @@ public sealed record SessionChrome(
     public SessionMetrics Metrics { get; init; } = new();
     public string? TokenEstimator { get; init; }
     public bool TokenEstimatorFallback { get; init; }
+    public string? TokenEstimatorFallbackFrom { get; init; }
+    public string? TokenEstimatorNextLaunch { get; init; }
     public int CompactionLimit { get; init; }
     public DateTimeOffset StartedUtc { get; init; }
     public long? ReportedReasoningTokens { get; init; }

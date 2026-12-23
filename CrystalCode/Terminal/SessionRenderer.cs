@@ -129,7 +129,6 @@ public sealed partial class SessionRenderer : IDisposable
     private int _todoBarRows = TodoBar.MaximumVisible;
     private int _streamedTokens;
     private TokenUsage? _lastUsage;
-    private int _compactionLimit;
     private (long Tokens, bool Estimated)? _statusContext;
     private TokenUsage? _cumulativeUsage;
     private DateTimeOffset? _retryUntil;
@@ -832,7 +831,9 @@ public sealed partial class SessionRenderer : IDisposable
         {
             _chrome.EstimatorName = chrome.TokenEstimator ?? "";
             _chrome.EstimatorFallback = chrome.TokenEstimatorFallback;
-            _compactionLimit = chrome.CompactionLimit;
+            _chrome.EstimatorFallbackFrom = chrome.TokenEstimatorFallbackFrom ?? "";
+            _chrome.EstimatorNextLaunch = chrome.TokenEstimatorNextLaunch ?? "";
+            _chrome.CompactionLimit = chrome.CompactionLimit;
             UpdateCompactionHeadroomUnlocked();
             if (_chrome.CustomStatusLine)
             {
@@ -3417,8 +3418,8 @@ public sealed partial class SessionRenderer : IDisposable
 
     private void UpdateCompactionHeadroomUnlocked()
     {
-        _chrome.CompactionHeadroom = _compactionLimit > 0 && _statusContext is { } context
-            ? Math.Max(0, _compactionLimit - context.Tokens) : null;
+        _chrome.CompactionHeadroom = _chrome.CompactionLimit > 0 && _statusContext is { } context
+            ? Math.Max(0, _chrome.CompactionLimit - context.Tokens) : null;
         _chrome.CompactionHeadroomEstimated = _statusContext is { Estimated: true };
     }
 

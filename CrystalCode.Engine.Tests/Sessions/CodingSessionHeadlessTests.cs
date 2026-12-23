@@ -53,6 +53,26 @@ public sealed class CodingSessionHeadlessTests
     }
 
     [Fact]
+    public async Task EstimatorChrome_DistinguishesFallbackFromSavedSelection()
+    {
+        using var session = new HeadlessSession(new ScriptedStreamingClient(), settings: HeadlessSession.ScriptedSettings()
+            .WithTokenEstimator(new("plugin", "unavailable", "missing")));
+        await session.Session.StartAsync(CancellationToken.None);
+
+        var initial = Assert.Single(session.Observer.Events.OfType<SessionStarted>()).Chrome;
+        Assert.Equal("classic", initial.TokenEstimator);
+        Assert.True(initial.TokenEstimatorFallback);
+        Assert.Equal("plugin missing unavailable", initial.TokenEstimatorFallbackFrom);
+        Assert.Null(initial.TokenEstimatorNextLaunch);
+
+        await session.Session.SubmitAsync("/estimator adaptive", CancellationToken.None);
+        var changed = session.Observer.Events.OfType<ChromeChanged>().Last().Chrome;
+        Assert.Equal(initial.TokenEstimator, changed.TokenEstimator);
+        Assert.Equal(initial.TokenEstimatorFallbackFrom, changed.TokenEstimatorFallbackFrom);
+        Assert.Equal("adaptive", changed.TokenEstimatorNextLaunch);
+    }
+
+    [Fact]
     public async Task Estimator_SelectionOnlyAffectsNextLaunch()
     {
         var text = new string('字', 100);
@@ -60,9 +80,14 @@ public sealed class CodingSessionHeadlessTests
         using var session = new HeadlessSession(client);
         await session.Session.StartAsync(CancellationToken.None);
         await session.Session.SubmitAsync("/estimator adaptive", CancellationToken.None);
+        var selected = session.Observer.Events.OfType<ChromeChanged>().Last().Chrome;
+        Assert.Equal("adaptive", selected.TokenEstimatorNextLaunch);
+        Assert.Null(selected.TokenEstimatorFallbackFrom);
         await session.RunTurnAsync("first");
         Assert.False(Directory.Exists(Path.Combine(session.Home.Root, "estimators")));
         Assert.Contains("adaptive", File.ReadAllText(session.Home.ConfigPath));
+        await session.Session.SubmitAsync("/estimator classic", CancellationToken.None);
+        Assert.Null(session.Observer.Events.OfType<ChromeChanged>().Last().Chrome.TokenEstimatorNextLaunch);
     }
 
     [Theory]

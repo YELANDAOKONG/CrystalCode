@@ -473,10 +473,18 @@ public sealed class ChildProjectionTests
     [Fact]
     public void ChildFocus_KeepsOtherChildUsageAndParentEventsOutOfViewAndRestoresParent()
     {
-        var renderer = new SessionRenderer();
+        using var renderer = new SessionRenderer();
         var projection = new SessionProjection(renderer);
-        projection.OnEvent(new SessionStarted(new SessionChrome("parent-model", "/workspace", false, ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)));
+        renderer.SetStatusLine(true, ["token-estimator", "context-compaction-headroom"], [], [], titleCase: false);
+        var session = new SessionChrome("parent-model", "/workspace", false, ApprovalMode.Default, "high", "", 1000, AgentsEnabled: true)
+        {
+            TokenEstimator = "classic", TokenEstimatorFallback = true, TokenEstimatorFallbackFrom = "provider", CompactionLimit = 750
+        };
+        var chrome = Assert.IsType<ShellChrome>(typeof(SessionRenderer)
+            .GetField("_chrome", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer));
+        projection.OnEvent(new SessionStarted(session));
         projection.OnEvent(new UsageChanged(new TokenUsage(100, 10), new TokenUsage(100, 10), 1000, false));
+        Assert.Contains("Compact in 640", chrome.StatusLine(90).Plain);
         var child = new ChildSessionDocument { Id = "child-one", Agent = "explore", Label = "first", Status = "running",
             Model = new AgentModelSettings { Model = "child-model", Context = 2000 },
             Usage = new SessionUsageDocument { InputTokenCount = 200, OutputTokenCount = 20 } };
@@ -485,6 +493,10 @@ public sealed class ChildProjectionTests
         Assert.True(renderer.ChildViewActive);
         Assert.Equal(2000, renderer.ContextWindow);
         Assert.Equal(200, renderer.LastUsage!.InputTokenCount);
+        projection.OnEvent(new ChromeChanged(session with { TokenEstimatorNextLaunch = "adaptive" }));
+        var childLine = chrome.StatusLine(90).Plain;
+        Assert.DoesNotContain("Est classic", childLine);
+        Assert.DoesNotContain("Compact in", childLine);
         projection.OnEvent(new ChildEventReceived("child-two", Guid.NewGuid(),
             new UsageChanged(new TokenUsage(900, 1), null, 4000, true)));
         projection.OnEvent(new UsageChanged(new TokenUsage(300, 30), new TokenUsage(1000, 100), 1000, true));
@@ -498,6 +510,9 @@ public sealed class ChildProjectionTests
         Assert.Equal(1000, renderer.ContextWindow);
         Assert.Equal(300, renderer.LastUsage.InputTokenCount);
         Assert.Contains("1000 IN", renderer.ChromeUsage, StringComparison.Ordinal);
+        var parentLine = chrome.StatusLine(90).Plain;
+        Assert.Contains("Est classic (fallback)", parentLine);
+        Assert.Contains("Compact in 420", parentLine);
     }
 
     [Theory]

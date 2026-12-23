@@ -617,7 +617,9 @@ object lists settings chosen during a turn that apply on the next turn:
 chosen, `fallback`, and `fallbackOrder`). A key appears only while that setting waits.
 `report.status` carries the same `pending`.
 Chrome also carries the resolved `tokenEstimator`, `tokenEstimatorFallback`,
-and `compactionLimit` in tokens when known.
+and `compactionLimit` in tokens when known. `tokenEstimatorFallbackFrom`
+names the launch selection on fallback; `tokenEstimatorNextLaunch` is
+present only when the saved selection differs from the launch selection.
 `reviewer` and `extendedApproval` are `null` while that reviewer is off.
 Otherwise each holds the reviewer's `provider`, `model`, and display labels
 `thinking`, `serviceTier`, `speed`, and `context` (blank when unset); `extendedApproval`
