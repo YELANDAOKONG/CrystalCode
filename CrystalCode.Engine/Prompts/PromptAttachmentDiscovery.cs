@@ -1,3 +1,4 @@
+using CrystalCode.Engine.Catalog;
 using CrystalCode.Engine.Home;
 
 namespace CrystalCode.Engine.Prompts;
@@ -19,7 +20,11 @@ internal sealed class PromptAttachmentDiscovery
         ArgumentNullException.ThrowIfNull(notes);
         var attachments = new Dictionary<string, PromptAttachmentDefinition>(StringComparer.Ordinal);
         AddRoot(attachments, notes, home.PromptAttachmentsDirectory, PromptAttachmentSource.Home);
-        AddRoot(attachments, notes, project.PromptAttachmentsDirectory, PromptAttachmentSource.Workspace);
+        if (!DirectoryIdentity.Same(home.PromptAttachmentsDirectory, project.PromptAttachmentsDirectory))
+        {
+            AddRoot(attachments, notes, project.PromptAttachmentsDirectory, PromptAttachmentSource.Workspace);
+        }
+
         return new PromptAttachmentCatalog(attachments);
     }
 

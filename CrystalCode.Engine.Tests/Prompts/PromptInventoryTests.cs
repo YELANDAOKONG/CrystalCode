@@ -71,6 +71,8 @@ public sealed class PromptInventoryTests
         Assert.Equal("Home", entry.Source);
         Assert.True(entry.Enabled);
         Assert.Equal(0, entry.Order);
+        var resolution = new PromptStore(home, InstructionDiscovery.Isolated(home)).Resolve(workspace.Path);
+        Assert.Equal(PromptAttachmentSource.Home, Assert.Single(resolution.Attachments).Source);
     }
 
     [Fact]
@@ -126,6 +128,36 @@ public sealed class PromptInventoryTests
         Assert.Contains("\"order\": 3", workspaceJson, StringComparison.Ordinal);
         Assert.Contains("\"note\": \"keep\"", workspaceJson, StringComparison.Ordinal);
         Assert.Contains("\"enabled\": true", File.ReadAllText(Path.Combine(homeAlpha, "prompt.json")), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "{ \"enabled\": true }")]
+    [InlineData(true, "{ broken")]
+    public void SetEnabled_UsesTheDiscoveredHomeCopyWhenTheWorkspaceCopyIsInvalid(bool hasPrompt, string projectJson)
+    {
+        using var home = new TemporaryHome();
+        using var workspace = new TemporaryWorkspace();
+        Attachment(home.Home, "rules", enabled: true, order: 0);
+        var project = Path.Combine(workspace.Path, ".crystal", "prompt-attachments", "rules");
+        Directory.CreateDirectory(project);
+        var projectManifest = Path.Combine(project, "prompt.json");
+        File.WriteAllText(projectManifest, projectJson);
+        if (hasPrompt)
+        {
+            File.WriteAllText(Path.Combine(project, "work.md"), "Workspace prompt");
+        }
+
+        Assert.True(PromptAttachmentInventory.TrySetEnabled(
+            home.Home, workspace.Path, "rules", source: null, enabled: false, out var error), error);
+        Assert.Equal(projectJson, File.ReadAllText(projectManifest));
+        var homeEntry = PromptAttachmentInventory.List(home.Home, workspace.Path).Single(row => row.Source == "Home");
+        Assert.False(homeEntry.Enabled);
+        Assert.False(homeEntry.Effective);
+
+        Assert.True(PromptAttachmentInventory.TrySetEnabled(
+            home.Home, workspace.Path, "rules", source: null, enabled: true, out error), error);
+        Assert.True(PromptAttachmentInventory.List(home.Home, workspace.Path).Single(row => row.Source == "Home").Effective);
+        Assert.Equal(projectJson, File.ReadAllText(projectManifest));
     }
 
     [Fact]

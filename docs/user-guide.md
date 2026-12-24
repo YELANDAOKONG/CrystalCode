@@ -2241,7 +2241,8 @@ extended model sees the primary verdict. Each command writes `config.json`.
 is on, and `/status full` adds Extended trigger and Extended primary review.
 The progress row shows `Extended Review` while it runs. Prompt overrides use
 `review.extended.md` and `review.extended.user.md`; the user template adds
-`{{primary_review}}`.
+`{{primary_review}}`. Prompt attachments with those same names append to the
+respective messages.
 
 When you are asked, the overlay uses a two-column field grid
 (Status, Reason, Risk, Authority, and for review also Outcome plus
@@ -2937,13 +2938,11 @@ The next preference save omits them. There is no migration tool. Add
 `prompt.json` to each directory you still want.
 
 Prompt attachments append after the matching template is resolved and bound.
-Each attachment is a directory with `prompt.json` and any of `work.md`,
-`plan.md`, `review.md`, `pursue.system.md`, the built-in child Agent files in
-`agents/`, and the `image.system.md`, `image.user.md`, `audio.system.md`,
-`audio.user.md`, `video.system.md`, `video.user.md`, `document.system.md`,
-and `document.user.md` files.
-For example, `image.system.md` adds system instructions and `image.user.md`
-adds to the description request. The same stems accept `.txt`.
+Each attachment is a directory with `prompt.json` and at least one of the
+named files listed above, including the built-in child Agent files in
+`agents/`. For example, `review.extended.md` appends to the extended review
+system prompt, while `review.extended.user.md` appends to its user message.
+The same stems accept `.txt`.
 Empty files are treated as missing. A trailing newline at the end of an
 attachment file is kept. Directory names are 1-64 lowercase
 alphanumeric words joined by single hyphens. `default` is allowed.
@@ -2954,17 +2953,18 @@ Attachments are discovered in both places:
 2. `<workspace>/.crystal/prompt-attachments/<name>/`
 
 The workspace scan is the current workspace root only. Parent directories are
-not walked. When the same name exists in both places, the workspace
-`prompt.json` replaces the Home file, including `enabled` and `order`.
-Discovery does not enable a directory by itself.
+not walked. A valid workspace attachment replaces the entire Home copy of the
+same name, including `enabled` and `order`. A workspace directory with an
+invalid manifest or no supported prompt files does not shadow Home. Discovery
+does not enable a directory by itself.
 
-Upgrade note: `image.system.md` and `image.user.md` files inside attachment
-directories used to be ignored and now append like the other resource
-description stems, so an image attachment file that did nothing before
-changes image descriptions once its directory is enabled or forced. A
-workspace attachment directory that contains only image prompt files was
-previously skipped and is now discovered; when the same name also exists in
-Home, the workspace directory wins, including its `prompt.json`.
+Upgrade note: `review.user`, `review.extended`, `review.extended.user`,
+`topic`, `compaction.system`, `compaction.user`, `pursue.user`, and
+`pursue.continue` files in attachment directories were previously ignored.
+They now append when enabled or forced. A workspace directory containing only
+these newly supported files can now shadow a same-named Home attachment,
+even if the workspace copy is disabled. Image files have the same upgrade
+behavior for installations that predate image prompt attachments.
 
 Many attachments may be enabled. They append in `order`, then by directory
 name. A missing `order` sorts last. Enabling a name places it last and
@@ -2983,7 +2983,8 @@ Successful changes show an acknowledgement and the updated report. Changes
 are refused while a turn is running. Listing stays available. The status bar
 still shows only the selected prompt set. `crystal
 prompt-attachments list|show|enable|disable` accepts `--home`, `--workspace`,
-`--source home|project`, and `--format text`.
+`--source home|project`, and `--format text`. Without `--source`, enable and
+disable edit the same valid copy the session discovers.
 
 After editing prompt files or manifests on disk, use `/promptset --reload`
 (or `/prompts --reload`) or `/promptattach reload` while the session is idle.
@@ -3016,7 +3017,7 @@ change that no longer contains a forced name skips it and prints a note.
 available. None of these flags write `prompt.json` or `config.json`.
 
 Enabled attachment text is added after the body is bound, and before an
-ordinary plugin prompt hook appends its own text.
+ordinary plugin prompt hook appends its own text where that hook applies.
 
 The session reuses the same Work, Plan, or custom system prompt across
 ordinary turns. Startup, resume, prompt reloads, and changes such as `/mode`,
@@ -3391,6 +3392,9 @@ Override with `CRYSTAL_HOME` or `--home`.
     review.extended.md
     review.extended.user.md
     topic.md
+    pursue.system.md
+    pursue.user.md
+    pursue.continue.md
     compaction.system.md
     compaction.user.md
     image.system.md
@@ -3415,6 +3419,9 @@ Override with `CRYSTAL_HOME` or `--home`.
       review.extended.md
       review.extended.user.md
       topic.md
+      pursue.system.md
+      pursue.user.md
+      pursue.continue.md
       compaction.system.md
       compaction.user.md
       image.system.md
@@ -3435,6 +3442,15 @@ Override with `CRYSTAL_HOME` or `--home`.
       work.md
       plan.md
       review.md
+      review.user.md
+      review.extended.md
+      review.extended.user.md
+      topic.md
+      pursue.system.md
+      pursue.user.md
+      pursue.continue.md
+      compaction.system.md
+      compaction.user.md
       image.system.md
       image.user.md
       audio.system.md
@@ -3479,6 +3495,9 @@ directory name win over home):
     review.extended.md
     review.extended.user.md
     topic.md
+    pursue.system.md
+    pursue.user.md
+    pursue.continue.md
     compaction.system.md
     compaction.user.md
     image.system.md
@@ -3499,6 +3518,15 @@ directory name win over home):
       work.md
       plan.md
       review.md
+      review.user.md
+      review.extended.md
+      review.extended.user.md
+      topic.md
+      pursue.system.md
+      pursue.user.md
+      pursue.continue.md
+      compaction.system.md
+      compaction.user.md
       image.system.md
       image.user.md
       audio.system.md

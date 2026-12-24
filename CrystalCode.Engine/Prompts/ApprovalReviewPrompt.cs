@@ -79,7 +79,11 @@ public static class ApprovalReviewPrompt
     public static string UserText(ApprovalReviewRequest request, PromptBinding? facts) =>
         UserText(request, facts, template: null);
 
-    public static string UserText(ApprovalReviewRequest request, PromptBinding? facts, string? template)
+    public static string UserText(ApprovalReviewRequest request, PromptBinding? facts, string? template) =>
+        UserText(request, facts, template, []);
+
+    internal static string UserText(
+        ApprovalReviewRequest request, PromptBinding? facts, string? template, IReadOnlyList<string> attachments)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Conversation))
@@ -90,8 +94,9 @@ public static class ApprovalReviewPrompt
         }
 
         var text = string.IsNullOrWhiteSpace(template) ? UserTemplate : template;
-        return PromptBinder.Apply(
+        return PromptSet.ComposeWithAttachments(
             text,
+            attachments,
             new PromptBinding(
                 facts?.Session,
                 ReviewPromptContext.From(request),

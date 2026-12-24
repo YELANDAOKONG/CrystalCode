@@ -9,6 +9,7 @@ using CrystalCode.Engine.Events;
 using CrystalCode.Engine.Home;
 using CrystalCode.Engine.Home.Settings;
 using CrystalCode.Engine.Plugins;
+using CrystalCode.Engine.Prompts;
 using CrystalCode.Engine.Sessions;
 using CrystalCode.Engine.Sessions.Pursue;
 using CrystalCode.Engine.Tools;
@@ -54,7 +55,15 @@ public sealed class CodingSessionPursueTests
             Text(Continue("Run the tests.", "The tests have not run.")),
             Text("Tests pass."),
             Text(Done(4)));
-        using var headless = new HeadlessSession(model);
+        using var headless = new HeadlessSession(model, prepare: (home, _) =>
+        {
+            var directory = Path.Combine(home.PromptAttachmentsDirectory, "checker");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "prompt.json"), "{ \"enabled\": true }");
+            File.WriteAllText(Path.Combine(directory, "pursue.system.md"), "Checker format: {{verdict_format}}");
+            File.WriteAllText(Path.Combine(directory, "pursue.user.md"), "Checker for {{objective}}:\n{{conversation}}");
+            File.WriteAllText(Path.Combine(directory, "pursue.continue.md"), "Continue with: {{next_step}}");
+        });
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.RunTurnAsync("/pursue start make the tests pass");
@@ -68,10 +77,15 @@ public sealed class CodingSessionPursueTests
         var finished = Assert.Single(headless.Observer.Events.OfType<TurnFinished>());
         Assert.Equal(2, finished.Result.ModelCallCount);
         var archive = headless.ReadSaved().Archive!;
-        Assert.Contains(
-            archive,
-            item => item.Text is not null && item.Text.Contains("automatic continuation", StringComparison.Ordinal)
-                && item.Text.Contains("Run the tests.", StringComparison.Ordinal));
+        var continuation = Assert.Single(archive, item =>
+            item.Text?.StartsWith(PursuePrompt.ContinuationMarker, StringComparison.Ordinal) == true);
+        Assert.EndsWith("Continue with: Run the tests.", continuation.Text, StringComparison.Ordinal);
+        var request = model.LastRequest!;
+        Assert.EndsWith("Checker format: " + PursuePrompt.VerdictFormat,
+            Assert.IsType<ChatMessage>(request.Items[0]).Text, StringComparison.Ordinal);
+        var user = Assert.IsType<ChatMessage>(request.Items[1]).Text;
+        Assert.Contains("Checker for make the tests pass:", user, StringComparison.Ordinal);
+        Assert.Equal(3, user.Split("Tests pass.", StringSplitOptions.None).Length);
         using var restored = new HeadlessSession(new ScriptedStreamingClient(), resume: headless.ReadSaved());
         await restored.Session.StartAsync(CancellationToken.None);
         Assert.Equal(2, LastState(restored).Checks);

@@ -1949,12 +1949,11 @@ records an English note. Built-in Work, Plan, Review, compaction, and
 resource description templates declare the slots they need explicitly. Topic
 naming uses `topic.md`. It is a named prompt, so a prompt set, Home, or
 project file can replace it. Its `{{mode}}` is `topic`, and its user turn is
-fixed in `TopicNamingPrompt.UserText`. Review
-system text is the named file plus any enabled review
-attachments. It does not receive the workspace instruction block. Its user
-turn is the named `review.user` template. Extended approval system text is the
-named `review.extended` file, with no attachments, and its user turn is
-`review.extended.user`. Both use `{{mode}}` `review`. Composite
+fixed in `TopicNamingPrompt.UserText`. Primary approval uses `review` and
+`review.user`; extended approval uses `review.extended` and
+`review.extended.user`. Each appends only its matching attachments. Neither
+stage automatically receives the workspace instruction block. Both use
+`{{mode}}` `review`. Composite
 and atomic host values are not overlay files and refresh on `/cd`, `/model`,
 `/approval`, and when the live system message is replaced. Skill guidance is host-owned
 and is not an overlay file.
@@ -1995,8 +1994,11 @@ text, Pursue, and resource description system and user text. The Engine uses
 the built-in definitions in `ResourceDescriptionPrompt` for all four resource
 kinds. Instructions, skill
 guidance, and the environment block are not
-prompt-set members. Compaction's required output format stays inside
-`{{output_template}}`; replacing `compaction.user.md` can omit that slot.
+prompt-set members. The presence of `{{output_template}}` in the resolved
+`compaction.user` body or one of its attachments requires the built-in
+summary structure. Pursue checker conversation placeholders in the body and
+attachments share the input budget. The continuation marker still precedes
+the composed `pursue.continue` message.
 `/promptset` (alias `/prompts`) lists sets and
 the effective source of Work, Plan, and Review. `/promptset <name>` switches at
 idle by writing `prompt.json`, replaces the live system message, and rebuilds
@@ -2007,31 +2009,33 @@ list|show|enable|disable` edits the same Home manifests outside a session.
 `--home` and `--format text` match the plugin commands. There is no
 `--source` flag, because prompt sets are Home-only.
 
-Prompt attachments append after the resolved template has been bound.
-Each attachment is a directory with `prompt.json` and any of `work.md`,
-`plan.md`, `review.md`, `pursue.system.md`, the built-in child Agent files
-in `agents/`, and the image, audio, video, and document `.system.md` and
-`.user.md` files. A resource description attachment appends to its matching
-system or user message. The same stems accept `.txt`. A missing or empty
-file contributes nothing to that template. A trailing newline at the end of an
-attachment file is kept. Directory names use the same 1-64 character
-hyphenated form as prompt sets. `default` is a valid attachment name.
+Prompt attachments use the same named templates as prompt sets, including
+separate system and user files and the built-in child Agent files. Each
+attachment directory has `prompt.json` and at least one nonempty named prompt
+file (`.md` or `.txt`). Its text appends only to the matching template, with
+the same placeholder bindings as the body. A missing or empty file
+contributes nothing, and an attachment's trailing newline is kept. Directory
+names use the same 1-64 character hyphenated form as prompt sets. `default`
+is a valid attachment name.
 
 Discovery reads `~/.crystal/prompt-attachments/<name>/` and
 `<workspace>/.crystal/prompt-attachments/<name>/`. The workspace is the
-current workspace root only; parent directories are not walked. The same name
-in both places uses the workspace `prompt.json` entirely, including `enabled`
-and `order`. Many attachments may be enabled. They sort by `order`, then by
-directory name. A missing `order` sorts last. Enabling appends the name and
+current workspace root only; parent directories are not walked. A valid
+workspace directory replaces the entire Home attachment of the same name,
+including `enabled` and `order`. An invalid manifest or no supported prompt
+files means the project entry does not shadow Home. Many attachments may be
+enabled. They sort by `order`, then by directory name. A missing `order`
+sorts last. Enabling appends the name and
 rewrites the enabled orders as `0..n-1`. Disabling sets `enabled` false and
 does not renumber. `/promptattach up` and `down` swap within that order and
 rewrite it. Placeholder tokens inside an attachment expand with the same host
 values as the body.
 
-Composition order is the resolved body, bound placeholders, enabled
-attachments for that mode in `order`, then an ordinary plugin `OnPrompt`
-append. A raw `RewritePrompt` can still replace the result. `/promptattach`
-reports the process switch, active count, and winning copies, with one-based
+Composition order is the resolved body, then enabled attachments for that
+template in `order`; both use the same binding context. Where a prompt hook
+applies, ordinary `OnPrompt` appends next and raw `RewritePrompt` can still
+replace the result. `/promptattach` reports the process switch, active
+count, and winning copies, with one-based
 positions for active rows. `PromptAttachmentReport` builds a `DocumentWritten`
 report shared by the terminal card, Server's origin-scoped `report.document`,
 and Bridge's text update and opt-in `_crystal/report`. The same report follows
@@ -2046,8 +2050,9 @@ The status bar continues to show only the selected prompt set directory name.
 manifests. It accepts `--home`, `--workspace`, `--source home|project`, and
 `--format text`. When both roots resolve to the same directory, the
 inventory exposes it as Home and an explicit Project selection is refused
-before editing. Session `/promptattach` edits the winning directory and has
-no source prefix.
+before editing. Session `/promptattach` and CLI edits without `--source`
+target the same valid winning directory as runtime discovery. The session
+command has no source prefix.
 
 `/promptset --reload` (also `/prompts --reload`) and `/promptattach reload`
 share the Engine prompt resolver. At idle they reread the set and attachment
@@ -2926,6 +2931,9 @@ contents of `binaries/code/`.
   prompts/review.extended.md
   prompts/review.extended.user.md
   prompts/topic.md
+  prompts/pursue.system.md
+  prompts/pursue.user.md
+  prompts/pursue.continue.md
   prompts/compaction.system.md
   prompts/compaction.user.md
   prompts/image.system.md
@@ -2947,6 +2955,9 @@ contents of `binaries/code/`.
   promptsets/<name>/review.extended.md
   promptsets/<name>/review.extended.user.md
   promptsets/<name>/topic.md
+  promptsets/<name>/pursue.system.md
+  promptsets/<name>/pursue.user.md
+  promptsets/<name>/pursue.continue.md
   promptsets/<name>/compaction.system.md
   promptsets/<name>/compaction.user.md
   promptsets/<name>/image.system.md
@@ -2964,6 +2975,15 @@ contents of `binaries/code/`.
   prompt-attachments/<name>/work.md
   prompt-attachments/<name>/plan.md
   prompt-attachments/<name>/review.md
+  prompt-attachments/<name>/review.user.md
+  prompt-attachments/<name>/review.extended.md
+  prompt-attachments/<name>/review.extended.user.md
+  prompt-attachments/<name>/topic.md
+  prompt-attachments/<name>/pursue.system.md
+  prompt-attachments/<name>/pursue.user.md
+  prompt-attachments/<name>/pursue.continue.md
+  prompt-attachments/<name>/compaction.system.md
+  prompt-attachments/<name>/compaction.user.md
   prompt-attachments/<name>/image.system.md
   prompt-attachments/<name>/image.user.md
   prompt-attachments/<name>/audio.system.md
@@ -3091,6 +3111,9 @@ Crystal skills, and tool sets of the same directory name):
   prompts/review.extended.md
   prompts/review.extended.user.md
   prompts/topic.md
+  prompts/pursue.system.md
+  prompts/pursue.user.md
+  prompts/pursue.continue.md
   prompts/compaction.system.md
   prompts/compaction.user.md
   prompts/image.system.md
@@ -3108,6 +3131,15 @@ Crystal skills, and tool sets of the same directory name):
   prompt-attachments/<name>/work.md
   prompt-attachments/<name>/plan.md
   prompt-attachments/<name>/review.md
+  prompt-attachments/<name>/review.user.md
+  prompt-attachments/<name>/review.extended.md
+  prompt-attachments/<name>/review.extended.user.md
+  prompt-attachments/<name>/topic.md
+  prompt-attachments/<name>/pursue.system.md
+  prompt-attachments/<name>/pursue.user.md
+  prompt-attachments/<name>/pursue.continue.md
+  prompt-attachments/<name>/compaction.system.md
+  prompt-attachments/<name>/compaction.user.md
   prompt-attachments/<name>/image.system.md
   prompt-attachments/<name>/image.user.md
   prompt-attachments/<name>/audio.system.md

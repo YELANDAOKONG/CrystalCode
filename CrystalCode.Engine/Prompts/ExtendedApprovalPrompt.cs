@@ -72,7 +72,11 @@ public static class ExtendedApprovalPrompt
     public static string UserText(ApprovalReviewRequest request) =>
         UserText(request, facts: null, template: null);
 
-    public static string UserText(ApprovalReviewRequest request, PromptBinding? facts, string? template)
+    public static string UserText(ApprovalReviewRequest request, PromptBinding? facts, string? template) =>
+        UserText(request, facts, template, []);
+
+    internal static string UserText(
+        ApprovalReviewRequest request, PromptBinding? facts, string? template, IReadOnlyList<string> attachments)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Conversation))
@@ -89,8 +93,9 @@ public static class ExtendedApprovalPrompt
         }
 
         var text = string.IsNullOrWhiteSpace(template) ? UserTemplate : template;
-        return PromptBinder.Apply(
+        return PromptSet.ComposeWithAttachments(
             text,
+            attachments,
             new PromptBinding(facts?.Session, review, Placeholders: facts?.Placeholders));
     }
 }

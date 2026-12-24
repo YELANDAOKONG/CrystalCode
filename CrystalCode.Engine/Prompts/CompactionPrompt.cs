@@ -514,11 +514,14 @@ public static class CompactionPrompt
         - Do not mention the summary process or that context was compacted.
         """;
 
-    internal static bool RequiresDefaultStructure(string userTemplate)
+    internal static bool RequiresDefaultStructure(string userTemplate, IReadOnlyList<string> attachments)
     {
         ArgumentNullException.ThrowIfNull(userTemplate);
-        return userTemplate.Contains("{{output_template}}", StringComparison.Ordinal);
+        return HasOutputTemplate(userTemplate) || attachments.Any(HasOutputTemplate);
     }
+
+    private static bool HasOutputTemplate(string text) =>
+        PromptBinder.GetPlaceholderNames(text).Contains(PromptPlaceholder.OutputTemplate);
 
     public static string ComposeSystem(
         PromptContext context,
@@ -538,13 +541,23 @@ public static class CompactionPrompt
         string todos,
         string? previousSummary,
         PromptBinding? facts,
-        string? template = null)
+        string? template = null) =>
+        UserText(conversation, todos, previousSummary, facts, template, []);
+
+    internal static string UserText(
+        string conversation,
+        string todos,
+        string? previousSummary,
+        PromptBinding? facts,
+        string? template,
+        IReadOnlyList<string> attachments)
     {
         ArgumentNullException.ThrowIfNull(conversation);
         ArgumentNullException.ThrowIfNull(todos);
         var text = string.IsNullOrWhiteSpace(template) ? UserTemplate : template;
-        return PromptBinder.Apply(
+        return PromptSet.ComposeWithAttachments(
             text,
+            attachments,
             new PromptBinding(
                 facts?.Session,
                 Compaction: CreateUserContext(conversation, todos, previousSummary),

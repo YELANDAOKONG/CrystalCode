@@ -7,6 +7,14 @@ namespace CrystalCode.Engine.Tests.Prompts;
 public sealed class CompactionPromptTests
 {
     [Fact]
+    public void RequiresDefaultStructure_ExaminesTheTemplateAndItsAttachments()
+    {
+        Assert.False(CompactionPrompt.RequiresDefaultStructure("{{conversation}}", ["{{todos_section}}"]));
+        Assert.True(CompactionPrompt.RequiresDefaultStructure(CompactionPrompt.UserTemplate, []));
+        Assert.True(CompactionPrompt.RequiresDefaultStructure("{{conversation}}", ["{{OUTPUT_TEMPLATE}}"]));
+    }
+
+    [Fact]
     public void OutputTemplateText_ContainsStableRules()
     {
         var text = CompactionPrompt.OutputTemplateText;

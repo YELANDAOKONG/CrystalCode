@@ -54,32 +54,37 @@ public sealed class PursuePromptTests
     }
 
     [Fact]
-    public void Resolve_AttachmentsAppendToTheSystemTextOnly()
+    public void Resolve_AttachmentsAppendToTheMatchingMessage()
     {
         using var home = new TemporaryHome();
         using var workspace = new TemporaryWorkspace();
         var attachment = Path.Combine(home.Home.PromptAttachmentsDirectory, "extra");
         Write(attachment, "pursue.system.md", "EXTRA RULE");
-        Write(attachment, "pursue.user.md", "IGNORED USER");
+        Write(attachment, "pursue.user.md", "USER RULE for {{objective}}");
         Write(attachment, "prompt.json", "{ \"enabled\": true, \"order\": 0 }");
 
         var prompts = CreateStore(home).Load(workspace.Path);
         var context = PromptContext.InstructionsOnly(string.Empty);
         var system = prompts.ComposePursue(context);
+        var user = prompts.ComposeNamed(PromptNames.PursueUser, prompts.PursueUser,
+            new PromptBinding(Pursue: new PursuePromptContext("the task")));
 
         Assert.EndsWith("EXTRA RULE", system, StringComparison.Ordinal);
-        Assert.Equal(PursuePrompt.UserTemplate, prompts.PursueUser);
-        Assert.DoesNotContain("IGNORED USER", system, StringComparison.Ordinal);
+        Assert.EndsWith("USER RULE for the task", user, StringComparison.Ordinal);
+        Assert.DoesNotContain("USER RULE", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("EXTRA RULE", user, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void ComposePursue_BindsTheHostOwnedVerdictFormat()
+    public void ComposePursue_BindsTheVerdictFormatInTheTemplateAndAttachment()
     {
-        var prompts = new PromptSet("work", "plan", "review", string.Empty);
+        var prompts = new PromptSet("work", "plan", "review", string.Empty,
+            pursueAttachments: ["Additional format: {{verdict_format}}"]);
 
         var system = prompts.ComposePursue(PromptContext.InstructionsOnly(string.Empty));
 
         Assert.Contains(PursuePrompt.VerdictFormat, system, StringComparison.Ordinal);
+        Assert.EndsWith("Additional format: " + PursuePrompt.VerdictFormat, system, StringComparison.Ordinal);
         Assert.DoesNotContain("{{verdict_format}}", system, StringComparison.Ordinal);
     }
 

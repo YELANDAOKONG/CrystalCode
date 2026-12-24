@@ -808,6 +808,42 @@ public sealed class PromptStoreTests
         Assert.Equal($"Project Describe this {name}.", withoutAttachments.ComposeUser(null));
     }
 
+    [Theory]
+    [InlineData(PromptNames.ReviewUser)]
+    [InlineData(PromptNames.ReviewExtended)]
+    [InlineData(PromptNames.ReviewExtendedUser)]
+    [InlineData(PromptNames.Topic)]
+    [InlineData(PromptNames.PursueUser)]
+    [InlineData(PromptNames.PursueContinue)]
+    [InlineData(PromptNames.CompactionSystem)]
+    [InlineData(PromptNames.CompactionUser)]
+    public void Resolve_DiscoversAttachmentsWithOnlyOneNamedTemplate(string stem)
+    {
+        using var home = new TemporaryHome();
+        using var workspace = new TemporaryWorkspace();
+        var homeCopy = AttachmentDirectory(home.Home, "extra");
+        WritePrompt(homeCopy, "work.md", "Home work");
+        WriteManifest(homeCopy, enabled: true);
+        var projectCopy = ProjectAttachmentDirectory(workspace.Path, "extra");
+        WritePrompt(projectCopy, stem + ".txt", "Project attachment\n");
+        WriteManifest(projectCopy, enabled: false);
+        var store = CreateStore(home);
+
+        var resolution = store.Resolve(workspace.Path);
+        var entry = Assert.Single(resolution.Attachments);
+        Assert.Equal(PromptAttachmentSource.Workspace, entry.Source);
+        Assert.False(entry.Effective);
+        Assert.Empty(resolution.Prompts.WorkAttachments);
+        Assert.Empty(resolution.Prompts.AttachmentsFor(stem));
+
+        var forced = store.Resolve(workspace.Path, forcedAttachments: ["extra"]);
+        Assert.True(Assert.Single(forced.Attachments).Effective);
+        Assert.Equal("Project attachment\n", Assert.Single(forced.Prompts.AttachmentsFor(stem)));
+
+        var disabled = store.Resolve(workspace.Path, usePromptAttachments: false, forcedAttachments: ["extra"]);
+        Assert.Empty(disabled.Prompts.AttachmentsFor(stem));
+    }
+
     [Fact]
     public void Resolve_ExtendedReviewPromptsFollowSetThenHomeThenProject()
     {

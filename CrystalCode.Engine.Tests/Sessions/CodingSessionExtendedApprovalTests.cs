@@ -57,6 +57,35 @@ public sealed class CodingSessionExtendedApprovalTests
             harness.Observer.Events.OfType<ApprovalReviewing>().Select(item => item.Stage));
     }
 
+    [Theory]
+    [InlineData(true, "Fine.")]
+    [InlineData(false, "")]
+    public async Task Review_AttachmentsUseTheMatchingMessageAndVerdictVisibility(bool includePrimary, string rationale)
+    {
+        using var outside = new OutsideFile();
+        var work = new RoutedClient(Allow, ToolRound(outside.Path), TextRound("Read it."));
+        var primary = new RoutedClient(Allow);
+        var extended = new RoutedClient(Allow);
+        using var harness = Harness.Open(
+            Settings(extended: Extended().WithIncludePrimaryReview(includePrimary)),
+            new() { ["work"] = work, ["reviewer"] = primary, ["judge"] = extended });
+        var directory = Path.Combine(harness.Home.Home.PromptAttachmentsDirectory, "rules");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "prompt.json"), "{ \"enabled\": true }");
+        File.WriteAllText(Path.Combine(directory, "review.user.md"), "Primary [{{tool_name}}]");
+        File.WriteAllText(Path.Combine(directory, "review.extended.md"), "Extended system [{{mode}}]");
+        File.WriteAllText(Path.Combine(directory, "review.extended.user.md"), "Extended user [{{primary_review_rationale}}]");
+
+        await harness.RunTurnAsync("/promptattach reload");
+        await harness.RunTurnAsync("Read the outside file.");
+
+        Assert.EndsWith("Primary [read]", primary.LastUserText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Extended system", primary.LastSystemText, StringComparison.Ordinal);
+        Assert.EndsWith("Extended system [review]", extended.LastSystemText, StringComparison.Ordinal);
+        Assert.EndsWith($"Extended user [{rationale}]", extended.LastUserText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Primary [", extended.LastUserText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Review_ExtendedDenyRejectsTheCall()
     {

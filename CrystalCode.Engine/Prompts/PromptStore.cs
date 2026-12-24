@@ -171,15 +171,19 @@ public sealed class PromptStore
             usePromptAttachments,
             forcedAttachments,
             notes);
+        var namedAttachments = PromptNames.Overlay.ToImmutableDictionary(
+            name => name,
+            name => ReadAttachments(enabled.Active, name),
+            StringComparer.Ordinal);
         return new PromptResolution(
             new PromptSet(
                 work.Text,
                 plan.Text,
                 review.Text,
                 ReadInstructions(workspaceRoot, project, ruleFiles),
-                enabled.Work,
-                enabled.Plan,
-                enabled.Review,
+                namedAttachments[PromptNames.Work],
+                namedAttachments[PromptNames.Plan],
+                namedAttachments[PromptNames.Review],
                 topic.Text,
                 reviewUser.Text,
                 compactionSystem.Text,
@@ -187,17 +191,18 @@ public sealed class PromptStore
                 agentGeneral.Text,
                 agentWork.Text,
                 agentPlan.Text,
-                enabled.AgentGeneral,
-                enabled.AgentWork,
-                enabled.AgentPlan,
+                ReadAttachments(enabled.Active, Path.Combine(PromptNames.AgentsDirectory, PromptNames.AgentGeneral)),
+                ReadAttachments(enabled.Active, Path.Combine(PromptNames.AgentsDirectory, PromptNames.AgentWork)),
+                ReadAttachments(enabled.Active, Path.Combine(PromptNames.AgentsDirectory, PromptNames.AgentPlan)),
                 reviewExtended.Text,
                 reviewExtendedUser.Text,
                 pursueSystem.Text,
                 pursueUser.Text,
                 pursueContinue.Text,
-                enabled.Pursue)
+                namedAttachments[PromptNames.PursueSystem])
             {
-                ResourceDescriptions = ResolveResourceDescriptions(selection.Selected, project, enabled.Active)
+                NamedAttachments = namedAttachments,
+                ResourceDescriptions = ResolveResourceDescriptions(selection.Selected, project, namedAttachments)
             },
             selection.Effective,
             catalog.Names,
@@ -212,7 +217,7 @@ public sealed class PromptStore
     private ImmutableArray<ResourceDescriptionPrompt> ResolveResourceDescriptions(
         PromptSetDefinition? selected,
         CrystalHome project,
-        IReadOnlyList<PromptAttachmentDefinition> active)
+        ImmutableDictionary<string, ImmutableArray<string>> attachments)
     {
         var descriptions = ImmutableArray.CreateBuilder<ResourceDescriptionPrompt>(
             ResourceDescriptionPrompt.BuiltIns.Length);
@@ -220,20 +225,12 @@ public sealed class PromptStore
         {
             var system = ResolveNamed(prompt.SystemName, prompt.SystemTemplate, selected, project);
             var user = ResolveNamed(prompt.UserName, prompt.UserTemplate, selected, project);
-            var systemAttachments = new List<string>();
-            var userAttachments = new List<string>();
-            foreach (var attachment in active)
-            {
-                AddNamed(systemAttachments, attachment.Directory, prompt.SystemName);
-                AddNamed(userAttachments, attachment.Directory, prompt.UserName);
-            }
-
             descriptions.Add(prompt with
             {
                 SystemTemplate = system.Text,
                 UserTemplate = user.Text,
-                SystemAttachments = [.. systemAttachments],
-                UserAttachments = [.. userAttachments]
+                SystemAttachments = attachments[prompt.SystemName],
+                UserAttachments = attachments[prompt.UserName]
             });
         }
 
@@ -425,24 +422,6 @@ public sealed class PromptStore
             }
         }
 
-        var work = new List<string>();
-        var plan = new List<string>();
-        var review = new List<string>();
-        var pursue = new List<string>();
-        var agentGeneral = new List<string>();
-        var agentWork = new List<string>();
-        var agentPlan = new List<string>();
-        foreach (var definition in active)
-        {
-            AddNamed(work, definition.Directory, PromptNames.Work);
-            AddNamed(plan, definition.Directory, PromptNames.Plan);
-            AddNamed(review, definition.Directory, PromptNames.Review);
-            AddNamed(pursue, definition.Directory, PromptNames.PursueSystem);
-            AddAgent(agentGeneral, definition.Directory, PromptNames.AgentGeneral);
-            AddAgent(agentWork, definition.Directory, PromptNames.AgentWork);
-            AddAgent(agentPlan, definition.Directory, PromptNames.AgentPlan);
-        }
-
         var activeNames = new HashSet<string>(active.Select(item => item.Name), StringComparer.Ordinal);
         var entries = new List<PromptAttachmentEntry>();
         foreach (var definition in active)
@@ -460,7 +439,7 @@ public sealed class PromptStore
             entries.Add(Entry(definition, effective: false));
         }
 
-        return new AttachmentSelection(work, plan, review, agentGeneral, agentWork, agentPlan, pursue, active, entries);
+        return new AttachmentSelection(active, entries);
     }
 
     private static PromptAttachmentEntry Entry(PromptAttachmentDefinition definition, bool effective) =>
@@ -473,22 +452,19 @@ public sealed class PromptStore
             effective,
             definition.Manifest.Order);
 
-    private static void AddNamed(List<string> parts, string directory, string name)
+    private static ImmutableArray<string> ReadAttachments(IReadOnlyList<PromptAttachmentDefinition> active, string name)
     {
-        var text = PromptFiles.ReadAttachment(directory, name);
-        if (text is not null)
+        var parts = ImmutableArray.CreateBuilder<string>();
+        foreach (var attachment in active)
         {
-            parts.Add(text);
+            var text = PromptFiles.ReadAttachment(attachment.Directory, name);
+            if (text is not null)
+            {
+                parts.Add(text);
+            }
         }
-    }
 
-    private static void AddAgent(List<string> parts, string directory, string name)
-    {
-        var text = PromptFiles.ReadAgentAttachment(directory, name);
-        if (text is not null)
-        {
-            parts.Add(text);
-        }
+        return parts.ToImmutable();
     }
 
     private static List<string> NormalizeForced(IReadOnlyList<string>? names)
@@ -568,13 +544,6 @@ public sealed class PromptStore
         IReadOnlyList<PromptSetEntry> Entries);
 
     private sealed record AttachmentSelection(
-        IReadOnlyList<string> Work,
-        IReadOnlyList<string> Plan,
-        IReadOnlyList<string> Review,
-        IReadOnlyList<string> AgentGeneral,
-        IReadOnlyList<string> AgentWork,
-        IReadOnlyList<string> AgentPlan,
-        IReadOnlyList<string> Pursue,
         IReadOnlyList<PromptAttachmentDefinition> Active,
         IReadOnlyList<PromptAttachmentEntry> Entries);
 }

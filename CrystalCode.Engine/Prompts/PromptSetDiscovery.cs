@@ -58,8 +58,7 @@ internal sealed class PromptSetDiscovery
                     name,
                     "Prompt set",
                     notes,
-                    out var manifest,
-                    anyNamedPrompt: true)
+                    out var manifest)
                 || manifest is null)
             {
                 continue;

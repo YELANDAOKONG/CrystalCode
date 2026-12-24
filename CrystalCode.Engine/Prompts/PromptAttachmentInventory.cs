@@ -252,21 +252,27 @@ public static class PromptAttachmentInventory
                 return false;
             }
         }
-        else if (projectExists)
-        {
-            directory = projectDirectory;
-        }
-        else if (homeExists)
-        {
-            directory = homeDirectory;
-        }
         else
         {
-            error = $"Prompt attachment '{normalized}' was not found.";
-            return false;
+            var project = new CrystalHome(Path.Combine(workspaceRoot, PromptStore.ProjectDirectoryName));
+            var catalog = new PromptAttachmentDiscovery().Collect(home, project, []);
+            if (catalog.TryGet(normalized, out var definition))
+            {
+                directory = definition.Directory;
+                return true;
+            }
+
+            if (!projectExists && !homeExists)
+            {
+                error = $"Prompt attachment '{normalized}' was not found.";
+                return false;
+            }
+
+            // Report the invalid entry when neither source has a usable copy.
+            directory = projectExists ? projectDirectory : homeDirectory;
         }
 
-        return PromptManifestFile.TryRead(directory, out _, out error);
+        return PromptManifestDirectory.TryRead(directory, out _, out error);
     }
 
     private static string ProjectRoot(string workspaceRoot) =>
@@ -308,12 +314,7 @@ public static class PromptAttachmentInventory
             return Problem(name, source, path, "directory name is invalid.");
         }
 
-        if (!PromptManifestDirectory.HasPrompt(directory))
-        {
-            return Problem(name, source, path, "no prompt files were found.");
-        }
-
-        if (!PromptManifestFile.TryRead(directory, out var manifest, out var error) || manifest is null)
+        if (!PromptManifestDirectory.TryRead(directory, out var manifest, out var error) || manifest is null)
         {
             return Problem(name, source, path, error);
         }

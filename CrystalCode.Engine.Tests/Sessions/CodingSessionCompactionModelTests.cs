@@ -295,6 +295,11 @@ public sealed class CodingSessionCompactionModelTests
         var work = new SummaryClient(TextRound("Hello."));
         using var home = new TemporaryHome();
         using var workspace = new TemporaryWorkspace();
+        var directory = Path.Combine(home.Home.PromptAttachmentsDirectory, "summary");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "prompt.json"), "{ \"enabled\": true }");
+        File.WriteAllText(Path.Combine(directory, "compaction.system.md"), "Summary system [{{mode}}]");
+        File.WriteAllText(Path.Combine(directory, "compaction.user.md"), "Summary user: {{conversation}}");
         var observer = new RecordingSessionObserver();
         var session = Open(
             Settings().WithCompactionModel(new CompactionModelSettings(false, "scripted", "summarizer")),
@@ -321,7 +326,14 @@ public sealed class CodingSessionCompactionModelTests
         await session.SubmitAsync("/compact full", CancellationToken.None);
 
         Assert.Equal(1, work.CompleteCount);
-        Assert.Contains("only", ((ChatMessage)work.LastComplete!.Items[^1]).Text, StringComparison.Ordinal);
+        var messages = work.LastComplete!.Items.OfType<ChatMessage>().ToArray();
+        Assert.EndsWith("Summary system [compaction]", messages[0].Text, StringComparison.Ordinal);
+        var user = messages[^1].Text;
+        var parts = user.Split("Summary user:", StringSplitOptions.None);
+        Assert.Equal(2, parts.Length);
+        Assert.Contains("only", parts[0], StringComparison.Ordinal);
+        Assert.Contains("only", parts[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("{{conversation}}", user, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -83,10 +83,10 @@ public sealed record PromptSet
     /// <summary>Checker system template. Prompt attachments append to it.</summary>
     public string PursueSystem { get; }
 
-    /// <summary>Checker user template. Prompt attachments do not append to it.</summary>
+    /// <summary>Checker user template.</summary>
     public string PursueUser { get; }
 
-    /// <summary>Continuation message template. Prompt attachments do not append to it.</summary>
+    /// <summary>Continuation message template.</summary>
     public string PursueContinue { get; }
 
     public IReadOnlyList<string> PursueAttachments { get; }
@@ -94,7 +94,7 @@ public sealed record PromptSet
     public string ReviewUser { get; }
 
     /// <summary>
-    /// Extended approval system template. Prompt attachments do not append to it.
+    /// Extended approval system template.
     /// </summary>
     public string ReviewExtended { get; }
 
@@ -103,6 +103,9 @@ public sealed record PromptSet
     public string CompactionSystem { get; }
 
     public string CompactionUser { get; }
+
+    internal ImmutableDictionary<string, ImmutableArray<string>> NamedAttachments { get; init; } =
+        ImmutableDictionary<string, ImmutableArray<string>>.Empty;
 
     internal ImmutableArray<ResourceDescriptionPrompt> ResourceDescriptions { get; init; } =
         ResourceDescriptionPrompt.BuiltIns;
@@ -138,16 +141,19 @@ public sealed record PromptSet
         AppendAttachments(PromptBinder.Apply(Review, context, placeholders), ReviewAttachments, context, placeholders);
 
     public string ComposePursue(PromptContext context, PluginPlaceholderTable? placeholders = null) =>
-        AppendAttachments(
-            PromptBinder.Apply(
-                PursueSystem,
-                new PromptBinding(Session: context, Placeholders: placeholders, Pursue: new PursuePromptContext(string.Empty))),
+        ComposeWithAttachments(
+            PursueSystem,
             PursueAttachments,
-            context,
-            placeholders);
+            new PromptBinding(Session: context, Placeholders: placeholders, Pursue: new PursuePromptContext(string.Empty)));
 
     public string ComposeReviewExtended(PromptContext context, PluginPlaceholderTable? placeholders = null) =>
-        PromptBinder.Apply(ReviewExtended, context, placeholders);
+        ComposeNamed(PromptNames.ReviewExtended, ReviewExtended, new PromptBinding(context, Placeholders: placeholders));
+
+    internal ImmutableArray<string> AttachmentsFor(string name) =>
+        NamedAttachments.TryGetValue(name, out var attachments) ? attachments : [];
+
+    internal string ComposeNamed(string name, string template, PromptBinding binding) =>
+        ComposeWithAttachments(template, AttachmentsFor(name), binding);
 
     public string ComposeAgentGeneral(PromptContext context, PluginPlaceholderTable? placeholders = null) =>
         AppendAttachments(

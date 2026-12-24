@@ -7,17 +7,9 @@ internal static class PromptManifestDirectory
         string name,
         string kind,
         IList<string> notes,
-        out PromptManifest? manifest,
-        bool anyNamedPrompt = false)
+        out PromptManifest? manifest)
     {
-        manifest = null;
-        if (!(anyNamedPrompt ? HasNamedPrompt(directory) : HasPrompt(directory)))
-        {
-            notes.Add($"{kind} '{name}' was skipped: no prompt files were found.");
-            return false;
-        }
-
-        if (!PromptManifestFile.TryRead(directory, out manifest, out var error))
+        if (!TryRead(directory, out manifest, out var error))
         {
             notes.Add($"{kind} '{name}' was skipped: {error}");
             return false;
@@ -26,15 +18,17 @@ internal static class PromptManifestDirectory
         return true;
     }
 
-    public static bool HasPrompt(string directory) =>
-        PromptFiles.ReadNamed(directory, PromptNames.Work) is not null
-        || PromptFiles.ReadNamed(directory, PromptNames.Plan) is not null
-        || PromptFiles.ReadNamed(directory, PromptNames.Review) is not null
-        || PromptFiles.ReadNamed(directory, PromptNames.PursueSystem) is not null
-        || ResourceDescriptionPrompt.BuiltIns.Any(prompt =>
-            PromptFiles.ReadNamed(directory, prompt.SystemName) is not null
-            || PromptFiles.ReadNamed(directory, prompt.UserName) is not null)
-        || HasAgentPrompt(directory);
+    public static bool TryRead(string directory, out PromptManifest? manifest, out string error)
+    {
+        if (!HasNamedPrompt(directory))
+        {
+            manifest = null;
+            error = "no prompt files were found.";
+            return false;
+        }
+
+        return PromptManifestFile.TryRead(directory, out manifest, out error);
+    }
 
     public static bool HasNamedPrompt(string directory)
     {
@@ -49,7 +43,7 @@ internal static class PromptManifestDirectory
         return HasAgentPrompt(directory);
     }
 
-    public static bool HasAgentPrompt(string directory)
+    private static bool HasAgentPrompt(string directory)
     {
         foreach (var name in PromptNames.Agents)
         {

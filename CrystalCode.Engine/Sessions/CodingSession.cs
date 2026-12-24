@@ -334,17 +334,15 @@ public sealed class CodingSession : ITurnObserver
                         WithModelHooks(summaryClient, PluginModelPurpose.Compaction), _sharedBudget, observer);
                     var compactor = new ContextCompactor(budgeted, _settings.Retry.ToOptions(),
                         observer.OnRetry,
-                        systemText: () => CompactionPrompt.ComposeSystem(facts.WithMode("compaction"),
-                            _placeholders, _prompts.CompactionSystem),
+                        systemText: () => ComposeCompactionSystem(facts),
                         reportResponse: (response, _) =>
                         {
                             observer.RecordSummary(response.Usage);
                             return Task.CompletedTask;
                         },
-                        userText: (conversation, todoText, prior) => CompactionPrompt.UserText(conversation, todoText, prior,
-                            CurrentPromptBinding(facts.WithMode("compaction")), _prompts.CompactionUser),
+                        userText: (conversation, todoText, prior) => ComposeCompactionUser(conversation, todoText, prior, facts),
                         reasoning: summarySelection.ThinkingEffort.ToReasoningOptions(summarySelection.ActiveModel),
-                        requireDefaultStructure: () => CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser));
+                        requireDefaultStructure: RequiresCompactionStructure);
                     var compacted = await compactor.CompactAsync(context, todos.Format(), compactionLimits, token);
                     if (!compacted.Compacted || TokenEstimator.Items(compacted.Transcript) >= TokenEstimator.Items(context))
                     {
@@ -7456,7 +7454,8 @@ public sealed class CodingSession : ITurnObserver
             request => ApprovalReviewPrompt.UserText(
                 request,
                 CurrentPromptBinding(CurrentPromptContext().WithMode("review")),
-                _prompts.ReviewUser),
+                _prompts.ReviewUser,
+                _prompts.AttachmentsFor(PromptNames.ReviewUser)),
             _settings.ApprovalRetry.ToOptions());
         var policy = new ApprovalPolicy(
             _approval,
@@ -8557,7 +8556,8 @@ public sealed class CodingSession : ITurnObserver
                 request => ExtendedApprovalPrompt.UserText(
                     request,
                     CurrentPromptBinding(CurrentPromptContext().WithMode("review")),
-                    _prompts.ReviewExtendedUser),
+                    _prompts.ReviewExtendedUser,
+                    _prompts.AttachmentsFor(PromptNames.ReviewExtendedUser)),
                 _settings.ApprovalRetry.ToOptions(),
                 "The extended approval reviewer"),
             extended.Trigger,
@@ -8608,7 +8608,8 @@ public sealed class CodingSession : ITurnObserver
             return;
         }
 
-        var system = PromptBinder.Apply(_prompts.Topic, CurrentPromptContext().WithMode("topic"), _placeholders);
+        var system = _prompts.ComposeNamed(PromptNames.Topic, _prompts.Topic,
+            CurrentPromptBinding(CurrentPromptContext().WithMode("topic")));
         var request = new ChatRequest(
             [new ChatMessage(ChatRole.System, system), new ChatMessage(ChatRole.User, TopicNamingPrompt.UserText(conversation))],
             [],
@@ -9979,7 +9980,8 @@ public sealed class CodingSession : ITurnObserver
                 ? "unlimited"
                 : remainingContinuations.ToString(CultureInfo.InvariantCulture),
             Resumed: resumed ? "yes" : string.Empty);
-        var text = PromptBinder.Apply(
+        var text = _prompts.ComposeNamed(
+            PromptNames.PursueContinue,
             _prompts.PursueContinue,
             new PromptBinding(Session: CurrentPromptContext(), Placeholders: _placeholders, Pursue: context));
         return new ChatMessage(ChatRole.User, PursuePrompt.ContinuationMarker + "\n" + text);
@@ -10005,7 +10007,8 @@ public sealed class CodingSession : ITurnObserver
         var context = CurrentPromptContext().WithMode("pursue");
         var system = _prompts.ComposePursue(context, _placeholders);
         var marker = Guid.NewGuid().ToString("N");
-        var userParts = PromptBinder.Apply(
+        var userParts = _prompts.ComposeNamed(
+            PromptNames.PursueUser,
             _prompts.PursueUser,
             new PromptBinding(
                 Session: context,
@@ -10013,7 +10016,7 @@ public sealed class CodingSession : ITurnObserver
                 Pursue: new PursuePromptContext(state.Objective, marker, CurrentModeName())))
             .Split(marker, StringSplitOptions.None);
 
-        // Use the bound template so repeated conversation placeholders share the input budget.
+        // Repeated conversation placeholders in the template and its attachments share the input budget.
         var reserve = Math.Min(PursueOutputReserveTokens, selected.ContextWindow / 4);
         var available = ((long)selected.ContextWindow - reserve) * 3 - system.Length
             - userParts.Sum(part => (long)part.Length);
@@ -10149,7 +10152,7 @@ public sealed class CodingSession : ITurnObserver
         }
 
         var limits = LimitsFor(checker, summarySelection);
-        var facts = CurrentPromptContext().WithMode("compaction");
+        var facts = CurrentPromptContext();
         IStreamingChatClient? summaryClient = null;
         try
         {
@@ -10160,7 +10163,7 @@ public sealed class CodingSession : ITurnObserver
                 budgeted,
                 _settings.Retry.ToOptions(),
                 attempt => Publish(new RetryScheduled(attempt)),
-                systemText: () => CompactionPrompt.ComposeSystem(facts, _placeholders, _prompts.CompactionSystem),
+                systemText: () => ComposeCompactionSystem(facts),
                 reportResponse: (response, _) =>
                 {
                     lock (_usageGate)
@@ -10171,10 +10174,9 @@ public sealed class CodingSession : ITurnObserver
 
                     return Task.CompletedTask;
                 },
-                userText: (conversation, todoText, prior) => CompactionPrompt.UserText(
-                    conversation, todoText, prior, CurrentPromptBinding(facts), _prompts.CompactionUser),
+                userText: (conversation, todoText, prior) => ComposeCompactionUser(conversation, todoText, prior, facts),
                 reasoning: summarySelection.ThinkingEffort.ToReasoningOptions(summarySelection.ActiveModel),
-                requireDefaultStructure: () => CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser));
+                requireDefaultStructure: RequiresCompactionStructure);
             var result = await compactor.CompactAsync(transcript, string.Empty, limits, cancellationToken);
             return result.Compacted ? result.Transcript : null;
         }
@@ -10610,12 +10612,7 @@ public sealed class CodingSession : ITurnObserver
             client,
             _settings.Retry.ToOptions(),
             attempt => Publish(new RetryScheduled(attempt)),
-            () => ApplyPluginPrompt(
-                CompactionPrompt.ComposeSystem(
-                    CurrentPromptContext().WithMode("compaction"),
-                    _placeholders,
-                    _prompts.CompactionSystem),
-                "compaction"),
+            () => ApplyPluginPrompt(ComposeCompactionSystem(CurrentPromptContext()), "compaction"),
             (phase, text) => _hooks.FinishCompaction(phase, text),
             (items, token) => _hooks.PrepareModelAsync(
                 PluginModelPurpose.Compaction,
@@ -10627,14 +10624,20 @@ public sealed class CodingSession : ITurnObserver
                 PluginModelPurpose.Compaction,
                 response,
                 token),
-            (conversation, todos, previous) => CompactionPrompt.UserText(
-                conversation,
-                todos,
-                previous,
-                CurrentPromptBinding(CurrentPromptContext().WithMode("compaction")),
-                _prompts.CompactionUser),
+            (conversation, todos, previous) => ComposeCompactionUser(conversation, todos, previous, CurrentPromptContext()),
             reasoning,
-            () => CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser));
+            RequiresCompactionStructure);
+
+    private string ComposeCompactionSystem(PromptContext facts) =>
+        _prompts.ComposeNamed(PromptNames.CompactionSystem, _prompts.CompactionSystem,
+            CurrentPromptBinding(facts.WithMode("compaction")));
+
+    private string ComposeCompactionUser(string conversation, string todos, string? previous, PromptContext facts) =>
+        CompactionPrompt.UserText(conversation, todos, previous, CurrentPromptBinding(facts.WithMode("compaction")),
+            _prompts.CompactionUser, _prompts.AttachmentsFor(PromptNames.CompactionUser));
+
+    private bool RequiresCompactionStructure() =>
+        CompactionPrompt.RequiresDefaultStructure(_prompts.CompactionUser, _prompts.AttachmentsFor(PromptNames.CompactionUser));
 
     /// <summary>
     /// Collects the finished turn: records its transcript, compacts when over

@@ -23,7 +23,13 @@ public sealed class CodingSessionTopicTests
     {
         var model = new ScriptedStreamingClient(Text("Done."), Text("\"Fix the login redirect.\""), Text("Again."));
         var settings = Settings().WithTopicModel(new TopicModelSettings(true));
-        using var headless = new HeadlessSession(model, settings: settings);
+        using var headless = new HeadlessSession(model, settings: settings, prepare: (home, _) =>
+        {
+            var directory = Path.Combine(home.PromptAttachmentsDirectory, "titles");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "prompt.json"), "{ \"enabled\": true }");
+            File.WriteAllText(Path.Combine(directory, "topic.md"), "Title attachment [{{mode}}]");
+        });
         await headless.Session.StartAsync(CancellationToken.None);
 
         await headless.RunTurnAsync("The login page redirects twice.");
@@ -33,7 +39,9 @@ public sealed class CodingSessionTopicTests
         var request = model.LastRequest!;
         Assert.Empty(request.Tools);
         Assert.Contains("concise topic name", ((ChatMessage)request.Items[0]).Text, StringComparison.Ordinal);
+        Assert.EndsWith("Title attachment [topic]", ((ChatMessage)request.Items[0]).Text, StringComparison.Ordinal);
         Assert.Contains("The login page redirects twice.", ((ChatMessage)request.Items[1]).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Title attachment", ((ChatMessage)request.Items[1]).Text, StringComparison.Ordinal);
         var saved = headless.ReadSaved();
         Assert.Equal("Fix the login redirect", saved.Topic);
         Assert.Equal("model", saved.TopicSource);
