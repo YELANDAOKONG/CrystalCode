@@ -239,6 +239,22 @@ public sealed class DiskSettingsStoreTests
     }
 
     [Fact]
+    public void Save_RoundTripsSummaryOutputTokens()
+    {
+        using var root = new TemporaryHome();
+        var store = new DiskSettingsStore(root.Home);
+        var settings = store.LoadOrCreate();
+
+        store.Save(settings.WithSummaryOutputTokens(32_000));
+
+        Assert.Equal(32_000, store.Load().SummaryOutputTokens);
+        Assert.Contains("summaryOutputTokens", File.ReadAllText(root.Home.ConfigPath), StringComparison.Ordinal);
+
+        store.Save(settings);
+        Assert.DoesNotContain("summaryOutputTokens", File.ReadAllText(root.Home.ConfigPath), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Load_RejectsRepeatedProviderKeyInJsoncProvidersFile()
     {
         using var root = new TemporaryHome();

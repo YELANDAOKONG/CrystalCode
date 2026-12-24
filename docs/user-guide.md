@@ -239,7 +239,10 @@ were passed. It does not write the other flags above. Only one of `--plan`,
 The first run creates `~/.crystal` (or `--home` / `CRYSTAL_HOME`) and
 writes a starter `config.json` if one is missing. Defaults are
 provider `deepseek`, model `deepseek-flash`, approval `default`,
-and compaction at 80% of the selected model's `contextWindow`.
+compaction at 80% of the selected model's `contextWindow`, and a maximum
+summary output of 24,576 tokens. Set `summaryOutputTokens` in `config.json` to
+change the summary output ceiling; the effective value is also capped by the
+summary model and context window.
 
 The first interactive launch in a directory asks whether you trust it
 when `workspaceTrust` is on (the default). Inside a git repository the

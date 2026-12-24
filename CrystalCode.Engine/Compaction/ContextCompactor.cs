@@ -120,7 +120,7 @@ public sealed class ContextCompactor
         if (split.Head.Count == 0)
         {
             return prunedChanged
-                ? new CompactionOutcome(pruned, CompactionKind.Applied)
+                ? new CompactionOutcome(pruned, CompactionKind.Pruned)
                 : new CompactionOutcome(transcript, CompactionKind.Unchanged);
         }
 
@@ -255,7 +255,7 @@ public sealed class ContextCompactor
         IReadOnlyList<ChatItem> pruned,
         bool prunedChanged) =>
         prunedChanged
-            ? new CompactionOutcome(pruned, CompactionKind.Applied)
+            ? new CompactionOutcome(pruned, CompactionKind.Pruned)
             : new CompactionOutcome(pruned, CompactionKind.Exhausted);
 
     private static IReadOnlyList<ChatItem> Rebuild(

@@ -1,11 +1,13 @@
 namespace CrystalCode.Engine.Compaction;
 
 /// <summary>
-/// Whether compaction changed the transcript, found nothing to fold, or could not reduce further.
+/// Whether compaction wrote a summary, only pruned old tool output, found nothing to fold, or could not reduce further.
 /// </summary>
 public sealed record CompactionKind
 {
     public static CompactionKind Applied { get; } = new("applied");
+
+    public static CompactionKind Pruned { get; } = new("pruned");
 
     public static CompactionKind Unchanged { get; } = new("unchanged");
 

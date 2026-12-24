@@ -89,6 +89,8 @@ internal sealed class SettingsDocument
 
     public double? CompactionThreshold { get; set; }
 
+    public int? SummaryOutputTokens { get; set; }
+
     public int? ReservedOutputTokens { get; set; }
 
     public bool? ShowCompactionSummary { get; set; }

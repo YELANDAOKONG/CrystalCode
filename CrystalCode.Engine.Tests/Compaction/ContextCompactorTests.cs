@@ -350,16 +350,52 @@ public sealed class ContextCompactorTests
     }
 
     [Fact]
+    public async Task CompactAsync_WhenPromptExceedsBudgetAfterPruning_DoesNotReportSummaryApplied()
+    {
+        var client = new FixedChatClient(StructuredSummary("Must not be used."));
+        var compactor = new ContextCompactor(client);
+        var transcript = new List<ChatItem>
+        {
+            new ChatMessage(ChatRole.System, "work"),
+            new ChatMessage(ChatRole.User, "first"),
+            JsonToolCall("1", "read", "{}"),
+            new ToolResult("1", new string('x', 200_000)),
+            new ChatMessage(ChatRole.Assistant, "read complete"),
+            new ChatMessage(ChatRole.User, new string('y', 50_000)),
+            new ChatMessage(ChatRole.Assistant, "continue"),
+            new ChatMessage(ChatRole.User, "third"),
+            new ChatMessage(ChatRole.Assistant, "finished")
+        };
+
+        var outcome = await compactor.CompactAsync(
+            transcript,
+            "No todos.",
+            new CompactionLimits(4_096, tailBudget: 0),
+            scope: CompactionScope.Everything);
+
+        Assert.Equal(CompactionKind.Pruned, outcome.Kind);
+        Assert.Null(outcome.Summary);
+        Assert.Null(client.LastRequest);
+        Assert.Contains(outcome.Transcript, item => item is ToolResult { Text: ContextCompactor.OmittedResultText });
+    }
+
+    [Fact]
     public void SummaryPromptBudget_ScalesWithTheWindow()
     {
         var wide = new CompactionLimits(200_000);
-        var cappedWriter = new CompactionLimits(200_000, maxTokens: 24_000);
+        var configured = new CompactionLimits(200_000, summaryOutputTokens: 40_000);
+        var cappedWriter = new CompactionLimits(200_000, maxTokens: 24_000, summaryOutputTokens: 32_000);
         var small = new CompactionLimits(8_000);
 
-        Assert.Equal(40_000, wide.SummaryOutputCap());
-        Assert.Equal(160_000, wide.SummaryPromptBudget());
+        Assert.Equal(CompactionLimits.DefaultSummaryOutputTokens, wide.SummaryOutputCap());
+        Assert.Equal(175_424, wide.SummaryPromptBudget());
+        Assert.Equal(40_000, configured.SummaryOutputCap());
+        Assert.Equal(160_000, configured.SummaryPromptBudget());
         Assert.Equal(24_000, cappedWriter.SummaryOutputCap());
         Assert.Equal(176_000, cappedWriter.SummaryPromptBudget());
+        var oneMillionOutputCap = new CompactionLimits(272_000, maxTokens: 1_000_000);
+        Assert.Equal(24_576, oneMillionOutputCap.SummaryOutputCap());
+        Assert.Equal(247_424, oneMillionOutputCap.SummaryPromptBudget());
         // A small window caps the summary below half the window so the result
         // still fits under the compact limit.
         Assert.Equal(1_500, small.SummaryOutputCap());
@@ -422,7 +458,8 @@ public sealed class ContextCompactorTests
             maxTokens: 1_024,
             summaryWindow: 200_000,
             summaryMaxTokens: 128_000,
-            useSummaryMaxTokens: true);
+            useSummaryMaxTokens: true,
+            summaryOutputTokens: 128_000);
         Assert.Equal(4_096, summarizer.SummaryOutputCap());
         Assert.Equal(40_000, wideWriter.SummaryOutputCap());
 

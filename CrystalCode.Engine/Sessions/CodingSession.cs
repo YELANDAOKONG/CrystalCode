@@ -6456,7 +6456,8 @@ public sealed class CodingSession : ITurnObserver
             summaryWindow: writer.Window,
             reservedOutputTokens: settings.ReservedOutputTokens,
             summaryMaxTokens: writer.MaxTokens,
-            useSummaryMaxTokens: writer.UseMaxTokens);
+            useSummaryMaxTokens: writer.UseMaxTokens,
+            summaryOutputTokens: settings.SummaryOutputTokens);
     }
 
     private async Task CompactForcedAsync(CompactionScope scope, CancellationToken cancellationToken)
@@ -6526,7 +6527,7 @@ public sealed class CodingSession : ITurnObserver
                 _contextAnchor))
         {
             return changed
-                ? new CompactionOutcome([.. current], CompactionKind.Applied)
+                ? new CompactionOutcome([.. current], CompactionKind.Pruned)
                 : new CompactionOutcome(transcript, CompactionKind.Unchanged);
         }
 
@@ -6600,11 +6601,11 @@ public sealed class CodingSession : ITurnObserver
             _compacting = false;
         }
 
-        if (outcome.Kind == CompactionKind.Applied)
+        if (outcome.Kind == CompactionKind.Applied || outcome.Kind == CompactionKind.Pruned)
         {
             _events.RecordCompaction(TokenEstimator.Items(transcript), TokenEstimator.Items(outcome.Transcript));
-            // The retained tail can keep the anchored item, but the report
-            // counted text that is now folded into the summary.
+            // The retained tail can keep the anchor even though compaction or
+            // pruning reduced the context counted by the report.
             _contextAnchor = null;
             var summary = string.IsNullOrWhiteSpace(outcome.Summary) ? null : outcome.Summary;
             var printSummary = ShouldPrintSummary(manual) && summary is not null;
@@ -6631,8 +6632,11 @@ public sealed class CodingSession : ITurnObserver
             }
 
             PublishChangedChrome();
-            Note("Compacted context");
-            Publish(new CompactionFinished(compactionId, "completed", summary, printSummary));
+            var status = outcome.Kind == CompactionKind.Applied ? "completed" : "pruned";
+            Note(outcome.Kind == CompactionKind.Applied
+                ? "Compacted context"
+                : "Pruned old tool outputs; no summary generated");
+            Publish(new CompactionFinished(compactionId, status, summary, printSummary));
             if (printSummary)
             {
                 Note(outcome.Summary!);
@@ -10977,7 +10981,7 @@ public sealed class CodingSession : ITurnObserver
             _todos.Format(),
             CurrentLimits(),
             cancellationToken);
-        if (outcome.Kind == CompactionKind.Applied)
+        if (outcome.Kind == CompactionKind.Applied || outcome.Kind == CompactionKind.Pruned)
         {
             conversation = outcome.Transcript;
         }

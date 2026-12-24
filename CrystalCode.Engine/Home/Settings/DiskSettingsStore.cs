@@ -241,6 +241,7 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
             nativeToolScopes: document.NativeToolScopes,
             showRawHookNotices: document.ShowRawHookNotices ?? defaults.ShowRawHookNotices,
             showPromptStartupNotices: document.ShowPromptStartupNotices ?? defaults.ShowPromptStartupNotices,
+            summaryOutputTokens: document.SummaryOutputTokens ?? defaults.SummaryOutputTokens,
             persistentDisabledBuiltInTools: ReadDisabledBuiltInTools(document.DisabledBuiltInTools),
             mcp: document.Mcp ?? defaults.Mcp,
             mcpToolApproval: mcpToolApproval,
@@ -410,6 +411,9 @@ public sealed class DiskSettingsStore : ISettingsStore, ISettingsUpdater
                 : [.. settings.StatusLine.DropOrder],
             StatusLineTitleCase = settings.StatusLine.TitleCase ? null : false,
             CompactionThreshold = settings.CompactionThreshold,
+            SummaryOutputTokens = settings.SummaryOutputTokens == HarnessSettings.DefaultSummaryOutputTokens
+                ? null
+                : settings.SummaryOutputTokens,
             ReservedOutputTokens = settings.ReservedOutputTokens,
             ShowCompactionSummary = settings.ShowCompactionSummary ? null : false,
             ShowAutomaticCompactionSummary = settings.ShowAutomaticCompactionSummary ? true : null,

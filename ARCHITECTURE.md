@@ -1520,6 +1520,12 @@ and command errors remain transient.
 whether a front end draws the summary when it is written:
 `CompactionFinished` carries the summary and a `Shown` flag. Side questions
 skip archived summaries that follow a turn.
+Summary output is limited by the configurable `summaryOutputTokens` setting
+(default 24,576), the selected writer's declared output limit, and the effective
+summary window. A model's maximum output is not treated as its context window.
+Compaction events distinguish a generated summary (`completed`) from pruning
+old tool output without a summary (`pruned`); only the former is reported as
+`Compacted context` and appended to the archive.
 Images stay when either transcript still mentions them. `/clear` drops both.
 
 The composer stays open while a turn runs. Enter with text enqueues a

@@ -7,6 +7,8 @@ namespace CrystalCode.Engine.Compaction;
 /// </summary>
 public sealed record CompactionLimits
 {
+    public const int DefaultSummaryOutputTokens = 24_576;
+
     public const int MinPreserveRecentTokens = 2_000;
 
     public const int MaxPreserveRecentTokens = 32_000;
@@ -19,7 +21,8 @@ public sealed record CompactionLimits
         int? summaryWindow = null,
         int? reservedOutputTokens = null,
         int? summaryMaxTokens = null,
-        bool useSummaryMaxTokens = false)
+        bool useSummaryMaxTokens = false,
+        int summaryOutputTokens = DefaultSummaryOutputTokens)
     {
         if (contextWindow <= 0)
         {
@@ -77,6 +80,14 @@ public sealed record CompactionLimits
                 "Summary maximum token count must be positive.");
         }
 
+        if (summaryOutputTokens <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(summaryOutputTokens),
+                summaryOutputTokens,
+                "Summary output token limit must be positive.");
+        }
+
         ContextWindow = contextWindow;
         MaxTokens = maxTokens;
         Threshold = threshold;
@@ -85,6 +96,7 @@ public sealed record CompactionLimits
         ReservedOutputTokens = reservedOutputTokens;
         SummaryMaxTokens = summaryMaxTokens;
         UseSummaryMaxTokens = useSummaryMaxTokens;
+        SummaryOutputTokens = summaryOutputTokens;
     }
 
     public int ContextWindow { get; }
@@ -112,6 +124,8 @@ public sealed record CompactionLimits
     public int? SummaryMaxTokens { get; }
 
     public bool UseSummaryMaxTokens { get; }
+
+    public int SummaryOutputTokens { get; }
 
     public int ResolveTailBudget()
     {
@@ -149,7 +163,8 @@ public sealed record CompactionLimits
             MaxTokens,
             ReservedOutputTokens);
         var output = Math.Max(1, Math.Min(window / 2, ceiling / 4));
-        return writerCap is int cap ? Math.Min(cap, output) : output;
+        var configuredCap = Math.Min(SummaryOutputTokens, output);
+        return writerCap is int cap ? Math.Min(cap, configuredCap) : configuredCap;
     }
 
     public int SummaryPromptBudget() =>

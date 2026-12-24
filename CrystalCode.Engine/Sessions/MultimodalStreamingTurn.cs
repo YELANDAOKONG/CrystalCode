@@ -130,7 +130,7 @@ public sealed class MultimodalStreamingTurn
                             transcript);
                     }
 
-                    if (compacted.Kind == CompactionKind.Applied)
+                    if (compacted.Kind == CompactionKind.Applied || compacted.Kind == CompactionKind.Pruned)
                     {
                         transcript.Clear();
                         transcript.AddRange(compacted.Transcript);

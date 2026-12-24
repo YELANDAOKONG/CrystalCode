@@ -61,6 +61,16 @@ public sealed class HarnessSettingsTests
     }
 
     [Fact]
+    public void SummaryOutputTokens_DefaultsTo24576AndSurvivesSettingsCopies()
+    {
+        var settings = HarnessSettings.CreateDefault();
+
+        Assert.Equal(24_576, settings.SummaryOutputTokens);
+        Assert.Equal(32_000, settings.WithSummaryOutputTokens(32_000).WithShowCompactionSummary(false).SummaryOutputTokens);
+        Assert.Throws<ArgumentOutOfRangeException>(() => settings.WithSummaryOutputTokens(0));
+    }
+
+    [Fact]
     public void OutputTokenCap_ReplacesTheFittedCapAndStaysOnCopies()
     {
         var settings = HarnessSettings.CreateDefault();

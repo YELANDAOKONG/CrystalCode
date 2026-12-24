@@ -774,11 +774,14 @@ internal sealed class SessionUpdates
             });
         }
 
-        // "unchanged" found nothing to fold: ACP's nearest status is completed.
+        // Pruning and an unchanged context are completed maintenance operations
+        // in ACP; their distinct engine status is preserved only in _meta.
         Update("compaction_update", "CompactionFinished", writer =>
         {
             writer.WriteString("compactionId", finished.Id);
-            writer.WriteString("status", finished.Status == "unchanged" ? "completed" : finished.Status);
+            writer.WriteString(
+                "status",
+                finished.Status is "unchanged" or "pruned" ? "completed" : finished.Status);
         }, crystal => crystal.WriteString("status", finished.Status));
     }
 

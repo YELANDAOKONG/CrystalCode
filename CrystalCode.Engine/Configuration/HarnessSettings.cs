@@ -25,6 +25,8 @@ public sealed record HarnessSettings
 
     public const bool DefaultShowAutomaticCompactionSummary = false;
 
+    public const int DefaultSummaryOutputTokens = CompactionLimits.DefaultSummaryOutputTokens;
+
     public const bool DefaultShowPromptStartupNotices = true;
 
     public const bool DefaultSkills = true;
@@ -137,7 +139,8 @@ public sealed record HarnessSettings
         bool showRawHookNotices = true,
         EstimatorSelection? tokenEstimator = null,
         IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null,
-        bool showPromptStartupNotices = DefaultShowPromptStartupNotices)
+        bool showPromptStartupNotices = DefaultShowPromptStartupNotices,
+        int? summaryOutputTokens = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -181,6 +184,14 @@ public sealed record HarnessSettings
                 "Output token cap must be positive.");
         }
 
+        if (summaryOutputTokens is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(summaryOutputTokens),
+                summaryOutputTokens,
+                "Summary output token limit must be positive.");
+        }
+
         if (!BashTool.IsSupported(bashTimeoutSeconds))
         {
             throw new ArgumentOutOfRangeException(
@@ -203,6 +214,7 @@ public sealed record HarnessSettings
         Model = model.Trim();
         Approval = approval;
         CompactionThreshold = compactionThreshold;
+        SummaryOutputTokens = summaryOutputTokens ?? DefaultSummaryOutputTokens;
         ReservedOutputTokens = reservedOutputTokens;
         OutputTokenCap = outputTokenCap;
         Agents = agents ?? new AgentSettings();
@@ -332,6 +344,8 @@ public sealed record HarnessSettings
     public ApprovalMode Approval { get; }
 
     public double CompactionThreshold { get; }
+
+    public int SummaryOutputTokens { get; }
 
     /// <summary>
     /// Declared tokens to hold back for the reply, or null to derive them from
@@ -742,6 +756,9 @@ public sealed record HarnessSettings
     public HarnessSettings WithReservedOutputTokens(int? reservedOutputTokens) =>
         Copy(reservedOutputTokens: reservedOutputTokens, setReservedOutputTokens: true);
 
+    public HarnessSettings WithSummaryOutputTokens(int summaryOutputTokens) =>
+        Copy(summaryOutputTokens: summaryOutputTokens);
+
     /// <summary>
     /// Forces the output cap on a client built from the copy. The summary
     /// client uses this because a chat request cannot carry its own cap.
@@ -1136,7 +1153,8 @@ public sealed record HarnessSettings
         EstimatorSelection? tokenEstimator = null,
         ProviderCatalog? catalog = null,
         IReadOnlyDictionary<ThinkingSelectionKey, ThinkingSelection>? thinkingSelections = null,
-        bool? showPromptStartupNotices = null) =>
+        bool? showPromptStartupNotices = null,
+        int? summaryOutputTokens = null) =>
         new(
             provider ?? Provider,
             model ?? Model,
@@ -1207,7 +1225,8 @@ public sealed record HarnessSettings
             ShowRawHookNotices,
             tokenEstimator ?? TokenEstimator,
             thinkingSelections ?? ThinkingSelections,
-            showPromptStartupNotices ?? ShowPromptStartupNotices);
+            showPromptStartupNotices ?? ShowPromptStartupNotices,
+            summaryOutputTokens ?? SummaryOutputTokens);
 
     public override string ToString() => nameof(HarnessSettings);
 
