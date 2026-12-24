@@ -3373,8 +3373,7 @@ last main request timings separately from session totals. Engine chrome carries
 the resolved estimator and the effective compaction limit; Display uses the
 same reported or estimated context count as the terminal context meter to show
 remaining headroom. The terminal's Session sidebar uses the same values and
-theme rules for the effective estimator and headroom, and shows the launch
-selection on fallback and a different saved next-launch selection. These are
+theme rules for the currently effective estimator and headroom. These are
 main-model diagnostics, not inherited by a focused child view. The shared turn
 budget emits snapshots as slots are reserved by the main run or its children;
 an ended budget cannot republish. Remote file

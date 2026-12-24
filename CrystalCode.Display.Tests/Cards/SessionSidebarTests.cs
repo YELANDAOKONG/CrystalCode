@@ -16,7 +16,7 @@ public sealed class SessionSidebarTests
     {
         var chrome = new ShellChrome
         {
-            EstimatorName = "classic", EstimatorFallbackFrom = "provider", EstimatorNextLaunch = "adaptive",
+            EstimatorName = "classic", EstimatorFallback = true,
             CompactionLimit = 150_000, CompactionHeadroom = 12_000, CompactionHeadroomEstimated = true
         };
         var transcript = Enumerable.Repeat(PaintLine.Blank, 120).ToArray();
@@ -28,30 +28,32 @@ public sealed class SessionSidebarTests
         }
 
         var full = new SessionSidebarOptions(Compact: compact, Preset: "Full");
-        Assert.Contains("Estimator: classic", Render(full));
-        Assert.Contains("Fallback from: provider", Render(full));
-        Assert.Contains("Next launch: adaptive", Render(full));
-        Assert.Contains("Compact at: 150K", Render(full));
-        Assert.Contains("Headroom: ~12K", Render(full));
+        var text = Render(full);
+        var estimator = Assert.Single(text.Split('\n'), line => line.Contains("Estimator:", StringComparison.Ordinal));
+        Assert.EndsWith("Estimator: classic", estimator.TrimEnd());
+        Assert.DoesNotContain("Fallback from:", text);
+        Assert.DoesNotContain("Next launch:", text);
+        Assert.Contains("Compact at: 150K", text);
+        Assert.Contains("Headroom: ~12K", text);
         foreach (var preset in new[] { "Default", "Standard", "Minimal" })
         {
-            var text = Render(full with { Preset = preset });
-            Assert.DoesNotContain("Estimator:", text);
-            Assert.DoesNotContain("Compact at:", text);
+            var rendered = Render(full with { Preset = preset });
+            Assert.DoesNotContain("Estimator:", rendered);
+            Assert.DoesNotContain("Compact at:", rendered);
         }
 
         var context = SessionSidebarOptions.Groups.Single(group => group.Title == "Context");
-        var custom = SessionSidebarOptions.Default.ToggleFields(context, "Headroom");
+        Assert.DoesNotContain(context.Fields, field => field.Label is "Fallback from" or "Next launch");
+        var custom = SessionSidebarOptions.Default.ToggleFields(context, "Headroom").ToggleFields(context, "Estimator");
+        Assert.Contains("Estimator: classic", Render(custom));
         Assert.Contains("Headroom: ~12K", Render(custom));
         Assert.DoesNotContain("Compact at:", Render(custom));
-        chrome.EstimatorFallbackFrom = "";
-        chrome.EstimatorNextLaunch = "";
+        chrome.EstimatorName = "";
         chrome.CompactionHeadroom = 0;
         chrome.CompactionHeadroomEstimated = false;
         var reported = Render(full);
         Assert.Contains("Headroom: 0", reported);
-        Assert.DoesNotContain("Fallback from:", reported);
-        Assert.DoesNotContain("Next launch:", reported);
+        Assert.DoesNotContain("Estimator:", reported);
         chrome.CompactionHeadroom = null;
         Assert.DoesNotContain("Headroom:", Render(full));
         Assert.Contains("Compact at: 150K", Render(full));

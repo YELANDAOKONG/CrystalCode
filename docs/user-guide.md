@@ -2547,9 +2547,8 @@ as `adaptive`). A matching gauge takes precedence over the fixed color; its
 first matching rule wins.
 
 In the terminal's **F4 > Session sidebar** settings, choose **Full** or select
-individual fields from **Context**. `Estimator` shows the effective choice;
-`Fallback from` appears when the launch choice falls back to Classic, and
-`Next launch` appears when a different selection is saved. `Compact at` is
+individual fields from **Context**. `Estimator` shows only the currently
+effective choice. For configuration details, use `/estimator`. `Compact at` is
 the automatic compaction threshold, not the full context window. `Headroom`
 shows the tokens left before that threshold, with `~` for an estimate and `0`
 at or beyond the threshold. The sidebar uses the status line's theme rules for

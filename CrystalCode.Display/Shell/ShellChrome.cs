@@ -95,8 +95,6 @@ public sealed class ShellChrome
 
     internal string EstimatorName { get; set; } = "";
     internal bool EstimatorFallback { get; set; }
-    internal string EstimatorFallbackFrom { get; set; } = "";
-    internal string EstimatorNextLaunch { get; set; } = "";
     internal string StatusTokenEstimate { get; set; } = "";
     internal int CompactionLimit { get; set; }
     internal string CompactionLimitText => CompactionLimit > 0 ? CompactTokens(CompactionLimit) : "";

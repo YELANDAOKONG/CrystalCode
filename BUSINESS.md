@@ -493,9 +493,8 @@ separate library with no terminal code. The product can:
   sections and folding off. Default shows the original Session fields.
   Context offers an optional usage bar, hidden by default. Compact places last-request and session token
   and cache counts side by side when they fit. Full shows every available
-  field. Full and Custom offer the effective token estimator, its fallback
-  source and pending next-launch choice when applicable, the automatic
-  compaction threshold and headroom, remaining context, reasoning tokens, cache
+  field. Full and Custom offer the currently effective token estimator, the
+  automatic compaction threshold and headroom, remaining context, reasoning tokens, cache
   input and miss rate, five-minute and one-hour writes, session request
   count and cache rate coverage. Session lists start time, wall duration,
   turns and model and tool calls. Models lists configured approval, extended

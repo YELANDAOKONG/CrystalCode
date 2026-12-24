@@ -831,8 +831,6 @@ public sealed partial class SessionRenderer : IDisposable
         {
             _chrome.EstimatorName = chrome.TokenEstimator ?? "";
             _chrome.EstimatorFallback = chrome.TokenEstimatorFallback;
-            _chrome.EstimatorFallbackFrom = chrome.TokenEstimatorFallbackFrom ?? "";
-            _chrome.EstimatorNextLaunch = chrome.TokenEstimatorNextLaunch ?? "";
             _chrome.CompactionLimit = chrome.CompactionLimit;
             UpdateCompactionHeadroomUnlocked();
             if (_chrome.CustomStatusLine)

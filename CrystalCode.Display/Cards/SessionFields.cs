@@ -28,8 +28,6 @@ internal static class SessionFields
             ("Left", chrome.ContextFraction.HasValue ? WithoutPrefix(chrome.ContextLeft, "CTX ").Replace(" Left", "", StringComparison.Ordinal) : ""),
             ("Remaining", chrome.RemainingTokens),
             ("Estimator", chrome.EstimatorName),
-            ("Fallback from", chrome.EstimatorFallbackFrom),
-            ("Next launch", chrome.EstimatorNextLaunch),
             ("Compact at", chrome.CompactionLimitText),
             ("Headroom", chrome.CompactionHeadroomText),
             ("Compactions", $"{details.Compactions}"),
