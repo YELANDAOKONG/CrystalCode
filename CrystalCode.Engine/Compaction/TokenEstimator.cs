@@ -82,8 +82,6 @@ public static class TokenEstimator
         return total;
     }
 
-    // Provider state (a thinking block, a reasoning item, or a Gemini part)
-    // already carries the readable text, so adding both counts one block twice.
     private static int Reasoning(ChatReasoningItem item)
     {
         var text = 0;
@@ -92,8 +90,16 @@ public static class TokenEstimator
             text = (int)Math.Min(int.MaxValue, (long)text + Text(segment.Text));
         }
 
-        var state = item.Content.State is { } opaque ? Characters(opaque.Data.Length) : 0;
-        return Math.Max(text, state);
+        // Responses replay JSON contains readable text already counted above and
+        // can carry a large encrypted envelope. Its wire size is not a token count.
+        if (item.Content.State is not { } opaque || opaque.Format == "openai.responses.reasoning")
+        {
+            return text;
+        }
+
+        // Other state can carry model-visible content beyond the readable text,
+        // but adding both sizes would count the shared text twice.
+        return Math.Max(text, Characters(opaque.Data.Length));
     }
 
     /// <summary>

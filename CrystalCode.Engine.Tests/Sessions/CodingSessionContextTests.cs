@@ -237,6 +237,50 @@ public sealed class CodingSessionContextTests
     }
 
     [Fact]
+    public async Task Fork_WithLargeResponsesReplayState_SendsFirstMessageWithoutCompacting()
+    {
+        const int reportedInputTokens = 9_000;
+        const int reportedOutputTokens = 100;
+        const int replayCharacters = 160_000;
+        const string stateFormat = "openai.responses.reasoning";
+        var state = System.Text.Encoding.UTF8.GetBytes(
+            "{\"type\":\"reasoning\",\"encrypted_content\":\"" + new string('x', replayCharacters) + "\"}");
+        var resume = new SessionDocument
+        {
+            Usage = new SessionUsageDocument
+            {
+                InputTokenCount = reportedInputTokens,
+                OutputTokenCount = reportedOutputTokens
+            },
+            Items =
+            [
+                new SessionItemDocument { Kind = "message", Role = "user", Text = "earlier question" },
+                new SessionItemDocument
+                {
+                    Kind = "reasoning", StateFormat = stateFormat, StateData = Convert.ToBase64String(state)
+                },
+                new SessionItemDocument { Kind = "message", Role = "assistant", Text = "earlier answer" }
+            ]
+        };
+        var client = new CompactingClient();
+        using var headless = new HeadlessSession(client, resume, settings: NarrowSettings());
+        await headless.Session.StartAsync(CancellationToken.None);
+
+        var sourceId = headless.Session.SessionId;
+        await headless.Session.SubmitAsync("/fork", CancellationToken.None);
+        var forkId = headless.Session.SessionId;
+        Assert.NotEqual(sourceId, forkId);
+        await headless.RunTurnAsync("continue");
+
+        Assert.Equal(TurnStopReason.Completed, headless.Observer.Events.OfType<TurnFinished>().Single().Result.StopReason);
+        Assert.Empty(headless.Observer.Events.OfType<CompactionStarted>());
+        Assert.Equal(forkId, headless.Session.SessionId);
+        var replay = Assert.Single(client.StreamRequest!.Items.OfType<ChatReasoningItem>());
+        Assert.Equal(stateFormat, replay.Content.State!.Format);
+        Assert.Equal(state, replay.Content.State.Data.ToArray());
+    }
+
+    [Fact]
     public async Task EstimatedReply_CompactsWhenTheEndpointReportsNoUsage()
     {
         var client = new ReportingClient(null, new string('x', 100_000));
